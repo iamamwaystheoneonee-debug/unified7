@@ -239,30 +239,31 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
 
   // Custom CustomTooltip for Recharts Pie Chart
   const CustomPieTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const data = (payload && payload[0] ? (payload && payload[0] ? (payload && payload[0] ? payload[0].payload : {}) : {}) : {}) as SpendingCategoryData;
+    if (active && Array.isArray(payload) && payload.length > 0 && payload[0]?.payload) {
+      const data = payload[0].payload as SpendingCategoryData;
+      if (!data || !data.name) return null;
       return (
         <div className="bg-slate-950/95 border border-slate-800 p-3 rounded-xl shadow-2xl backdrop-blur-md text-xs z-50 text-white min-w-[200px]">
           <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800">
             <span className="font-bold flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: data.color }} />
+              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: data.color || '#0052FF' }} />
               {data.name}
             </span>
             <span className="font-mono text-emerald-400 font-bold">
-              {data.percentage.toFixed(1)}%
+              {(data.percentage || 0).toFixed(1)}%
             </span>
           </div>
           <div className="mt-2 space-y-1 text-slate-300 font-mono text-[11px]">
             <div className="flex justify-between">
               <span className="text-slate-400 font-sans">Total Spend:</span>
-              <span className="text-white font-bold">{formatCurrency(data.amount)}</span>
+              <span className="text-white font-bold">{formatCurrency(data.amount || 0)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400 font-sans">Transactions:</span>
-              <span>{data.txCount} events</span>
+              <span>{data.txCount || 0} events</span>
             </div>
           </div>
-          {data.subcategories && data.subcategories.length > 0 && (
+          {Array.isArray(data.subcategories) && data.subcategories.length > 0 && (
             <div className="mt-2 pt-2 border-t border-slate-800/80 text-[10px] text-slate-400">
               <span className="block font-semibold text-slate-500 mb-0.5 uppercase tracking-wider">Top Subcategories:</span>
               <span className="text-slate-300">{data.subcategories.join(', ')}</span>
@@ -276,13 +277,14 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
 
   // Custom Tooltip for Timeline / Trend Charts
   const CustomTimelineTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      const item = (payload && payload[0] ? (payload && payload[0] ? (payload && payload[0] ? payload[0].payload : {}) : {}) : {}) as DailySpendingData;
+    if (active && Array.isArray(payload) && payload.length > 0 && payload[0]?.payload) {
+      const item = payload[0].payload as DailySpendingData;
+      if (!item) return null;
       return (
         <div className="bg-slate-950/95 border border-slate-800 p-3.5 rounded-xl shadow-2xl backdrop-blur-md text-xs text-white z-50 min-w-[220px]">
           <div className="flex items-center justify-between pb-2 border-b border-slate-800 font-sans">
-            <span className="font-bold text-slate-200">{item.fullDate || label}</span>
-            <span className="text-emerald-400 font-mono font-bold">{formatCurrency(item.total)}</span>
+            <span className="font-bold text-slate-200">{item.fullDate || label || ''}</span>
+            <span className="text-emerald-400 font-mono font-bold">{formatCurrency(item.total || 0)}</span>
           </div>
           <div className="mt-2 space-y-1 font-mono text-[11px]">
             <div className="flex justify-between items-center text-slate-300">
@@ -290,28 +292,28 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
                 <span className="w-2 h-2 rounded-full bg-indigo-500" />
                 Utilities
               </span>
-              <span>{formatCurrency(item.utilities)}</span>
+              <span>{formatCurrency(item.utilities || 0)}</span>
             </div>
             <div className="flex justify-between items-center text-slate-300">
               <span className="flex items-center gap-1 text-slate-400">
                 <span className="w-2 h-2 rounded-full bg-blue-500" />
                 Shopping
               </span>
-              <span>{formatCurrency(item.shopping)}</span>
+              <span>{formatCurrency(item.shopping || 0)}</span>
             </div>
             <div className="flex justify-between items-center text-slate-300">
               <span className="flex items-center gap-1 text-slate-400">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Transfers
               </span>
-              <span>{formatCurrency(item.transfers)}</span>
+              <span>{formatCurrency(item.transfers || 0)}</span>
             </div>
             <div className="flex justify-between items-center text-slate-300">
               <span className="flex items-center gap-1 text-slate-400">
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
                 Dining
               </span>
-              <span>{formatCurrency(item.dining)}</span>
+              <span>{formatCurrency(item.dining || 0)}</span>
             </div>
           </div>
         </div>
