@@ -159,7 +159,33 @@ export default function DigitalWalletsAndVirtualCardsHub({
     fetchCards();
   }, [fetchCards]);
 
-  const activeCard = cards.find((c) => c.id === selectedCardId) || cards[0];
+  const DEFAULT_FALLBACK_CARD = {
+    id: 'card_fresh_visa_01',
+    brand: 'VISA',
+    cardholderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
+    last4: '8842',
+    expiryMonth: '10',
+    expiryYear: '29',
+    cvv: '849',
+    status: 'active',
+    cardType: 'digital_debit',
+    issuerProgram: 'wise_sovereign',
+    cardDesign: 'gradient-blue',
+    dailySpendLimit: 10000,
+    dailySpent: 120,
+    monthlySpendLimit: 50000,
+    monthlySpent: 1450,
+    perTransactionLimit: 5000,
+    allowOnline: true,
+    allowContactless: true,
+    allowInternational: true,
+    fundingSource: 'Manulife Bank Primary Chequing (*5740)',
+    googleWalletProvisioned: true,
+    samsungWalletProvisioned: false,
+    appleWalletProvisioned: true
+  };
+
+  const activeCard = cards.find((c) => c.id === selectedCardId) || cards[0] || DEFAULT_FALLBACK_CARD;
 
   // Fetch Transactions for Active Card
   const fetchTransactions = useCallback(async (cardId: string) => {
