@@ -126,5 +126,29 @@
     "createdAt": "2026-08-29T18:44:38.009Z",
     "expiresAt": 1788115478009,
     "verifiedAt": "2026-08-29T18:44:38.010Z"
+  },
+  "e2e-1791283509883@example.com": {
+    "userId": "user_a7236159-a950-40c4-8812-616ac63a382d",
+    "email": "e2e-1791283509883@example.com",
+    "tokenHash": "f6407313a644ae6f19f2cfd26b83af336f9c88b65fe912f7941c01066f219cd0",
+    "createdAt": "2026-10-06T10:45:10.380Z",
+    "expiresAt": 1791369910376,
+    "verifiedAt": "2026-10-06T10:45:10.389Z"
+  },
+  "tg-redirect-1791283539253@example.com": {
+    "userId": "user_364614a4-11ef-4d40-aadd-47def6d07e5d",
+    "email": "tg-redirect-1791283539253@example.com",
+    "tokenHash": "51a6920975e6e33b6f0cb5bce2c020c9ad8055f8ff4c6b8c8868c54418f38914",
+    "createdAt": "2026-10-06T10:45:41.679Z",
+    "expiresAt": 1791369941674,
+    "verifiedAt": "2026-10-06T10:45:41.696Z"
+  },
+  "tg-proof-1791283560773@example.com": {
+    "userId": "user_7c4d6557-8f67-4e70-af57-c31531be7674",
+    "email": "tg-proof-1791283560773@example.com",
+    "tokenHash": "96f8f831f18d4c54c954c1d8a75e23716cc198e94e2868b0a246ebd7e5ea156d",
+    "createdAt": "2026-10-06T10:46:01.039Z",
+    "expiresAt": 1791369961037,
+    "verifiedAt": "2026-10-06T10:46:01.047Z"
   }
 }

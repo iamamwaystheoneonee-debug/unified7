@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, QrCode, Copy, ShieldCheck, Key, RefreshCw, Import, Trash2, 
   Search, CheckCircle2, Wallet, Info, FileCode, Check, Send, Sparkles, ArrowDownLeft,
-  ShieldAlert
+  ShieldAlert, ExternalLink
 } from 'lucide-react';
 import { ethers } from 'ethers';
 import { Coin, Holding } from '../types';
@@ -53,7 +53,7 @@ export default function AddressHub({
         label: 'Sovereign Yield Destination',
         createdAt: Date.now(),
         isGenerated: true,
-        backupStatus: 'VERIFIED'
+        backupStatus: 'VERIFIED' as const
       }
     ];
     if (saved) {

@@ -25,9 +25,13 @@ import {
 interface KeystoreBackupModalProps {
   isOpen: boolean;
   onClose: () => void;
-  vaults: VaultMetadata[];
+  vaults?: VaultMetadata[];
   selectedVaultId?: string;
-  onVaultImported: () => void;
+  onVaultImported?: () => void;
+  userName?: string;
+  userEmail?: string;
+  marshallConfig?: any;
+  showToast?: (message: string, type?: 'error' | 'success' | 'info') => void;
 }
 
 export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({

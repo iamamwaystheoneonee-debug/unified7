@@ -13,6 +13,7 @@ import { StripeCanadaWireDeposit } from './StripeCanadaWireDeposit';
 import { SettlementConfirmationDialog, SettlementConfirmationData } from './SettlementConfirmationDialog';
 
 const bankUrls: Record<string, string> = {
+  'Manulife Bank': 'https://www.manulifebank.ca',
   'TD Canada Trust': 'https://easyweb.td.com',
   'Royal Bank of Canada (RBC)': 'https://www.rbconline.ib.rbc.com',
   'Scotiabank': 'https://www.scotiabank.com/online-banking',
@@ -968,6 +969,7 @@ export default function CashTransferModal({
 
   // Sovereigns Interbank Gateway Mappings
   const CANADIAN_FINANCIAL_NODES: Record<string, { name: string; theme: string; icon: string }> = {
+    "Manulife": { name: "Manulife Bank Primary (*5740)", theme: "#00875a", icon: "🏛️" },
     "RBC": { name: "Royal Bank of Canada", theme: "#005da6", icon: "🔵" },
     "TD": { name: "TD Canada Trust", theme: "#008a00", icon: "🟢" },
     "Scotiabank": { name: "Scotiabank", theme: "#ed1c24", icon: "🔴" },
@@ -987,6 +989,7 @@ export default function CashTransferModal({
 
   const resolveDirectBankId = (bankKey: string): string | null => {
     const normalized = (bankKey || '').toLowerCase();
+    if (normalized.includes('manulife')) return 'manulife';
     if (normalized.includes('rbc') || normalized.includes('royal')) return 'rbc';
     if (normalized.includes('td')) return 'td';
     if (normalized.includes('scotiabank') || normalized.includes('scotia')) return 'scotiabank';
@@ -2149,6 +2152,7 @@ export default function CashTransferModal({
                                   onChange={(e) => setEtransferBankName(e.target.value)}
                                   className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-xs sm:text-sm font-semibold px-3 py-2.5 rounded-xl focus:outline-none cursor-pointer"
                                 >
+                                  <option value="Manulife Bank">Manulife Bank Primary (*5740)</option>
                                   <option value="TD Canada Trust">TD Canada Trust</option>
                                   <option value="Royal Bank of Canada (RBC)">Royal Bank of Canada (RBC)</option>
                                   <option value="Scotiabank">Scotiabank</option>

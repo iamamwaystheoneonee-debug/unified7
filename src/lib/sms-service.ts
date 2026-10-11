@@ -1,9 +1,7 @@
-import twilio from 'twilio';
-
-/**
- * Production SMS & OTP Service
- * Handles multi-factor authentication via Twilio SMS and Phone Identity Binding.
- */
+let twilio: any = null;
+try {
+  twilio = require('twilio');
+} catch {}
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID;
 const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -11,7 +9,7 @@ const fromPhone = process.env.TWILIO_PHONE_NUMBER;
 const isSmsEnabled = process.env.SMS_ENABLED === 'true';
 
 let client: any = null;
-if (accountSid && authToken) {
+if (accountSid && authToken && twilio) {
   client = twilio(accountSid, authToken);
 }
 

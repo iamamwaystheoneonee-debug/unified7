@@ -1350,7 +1350,7 @@ print("Order executed:", order['order_id'])`;
                     <span className="w-2.5 h-2.5 bg-green-500 rounded-full inline-block" />
                   </div>
                   <div className="bg-[#1e1e1e] text-gray-400 text-[10px] font-mono px-4 py-1 rounded-md max-w-sm truncate text-center uppercase tracking-tighter">
-                    {import.meta.env.VITE_API_BASE_URL || 'PROD-ENDPOINT'}/api/dev/run-tests
+                    {(import.meta as any).env?.VITE_API_BASE_URL || 'PROD-ENDPOINT'}/api/dev/run-tests
                   </div>
                   <span className="text-[10px] text-[#0052FF] font-mono font-bold uppercase">CYPRESS RUNNER</span>
                 </div>

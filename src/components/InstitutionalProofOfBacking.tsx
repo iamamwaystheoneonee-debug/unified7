@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, BarChart3, FileText, Search, ExternalLink, Database, Globe, Scale, Landmark, HardDrive, Cpu } from 'lucide-react';
+import { ShieldCheck, BarChart3, FileText, Search, ExternalLink, Database, Globe, Scale, Landmark, HardDrive, Cpu, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export const InstitutionalProofOfBacking: React.FC = () => {

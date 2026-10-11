@@ -6,7 +6,9 @@ import {
   QrCode, 
   User, 
   Download,
-  CreditCard
+  CreditCard,
+  Compass,
+  Key
 } from 'lucide-react';
 
 interface MobileBottomNavProps {
@@ -33,9 +35,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       icon: Wallet
     },
     {
-      id: 'sovereign',
-      label: 'Vault & Proof',
-      icon: ShieldCheck
+      id: 'interac-hub',
+      label: 'Banking',
+      icon: Landmark
     },
     {
       id: 'qr-pay-action',
@@ -44,9 +46,14 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       isAction: true
     },
     {
-      id: 'interac-hub',
-      label: 'Interac',
-      icon: Landmark
+      id: 'secrets-manager',
+      label: 'Secrets',
+      icon: Key
+    },
+    {
+      id: 'categories',
+      label: 'Sitemap',
+      icon: Compass
     }
   ];
 

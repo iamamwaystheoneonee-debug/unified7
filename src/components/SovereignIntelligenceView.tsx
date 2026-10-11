@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { SovereignSentinel } from './SovereignSentinel';
+import { SelfHealingSovereignAgent } from './SelfHealingSovereignAgent';
 import { ethers } from 'ethers';
 import {
   ShieldCheck, 
@@ -117,7 +118,7 @@ export default function SovereignIntelligenceView({
     })).filter(y => y.pending > 0);
   }, [sovereignTokens]);
 
-  const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || {} || {} || {};
+  const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
 
   const handleClaimYield = async (asset: string, amount: number) => {
     setIsClaimingYield(true);
@@ -1474,7 +1475,7 @@ export default function SovereignIntelligenceView({
               <button id="recon-tab-unified" onClick={() => setActiveReconTab('unified')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'unified' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><RefreshCw className={`w-3.5 h-3.5 ${isSyncingUnified ? 'animate-spin text-cyan-400' : 'text-emerald-400'}`} />Unified Sync</button>
               <button id="recon-tab-kyc" onClick={() => setActiveReconTab('kyc-passport')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'kyc-passport' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'}`}><UserPlus className="w-3.5 h-3.5" />KYC Passport</button>
               <button id="recon-tab-exchanges" onClick={() => setActiveReconTab('exchanges')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'exchanges' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Activity className="w-3.5 h-3.5" />Exchanges</button>
-              <button id="recon-tab-proof" onClick={() => setActiveReconTab('proof' as any)} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'proof' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Proof of Reserves</button>
+              <button id="recon-tab-proof" onClick={() => setActiveReconTab('proof' as any)} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${(activeReconTab as any) === 'proof' ? 'bg-emerald-600 text-white font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Proof of Reserves</button>
               <button id="recon-tab-yield" onClick={() => setActiveReconTab('yield')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'yield' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Coins className="w-3.5 h-3.5" />Yield Living</button>
               <button id="recon-tab-wise" onClick={() => setActiveReconTab('wise')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'wise' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><Globe className="w-3.5 h-3.5" />Wise Hub</button>
               <button id="recon-tab-gold" onClick={() => setActiveReconTab('gold')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'gold' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><ShieldCheck className="w-3.5 h-3.5" />Gold Reserves</button>
@@ -2175,15 +2176,17 @@ export default function SovereignIntelligenceView({
                         <div className={`p-2.5 rounded-lg border text-[10px] leading-relaxed ${canLiveOffInterest ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' : 'bg-amber-500/10 border-amber-500/20 text-amber-400'}`}>
                           {canLiveOffInterest ? (
                             <span>
-                              Γ£ö <strong>ABSOLUTELY FEASIBLE:</strong> Your passive yield generates <strong>${(monthlyYieldPayout - monthlyLivingCost).toLocaleString(undefined, { maximumFractionDigits: 0 })} USD excess</strong> monthly! You can sustain your lifestyle exclusively off this yield.
+                              ✓ <strong>ABSOLUTELY FEASIBLE:</strong> Your passive yield generates <strong>${(monthlyYieldPayout - monthlyLivingCost).toLocaleString(undefined, { maximumFractionDigits: 0 })} USD excess</strong> monthly! You can sustain your lifestyle exclusively off this yield.
                             </span>
                           ) : (
                             <span>
-                              ΓÜá <strong>PARTIALLY FUNDED:</strong> Your yield covers {coveragePercent.toFixed(0)}% of your target budget. Allocate more ETH to Liquid Staking to fully cover your budget.
+                              ⚠ <strong>PARTIALLY FUNDED:</strong> Your yield covers {coveragePercent.toFixed(0)}% of your target budget. Allocate more ETH to Liquid Staking to fully cover your budget.
                             </span>
                           )}
-    );
-})()}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -3674,5 +3677,6 @@ export default function SovereignIntelligenceView({
           </motion.section>
         )}
       </AnimatePresence>
-    </div></div></div>);
+    </div>
+  );
 }

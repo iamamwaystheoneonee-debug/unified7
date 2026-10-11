@@ -200,13 +200,15 @@ export default function SendReceiveModal({
     setLoading(true);
     const detailsMsg = `Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} to ${recipient.substring(0, 16)}... via ${sendTokenInfo.network} (Gas Fee: ${gasEstimate.gasFeeCrypto.toFixed(6)} ${gasEstimate.gasToken})`;
 
-    onExecuteTransaction(
-      'SEND',
-      sendSymbol,
-      convertedCryptoAmount,
-      convertedFiatAmount,
-      detailsMsg,
-      recipient
+    Promise.resolve(
+      onExecuteTransaction(
+        'SEND',
+        sendSymbol,
+        convertedCryptoAmount,
+        convertedFiatAmount,
+        detailsMsg,
+        recipient
+      )
     ).then((executed) => {
       setLoading(false);
       if (!executed) {

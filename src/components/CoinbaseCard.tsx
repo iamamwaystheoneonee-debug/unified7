@@ -37,7 +37,7 @@ export default function CoinbaseCard({ holdings, coins, onDebitCardSpend }: Coin
 
   // Secure Vault Registration state
   const [cardTokenInput, setCardTokenInput] = useState('');
-  const [selectedNode, setSelectedNode] = useState('TANGERINE_CHEQUING_9879');
+  const [selectedNode, setSelectedNode] = useState('MANULIFE_PRIMARY_5740');
   const [vaultLoading, setVaultLoading] = useState(false);
   const [vaultSuccess, setVaultSuccess] = useState<string | null>(null);
   const [vaultError, setVaultError] = useState<string | null>(null);
@@ -261,6 +261,7 @@ export default function CoinbaseCard({ holdings, coins, onDebitCardSpend }: Coin
                 onChange={(e) => setSelectedNode(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[#0052FF]"
               >
+                <option value="MANULIFE_PRIMARY_5740">Manulife Bank Primary Chequing (*5740)</option>
                 <option value="TANGERINE_CHEQUING_9879">Tangerine Chequing (*9879)</option>
                 <option value="TANGERINE_SAVINGS_0336">Tangerine Savings (*0336)</option>
                 <option value="TANGERINE_JOINT_9886">Tangerine Joint (*9886)</option>

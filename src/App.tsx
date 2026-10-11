@@ -4,7 +4,7 @@ import {
   TrendingUp, TrendingDown, Wallet, Clock, Search, ListFilter, Star, ArrowUpRight, 
   ArrowDownLeft, Sparkles, RefreshCw, ChevronRight, CheckCircle2, ShieldAlert, Award, 
   BookOpen, Eye, HelpCircle, Newspaper, ThumbsUp, Plus, CreditCard, AlertCircle, Check, ShieldCheck, X, Lock,
-  HardDrive, FolderGit2, Building, QrCode, Send, FileText, Smartphone, Compass, User, Scale, Download, FileSpreadsheet, Bell
+  HardDrive, FolderGit2, Building, QrCode, Send, FileText, Smartphone, Compass, User, Scale, Download, FileSpreadsheet, Bell, Landmark
 } from 'lucide-react';
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
@@ -48,6 +48,18 @@ import { SettlementConfirmationDialog, SettlementConfirmationData } from './comp
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
 import { debouncedStorageSetItem } from './lib/sync-to-storage';
+import { SecretsManagerView } from './components/SecretsManagerView';
+import ServerlessEmailHub from './components/ServerlessEmailHub';
+import { DiligenceVdrView } from './components/DiligenceVdrView';
+import { BuyerPipelineView } from './components/BuyerPipelineView';
+import { FinancialModelView } from './components/FinancialModelView';
+import { TermSheetLoiView } from './components/TermSheetLoiView';
+import CategoriesDirectory from './components/CategoriesDirectory';
+import DocumentsView from './components/DocumentsView';
+import QuickActionBar from './components/QuickActionBar';
+import VoiceCommandModal from './components/VoiceCommandModal';
+import LiveMarketTickerBar from './components/LiveMarketTickerBar';
+import { INITIAL_DEAL_CONFIG } from './data/dealData';
 import { db, isFirestoreAvailable } from './lib/firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { OfflineSyncStatusBar } from './components/OfflineSyncStatusBar';
@@ -341,6 +353,32 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  // Isolated Hash-Based Page Route Synchronization
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (!hash) return;
+      if (hash.includes('/banking') || hash.includes('/cashout') || hash.includes('/interac')) setCurrentTab('interac-hub');
+      else if (hash.includes('/yield') || hash.includes('/staking') || hash.includes('/earn')) setCurrentTab('yield');
+      else if (hash.includes('/dealroom') || hash.includes('/vdr') || hash.includes('/termsheet')) setCurrentTab('deal-room');
+      else if (hash.includes('/secrets')) setCurrentTab('secrets-manager');
+      else if (hash.includes('/email')) setCurrentTab('email-hub');
+      else if (hash.includes('/pipeline') || hash.includes('/buyer')) setCurrentTab('buyer-pipeline');
+      else if (hash.includes('/financial')) setCurrentTab('financial-model');
+      else if (hash.includes('/categories') || hash.includes('/sitemap')) setCurrentTab('categories');
+      else if (hash.includes('/documents') || hash.includes('/pdfs')) setCurrentTab('documents');
+      else if (hash.includes('/trade') || hash.includes('/recurring')) setCurrentTab('trade');
+      else if (hash.includes('/history') || hash.includes('/ledger') || hash.includes('/audit')) setCurrentTab('history');
+      else if (hash.includes('/profile')) setCurrentTab('profile');
+      else if (hash.includes('/security') || hash.includes('/api')) setCurrentTab('api');
+    };
+
+    handleHashChange();
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+  const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const [sendReceiveAction, setSendReceiveAction] = useState<'send' | 'receive'>('send');
   const [sendReceivePrefill, setSendReceivePrefill] = useState<{
     recipient?: string;
@@ -639,7 +677,7 @@ export default function App() {
     };
   });
 
-  const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance'>('unified');
+  const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport'>('unified');
 
   const [marshallConfig, setMarshallConfig] = useState<any>(() => {
     const override = localStorage.getItem('cb_marshall_address_override');
@@ -2763,6 +2801,9 @@ export default function App() {
         onClearAllNotifs={() => setNotifications([])}
       />
 
+      {/* Real-Time Live Market Tickers & Gas Fee Bar */}
+      <LiveMarketTickerBar />
+
       {/* Primary Layout Frame */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 lg:pb-8 flex-1 w-full space-y-6">
         {/* Shareable Verification Banner if opened via QR scan or verification link */}
@@ -2808,10 +2849,32 @@ export default function App() {
                           ${formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
                       </div>
+
+                      {/* Manulife Bank Interbank Routing Status */}
+                      <div className="mt-3 flex items-center gap-2 flex-wrap">
+                        <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
+                          <Landmark className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Primary Clearing Bank: <strong>Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)</strong></span>
+                        </span>
+                        <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
+                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                          <span>Intermediary SWIFT: <strong>ROYCCAT2 (RBC 200 Bay St)</strong></span>
+                        </span>
+                      </div>
                     </div>
 
                     {/* Clean Primary Action Buttons */}
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <button
+                        onClick={() => {
+                          setCashModalAction('withdraw');
+                          setIsCashModalOpen(true);
+                        }}
+                        className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl cursor-pointer transition-all flex items-center space-x-1.5 shadow-sm active:scale-95"
+                      >
+                        <Landmark className="h-4 w-4 text-white" />
+                        <span>Cash Out to Manulife (*5740)</span>
+                      </button>
                       <button
                         onClick={() => {
                           setCashModalAction('deposit');
@@ -3955,14 +4018,11 @@ export default function App() {
                               <span>Share Verification QR</span>
                             </button>
                           </div>
-
-                  
                         </div>
-
-                  
                       )}
-    );
-})
+                    </div>
+                  );
+                })
               ) : (
                 <div className="p-12 text-center text-sm text-gray-500">
                   {ledgerSearchQuery || ledgerFilter !== 'ALL' 
@@ -4487,6 +4547,96 @@ export default function App() {
           />
         )}
 
+        {/* --- Secrets Manager & Enclave --- */}
+        {currentTab === 'secrets-manager' && (
+          <SecretsManagerView
+            config={INITIAL_DEAL_CONFIG}
+            onCopy={(txt, title) => {
+              navigator.clipboard.writeText(txt);
+              showToast(`Copied ${title} to clipboard`, 'info');
+            }}
+            onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
+        {/* --- Master Categories Sitemap & Directory --- */}
+        {currentTab === 'categories' && (
+          <CategoriesDirectory
+            onNavigateToTab={(tab) => setCurrentTab(tab)}
+            showToast={showToast}
+          />
+        )}
+
+        {/* --- Master PDF Documents & Certifications Vault --- */}
+        {currentTab === 'documents' && (
+          <DocumentsView
+            showToast={showToast}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
+        {/* --- Serverless Email Dispatch Hub --- */}
+        {currentTab === 'email-hub' && (
+          <ServerlessEmailHub
+            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userName={userName || 'Marcel Laframboise'}
+            showToast={showToast}
+          />
+        )}
+
+        {/* --- M&A Deal Room & Due Diligence VDR --- */}
+        {currentTab === 'deal-room' && (
+          <DiligenceVdrView
+            config={INITIAL_DEAL_CONFIG}
+            onCopy={(txt, title) => {
+              navigator.clipboard.writeText(txt);
+              showToast(`Copied ${title} to clipboard`, 'info');
+            }}
+            onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
+        {/* --- M&A Buyer Acquisition Pipeline --- */}
+        {currentTab === 'buyer-pipeline' && (
+          <BuyerPipelineView
+            config={INITIAL_DEAL_CONFIG}
+            onCopy={(txt, title) => {
+              navigator.clipboard.writeText(txt);
+              showToast(`Copied ${title} to clipboard`, 'info');
+            }}
+            onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
+        {/* --- Pro Forma Financial Model & Yield Forecasts --- */}
+        {currentTab === 'financial-model' && (
+          <FinancialModelView
+            config={INITIAL_DEAL_CONFIG}
+            onCopy={(txt, title) => {
+              navigator.clipboard.writeText(txt);
+              showToast(`Copied ${title} to clipboard`, 'info');
+            }}
+            onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
+        {/* --- Term Sheet & LOI Deal Generator --- */}
+        {currentTab === 'term-sheet' && (
+          <TermSheetLoiView
+            config={INITIAL_DEAL_CONFIG}
+            onCopy={(txt, title) => {
+              navigator.clipboard.writeText(txt);
+              showToast(`Copied ${title} to clipboard`, 'info');
+            }}
+            onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
+            onNavigateToTab={setCurrentTab}
+          />
+        )}
+
         {/* --- Tab 7: Profile and Wealth Hub --- */}
         {/* Consolidated into UserProfileHub above */}
 
@@ -4600,6 +4750,31 @@ export default function App() {
         userEmail={userEmail}
         isOpen={isEmailInboxOpen}
         setIsOpen={setIsEmailInboxOpen}
+      />
+
+      {/* Floating Executive Quick Action Bar */}
+      <QuickActionBar
+        onOpenCashout={() => {
+          setIsCashModalOpen(true);
+          setCashModalAction('withdraw');
+        }}
+        onOpenIssueCard={() => {
+          setCurrentTab('wise-card');
+          window.location.hash = '#/card';
+        }}
+        onOpenDocuments={() => {
+          setCurrentTab('documents');
+          window.location.hash = '#/documents';
+        }}
+        onOpenVoiceCommands={() => setIsVoiceModalOpen(true)}
+      />
+
+      {/* AI Voice Command Assistant Modal */}
+      <VoiceCommandModal
+        isOpen={isVoiceModalOpen}
+        onClose={() => setIsVoiceModalOpen(false)}
+        onNavigateToTab={setCurrentTab}
+        showToast={showToast}
       />
       {showInstallBanner && (
         <div className="fixed bottom-6 left-6 z-50 bg-white border border-gray-250 rounded-2xl p-4 shadow-2xl space-y-3 max-w-xs animate-bounce flex flex-col animate-fade-in">
@@ -5333,5 +5508,6 @@ export default function App() {
         marshallConfig={marshallConfig}
         showToast={showToast}
       />
-    </div></div>);
+    </div>
+  );
 }

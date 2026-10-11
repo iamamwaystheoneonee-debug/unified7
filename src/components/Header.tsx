@@ -27,9 +27,13 @@ import {
   Landmark,
   Camera,
   Bot,
-  Server
+  Server,
+  Briefcase,
+  Key,
+  Mail,
+  FileText
 } from 'lucide-react';
-import { Coin } from '../types';
+import { Coin, Holding } from '../types';
 import { NotificationCenter, AppNotification } from './NotificationCenter';
 
 interface HeaderProps {
@@ -138,6 +142,7 @@ export default function Header({
   ];
 
   const secondaryNavItems = [
+    { id: 'documents', label: 'My Documents & Certified PDFs', badge: '5 PDFs', icon: FileText, desc: 'Master System Spec, PAD Void Cheque & Audit Proofs' },
     { id: 'integrations', label: 'Integrations Hub', badge: 'AI/Git', icon: Sparkles, desc: 'Connect 3rd party AI & developer tools' },
     { id: 'bitcoin-atm', label: 'Bitcoin ATM Hub', badge: 'Cash', icon: Landmark, desc: 'Buy & Sell BTC at physical ATMs' },
     { id: 'profile', label: 'My Profile & Security', icon: User, desc: 'KYC, Security, Google Drive' },
@@ -147,6 +152,10 @@ export default function Header({
     { id: 'history', label: 'Transactions', icon: Clock, desc: 'Audit log & transaction history' },
     { id: 'address', label: 'Address Hub', icon: Wallet, desc: 'Deposit & vault addresses' },
     { id: 'api', label: 'Developer Hub', icon: Layers, desc: 'CDP API keys & Webhooks' },
+    { id: 'secrets-manager', label: 'Secrets & Enclave', badge: 'HSM', icon: Key, desc: 'Hardware Partition Keys & API Enclave' },
+    { id: 'email-hub', label: 'Serverless Email Hub', badge: 'Relay', icon: Mail, desc: 'Serverless Email Dispatch & Logs' },
+    { id: 'deal-room', label: 'Deal Room & M&A VDR', badge: 'VDR', icon: Briefcase, desc: 'M&A Data Room & Due Diligence' },
+    { id: 'buyer-pipeline', label: 'M&A Buyer Pipeline', badge: '$25M', icon: FileText, desc: 'Acquisition Pipeline & LOI Stage' },
     { id: 'stripe', label: 'Stripe Hub', icon: CreditCard, desc: 'Stripe balance & payouts' },
     { id: 'deployment-dashboard', label: 'Deployment & Telemetry', badge: '17 Rails', icon: Server, desc: 'Live Gateway Telemetry & Bitcoin RPC' }
   ];
@@ -206,10 +215,9 @@ export default function Header({
             type="button"
             onClick={() => setCurrentTab('google-pay')}
             className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-emerald-900/90 text-emerald-300 hover:bg-emerald-800 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
-            title="Click to open Google Pay & Wise Digital Pass Hub"
           >
             <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-            <span>WISE LIVE: $2,478,350.00 USD</span>
+            <span>WISE USD: $2,478,350.00</span>
           </button>
 
           <span className={`hidden sm:flex items-center space-x-1 px-2.5 py-0.5 text-[10px] font-black rounded-full border select-none shrink-0 ${

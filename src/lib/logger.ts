@@ -45,7 +45,7 @@ export function createRequestLogger(correlationId: string, userId?: string): Str
  * Log security events (authentication, authorization, suspicious activity)
  */
 export function logSecurityEvent(
-  event: 'LOGIN' | 'LOGIN_FAILED' | 'ACCOUNT_LOCKED' | 'UNAUTHORIZED_ACCESS' | 'PERMISSION_DENIED' | 'SUSPICIOUS_ACTIVITY',
+  event: 'LOGIN' | 'LOGIN_FAILED' | 'ACCOUNT_LOCKED' | 'UNAUTHORIZED_ACCESS' | 'PERMISSION_DENIED' | 'SUSPICIOUS_ACTIVITY' | 'PHONE_VERIFIED',
   details: Record<string, any>
 ): void {
   const logger = getLogger();

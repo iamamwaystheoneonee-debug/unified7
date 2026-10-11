@@ -8,25 +8,47 @@ import {
 import { Coin, Holding, Transaction } from '../types';
 
 interface UserProfileHubProps {
-  coins: Coin[];
-  holdings: Holding[];
-  usdBalance: number;
-  privacyMode: boolean;
-  onUpdateHoldings: (newHoldings: Holding[]) => void;
-  onUpdateUsdBalance: (newBalance: number) => void;
-  onNavigateToTab: (tab: string) => void;
-  showToast: (msg: string, type: 'success' | 'info' | 'error') => void;
+  coins?: Coin[];
+  holdings?: Holding[];
+  usdBalance?: number;
+  privacyMode?: boolean;
+  userEmail?: string;
+  userName?: string;
+  kycLevel?: number;
+  citizenship?: string;
+  onVerificationSuccess?: (newLevel: any) => void;
+  showToast?: (msg: string, type?: 'success' | 'info' | 'error') => void;
+  onOpenProof?: () => void;
+  onOpenMonthlyReport?: () => void;
+  setCurrentTab?: (tab: string) => void;
+  btcBalance?: number;
+  marshallConfig?: any;
+  wiseLiveBalance?: any;
+  onUpdateHoldings?: (newHoldings: Holding[]) => void;
+  onUpdateUsdBalance?: (newBalance: number) => void;
+  onNavigateToTab?: (tab: string) => void;
 }
 
 export default function UserProfileHub({
-  coins,
-  holdings,
-  usdBalance,
-  privacyMode,
-  onUpdateHoldings,
-  onUpdateUsdBalance,
-  onNavigateToTab,
-  showToast
+  coins = [],
+  holdings = [],
+  usdBalance = 0,
+  privacyMode = false,
+  userEmail,
+  userName,
+  kycLevel,
+  citizenship,
+  onVerificationSuccess,
+  showToast = () => {},
+  onOpenProof,
+  onOpenMonthlyReport,
+  setCurrentTab,
+  btcBalance,
+  marshallConfig,
+  wiseLiveBalance,
+  onUpdateHoldings = () => {},
+  onUpdateUsdBalance = () => {},
+  onNavigateToTab = () => {}
 }: UserProfileHubProps) {
   // Add/Edit Asset Modal states
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);

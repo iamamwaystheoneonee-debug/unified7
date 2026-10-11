@@ -31,7 +31,6 @@ import {
   Sparkles,
   ChevronDown
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion';
 import { Transaction } from '../types';
 
 export interface SpendingCategoryData {
@@ -208,7 +207,7 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
     }
 
     const avgDaily = total / days;
-    const top = formattedCategories[0] || {};
+    const top: SpendingCategoryData | null = formattedCategories[0] || null;
 
     return {
       categoryData: formattedCategories,
@@ -440,7 +439,7 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
               {topCategory?.name || 'Transfers'}
             </div>
             <div className="text-[11px] text-gray-500 font-mono mt-0.5">
-              {formatCurrency(topCategory?.amount || 0)} ({topCategory?.percentage.toFixed(1)}% of total)
+              {formatCurrency(topCategory?.amount || 0)} ({topCategory?.percentage ? topCategory.percentage.toFixed(1) : '0'}% of total)
             </div>
           </div>
         </div>
@@ -683,8 +682,11 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
                     </div>
                     <div className="text-[10px] font-bold text-gray-500 font-mono">
                       {cat.percentage.toFixed(1)}%
-    );
-})}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {/* Transfer Shortcut Action */}
@@ -698,5 +700,8 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
               <ArrowUpRight className="w-3.5 h-3.5 text-gray-600" />
             </button>
           )}
-    </div></div></div></div></div></div>);
+        </div>
+      </div>
+    </div>
+  );
 };

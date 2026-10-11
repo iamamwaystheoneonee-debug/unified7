@@ -446,7 +446,7 @@ export default function BlockchainWalletComponent({
 
     try {
       // Connect to resilient provider
-      const provider = await getResilientProvider(activeRpc);
+      const { provider } = await getResilientProvider(activeRpc);
 
       // 1. Fetch Native Currency Balance (ETH/POL/etc.)
       const nativeBalance = await provider.getBalance(walletAddress);
@@ -548,7 +548,7 @@ export default function BlockchainWalletComponent({
     setImportTokenError(null);
 
     try {
-      const provider = await getResilientProvider(activeRpc);
+      const { provider } = await getResilientProvider(activeRpc);
       const contract = new ethers.Contract(customContractInput, ERC20_ABI, provider);
 
       const [symbol, name, decimals] = await Promise.all([
@@ -587,7 +587,7 @@ export default function BlockchainWalletComponent({
     setTxSuccessHash(null);
 
     try {
-      const provider = await getResilientProvider(activeRpc);
+      const { provider } = await getResilientProvider(activeRpc);
       let signer;
 
       if (isBrowserWalletConnected && browserWalletAccount) {
@@ -1022,9 +1022,9 @@ export default function BlockchainWalletComponent({
                       className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-xs text-white focus:ring-1 focus:ring-blue-500 outline-none pr-10 font-mono"
                     />
                     <div className="absolute right-3 top-3">
-                       {recognizedRecipientNetwork.isDetected && (
+                       {recognizedRecipientNetwork.confidence > 0 && (
                          <div className="text-[10px] font-black text-blue-400 bg-blue-400/10 px-1.5 py-0.5 rounded border border-blue-500/30">
-                           {recognizedRecipientNetwork.name}
+                           {recognizedRecipientNetwork.networkName}
                          </div>
                        )}
                     </div>
@@ -1245,6 +1245,7 @@ export default function BlockchainWalletComponent({
       {/* Backup Wizard Overlay */}
       {isBackupWizardOpen && backupWalletData && (
         <RecoveryKeyBackupWizard
+           isOpen={isBackupWizardOpen}
            wallet={backupWalletData}
            onClose={() => setIsBackupWizardOpen(false)}
         />

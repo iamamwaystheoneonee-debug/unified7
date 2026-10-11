@@ -34,6 +34,7 @@ interface RealtimeProofModalProps {
   liveCashBalance: number;
   showToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   primaryAddress?: string;
+  marshallConfig?: any;
 }
 
 export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
@@ -44,7 +45,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
   netWorth,
   liveCashBalance,
   showToast,
-  primaryAddress = (import.meta as any).env?.VITE_MARSHALL_ADDRESS || ''
+  primaryAddress = (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '',
+  marshallConfig
 }) => {
   const [activeTab, setActiveTab] = useState<'signature' | 'verifier' | 'apis' | 'merkle'>('signature');
   const [isVerifyingApis, setIsVerifyingApis] = useState(false);

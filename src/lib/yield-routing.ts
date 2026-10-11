@@ -13,6 +13,7 @@ export interface LiveYieldSource {
   walletAddresses?: string[];
   withdrawalCredentials?: string[];
   addressType: YieldAddressType;
+  collectionModes?: YieldCollectionMode[];
   addressIssuerUrl?: string;
   claimPreparationUrl?: string;
   automaticClaimsPermitted?: boolean;

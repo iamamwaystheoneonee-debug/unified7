@@ -86,6 +86,13 @@ export interface DBBankAccount {
   accountType: string;
   routingNumber?: string;
   accountNumber?: string;
+  transitNumber?: string;
+  institutionNumber?: string;
+  swiftCode?: string;
+  bankIdCode?: string;
+  intermediaryBankName?: string;
+  intermediaryCreditAccount?: string;
+  furtherCreditTo?: string;
   balance: number;
 }
 
@@ -222,6 +229,19 @@ class RelationalLedgerDatabase {
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
     this.save();
+  }
+
+  public getState(): any {
+    return this.transactionSnapshot || this.state;
+  }
+
+  public exportEncryptedState() {
+    return {
+      filePath: DB_FILE_PATH,
+      exportedAt: new Date().toISOString(),
+      state: this.getState(),
+      integrityReport: this.getIntegrityReport()
+    };
   }
 
   // Save state to disk
@@ -527,6 +547,28 @@ class RelationalLedgerDatabase {
       });
     }
 
+    if (!this.state.bankAccounts) this.state.bankAccounts = [];
+    const hasManulife = this.state.bankAccounts.some(b => b.userId === userId && (b.bankName || '').includes('Manulife'));
+    if (!hasManulife) {
+      this.state.bankAccounts.push({
+        id: `bank-manulife-${userId}`,
+        userId,
+        accountName: 'Manulife Bank Primary Chequing (*5740)',
+        bankName: 'Manulife Bank of Canada',
+        accountType: 'Chequing',
+        transitNumber: '05012',
+        institutionNumber: '540',
+        routingNumber: '05012-540',
+        accountNumber: '1815740',
+        balance: 120450.00,
+        swiftCode: 'ROYCCAT2',
+        bankIdCode: '00300002',
+        intermediaryBankName: 'Royal Bank of Canada (MAIN BR-TORONTO 200 BAY ST)',
+        intermediaryCreditAccount: '1183326',
+        furtherCreditTo: 'MARCEL WILLIAM JOEY LAFRAMBOISE (Account #1815740)'
+      });
+    }
+
     this.save();
     console.warn(`[LEDGER DATABASE] Initialized owner profile without seeded balances or addresses for ${targetEmail}`);
   }
@@ -763,6 +805,22 @@ class RelationalLedgerDatabase {
       return { affectedRows: 1, insertId: id };
     }
 
+    // 6.5 SELECT FROM wallets
+    if (formattedSql.startsWith('SELECT') && formattedSql.includes('FROM wallets')) {
+      const targetState = this.transactionSnapshot || this.state;
+      let wallets = [...targetState.wallets];
+
+      if (formattedSql.includes('WHERE user_id = ? AND asset_symbol = ?')) {
+        const [userId, assetSymbol] = params;
+        wallets = wallets.filter(w => w.userId === userId && w.assetSymbol.toUpperCase() === String(assetSymbol).toUpperCase());
+      } else if (formattedSql.includes('WHERE user_id = ?')) {
+        const [userId] = params;
+        wallets = wallets.filter(w => w.userId === userId);
+      }
+
+      return wallets.map(w => ({ id: w.id, userId: w.userId, asset_symbol: w.assetSymbol, assetSymbol: w.assetSymbol, balance: w.balance }));
+    }
+
     // 7. UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?
     if (formattedSql.startsWith('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?')) {
       const [newBalance, userId, assetSymbol] = params;
@@ -909,8 +967,8 @@ class RelationalLedgerDatabase {
       return { affectedRows: 1, insertId: id };
     }
 
-    // 9.5 SELECT * FROM transactions ...
-    if (formattedSql.startsWith('SELECT * FROM transactions')) {
+    // 9.5 SELECT FROM transactions ...
+    if (formattedSql.startsWith('SELECT') && formattedSql.includes('FROM transactions')) {
       const targetState = this.transactionSnapshot || this.state;
       let txs = [...targetState.transactions];
 
@@ -925,7 +983,7 @@ class RelationalLedgerDatabase {
         txs = txs.filter(t => t.hash === p1 || t.id === p2 || t.id === p1 || t.hash === p2);
       } else if (formattedSql.includes('WHERE type = ? AND status = ?')) {
         const [type, status] = params;
-        txs = txs.filter(t => String(t.type) === String(type) && String(t.status) === String(status));
+        txs = txs.filter(t => t.type === type && t.status === status);
       }
 
       if (formattedSql.includes('ORDER BY timestamp DESC') || formattedSql.includes('ORDER BY created_at DESC')) {
@@ -937,7 +995,22 @@ class RelationalLedgerDatabase {
         txs = txs.slice(0, parseInt(limitMatch[1], 10));
       }
 
-      return txs;
+      return txs.map(t => ({
+        id: t.id,
+        userId: t.userId,
+        type: t.type,
+        asset_symbol: t.assetSymbol,
+        assetSymbol: t.assetSymbol,
+        amount: t.amount,
+        fiat_amount: t.fiatAmount,
+        fiatAmount: t.fiatAmount,
+        timestamp: t.timestamp,
+        details: t.details,
+        hash: t.hash,
+        status: t.status,
+        ledger_debit: t.ledgerDebit,
+        ledger_credit: t.ledgerCredit
+      }));
     }
 
     // 10. UPDATE transactions ...

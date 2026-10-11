@@ -153,16 +153,11 @@ async function buildPdf() {
     'Status: Reconciled.'
   );
 
-  // Save PDF in both local directory and conversation artifacts folder
+  // Save PDF in local directory
   const localPdfPath = path.join(process.cwd(), 'SOVEREIGN_SESSION_TRANSCRIPT_AND_PROOFS.pdf');
-  const artifactPdfPath = 'C:\\Users\\WINNNEER\\.gemini\\antigravity\\brain\\5586b44b-3ae3-4361-aa28-a599341874db\\SOVEREIGN_SESSION_TRANSCRIPT_AND_PROOFS.pdf';
-  
   const buffer = Buffer.from(doc.output('arraybuffer'));
   fs.writeFileSync(localPdfPath, buffer);
-  fs.writeFileSync(artifactPdfPath, buffer);
-
   console.log(`✅ Complete PDF compiled at: ${localPdfPath}`);
-  console.log(`✅ Complete PDF compiled at: ${artifactPdfPath}`);
 }
 
 buildPdf().catch(console.error);

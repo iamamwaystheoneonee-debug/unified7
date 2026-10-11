@@ -22,6 +22,8 @@ export interface UnifiedInfo {
   username: string;
   principalName: string;
   serviceName: string;
+  repoName?: string;
+  branch?: string;
   renderUrl: string;
   port: number;
   environment: string;

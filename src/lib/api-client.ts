@@ -27,6 +27,8 @@ export const getApiBase = (): string => {
   return 'https://unified6-10v1.onrender.com';
 };
 
+export const API_BASE = getApiBase();
+
 /**
  * Builds a full API URL ensuring no double slashes.
  */

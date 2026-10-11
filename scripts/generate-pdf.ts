@@ -210,7 +210,8 @@ const kycHolder = process.env.KYC_ACCOUNT_HOLDER || 'Marcel Laframboise';
 
 addHeader('1. SYSTEM IDENTIFICATION & KYC PROFILE');
 addField('Registered Domain', getDomain());
-addField('KYC Account Holder', kycHolder);
+addField('KYC Account Holder', 'MARCEL WILLIAM JOEY LAFRAMBOISE');
+addField('Primary Clearing Bank', 'Manulife Bank (Transit 05012 / Inst 540 / Acct 1815740)');
 addField('Primary Vault Wallet', snapshot.address);
 addField('Exchange Integration', getExchangeIntegrationLabel());
 addField('Liquidity Rails Verification', getRailVerificationLabel());

@@ -3,7 +3,8 @@ import path from 'path';
 
 console.log('🔄 Initiating Automated Daily Ledger Backup...');
 
-const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
+const defaultLedgerPath = fs.existsSync('./src/db/database.json') ? './src/db/database.json' : './ledger_db.json';
+const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || defaultLedgerPath;
 const backupDir = path.join(process.cwd(), 'backups');
 
 if (!fs.existsSync(ledgerPath)) {

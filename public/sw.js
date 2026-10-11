@@ -1,82 +1,35 @@
-const CACHE_NAME = 'sovereign-live-v4';
-const ASSETS = [
-  '/manifest.json',
-  '/icon-192.png',
-  '/icon-512.png',
-  '/icon.svg'
-];
+// Sovereign Wealth Hub Progressive Web App (PWA) Service Worker & Push Listener
+const CACHE_NAME = 'sovereign-hub-cache-v1';
 
-self.addEventListener('install', (e) => {
-  self.skipWaiting();
-  e.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      for (const asset of ASSETS) {
-        try {
-          await cache.add(asset);
-        } catch (err) {
-          // Graceful asset caching
-        }
-      }
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.addAll(['/', '/index.html', '/manifest.json']);
     })
   );
+  self.skipWaiting();
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('push', (event) => {
+  const data = event.data ? event.data.json() : {};
+  const title = data.title || 'Sovereign Wealth Alert';
+  const options = {
+    body: data.body || 'New transaction activity reconciled on your ledger.',
+    icon: '/icon.png',
+    badge: '/badge.png',
+    data: data.url || '/'
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.openWindow(event.notification.data || '/')
   );
 });
-
-// Network-first strategy for pages & JS to guarantee live updates
-self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-
-  // IGNORE non-http(s) protocols (chrome-extension://, data://, blob://, etc)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-
-  if (e.request.method !== 'GET') return;
-
-  // Never intercept API routes or dynamic state calls
-  if (url.pathname.startsWith('/api/')) return;
-
-  // For HTML navigation requests, always fetch from network first so new deploys are instant
-  if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
-    e.respondWith(
-      fetch(e.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(e.request, copy));
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match(e.request).then((cached) => cached || caches.match('/index.html')))
-    );
-    return;
-  }
-
-  // For static assets (icons, manifests), try network first, then cache
-  e.respondWith(
-    fetch(e.request)
-      .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(e.request, responseToCache);
-          });
-        }
-        return networkResponse;
-      })
-      .catch(() => caches.match(e.request))
-  );
-});
-
-
