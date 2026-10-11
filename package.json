@@ -7,7 +7,7 @@
     "dev": "tsx server.ts",
     "turnkey": "npm run build && npx cap sync android && npm start",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node dist/server.cjs",
+    "start": "node start.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "compile_applet": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
