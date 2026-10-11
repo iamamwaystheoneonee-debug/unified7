@@ -26,6 +26,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error(`[ErrorBoundary:${this.props.name || 'Generic'}] Uncaught error:`, error, errorInfo);
+    try {
+      localStorage.setItem('cb_last_ui_error', `[${this.props.name || 'Generic'}] ${error?.message}\n${error?.stack}`);
+    } catch {}
   }
 
   public render() {

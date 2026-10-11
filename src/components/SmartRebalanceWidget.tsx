@@ -83,8 +83,12 @@ export default function SmartRebalanceWidget({
     let cryptoTotalUsd = 0;
     const holdingValues: Record<string, { amount: number; valueUsd: number; price: number; name: string }> = {};
 
-    holdings.forEach((h) => {
-      const coin = coins.find((c) => c.symbol.toUpperCase() === h.symbol.toUpperCase());
+    const safeHoldings = Array.isArray(holdings) ? holdings : [];
+    const safeCoins = Array.isArray(coins) ? coins : [];
+
+    safeHoldings.forEach((h) => {
+      if (!h || !h.symbol) return;
+      const coin = safeCoins.find((c) => c && c.symbol && c.symbol.toUpperCase() === h.symbol.toUpperCase());
       const fallbackPrices: Record<string, number> = {
         BTC: 98450.00, ETH: 2474.83, SOL: 145.00, USDC: 1.00, CADC: 0.74, XRP: 2.35, DOGE: 0.28, ADA: 0.85, AVAX: 38.20, LINK: 18.50
       };
