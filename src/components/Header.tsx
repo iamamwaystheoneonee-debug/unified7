@@ -433,7 +433,7 @@ export default function Header({
               id="profile-menu-btn"
             >
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-xs select-none uppercase">
-                {userName ? userName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'JD'}
+                {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
               </div>
               <ChevronDown className="h-3.5 w-3.5 text-gray-500 hidden sm:block" />
             </button>
@@ -727,7 +727,7 @@ export default function Header({
             <div className="p-4 bg-slate-50 border-b border-gray-100">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">
-                  {userName ? userName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) : 'JD'}
+                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
                 </div>
                 <div>
                   <p className="text-xs font-bold text-gray-900 truncate">{userName || 'Jane Doe'}</p>

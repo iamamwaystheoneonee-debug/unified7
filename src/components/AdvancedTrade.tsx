@@ -42,9 +42,10 @@ export default function AdvancedTrade({
   const [activeOrders, setActiveOrders] = useState<AdvancedOrder[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const baseSymbol = selectedPair.split('-')[0];
-  const activeCoin = coins.find((c) => c.symbol === baseSymbol) || coins[0];
-  const activeHolding = holdings.find((h) => h.symbol === baseSymbol);
+  const baseSymbol = (selectedPair || 'BTC-USD').split('-')[0] || 'BTC';
+  const DEFAULT_FALLBACK_COIN = { id: 'btc', symbol: 'BTC', name: 'Bitcoin', price: 64200, change24h: 2.4, volume24h: 1850000, marketCap: 1250000000, history1D: [63800, 64000, 64200], color: '#f7931a' } as Coin;
+  const activeCoin = coins.find((c) => c && c.symbol === baseSymbol) || coins[0] || DEFAULT_FALLBACK_COIN;
+  const activeHolding = holdings.find((h) => h && h.symbol === baseSymbol);
 
   // Fetch Order Book, Trades, and Candles from backend API
   const fetchMarketData = async () => {
