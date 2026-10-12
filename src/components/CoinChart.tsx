@@ -43,14 +43,16 @@ export const CoinChart: React.FC<CoinChartProps> = React.memo(({
   const strokeColor = isPositive ? '#098551' : '#DF2020'; // Coinbase Green or Red
   const fillColor = isPositive ? 'url(#greenGradient)' : 'url(#redGradient)';
 
+  const safeData = Array.isArray(data) && data.length > 0 ? data : [basePrice || 100, basePrice || 100];
+
   // Calculate prices range
-  const maxVal = Math.max(...data);
-  const minVal = Math.min(...data);
+  const maxVal = Math.max(...safeData);
+  const minVal = Math.min(...safeData);
   const valRange = maxVal - minVal === 0 ? 1 : maxVal - minVal;
 
   // Generate SVG Points
-  const svgPoints = data.map((val, idx) => {
-    const x = padding.left + (idx / (data.length - 1)) * (containerWidth - padding.left - padding.right);
+  const svgPoints = safeData.map((val, idx) => {
+    const x = padding.left + (idx / Math.max(1, safeData.length - 1)) * (containerWidth - padding.left - padding.right);
     // Invert Y axis
     const y = padding.top + (1 - (val - minVal) / valRange) * (height - padding.top - padding.bottom);
     return { x, y, val };
@@ -59,7 +61,7 @@ export const CoinChart: React.FC<CoinChartProps> = React.memo(({
   const pathD = svgPoints.reduce((acc, point, idx) => {
     if (idx === 0) return `M ${point.x} ${point.y}`;
     // Simple smooth bezier interpolation
-    const prev = svgPoints[idx - 1];
+    const prev = svgPoints[idx - 1] || point;
     const cpX1 = prev.x + (point.x - prev.x) / 2;
     const cpY1 = prev.y;
     const cpX2 = prev.x + (point.x - prev.x) / 2;
@@ -68,7 +70,7 @@ export const CoinChart: React.FC<CoinChartProps> = React.memo(({
   }, '');
 
   // Fill path requires anchoring to bottom of graph
-  const fillD = pathD
+  const fillD = pathD && svgPoints.length > 0
     ? `${pathD} L ${svgPoints[svgPoints.length - 1].x} ${height - padding.bottom} L ${svgPoints[0].x} ${height - padding.bottom} Z`
     : '';
 

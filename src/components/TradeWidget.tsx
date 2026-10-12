@@ -88,9 +88,10 @@ export default function TradeWidget({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedAddress, setCopiedAddress] = useState(false);
 
-  const selectedCoin = coins.find((c) => c.symbol === selectedCoinSymbol) || coins[0];
-  const fromCoin = coins.find((c) => c.symbol === convertFromSymbol) || coins[0];
-  const toCoin = coins.find((c) => c.symbol === convertToSymbol) || (coins[1] || coins[0]);
+  const DEFAULT_FALLBACK_COIN = { id: 'btc', symbol: 'BTC', name: 'Bitcoin', price: 64200, change24h: 2.4, volume24h: 1850000, marketCap: 1250000000, history1D: [63800, 64000, 64200], color: '#f7931a' } as Coin;
+  const selectedCoin = coins.find((c) => c && c.symbol === selectedCoinSymbol) || coins[0] || DEFAULT_FALLBACK_COIN;
+  const fromCoin = coins.find((c) => c && c.symbol === convertFromSymbol) || coins[0] || DEFAULT_FALLBACK_COIN;
+  const toCoin = coins.find((c) => c && c.symbol === convertToSymbol) || coins[1] || coins[0] || DEFAULT_FALLBACK_COIN;
 
   const activeLegitimacy = getAssetLegitimacyInfo(activeTab === 'convert' ? convertFromSymbol : selectedCoinSymbol);
 

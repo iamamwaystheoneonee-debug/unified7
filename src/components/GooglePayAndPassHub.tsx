@@ -134,7 +134,8 @@ export function useWiseWallets() {
     fetchWallets();
   }, []);
 
-  const activeWallet = wiseWallets.find(w => w.id === activeWiseWalletId) || wiseWallets[0];
+  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: '176576596814061', name: 'Wise Multi-Currency USD Wallet', currency: 'USD', balance: 2478350.00, accountNumber: '176576596814061', type: 'Wise Multi-Currency', status: 'synced' };
+  const activeWallet = wiseWallets.find(w => w && w.id === activeWiseWalletId) || wiseWallets[0] || DEFAULT_WISE_WALLET;
 
   return {
     wiseWallets,

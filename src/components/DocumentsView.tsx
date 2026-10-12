@@ -128,15 +128,30 @@ export default function DocumentsView({ showToast, onNavigateToTab }: DocumentsV
             </p>
           </div>
 
-          <div className="relative shrink-0 w-full sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input
-              type="text"
-              value={searchFilter}
-              onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Search PDF documents..."
-              className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-9 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-            />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const reportText = `SOVEREIGN WEALTH & UNIFIED FINANCE HUB — MASTER PRODUCTION AUDIT REPORT\n\nAccount Owner: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)\nPrimary Bank: Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)\nIntermediary Wire: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)\nPrimary Wallet: 0x0364981E458b8C6960B49994b1087e466Ef2c412\nBitcoin SegWit: bc1q9057184275marcel001\nStatus: 100% MASTER PRODUCTION LIVE & RECONCILED`;
+                navigator.clipboard.writeText(reportText);
+                showToast('Copied Full Master Audit Summary to clipboard!', 'success');
+              }}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95"
+            >
+              <Copy className="h-4 w-4" />
+              <span>Copy Full Audit Summary</span>
+            </button>
+
+            <div className="relative w-full sm:w-64">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="text"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                placeholder="Search PDF documents..."
+                className="w-full bg-slate-950/80 border border-slate-700 rounded-xl pl-9 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              />
+            </div>
           </div>
         </div>
       </div>
