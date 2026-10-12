@@ -37,17 +37,24 @@ export class ErrorBoundary extends React.Component<Props, State> {
         return this.props.fallback;
       }
       return (
-        <div className="p-5 bg-red-50/40 border border-red-150 rounded-2xl flex flex-col items-center text-center space-y-3 shadow-xs">
+        <div className="p-5 bg-red-50/60 border border-red-200 rounded-2xl flex flex-col items-center text-center space-y-3 shadow-xs">
           <span className="text-2xl">⚠️</span>
-          <h4 className="text-xs font-bold text-red-800 uppercase tracking-wider">Widget Unavailable</h4>
-          <p className="text-[11px] text-red-600 max-w-xs leading-normal">
-            An error occurred while loading this section. Our status monitor has logged this event.
+          <h4 className="text-xs font-bold text-red-800 uppercase tracking-wider">
+            {this.props.name || 'Component'} Section Recovery
+          </h4>
+          <p className="text-[11px] font-mono text-red-700 max-w-sm leading-normal bg-red-100/60 p-2 rounded-lg border border-red-200">
+            {this.state.error?.message || 'Section initialization notice. Re-syncing component state...'}
           </p>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
-            className="px-3.5 py-1.5 bg-red-100 hover:bg-red-200 text-red-800 font-bold text-[10px] rounded-lg transition-colors cursor-pointer"
+            onClick={() => {
+              this.setState({ hasError: false, error: null });
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('resize'));
+              }
+            }}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] rounded-xl transition-all shadow-sm cursor-pointer active:scale-95"
           >
-            Retry Section
+            Retry & Re-Sync Section
           </button>
         </div>
       );

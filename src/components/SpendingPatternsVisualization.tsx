@@ -152,10 +152,11 @@ export const SpendingPatternsVisualization: React.FC<SpendingPatternsVisualizati
     };
 
     // Blend in any live outward spending transactions from prop
-    transactions.forEach((tx) => {
-      if (tx.type === 'SEND' || tx.type === 'SELL') {
-        const amt = tx.fiatAmount || tx.amount * 1.0;
-        if (amt > 0) {
+    const safeTxList = Array.isArray(transactions) ? transactions : [];
+    safeTxList.forEach((tx) => {
+      if (tx && (tx.type === 'SEND' || tx.type === 'SELL')) {
+        const amt = tx.fiatAmount || (tx.amount ? tx.amount * 1.0 : 0);
+        if (amt > 0 && categories.transfers) {
           categories.transfers.amount += amt;
           categories.transfers.txCount += 1;
         }
