@@ -1974,25 +1974,27 @@ export default function App() {
     const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
+      if (!h) return;
       const sym = (h.symbol || '').toUpperCase().trim();
       if (!sym || sym === 'USD') return;
+      const amtNum = Number.isFinite(Number(h.amount)) ? Number(h.amount) : 0;
       const existing = consolidatedMap.get(sym);
       if (existing) {
-        existing.amount += h.amount;
+        existing.amount += amtNum;
       } else {
-        consolidatedMap.set(sym, { symbol: sym, amount: h.amount });
+        consolidatedMap.set(sym, { symbol: sym, amount: amtNum });
       }
     });
 
     Array.from(consolidatedMap.values()).forEach((hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) || 
-        DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol) ||
+        DEFAULT_COIN_LIST.find((c) => c && c.symbol === hold.symbol) ||
         buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
       
-      const assetAmount = hold.amount;
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
+      const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
+      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
       const assetVal = assetAmount * coinPrice;
-      const allocation = netWorth === 0 ? 0 : (assetVal / netWorth) * 100;
+      const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
         id: `crypto-${hold.symbol}`,
         isCash: false,
@@ -2003,7 +2005,7 @@ export default function App() {
         amountFormatted: `${assetAmount.toFixed(hold.symbol === 'BTC' ? 5 : 2)} ${hold.symbol}`,
         amountNum: assetAmount,
         fiatValue: assetVal,
-        allocation: allocation,
+        allocation: isNaN(allocation) ? 0 : allocation,
         priceFormatted: `$${coinPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
         coinObj: coin,
       });
