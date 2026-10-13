@@ -24,7 +24,8 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
   onClearAll
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const safeNotifs = Array.isArray(notifications) ? notifications : [];
+  const unreadCount = safeNotifs.filter(n => n && !n.read).length;
 
   return (
     <div className="relative">
@@ -66,32 +67,32 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
               </div>
 
               <div className="max-h-96 overflow-y-auto divide-y divide-slate-800/50">
-                {notifications.length > 0 ? (
-                  notifications.map(notif => (
+                {safeNotifs.length > 0 ? (
+                  safeNotifs.map(notif => (
                     <div
-                      key={notif.id}
-                      className={`p-4 hover:bg-slate-800/40 transition cursor-pointer relative group ${notif.read ? 'opacity-60' : ''}`}
-                      onClick={() => onMarkRead(notif.id)}
+                      key={notif?.id || `notif-${Math.random()}`}
+                      className={`p-4 hover:bg-slate-800/40 transition cursor-pointer relative group ${notif?.read ? 'opacity-60' : ''}`}
+                      onClick={() => notif?.id && onMarkRead(notif.id)}
                     >
                       <div className="flex items-start gap-3">
                         <div className={`p-1.5 rounded-lg shrink-0 ${
-                          notif.type === 'security' ? 'bg-rose-500/10 text-rose-400' :
-                          notif.type === 'transaction' ? 'bg-emerald-500/10 text-emerald-400' :
+                          notif?.type === 'security' ? 'bg-rose-500/10 text-rose-400' :
+                          notif?.type === 'transaction' ? 'bg-emerald-500/10 text-emerald-400' :
                           'bg-indigo-500/10 text-indigo-400'
                         }`}>
-                          {notif.type === 'security' ? <ShieldAlert className="w-3.5 h-3.5" /> :
-                           notif.type === 'transaction' ? <CheckCircle2 className="w-3.5 h-3.5" /> :
+                          {notif?.type === 'security' ? <ShieldAlert className="w-3.5 h-3.5" /> :
+                           notif?.type === 'transaction' ? <CheckCircle2 className="w-3.5 h-3.5" /> :
                            <Zap className="w-3.5 h-3.5" />}
                         </div>
                         <div className="space-y-0.5">
-                          <p className="text-xs font-bold text-slate-100">{notif.title}</p>
-                          <p className="text-[10px] text-slate-400 leading-relaxed">{notif.message}</p>
+                          <p className="text-xs font-bold text-slate-100">{notif?.title}</p>
+                          <p className="text-[10px] text-slate-400 leading-relaxed">{notif?.message}</p>
                           <div className="flex items-center gap-2 pt-1">
                             <span className="text-[9px] text-slate-500 font-medium flex items-center gap-1">
                               <Clock className="w-2.5 h-2.5" />
-                              {new Date(notif.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              {notif?.timestamp ? new Date(notif.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                             </span>
-                            {notif.link && (
+                            {notif?.link && (
                               <a
                                 href={notif.link}
                                 target="_blank"
@@ -104,7 +105,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                           </div>
                         </div>
                       </div>
-                      {!notif.read && (
+                      {!notif?.read && (
                         <div className="absolute top-4 right-4 w-1.5 h-1.5 bg-indigo-500 rounded-full" />
                       )}
                     </div>
@@ -117,7 +118,7 @@ export const NotificationCenter: React.FC<NotificationCenterProps> = ({
                 )}
               </div>
 
-              {notifications.length > 0 && (
+              {safeNotifs.length > 0 && (
                 <div className="p-3 bg-slate-950/40 border-t border-slate-800 text-center">
                   <p className="text-[9px] text-slate-500 font-mono italic">Sovereign Watchtower Monitoring Active</p>
                 </div>
