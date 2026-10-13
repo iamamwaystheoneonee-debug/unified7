@@ -76,7 +76,7 @@ async function createUnifiedMasterBackup() {
     ownerName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
     ownerEmail: 'mlaframboisemm@gmail.com',
     primaryBank: 'Manulife Bank Primary Chequing (*5740 / Transit 05012 / Inst 540 / Acct 1815740)',
-    primaryWallet: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
+    primaryWallet: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     backupArtifacts: {
       ledgerDatabase: dbBackupPath,
       secretsRegistry: secretsBackupPath,

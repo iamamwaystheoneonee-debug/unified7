@@ -1,4 +1,4 @@
-ok/**
+/**
  * Live Crypto Assets Transaction & Verification Suite
  * Executes and verifies $100-tier live operations across BTC, ETH, SOL, USDF, XAUT, USDC, and USDT:
  * 1. On-Chain Broadcast & Mempool Relay (Send/Transfer with Tx Hash & Block Height)
@@ -168,8 +168,7 @@ async function runLiveCryptoTransactionsSuite() {
     console.log(`✅ 5. Instant Bank Cashout Executed: Cashed out $100.00 USD ($${cadAmount.toFixed(2)} CAD) → Manulife Bank (*5740)`);
 
     testProofs.push({
-      assetok
-      ok: symbol,
+      asset: symbol,
       unitPriceUsd: `$${unitPrice.toFixed(2)}`,
       amountTransacted: tokenAmountFor100Usd.toFixed(6),
       onChainTxHash: `${txHash.substring(0, 18)}...`,
