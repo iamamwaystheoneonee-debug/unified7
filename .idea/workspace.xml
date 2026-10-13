@@ -4,18 +4,7 @@
     <option name="autoReloadType" value="NONE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/CURRENT_APPLICATION_INVENTORY.md" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/query-500k-transaction-evidence.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/test-integration-registry-and-logger.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/lib/integration-registry.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/lib/structured-server-logger.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.gradle/9.5.0/fileHashes/fileHashes.lock" beforeDir="false" afterPath="$PROJECT_DIR$/.gradle/9.5.0/fileHashes/fileHashes.lock" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/scripts/create-unified-master-backup.ts" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/create-unified-master-backup.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/scripts/test-live-crypto-transactions.ts" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/test-live-crypto-transactions.ts" afterDir="false" />
-    </list>
+    <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
     <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
