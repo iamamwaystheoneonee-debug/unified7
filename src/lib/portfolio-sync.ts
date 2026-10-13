@@ -79,20 +79,27 @@ export function computeUnifiedPortfolioState(
       ? customPrices[symbol] 
       : meta.priceUsd;
 
-    const amountNum = typeof holding.amount === 'string' ? parseFloat(holding.amount) || 0 : holding.amount;
-    const fiatVal = amountNum * priceUsd;
+    const rawAmount = holding && holding.amount !== undefined ? holding.amount : 0;
+    const amountNum = typeof rawAmount === 'string' ? parseFloat(rawAmount) || 0 : (Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : 0);
+    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 1.0;
+    const fiatVal = amountNum * safePrice;
+
+    const safeDecimals = Math.max(0, Math.min(Number(meta.decimals) || 18, 6));
+    const rawMultiplier = Math.floor(amountNum * Math.pow(10, safeDecimals));
+    const safeRawStr = Number.isFinite(rawMultiplier) && rawMultiplier >= 0 ? BigInt(rawMultiplier).toString() : '0';
+    const fixDigits = Math.max(0, Math.min(meta.decimals > 8 ? 4 : (meta.decimals || 4), 20));
 
     balances[symbol] = {
       symbol,
-      name: meta.name,
-      decimals: meta.decimals,
-      balanceRaw: (BigInt(Math.floor(amountNum * Math.pow(10, Math.min(meta.decimals, 6))))).toString(),
-      balanceFormatted: amountNum.toFixed(meta.decimals > 8 ? 4 : meta.decimals),
-      priceUsd,
-      fiatValue: fiatVal,
-      change24h: meta.change24h,
-      network: meta.network,
-      depositAddress: holding.depositAddress
+      name: meta.name || symbol,
+      decimals: meta.decimals || 18,
+      balanceRaw: safeRawStr,
+      balanceFormatted: Number.isFinite(amountNum) ? amountNum.toFixed(fixDigits) : '0.0000',
+      priceUsd: safePrice,
+      fiatValue: Number.isFinite(fiatVal) ? fiatVal : 0,
+      change24h: meta.change24h || 0,
+      network: meta.network || 'EVM',
+      depositAddress: holding?.depositAddress
     };
 
     totalNetWorthFiat += fiatVal;

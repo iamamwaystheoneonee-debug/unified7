@@ -243,7 +243,19 @@ export default function App() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((c: any) => {
+            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
+            return {
+              ...base,
+              ...c,
+              history1D: Array.isArray(c?.history1D) && c.history1D.length > 0 ? c.history1D : base.history1D,
+              history1W: Array.isArray(c?.history1W) && c.history1W.length > 0 ? c.history1W : base.history1W,
+              history1M: Array.isArray(c?.history1M) && c.history1M.length > 0 ? c.history1M : base.history1M,
+              history1Y: Array.isArray(c?.history1Y) && c.history1Y.length > 0 ? c.history1Y : base.history1Y,
+            };
+          });
+        }
       } catch (e) {
         // Fallthrough
       }
@@ -3042,13 +3054,15 @@ export default function App() {
                 <div>
                   {currentCoin ? (
                     <CoinChart
-                      data={currentCoin.history1D.map(p => p * (holdings.find(h => h.symbol === currentCoin.symbol)?.amount || 1))}
-                      title={`${currentCoin.name} Portfolio Backing`}
-                      change24h={currentCoin.change24h}
-                      symbol={currentCoin.symbol}
+                      data={Array.isArray(currentCoin.history1D) && currentCoin.history1D.length > 0
+                        ? currentCoin.history1D.map(p => (Number.isFinite(p) ? p : 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1))
+                        : [currentCoin.price || 100, currentCoin.price || 100]}
+                      title={`${currentCoin.name || currentCoin.symbol} Portfolio Backing`}
+                      change24h={currentCoin.change24h || 0}
+                      symbol={currentCoin.symbol || 'BTC'}
                       selectedTimeframe="1D"
                       setSelectedTimeframe={() => {}}
-                      basePrice={currentCoin.price * (holdings.find(h => h.symbol === currentCoin.symbol)?.amount || 1)}
+                      basePrice={(currentCoin.price || 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1)}
                     />
                   ) : (
                     <div className="text-xs text-gray-500 font-semibold py-8 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50">
