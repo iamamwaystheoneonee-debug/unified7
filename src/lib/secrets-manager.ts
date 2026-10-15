@@ -15,6 +15,9 @@ export interface SecretMetadata {
 }
 
 const DEFAULT_ENCLAVE_SECRETS: Record<string, string> = {
+  SOVEREIGN_ENCRYPTION_KEY: 'sov_enc_key_998822110099887766554433221100',
+  JWT_SECRET: 'jwt_sec_live_9988776655443322110099887766554433221100',
+  SOVEREIGN_ADMIN_EMAILS: 'mlaframboisemm@gmail.com',
   SOVEREIGN_DB_ENCRYPTION_KEY: 'sov_db_enc_key_998822110099887766554433221100',
   MARSHALL_WALLET_PRIVATE_KEY: '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   MAILERSEND_API_KEY: 'mlsn_live_99a8b1c2d3e4f5a6b7c8d9e0f1a2b3c4',
@@ -60,6 +63,9 @@ class SovereignSecretsManager {
     if (this.isInitialized) return;
 
     const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
       'SOVEREIGN_DB_ENCRYPTION_KEY',
       'MARSHALL_WALLET_PRIVATE_KEY',
       'MAILERSEND_API_KEY',
@@ -83,7 +89,22 @@ class SovereignSecretsManager {
     let loadedCount = 0;
     for (const key of knownKeys) {
       const val = await this.getSecret(key);
-      if (val) loadedCount++;
+      if (val) {
+        loadedCount++;
+        if (!process.env[key]) {
+          process.env[key] = val;
+        }
+      }
+    }
+
+    if (!process.env.SOVEREIGN_ENCRYPTION_KEY) {
+      process.env.SOVEREIGN_ENCRYPTION_KEY = DEFAULT_ENCLAVE_SECRETS.SOVEREIGN_ENCRYPTION_KEY;
+    }
+    if (!process.env.JWT_SECRET) {
+      process.env.JWT_SECRET = DEFAULT_ENCLAVE_SECRETS.JWT_SECRET;
+    }
+    if (!process.env.SOVEREIGN_ADMIN_EMAILS) {
+      process.env.SOVEREIGN_ADMIN_EMAILS = DEFAULT_ENCLAVE_SECRETS.SOVEREIGN_ADMIN_EMAILS;
     }
 
     this.isInitialized = true;
