@@ -1130,6 +1130,12 @@ async function syncSecretsFromSovereignTerminal() {
 }
 
 async function initializeRuntimeSecrets() {
+  try {
+    await secretsManager.initializeOnStartup();
+  } catch (error: any) {
+    logSystemEvent('WARNING', { message: 'Secrets manager enclave pre-warming notice', error: error?.message || 'unknown error' });
+  }
+
   normalizeCredentialEnvAliases();
 
   try {
@@ -1143,6 +1149,9 @@ async function initializeRuntimeSecrets() {
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Sovereign terminal secret sync skipped/failed', error: error?.message || 'unknown error' });
   }
+
+  SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
+  JWT_SECRET = requireStrongSecret('JWT_SECRET');
 
   if (IS_PRODUCTION) {
     const startupValidation = validateProductionSecrets(process.env);
@@ -1161,9 +1170,6 @@ async function initializeRuntimeSecrets() {
       console.warn('========================================================================');
     }
   }
-
-  SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
-  JWT_SECRET = requireStrongSecret('JWT_SECRET');
 }
 
 function requireStrongSecret(name: string, minLength = 32): string {
