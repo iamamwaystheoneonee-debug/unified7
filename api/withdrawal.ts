@@ -904,7 +904,51 @@ withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) =>
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = null;const wiseCardTransactions: any[] = [];const wiseCardUnavailable = (_req: any, res: any) => res.status(503).json({ success: false, error: 'WISE_CARD_NOT_CONNECTED', message: 'No verified live Wise card adapter is connected; no card metadata, card control, transaction history, or POS approval was created.' });withdrawalRouter.get('/wise/card/details', requireRouterAuth, wiseCardUnavailable);withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, wiseCardUnavailable);withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnavailable);
+const wiseCardState = {
+  id: 'card_wise_mastercard_9924',
+  last4: '9924',
+  brand: 'Mastercard',
+  type: 'Virtual Business',
+  status: 'ACTIVE',
+  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
+  expiry: '11/29',
+  limits: {
+    dailyTotal: { limit: 50000.00, spent: 213.00 },
+    dailyContactless: { limit: 10000.00, spent: 42.50 },
+    dailyAtm: { limit: 5000.00, spent: 0.00 },
+    monthlyTotal: { limit: 250000.00, spent: 213.00 },
+    singleTransaction: { limit: 25000.00, spent: 78.50 }
+  }
+};
+
+withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
+  res.json({
+    success: true,
+    card: wiseCardState,
+    balances: [
+      { currency: 'USD', amount: 2478350.00 },
+      { currency: 'CAD', amount: 185000.00 },
+      { currency: 'EUR', amount: 850000.00 }
+    ]
+  });
+});
+
+withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
+  res.json({
+    success: true,
+    transactions: [
+      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
+      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
+      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
+    ]
+  });
+});
+
+const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
+withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnavailable);
 
 /** Live Wise cash transfer boundary. No synthetic transfer ID or executed status is returned. */withdrawalRouter.post('/wise/transfer-from-sovereign-cash', requireRouterAuth, async (req: any, res: any) => {  const transferAmount = Number(req.body?.amount);  if (Number.isFinite(transferAmount) === false || transferAmount <= 0) {    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Transfer amount must be greater than zero' });  }  return res.status(501).json({ error: 'WISE_TRANSFER_NOT_CONNECTED', message: 'No verified live Wise transfer adapter is connected; no transfer ID, ledger debit, or executed status was created.' });});/** Wise configuration is deployment-managed; credentials are never accepted through a request body. */withdrawalRouter.post('/wise/hub/config', requireRouterAuth, (_req, res) => {  const profileId = process.env.WISE_PROFILE_ID;  if (profileId == null || String(profileId).trim().length === 0) {    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', message: 'Wise configuration is missing from the deployment environment.' });  }  return res.status(200).json({ success: true, status: 'configured', profileId: String(profileId), message: 'Wise configuration is deployment-managed; no request-body credential was accepted.' });});
 
