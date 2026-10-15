@@ -95,8 +95,8 @@ export const VaultSecurityPanel: React.FC = () => {
     try {
       const list = await listVaultMetadata();
       setVaults(list);
-      if (list.length > 0 && !selectedVaultId) {
-        setSelectedVaultId(list[0].id);
+      if (list && list.length > 0 && !selectedVaultId) {
+        setSelectedVaultId(list[0]?.id || '');
       }
     } catch (err: any) {
       setError(err.message || 'Failed to list local vaults.');

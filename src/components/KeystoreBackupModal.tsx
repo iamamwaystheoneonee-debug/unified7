@@ -43,8 +43,9 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'export' | 'import'>('export');
   
+  const safeVaults = Array.isArray(vaults) ? vaults : [];
   // Export State
-  const [exportVaultId, setExportVaultId] = useState<string>(selectedVaultId || (vaults[0]?.id || ''));
+  const [exportVaultId, setExportVaultId] = useState<string>(selectedVaultId || (safeVaults.length > 0 ? safeVaults[0]?.id || '' : ''));
   const [exportedJson, setExportedJson] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);

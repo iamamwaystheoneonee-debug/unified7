@@ -143,7 +143,7 @@ export default function DigitalWalletsAndVirtualCardsHub({
         const data = await res.json();
         if (data.success && Array.isArray(data.cards)) {
           setCards(data.cards);
-          if (!selectedCardId && data.cards.length > 0) {
+          if (!selectedCardId && data.cards && data.cards.length > 0 && data.cards[0]?.id) {
             setSelectedCardId(data.cards[0].id);
           }
         }

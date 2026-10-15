@@ -52,7 +52,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
         const hData = await histRes.json();
         if (hData.success && Array.isArray(hData.data)) {
           setDispatches(hData.data);
-          if (hData.data.length > 0 && !selectedEmail) {
+          if (hData.data && hData.data.length > 0 && !selectedEmail && hData.data[0]) {
             setSelectedEmail(hData.data[0]);
           }
         }

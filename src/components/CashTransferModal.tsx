@@ -300,9 +300,9 @@ export default function CashTransferModal({
 
   // Make sure depositBankId and withdrawBankId are updated if linked banks list changes
   useEffect(() => {
-    if (linkedBanks.length > 0) {
-      if (!depositBankId) setDepositBankId(linkedBanks[0].id);
-      if (!withdrawBankId) setWithdrawBankId(linkedBanks[0].id);
+    if (linkedBanks && linkedBanks.length > 0 && linkedBanks[0]) {
+      if (!depositBankId && linkedBanks[0].id) setDepositBankId(linkedBanks[0].id);
+      if (!withdrawBankId && linkedBanks[0].id) setWithdrawBankId(linkedBanks[0].id);
     }
   }, [linkedBanks, depositBankId, withdrawBankId]);
 
