@@ -3,6 +3,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
 import crypto from 'crypto';
+import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 const repoRoot = process.cwd();
 const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
@@ -143,7 +144,15 @@ async function main() {
     });
     assert(registerRes.status === 201, `Expected register 201, got ${registerRes.status}`);
 
-    const dbData = JSON.parse(fs.readFileSync(dbPath, 'utf-8')) as any;
+    let dbData: any = {};
+    try {
+      const rawFile = fs.readFileSync(dbPath, 'utf-8');
+      dbData = JSON.parse(rawFile);
+    } catch {
+      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
+      dbData = decrypted ? JSON.parse(decrypted) : db.getState();
+    }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');
 
