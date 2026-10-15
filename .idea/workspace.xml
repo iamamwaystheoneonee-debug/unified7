@@ -5,12 +5,8 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/scripts/locate-line369-source.js" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/test-keystore-modal-guards.ts" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/components/CashTransferModal.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/CashTransferModal.tsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/components/DigitalWalletsAndVirtualCardsHub.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/DigitalWalletsAndVirtualCardsHub.tsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/components/KeystoreBackupModal.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/KeystoreBackupModal.tsx" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/components/ServerlessEmailHub.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/ServerlessEmailHub.tsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
