@@ -14231,9 +14231,6 @@ async function startServer() {
       error: 'CARD_ISSUER_PROVISIONING_NOT_CONNECTED',
       message: 'No verified card-issuer provisioning adapter is connected. No Apple Wallet payment credential was provisioned.'
     });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'APPLE_PASS_ERROR', message: e.message });
-    }
   });
 
   // POST /api/sovereign/confirmations/acknowledge — authenticated application tracking only
