@@ -131,7 +131,8 @@ export async function runAsymmetricForensicAudit() {
     }
 
     const txJson = await txRes.json() as any;
-    const stripeTransactions = txJson.data || [];
+    const stripeTransactions = Array.isArray(txJson.data) ? txJson.data : [];
+    const providerHasMore = txJson.has_more === true;
     const ledgerTransactions = db.execute('SELECT * FROM transactions') as any[];
 
     let driftCount = 0;
@@ -165,25 +166,29 @@ export async function runAsymmetricForensicAudit() {
         [
           `audit_${crypto.randomUUID()}`,
           'system',
-          'RECONCILIATION_AUDIT_FAILURE',
+          'STRIPE_TO_LEDGER_WINDOW_CHECK_FAILURE',
           Date.now(),
           '127.0.0.1',
           'failure',
-          `Reconciliation audit failed. Detected discrepancies:\n${discrepancies.join('\n')}`
+          `One-way Stripe-to-ledger check found ${driftCount} discrepancy/discrepancies in the provider-returned transaction window. This is not a complete two-way reconciliation.\n${discrepancies.join('\n')}`
         ]
       );
     } else {
-      console.log('[RECONCILIATION ENGINE] Audit complete. Ledger matches Stripe records perfectly with zero drift.');
+      const checkStatus = providerHasMore ? 'partial' : 'informational';
+      const details = providerHasMore
+        ? 'No unmatched Stripe records were found in the first 100 provider results, but Stripe reports more records. This is a partial one-way check, not a complete two-way reconciliation.'
+        : 'No unmatched Stripe records were found in the provider-returned window. This is a one-way Stripe-to-ledger check only; it does not prove reverse completeness, user ownership, spendability, or bank settlement.';
+      console.log(`[RECONCILIATION ENGINE] One-way Stripe-to-ledger window check completed; providerHasMore=${providerHasMore}.`);
       db.execute(
         'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [
           `audit_${crypto.randomUUID()}`,
           'system',
-          'RECONCILIATION_AUDIT_SUCCESS',
+          'STRIPE_TO_LEDGER_WINDOW_CHECK',
           Date.now(),
           '127.0.0.1',
-          'success',
-          'Reconciliation audit succeeded. All queried Stripe transactions match internal database records perfectly.'
+          checkStatus,
+          details
         ]
       );
     }
