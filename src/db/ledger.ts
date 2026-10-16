@@ -163,6 +163,7 @@ const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstra
 class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
+  private transactionBaseState: DatabaseState | null = null;
   private lastLoadedAt = 0;
 
   private hasBootstrapEnvConfigured(): boolean {
@@ -717,7 +718,8 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot !== null) {
       throw new Error('A database transaction is already in progress.');
     }
-    // Deep clone state
+    // Keep independent rollback and working copies.
+    this.transactionBaseState = JSON.parse(JSON.stringify(this.state));
     this.transactionSnapshot = JSON.parse(JSON.stringify(this.state));
     console.log('[LEDGER DATABASE] Transaction started. Snapshot created.');
   }
@@ -727,15 +729,15 @@ class RelationalLedgerDatabase {
       throw new Error('No transaction in progress to commit.');
     }
 
-    // Mutations are applied to the isolated transaction snapshot. Promote it
-    // to live state, then persist. If persistence fails, restore the previously
-    // committed state and retain the pending snapshot for explicit recovery.
-    const previousState = this.state;
+    // Promote the isolated working copy. Keep the base image available until
+    // persistence succeeds so a failed write can restore the last committed state.
+    const previousState = this.transactionBaseState || JSON.parse(JSON.stringify(this.state));
     const committedState = this.transactionSnapshot;
     this.state = committedState;
     this.transactionSnapshot = null;
     try {
       this.save();
+      this.transactionBaseState = null;
       console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
     } catch (error) {
       this.state = previousState;
@@ -748,9 +750,12 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    // Discard the isolated working snapshot; committed state was not changed.
+    if (this.transactionBaseState) {
+      this.state = this.transactionBaseState;
+    }
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. Committed state preserved.');
+    this.transactionBaseState = null;
+    console.log('[LEDGER DATABASE] Transaction rolled back. Committed state restored.');
   }
 
   /**
