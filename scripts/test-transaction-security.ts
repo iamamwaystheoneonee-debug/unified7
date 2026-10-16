@@ -113,6 +113,23 @@ async function main() {
     const autoLogin = await fetch(`${base}/api/auth/auto-login`, { method: 'POST' });
     assert(autoLogin.status === 404, `Expected dev auto-login disabled by default, got ${autoLogin.status}`);
 
+    const unauthCredentialRead = await fetch(`${base}/api/integrations/credentials`);
+    assert(unauthCredentialRead.status === 401, `Expected integration credentials to require auth, got ${unauthCredentialRead.status}`);
+
+    const unauthCredentialWrite = await fetch(`${base}/api/integrations/credentials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wiseProfileId: 'security-test-profile' })
+    });
+    assert(unauthCredentialWrite.status === 401, `Expected credential updates to require auth, got ${unauthCredentialWrite.status}`);
+
+    const unauthWiseTest = await fetch(`${base}/api/integrations/test-wise`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert(unauthWiseTest.status === 401, `Expected provider diagnostics to require auth, got ${unauthWiseTest.status}`);
+
     const legacyExchange = await fetch(`${base}/api/auth/exchange-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
