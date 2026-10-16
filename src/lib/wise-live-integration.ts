@@ -63,8 +63,8 @@ export function getWiseHttpsAgent(): https.Agent | undefined {
   let key: string | Buffer | undefined;
 
   if (process.env.WISE_MTLS_CERT && process.env.WISE_MTLS_KEY) {
-    cert = process.env.WISE_MTLS_CERT;
-    key = process.env.WISE_MTLS_KEY;
+    cert = process.env.WISE_MTLS_CERT.replace(/\\n/g, '\n');
+    key = process.env.WISE_MTLS_KEY.replace(/\\n/g, '\n');
   } else {
     try {
       if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
@@ -328,7 +328,7 @@ async function wiseGet(path: string, retryCount = 0): Promise<any> {
     throw new Error('WISE_API_TOKEN not configured');
   }
 
-  let res: Response;
+  let res: WiseHttpResponse;
   try {
     res = await wiseHttpRequest(`${WISE_BASE}${path}`, {
       headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
