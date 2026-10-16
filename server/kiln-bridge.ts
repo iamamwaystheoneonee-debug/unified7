@@ -65,13 +65,26 @@ class ShimKilnBridge implements IKilnBridge {
     const sign = crypto.createSign('RSA-SHA256');
     sign.update(payload);
     sign.end();
-    const sig = sign.sign({ key: this.privateKey, padding: crypto.constants.RSA_PKCS1_PSS_PADDING });
+    const sig = sign.sign({ key: this.privateKey, padding: crypto.constants.RSA_PKCS1_PADDING });
     return sig.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 }
 
 export function getKilnBridge(): IKilnBridge {
-  const mode = (process.env.SOVEREIGN_KILN_MODE || 'shim').toLowerCase();
+  const configuredMode = String(process.env.SOVEREIGN_KILN_MODE || '').trim().toLowerCase();
+  if (!configuredMode) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('SOVEREIGN_KILN_MODE_REQUIRED: production signing must use an explicitly configured hardware or remote signer.');
+    }
+    return new ShimKilnBridge();
+  }
+  const mode = configuredMode;
+  if (mode === 'shim') {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('KILN_SHIM_DISABLED_IN_PRODUCTION');
+    }
+    return new ShimKilnBridge();
+  }
   if (mode === 'http') {
     const url = process.env.SOVEREIGN_KILN_HTTP_URL;
     if (!url) throw new Error('SOVEREIGN_KILN_HTTP_URL not set for http mode');
@@ -84,13 +97,11 @@ export function getKilnBridge(): IKilnBridge {
   }
   if (mode === 'pkcs11') {
     const libPath = process.env.SOVEREIGN_KILN_PKCS11_LIB;
-    const slotId = process.env.SOVEREIGN_KILN_SLOT_ID || '0';
     if (!libPath) {
-      console.warn('[KILN] PKCS#11 mode selected but SOVEREIGN_KILN_PKCS11_LIB is not set. Falling back to stub bridge.');
+      throw new Error('SOVEREIGN_KILN_PKCS11_LIB_NOT_CONFIGURED');
     }
     return new Pkcs11KilnBridge();
   }
-  // default shim
-  return new ShimKilnBridge();
+  throw new Error(`UNSUPPORTED_SOVEREIGN_KILN_MODE:${mode}`);
 }
 
