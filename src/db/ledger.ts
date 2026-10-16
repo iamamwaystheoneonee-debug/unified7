@@ -204,17 +204,43 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const encryptionKey = String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+    ).trim();
 
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
+      const rawFileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+      let fileContent: string | null = null;
+
+      if (encryptionKey) {
+        fileContent = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      }
+
+      if (fileContent === null) {
+        // Only accept a plainly-readable JSON state in non-production. An encrypted
+        // payload or unknown JSON envelope must never be treated as an empty ledger.
+        const looksLikeJson = rawFileContent.trimStart().startsWith('{');
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('LEDGER_DECRYPTION_FAILED: configured encryption key could not unlock the ledger. Refusing plaintext fallback or state replacement.');
+        }
+        if (!looksLikeJson) {
+          throw new Error('LEDGER_DECRYPTION_FAILED: file is not readable JSON and no valid encryption key unlocked it. Original file was left untouched.');
+        }
+        let parsedPlain: any;
+        try {
+          parsedPlain = JSON.parse(rawFileContent);
+        } catch {
+          throw new Error('LEDGER_FILE_INVALID: plaintext ledger JSON could not be parsed. Original file was left untouched.');
+        }
+        const hasExpectedStateShape = parsedPlain && typeof parsedPlain === 'object' &&
+          ['users', 'wallets', 'transactions', 'auditLogs'].some((key) => Array.isArray(parsedPlain[key]));
+        if (!hasExpectedStateShape) {
+          throw new Error('LEDGER_FILE_UNRECOGNIZED: file does not match the expected ledger state schema. Original file was left untouched.');
+        }
+        fileContent = rawFileContent;
+        console.warn('[LEDGER DATABASE] Loaded plaintext JSON in non-production mode only.');
       } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
+        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
       }
 
       this.state = this.normalizeState(JSON.parse(fileContent));
@@ -252,12 +278,17 @@ class RelationalLedgerDatabase {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+      const encryptionKey = String(
+        process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+      ).trim();
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write production ledger state without encryption.');
+        }
         const tempPath = `${DB_FILE_PATH}.tmp`;
         fs.writeFileSync(tempPath, jsonState, 'utf-8');
         fs.renameSync(tempPath, DB_FILE_PATH);
