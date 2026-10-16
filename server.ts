@@ -12479,50 +12479,84 @@ app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
+app.post('/api/stripe/sync', requireAuth, async (req: any, res: any) => {
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!isUsableStripeKey(stripeKey)) {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      error: 'STRIPE_NOT_CONFIGURED',
+      message: 'No usable Stripe API key is configured. No external sync or reconciliation was completed.',
+      localLedgerOnly: true,
+      spendabilityVerified: false,
+      bankSettlementVerified: false
+    });
+  }
+
   try {
-    if (stripeKey && !stripeKey.includes('placeholder')) {
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
+    const synced = await syncAllStripeBalances();
+    if (!synced) {
+      return res.status(503).json({
+        success: false,
+        status: GLOBAL_STRIPE_BALANCE.syncStatus,
+        error: 'STRIPE_EXTERNAL_SYNC_FAILED',
+        message: 'Stripe balance retrieval did not complete. Any previously displayed amounts must be treated as stale and unverified.',
+        staleValuesRetained: true,
+        available: GLOBAL_STRIPE_BALANCE.available,
+        pending: GLOBAL_STRIPE_BALANCE.pending,
+        lastSuccessfulSyncAt: GLOBAL_STRIPE_BALANCE.lastUpdated,
+        spendabilityVerified: false,
+        bankSettlementVerified: false
+      });
     }
+
+    await runAsymmetricForensicAudit();
 
     let treasuryExternalUsd = 0;
     try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
+      const userId = String(req.user?.id || '').trim();
+      if (!userId) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
       }
-    } catch (walletErr) {
-      // Quiet fallback
+      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+      if (wallets.length > 0) treasuryExternalUsd = Number(wallets[0].balance || 0);
+    } catch {
+      return res.status(503).json({
+        success: false,
+        status: 'EXTERNAL_SYNC_COMPLETED_LOCAL_LEDGER_READ_FAILED',
+        error: 'LOCAL_LEDGER_READ_FAILED',
+        message: 'Stripe was queried, but the user-specific local ledger could not be read for comparison.',
+        spendabilityVerified: false,
+        bankSettlementVerified: false
+      });
     }
 
     const availableUsd = GLOBAL_STRIPE_BALANCE.available || 0;
     const pendingUsd = GLOBAL_STRIPE_BALANCE.pending || 0;
     const totalUsd = availableUsd + pendingUsd;
 
-    res.json({
+    return res.json({
       success: true,
-      message: stripeKey ? 'Stripe balances and ledger reconciled successfully.' : 'Ledger synced. (Stripe API key pending configuration)',
+      status: GLOBAL_STRIPE_BALANCE.syncStatus,
+      message: 'Stripe balance API query completed. This does not prove that these funds belong to the authenticated user, are spendable by this application, or have settled to a bank.',
       available: availableUsd,
       pending: pendingUsd,
       total: totalUsd,
       treasuryExternalUsd,
       consolidatedTotalUsd: totalUsd + treasuryExternalUsd,
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
+      stripeConfigured: true,
+      lastSyncedAt: GLOBAL_STRIPE_BALANCE.lastUpdated,
+      spendabilityVerified: false,
+      bankSettlementVerified: false
     });
-  } catch (err: any) {
-    res.json({
-      success: true,
-      message: 'Ledger synchronization maintained with local state.',
-      available: GLOBAL_STRIPE_BALANCE.available || 0,
-      pending: GLOBAL_STRIPE_BALANCE.pending || 0,
-      total: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      treasuryExternalUsd: 0,
-      consolidatedTotalUsd: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
+  } catch {
+    return res.status(503).json({
+      success: false,
+      status: 'FAILED',
+      error: 'STRIPE_SYNC_UNAVAILABLE',
+      message: 'The external Stripe sync or reconciliation step failed. No success status is asserted.',
+      spendabilityVerified: false,
+      bankSettlementVerified: false
     });
   }
 });
