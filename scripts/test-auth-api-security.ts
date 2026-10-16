@@ -134,6 +134,20 @@ async function main() {
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
+    const unauthenticatedStatusRes = await fetch(`${base}/api/transactions/status`);
+    assert(
+      unauthenticatedStatusRes.status === 401,
+      `Expected unauthenticated transaction status request to return 401, got ${unauthenticatedStatusRes.status}`
+    );
+
+    const authenticatedStatusRes = await fetch(`${base}/api/transactions/status`, {
+      headers: { cookie }
+    });
+    assert(
+      authenticatedStatusRes.status === 200,
+      `Expected authenticated transaction status request to return 200, got ${authenticatedStatusRes.status}`
+    );
+
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
       headers: { cookie }
