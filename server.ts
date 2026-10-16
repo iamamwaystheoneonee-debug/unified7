@@ -15129,95 +15129,20 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/wallet-pass/scan — Process a QR scan payment & deduct from Wise balance
-  app.post('/api/sovereign/wallet-pass/scan', async (req: any, res: any) => {
-    try {
-      const { qrPayload, qrData, amount, currency = 'USD', merchantName } = req.body;
-      const rawPayload = qrPayload || qrData;
-      let scanData: any = {};
-      try { scanData = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : (rawPayload || {}); } catch { scanData = { raw: rawPayload }; }
-
-      const userId = scanData.userId || req.user?.id || (scanData.email ? (db.execute('SELECT id FROM users WHERE email = ?', [scanData.email]) as any[])[0]?.id : null);
-      if (!userId) {
-        return res.status(400).json({ error: 'USER_NOT_FOUND', message: 'Could not identify user for pass payment' });
-      }
-
-      const amtNum = Number(amount);
-      if (isNaN(amtNum) || amtNum <= 0) {
-        return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Payment amount must be greater than zero' });
-      }
-
-      const amtUsd = currency === 'CAD' ? amtNum / 1.40895 : amtNum;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      let currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Check Wise live balance if currentBal < amtUsd
-      let wiseLiveSynced = false;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && wiseData.totalUSD > 0) {
-          wiseLiveSynced = true;
-          if (currentBal < wiseData.totalUSD) {
-            currentBal = wiseData.totalUSD;
-          }
-        }
-      } catch { /* ignore */ }
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance: $${currentBal.toFixed(2)} USD available` });
-      }
-
-      // Execute live Wise payout/deduction
-      let wiseTransferId: number | undefined = undefined;
-      let wiseDeducted = false;
-      try {
-        const { executeWisePayout } = await import('./src/lib/wise-live-integration.js');
-        const recipientId = Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
-        const payoutRes = await executeWisePayout({
-          sourceCurrency: 'USD',
-          targetCurrency: 'CAD',
-          sourceAmount: amtUsd,
-          recipientId,
-          reference: `QR Terminal Pay: ${merchantName || 'Terminal'}`
-        });
-
-        if (payoutRes.success && payoutRes.transferId) {
-          wiseTransferId = payoutRes.transferId;
-          wiseDeducted = true;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[WALLET-PASS-SCAN] Wise auto-deduction:', wiseErr.message);
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const txId = `scan_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WALLET_SCAN_PAY', 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Wallet Terminal Pay: ${currency} $${amtNum.toFixed(2)} at ${merchantName || 'Merchant'}${wiseTransferId ? ` (Wise Transfer #${wiseTransferId})` : ''}`,
-         txId, 'completed', 'USD', 'merchant']);
-
-      return res.json({
-        success: true,
-        txId,
-        merchant: merchantName || 'Merchant',
-        amountPaidUsd: amtUsd,
-        currency,
-        remainingUsdBalance: newBal,
-        wiseDeducted,
-        wiseTransferId,
-        message: `Payment of $${amtUsd.toFixed(2)} USD processed via Google Wallet Pass.${wiseTransferId ? ` Deducted from live Wise account (Transfer #${wiseTransferId}).` : ' Ledger updated.'}`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SCAN_PAY_ERROR', message: e.message });
+  // NFC scan-to-pay must not impersonate a card network by treating a Wise payout
+  // or local ledger mutation as a merchant payment. No acquiring/terminal processor
+  // adapter is currently wired to this endpoint, so fail closed without moving funds.
+  app.post('/api/sovereign/wallet-pass/scan', requireAuth, requireMfa, (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
     }
+    return res.status(501).json({
+      success: false,
+      error: 'NFC_POS_PROCESSOR_NOT_CONNECTED',
+      externalPaymentInitiated: false,
+      ledgerChanged: false,
+      message: 'No verified live merchant-acquiring adapter is connected. No payment was initiated and no ledger balance was changed.'
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════
