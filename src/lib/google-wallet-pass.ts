@@ -2,7 +2,7 @@
  * Google Wallet Pass — Sovereign PayDirect
  * 
  * Generates a Google Wallet Loyalty/Gift Card pass for Marcel's sovereign ledger.
- * The pass shows live token balances and contains a QR code for scan-to-pay.
+ * The pass displays the application's local ledger snapshot. Its QR code is a reference only, not payment authorization.
  * 
  * Uses Google Wallet REST API with JWT-signed pass objects.
  * Issuer: Aegis Sovereign Protocol (BCR2DN5T43O5JIZE)
@@ -88,15 +88,12 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
     barcode: {
       type: 'QR_CODE',
       value: JSON.stringify({
-        type: 'sovereign_pay',
-        userId: data.userId,
-        email: data.userEmail,
-        walletAddress: data.walletAddress,
-        issuer: 'aegis_sovereign',
+        type: 'sovereign_wallet_pass_reference',
         merchantId,
+        accountReference: crypto.createHash('sha256').update(String(data.userId)).digest('hex'),
         timestamp: now
       }),
-      alternateText: `Sovereign PayDirect — ${data.userName}`
+      alternateText: 'Sovereign Wallet Pass Reference — not a payment authorization'
     },
     cardTitle: {
       defaultValue: {
@@ -238,7 +235,7 @@ export function getAddToWalletUrl(jwtToken: string): string {
 
 /**
  * Generate a QR code data URL for the sovereign pass
- * This QR code can be scanned by merchants to accept payment
+ * This QR code is a wallet-pass reference only and cannot authorize a payment.
  */
 export async function generatePassQRCode(data: WalletPassData): Promise<string> {
   const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
