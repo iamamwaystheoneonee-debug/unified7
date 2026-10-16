@@ -15625,6 +15625,9 @@ async function startServer() {
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
   app.post('/api/wise/reconcile', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    }
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const userId = String(req.user?.id || req.user?.userId || '');
@@ -15680,6 +15683,9 @@ async function startServer() {
 
   // Balance Verification Route: Atomic reconciliation check between database ledger and live Wise API response
   const handleBalanceVerification = async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    }
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const userId = String(req.user?.id || req.user?.userId || '');
