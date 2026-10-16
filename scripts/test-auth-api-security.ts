@@ -103,6 +103,7 @@ async function main() {
         PORT: String(testPort),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_ADMIN_EMAILS: 'admin@secure.local',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
         BOOTSTRAP_ADMIN_PASSWORD: 'CorrectHorseBatteryStaple!42',
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
@@ -166,6 +167,22 @@ async function main() {
     assert(
       speedUpRes.status === 501,
       `Expected unsupported generic speed-up to return 501 without changing state, got ${speedUpRes.status}`
+    );
+
+    const unauthenticatedCardsRes = await fetch(`${base}/api/virtual-cards`);
+    assert(
+      unauthenticatedCardsRes.status === 401,
+      `Expected unauthenticated virtual-card listing to return 401, got ${unauthenticatedCardsRes.status}`
+    );
+
+    const cardIssueRes = await fetch(`${base}/api/virtual-cards/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ cardholderName: 'Test User', initialBalance: 1000 })
+    });
+    assert(
+      cardIssueRes.status === 503,
+      `Expected unconnected virtual-card issuance to fail closed with 503, got ${cardIssueRes.status}`
     );
 
     const unsignedInteracWebhookRes = await fetch(`${base}/api/v1/interac/webhook`, {
