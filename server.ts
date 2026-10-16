@@ -11406,7 +11406,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
       expiresAt,
       clientIp: req.ip || req.headers['x-forwarded-for'] || 'unknown',
       fxRate: acceptedFxRate,
-      fxRateSource: String(fxRateSource || 'server-accepted')
+      fxRateSource: 'wise-live-provider'
     });
 
     const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
@@ -11417,7 +11417,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
 
     const params = new URLSearchParams({
       response_type: 'code',
-      client_id: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
+      client_id: fapiClientId,
       redirect_uri: resolvedRedirectUri,
       scope: 'openid',
       state: jti,
@@ -11479,11 +11479,45 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
     const nonce = crypto.randomBytes(12).toString('hex');
     const expiresAt = Date.now() + (Number.parseInt(process.env.INTERBANK_ESCROW_TTL_MS ?? '', 10) || 5 * 60 * 1000);
 
-    const requestedFxRate = resolveFxRateFromPayload(fxRate, DEFAULT_USD_CAD_RATE);
+    const fapiClientId = String(process.env.FAPI_CLIENT_ID || '').trim();
+    if (!fapiClientId) {
+      return res.status(503).json({
+        error: 'FAPI_CLIENT_ID_NOT_CONFIGURED',
+        message: 'The bank authorization client is not configured. No authorization redirect was created.'
+      });
+    }
+
+    let providerFxRate: number;
+    try {
+      const { getWiseLiveExchangeRate } = await import('./src/lib/wise-live-integration.js');
+      providerFxRate = await getWiseLiveExchangeRate('USD', 'CAD');
+    } catch {
+      return res.status(503).json({
+        error: 'LIVE_FX_RATE_UNAVAILABLE',
+        message: 'A live USD/CAD provider quote is unavailable. No estimated rate or authorization redirect was used.'
+      });
+    }
+
+    if (!Number.isFinite(providerFxRate) || providerFxRate <= 0) {
+      return res.status(503).json({
+        error: 'LIVE_FX_RATE_INVALID',
+        message: 'The provider returned an invalid USD/CAD quote. No authorization redirect was created.'
+      });
+    }
+
     const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
-    const acceptedFxRate = isWithinRateTolerance(requestedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)
-      ? requestedFxRate
-      : DEFAULT_USD_CAD_RATE;
+    const requestedFxRate = typeof fxRate === 'string' || typeof fxRate === 'number' ? Number(fxRate) : NaN;
+    if (Number.isFinite(requestedFxRate) && requestedFxRate > 0 &&
+        !isWithinRateTolerance(requestedFxRate, providerFxRate, configuredTolerance)) {
+      return res.status(409).json({
+        error: 'LIVE_FX_RATE_CHANGED',
+        providerFxRate,
+        fxRateSource: 'wise-live-provider',
+        message: 'The submitted quote differs from the current provider quote. Refresh the quote before continuing.'
+      });
+    }
+
+    const acceptedFxRate = providerFxRate;
     const amountUsd = convertCadToUsd(amountNum, acceptedFxRate);
 
     // Optional precheck: keep disabled by default so users can complete bank sign-in redirect first.
