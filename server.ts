@@ -14359,30 +14359,47 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
-  app.post('/api/sovereign/confirmations/acknowledge', async (req: any, res: any) => {
+  // POST /api/sovereign/confirmations/acknowledge — authenticated application tracking only
+  app.post('/api/sovereign/confirmations/acknowledge', requireAuth, async (req: any, res: any) => {
     try {
-      const ack = await processReceivingPartyConfirmation(req.body || {});
-      return res.json({ success: true, ack });
+      const body = req.body || {};
+      const ack = await processReceivingPartyConfirmation({
+        txId: String(body.txId || ''),
+        receivingPartyName: String(body.receivingPartyName || ''),
+        receivingPartyEmail: String(body.receivingPartyEmail || ''),
+        amount: Number(body.amount),
+        currency: String(body.currency || ''),
+        channel: body.channel,
+        userId: String(req.user.id)
+      });
+      return res.status(202).json({
+        success: true,
+        confirmation: ack,
+        message: 'Application record created. Recipient delivery and external settlement have not been verified.'
+      });
     } catch (e: any) {
-      return res.status(500).json({ error: 'CONFIRMATION_ACK_ERROR', message: e.message });
+      return res.status(400).json({ error: 'CONFIRMATION_RECORD_ERROR', message: e.message });
     }
   });
 
-  // GET /api/sovereign/confirmations/receipt/:txId — Delivery & Receipt Verification Proof
-  app.get('/api/sovereign/confirmations/receipt/:txId', async (req: any, res: any) => {
+  // GET /api/sovereign/confirmations/receipt/:txId — authenticated application record, not external proof
+  app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, async (req: any, res: any) => {
     try {
       const { txId } = req.params;
-      const logs = db.execute('SELECT * FROM audit_logs WHERE id = ?', [`ack_${txId}`]) as any[];
+      const logs = db.execute(
+        'SELECT * FROM audit_logs WHERE id = ? AND user_id = ?',
+        [`confirmation_request_${txId}`, String(req.user.id)]
+      ) as any[];
       return res.json({
         success: true,
         txId,
-        acknowledged: logs.length > 0,
-        proofDetails: logs[0] || null,
-        verifiedAt: new Date().toISOString()
+        applicationRecordFound: logs.length > 0,
+        externalSettlementVerified: false,
+        record: logs[0] || null,
+        message: 'This endpoint reports an application audit record only. Obtain external confirmation from the relevant provider or financial institution.'
       });
     } catch (e: any) {
-      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR', message: e.message });
+      return res.status(500).json({ error: 'CONFIRMATION_RECORD_LOOKUP_ERROR', message: e.message });
     }
   });
 
