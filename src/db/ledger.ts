@@ -1043,7 +1043,13 @@ class RelationalLedgerDatabase {
       const targetState = this.transactionSnapshot || this.state;
       let txs = [...targetState.transactions];
 
-      if (formattedSql.includes('WHERE user_id = ?')) {
+      if (formattedSql.includes('WHERE id = ? AND user_id = ?')) {
+        const [id, userId] = params;
+        txs = txs.filter(t => t.id === id && t.userId === userId);
+      } else if (formattedSql.includes('WHERE hash = ? OR id = ?')) {
+        const [p1, p2] = params;
+        txs = txs.filter(t => t.hash === p1 || t.id === p2 || t.id === p1 || t.hash === p2);
+      } else if (formattedSql.includes('WHERE user_id = ?')) {
         const [userId] = params;
         txs = txs.filter(t => t.userId === userId);
       } else if (formattedSql.includes('WHERE id = ?')) {
@@ -1210,7 +1216,13 @@ class RelationalLedgerDatabase {
       const targetState = this.transactionSnapshot || this.state;
       let logs = [...targetState.auditLogs];
 
-      if (formattedSql.includes('WHERE user_id = ?')) {
+      if (formattedSql.includes('WHERE id = ? AND user_id = ?')) {
+        const [id, userId] = params;
+        logs = logs.filter(l => l.id === id && l.userId === userId);
+      } else if (formattedSql.includes('WHERE id = ?')) {
+        const [id] = params;
+        logs = logs.filter(l => l.id === id);
+      } else if (formattedSql.includes('WHERE user_id = ?')) {
         const [userId] = params;
         logs = logs.filter(l => l.userId === userId);
       }
