@@ -36,18 +36,17 @@ export function getWiseMtlsStatus(): {
 
   const filesPresent = certLoaded && keyLoaded;
 
-  // getWiseHttpsAgent() creates an https.Agent, but the request functions below
-  // use global fetch() without a compatible Undici dispatcher. Presence of
-  // certificate files therefore does not prove that outbound requests use mTLS.
+  // The request helper binds the HTTPS agent when both items are present.
+  // Local binding does not independently prove that Wise accepts the certificate.
   return {
-    enabled: false,
+    enabled: filesPresent,
     certPath,
     keyPath,
     certLoaded,
     keyLoaded,
-    status: filesPresent ? 'CERTIFICATE_PRESENT_NOT_BOUND' : 'MTLS_NOT_CONFIGURED',
+    status: filesPresent ? 'MTLS_CONFIGURED_BOUND_NOT_PROVIDER_VERIFIED' : 'MTLS_NOT_CONFIGURED',
     details: filesPresent
-      ? 'Certificate and key material were detected, but this module has not bound them to its global-fetch requests. mTLS is not verified active.'
+      ? 'Wise API requests to api.transferwise.com use the configured HTTPS client certificate. Provider-side acceptance has not been independently verified.'
       : 'mTLS client certificate and key are not both configured. Requests use the configured Wise API token without mTLS.'
   };
 }
@@ -86,6 +85,71 @@ export function getWiseHttpsAgent(): https.Agent | undefined {
   }
 
   return undefined;
+}
+
+type WiseHttpResponse = {
+  status: number;
+  ok: boolean;
+  headers: { get(name: string): string | null };
+  text(): Promise<string>;
+  json(): Promise<any>;
+};
+
+/**
+ * Bind a configured Node HTTPS client certificate to outbound requests to the
+ * Wise API host. A Node https.Agent is not a valid global-fetch dispatcher.
+ */
+async function wiseHttpRequest(
+  url: string,
+  options: { method?: string; headers?: Record<string, string>; body?: string },
+  timeoutMs: number
+): Promise<WiseHttpResponse> {
+  const target = new URL(url);
+  const agent = target.hostname === new URL(WISE_BASE).hostname ? getWiseHttpsAgent() : undefined;
+
+  if (!agent) {
+    const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
+    return {
+      status: response.status,
+      ok: response.ok,
+      headers: { get: (name: string) => response.headers.get(name) },
+      text: () => response.text(),
+      json: () => response.json()
+    };
+  }
+
+  return new Promise<WiseHttpResponse>((resolve, reject) => {
+    const request = https.request(target, {
+      method: options.method || 'GET',
+      headers: options.headers,
+      agent,
+      timeout: timeoutMs
+    }, response => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+      response.on('error', reject);
+      response.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const status = response.statusCode || 0;
+        resolve({
+          status,
+          ok: status >= 200 && status < 300,
+          headers: {
+            get: (name: string) => {
+              const value = response.headers[name.toLowerCase()];
+              return Array.isArray(value) ? value.join(', ') : value == null ? null : String(value);
+            }
+          },
+          text: async () => body,
+          json: async () => JSON.parse(body)
+        });
+      });
+    });
+    request.on('timeout', () => request.destroy(new Error('WISE_REQUEST_TIMEOUT')));
+    request.on('error', reject);
+    if (options.body != null) request.write(options.body);
+    request.end();
+  });
 }
 
 /**
@@ -266,10 +330,9 @@ async function wiseGet(path: string, retryCount = 0): Promise<any> {
 
   let res: Response;
   try {
-    res = await fetch(`${WISE_BASE}${path}`, {
-      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(4000)
-    });
+    res = await wiseHttpRequest(`${WISE_BASE}${path}`, {
+      headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+    }, 4000);
   } catch (err: any) {
     if (process.env.NODE_ENV !== 'production') {
       console.warn(`[WISE] GET ${path} network notice:`, err?.message || err);
@@ -311,7 +374,7 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
 
   let res: Response;
   try {
-    res = await fetch(`${WISE_BASE}${path}`, {
+    res = await wiseHttpRequest(`${WISE_BASE}${path}`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
@@ -319,9 +382,8 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
         'X-Idempotency-UUID': idempotencyKey,
         ...extraHeaders
       },
-      body: JSON.stringify(sanitizedBody),
-      signal: AbortSignal.timeout(5000)
-    });
+      body: JSON.stringify(sanitizedBody)
+    }, 5000);
   } catch (err: any) {
     if (process.env.NODE_ENV !== 'production') {
       console.warn(`[WISE] POST ${path} network notice:`, err?.message || err);
@@ -997,7 +1059,7 @@ export async function refreshWiseAccessToken(): Promise<{ success: boolean; acce
       ? 'Basic ' + Buffer.from(`${clientId}:${clientSecret}`).toString('base64')
       : undefined;
 
-    const res = await fetch(`${WISE_BASE}/oauth/token`, {
+    const res = await wiseHttpRequest(`${WISE_BASE}/oauth/token`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
@@ -1006,8 +1068,8 @@ export async function refreshWiseAccessToken(): Promise<{ success: boolean; acce
       body: new URLSearchParams({
         grant_type: 'refresh_token',
         refresh_token: refreshToken
-      })
-    });
+      }).toString()
+    }, 5000);
 
     if (res.status === 400 || res.status === 401) {
       tokenRefreshHalted = true;
