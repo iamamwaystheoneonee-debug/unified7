@@ -544,10 +544,6 @@ export default function GooglePayAndPassHub({
         showToast?.(`NFC TAP-TO-PAY COMPLETE: Paid $${amountVal.toFixed(2)} ${currencyVal}${conversionMsg} to ${merchant} via Wise API!`, 'success');
         onRefreshBalance?.();
         fetchWalletPass();
-      } else {
-        setNfcStatus('error');
-        showToast?.(data.message || 'NFC Wise API withdrawal failed', 'error');
-      }
     } catch (err: any) {
       setNfcStatus('error');
       showToast?.(err.message || 'Web NFC transaction error', 'error');
