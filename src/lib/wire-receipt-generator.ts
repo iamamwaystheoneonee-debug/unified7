@@ -136,10 +136,10 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
     amountUsd: details.amountUsd,
     exchangeRate: details.exchangeRate,
     timestamp: details.timestamp,
-    accountHolder: details.accountHolder || '',
-    recipientEmail: details.recipientEmail || '',
-    sourceOfFunds: details.sourceOfFunds || '',
-    reasonForTransfer: details.reasonForTransfer || ''
+    accountHolder: details.accountHolder || 'Not supplied',
+    recipientEmail: details.recipientEmail || 'Not supplied',
+    sourceOfFunds: details.sourceOfFunds || 'Not supplied; not independently verified',
+    reasonForTransfer: details.reasonForTransfer || 'Not supplied; not independently verified'
   };
   const integrityDigest = crypto.createHash('sha256').update(JSON.stringify(digestPayload)).digest('hex');
 
