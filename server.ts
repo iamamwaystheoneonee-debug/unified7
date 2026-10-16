@@ -11620,69 +11620,14 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
 });
 
 // Callback endpoint banks will redirect to after authorization
-app.get('/api/withdraw/callback', (req: any, res: any) => {
-  const { state, code } = req.query || {};
-  if (!state) return res.status(400).send('Missing state');
-
-  const resolvedState = Array.isArray(state) ? String(state[0]) : String(state);
-  const resolvedCode = Array.isArray(code) ? String(code[0]) : String(code || '');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
-    try {
-      const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      return url.toString();
-    } catch (e) {
-      const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      return `${target}${separator}${query}`;
-    }
-  }
-
-  const transfer = ESCROW_LEDGER.get(resolvedState);
-  if (!transfer) {
-    // Redirect back to frontend with error
-    const frontend = process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-    return res.redirect(buildRedirectUrl(frontend, { error: 'INVALID_STATE' }));
-  }
-  if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
-    ESCROW_LEDGER.delete(resolvedState);
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-    return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
-  }
-
-  if (!resolvedCode) {
-    const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
-    logSystemEvent('WARNING', {
-      message: 'Bank callback lacked an authorization code; no authorization state was recorded.',
-      route: '/api/withdraw/callback',
-      bankKey,
-      state: resolvedState,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-    return res.redirect(buildRedirectUrl(frontend, {
-      error: 'MISSING_AUTHORIZATION_CODE',
-      transfer_id: resolvedState,
-      bank_key: bankKey
-    }));
-  }
-
-  // Only a non-empty provider callback code can advance this tracking state.
-  transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = resolvedCode;
-  ESCROW_LEDGER.set(resolvedState, transfer);
-
-  const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-  const bankKey = String(transfer.selected_bank_key || transfer.bankId || '');
-  return res.redirect(buildRedirectUrl(frontend, {
-    action: 'finalize_interac',
-    transfer_id: resolvedState,
-    code: resolvedCode,
-    bank_key: bankKey
-  }));
+app.get('/api/withdraw/callback', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_OAUTH_CALLBACK_EXCHANGE_NOT_CONNECTED',
+    message: 'No verified bank authorization-code exchange and issuer validation is connected. No escrow state was advanced and no payment was authorized.'
+  });
 });
+
 
 // Step 1: Provision dynamic transaction state escrow session
 app.post("/api/v1/interac/initiate", requireAuth, requireMfa, (_req: any, res: any) => {
