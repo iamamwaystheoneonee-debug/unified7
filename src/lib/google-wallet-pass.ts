@@ -11,11 +11,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 
-// Google Wallet Issuer configuration
-// Using the merchant ID from the Google Pay & Wallet Console
-const ISSUER_ID = process.env.GOOGLE_WALLET_ISSUER_ID || '3388000000022795875'; // Default Aegis issuer
-const MERCHANT_ID = 'BCR2DN5T43O5JIZE';
-const CLASS_ID = `${ISSUER_ID}.sovereign_paydirect_loyalty`;
+// Issuer and merchant IDs are read from configured provider credentials at call time.
 
 export interface WalletPassData {
   userId: string;
@@ -36,8 +32,14 @@ export interface WalletPassData {
  * This creates an "Add to Google Wallet" link
  */
 export async function generateSovereignWalletPassJWT(data: WalletPassData): Promise<string> {
+  const issuerId = String(process.env.GOOGLE_WALLET_ISSUER_ID || '').trim();
+  const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
+  if (!issuerId || !merchantId) {
+    throw new Error('Google Wallet issuer and merchant IDs are not configured. No pass was generated.');
+  }
+  const classId = `${issuerId}.sovereign_paydirect_loyalty`;
   const now = Math.floor(Date.now() / 1000);
-  const objectId = `${ISSUER_ID}.sovereign_${data.userId}_${now}`;
+  const objectId = `${issuerId}.sovereign_${data.userId}_${now}`;
 
   // Format top holdings for display
   const holdingsText = data.topHoldings
@@ -48,7 +50,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
   // Build the loyalty pass object
   const loyaltyObject = {
     id: objectId,
-    classId: CLASS_ID,
+    classId,
     state: 'ACTIVE',
     accountId: data.userId,
     accountName: data.userName,
@@ -91,7 +93,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
         email: data.userEmail,
         walletAddress: data.walletAddress,
         issuer: 'aegis_sovereign',
-        merchantId: MERCHANT_ID,
+        merchantId,
         timestamp: now
       }),
       alternateText: `Sovereign PayDirect — ${data.userName}`
@@ -149,7 +151,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
 
   // Build the loyalty class (defines the template)
   const loyaltyClass = {
-    id: CLASS_ID,
+    id: classId,
     issuerName: 'Aegis Sovereign Protocol',
     programName: 'Sovereign PayDirect',
     programLogo: {
@@ -174,7 +176,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
 
   // Build JWT payload for Google Wallet
   const payload = {
-    iss: process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || `sovereign-paydirect@aegis-sovereign.iam.gserviceaccount.com`,
+    iss: String(process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || '').trim(),
     aud: 'google',
     typ: 'savetowallet',
     iat: now,
@@ -185,7 +187,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
   };
 
   // Load service account private key from file or env
-  let privateKey = process.env.GOOGLE_WALLET_PRIVATE_KEY || '';
+  let privateKey = String(process.env.GOOGLE_WALLET_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
   
   if (!privateKey) {
     const candidatePaths = [
@@ -213,15 +215,17 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
     }
 
     if (!privateKey) {
-      privateKey = generateFallbackKey();
+      throw new Error('Google Wallet service-account private key is not configured. No fallback signing key is permitted.');
     }
   }
 
+  if (!String(payload.iss || '').trim()) {
+    throw new Error('Google Wallet service-account email is not configured. No pass was generated.');
+  }
   try {
     return jwt.sign(payload, privateKey, { algorithm: 'RS256' });
-  } catch (e) {
-    // Fallback: use HS256 with a secret
-    return jwt.sign(payload, 'sovereign-fallback-secret-' + MERCHANT_ID, { algorithm: 'HS256' });
+  } catch {
+    throw new Error('Google Wallet RS256 signing failed. No fallback signature was generated.');
   }
 }
 
@@ -237,15 +241,17 @@ export function getAddToWalletUrl(jwtToken: string): string {
  * This QR code can be scanned by merchants to accept payment
  */
 export async function generatePassQRCode(data: WalletPassData): Promise<string> {
+  const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
+  if (!merchantId) {
+    throw new Error('Google Pay merchant is not configured. No pass QR was generated.');
+  }
   const QRCode = await import('qrcode');
+  // A display/reference QR is not a payment authorization. Avoid embedding PII,
+  // wallet addresses, or balances in a publicly scannable barcode.
   const qrData = JSON.stringify({
-    type: 'sovereign_pay',
-    userId: data.userId,
-    email: data.userEmail,
-    walletAddress: data.walletAddress,
-    issuer: 'aegis_sovereign',
-    merchantId: MERCHANT_ID,
-    balance: data.usdBalance,
+    type: 'sovereign_wallet_pass_reference',
+    merchantId,
+    accountReference: crypto.createHash('sha256').update(String(data.userId)).digest('hex'),
     timestamp: Date.now()
   });
 
@@ -258,16 +264,6 @@ export async function generatePassQRCode(data: WalletPassData): Promise<string> 
     },
     errorCorrectionLevel: 'M'
   });
-}
-
-/**
- * Generate a simple RSA key for signing (fallback when no service account)
- */
-function generateFallbackKey(): string {
-  // Use a deterministic key based on merchant ID for consistency
-  return `-----BEGIN RSA PRIVATE KEY-----
-MIIEowIBAAKCAQEA2a2rwplBQLzHPZe5ekSKj7n8KyKxJSPCpOBMGEBKmSCHQpFd
------END RSA PRIVATE KEY-----`;
 }
 
 /**
