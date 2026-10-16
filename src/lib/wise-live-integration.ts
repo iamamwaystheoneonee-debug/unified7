@@ -34,18 +34,21 @@ export function getWiseMtlsStatus(): {
     } catch (e) {}
   }
 
-  const enabled = certLoaded && keyLoaded;
+  const filesPresent = certLoaded && keyLoaded;
 
+  // getWiseHttpsAgent() creates an https.Agent, but the request functions below
+  // use global fetch() without a compatible Undici dispatcher. Presence of
+  // certificate files therefore does not prove that outbound requests use mTLS.
   return {
-    enabled,
+    enabled: false,
     certPath,
     keyPath,
     certLoaded,
     keyLoaded,
-    status: enabled ? 'MTLS_ACTIVE_BOUND' : 'MTLS_CONFIGURED_FALLBACK',
-    details: enabled
-      ? 'mTLS client certificates dynamically loaded and bound to outbound Wise API requests.'
-      : 'mTLS certificate paths configured with auto-fallback to standard OAuth Bearer security.'
+    status: filesPresent ? 'CERTIFICATE_PRESENT_NOT_BOUND' : 'MTLS_NOT_CONFIGURED',
+    details: filesPresent
+      ? 'Certificate and key material were detected, but this module has not bound them to its global-fetch requests. mTLS is not verified active.'
+      : 'mTLS client certificate and key are not both configured. Requests use the configured Wise API token without mTLS.'
   };
 }
 
