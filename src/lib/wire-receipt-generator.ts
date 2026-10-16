@@ -1,16 +1,8 @@
 /**
- * Application Transfer Tracking Summary Generator
- * This document records application-supplied details and is not a bank-issued receipt or settlement confirmation.
- * 1. Bank ID code: 00300002
- * 2. Beneficiary bank name: Royal Bank of Canada
- * 3. Beneficiary bank address: MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5
- * 4. Beneficiary credit account: 1183326
- * 5. Beneficiary account name: MANULIFE BANK OF CANADA 500 KING ST N WATERLOO ONTARIO N2J4C6
- * 6. Beneficiary bank Swift code: ROYCCAT2
- * 7. Reason for payment/transfer: Personal Treasury Settlement & Cashout
- * 8. Reference/Further Credit to: MARCEL WILLIAM JOEY LAFRAMBOISE (Account #1815740 at Manulife Bank)
- * 9. Transfer amount & Date of wire
- * 10. Source of funds: Sovereign Treasury Reserve & Cash Vault
+ * Application Transfer Tracking Summary Generator.
+ * This is an application-generated document, not a bank-issued receipt or settlement confirmation.
+ * Bank routing and beneficiary identifiers must come from an authenticated, transaction-specific source;
+ * never hardcode personal or financial account details in this module.
  */
 import { jsPDF } from 'jspdf';
 import fs from 'fs';
@@ -98,24 +90,21 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   y += 2.5;
 
   // Section 2: Beneficiary & Client Account
-  addHeader('2. BENEFICIARY & CLIENT ACCOUNT AT MANULIFE BANK');
-  addRow('Client Name / Beneficiary', details.accountHolder);
-  addRow('Registered Owner Email', details.recipientEmail);
-  addRow('Beneficiary Account Name', 'MANULIFE BANK OF CANADA 500 KING ST N WATERLOO ONTARIO N2J4C6');
-  addRow('Manulife Account Number', '1815740');
-  addRow('Branch Transit Number', '05012');
-  addRow('Financial Institution Number', '540');
-  addRow('Cheque Sequence Number', '028');
-  addRow('Reference / Further Credit To', `${details.accountHolder} (Account #1815740 at Manulife Bank)`);
+  addHeader('2. BENEFICIARY & CLIENT ACCOUNT');
+  addRow('Client Name / Beneficiary', details.accountHolder || 'Not supplied');
+  addRow('Registered Owner Email', details.recipientEmail || 'Not supplied');
+  addRow('Beneficiary Bank / Account', 'Not included in this summary');
+  addRow('Account / Transit Identifiers', 'Not included in this summary');
+  addRow('Reference / Further Credit To', 'Application tracking reference only');
   y += 2.5;
 
-  // Section 3: Intermediary Wire Bank Routing (Royal Bank of Canada)
-  addHeader('3. INTERMEDIARY BENEFICIARY BANK ROUTING (ROYAL BANK OF CANADA)');
-  addRow('Bank ID Code', '00300002');
-  addRow('Beneficiary Bank Name', 'Royal Bank of Canada');
-  addRow('Beneficiary Bank Address', 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5');
-  addRow('Beneficiary Credit Account', '1183326');
-  addRow('Beneficiary Bank SWIFT Code', 'ROYCCAT2');
+  // Section 3: Intermediary Wire Bank Routing
+  addHeader('3. INTERMEDIARY WIRE BANK ROUTING');
+  addRow('Bank ID Code', 'Not supplied by a verified provider response');
+  addRow('Beneficiary Bank Name', 'Not supplied by a verified provider response');
+  addRow('Beneficiary Bank Address', 'Not supplied by a verified provider response');
+  addRow('Beneficiary Credit Account', 'Not included in this summary');
+  addRow('Beneficiary Bank SWIFT Code', 'Not supplied by a verified provider response');
   y += 2.5;
 
   // Section 4: Manulife Bank Document Submission Instructions
