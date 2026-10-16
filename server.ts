@@ -6261,57 +6261,62 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
+// POST /api/transactions/track — create an owner-scoped application tracking record only
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
+    const { type, assetSymbol, amount, fiatAmount, details } = req.body || {};
+    const amountNum = Number(amount);
+    const fiatAmountNum = fiatAmount === undefined ? 0 : Number(fiatAmount);
+    const symbol = String(assetSymbol || '').trim().toUpperCase();
+    const allowedTypes = new Set(['BUY', 'SELL', 'CONVERT', 'EARN', 'SEND', 'RECEIVE', 'WISE_WITHDRAWAL']);
+    const transactionType = String(type || 'SEND').toUpperCase();
+
+    if (!symbol || !Number.isFinite(amountNum) || amountNum <= 0 ||
+        !Number.isFinite(fiatAmountNum) || fiatAmountNum < 0 || !allowedTypes.has(transactionType)) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'A valid asset, positive amount, non-negative fiat amount, and supported type are required.' });
     }
-    const txId = id || `tx-${Date.now()}`;
+
+    const txId = `track_${crypto.randomUUID()}`;
     const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
+    const trackingDetails = `APPLICATION TRACKING ONLY — external execution not asserted. ${String(details || '').slice(0, 500)}`;
 
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        txId,
+        String(req.user.id),
+        transactionType,
+        symbol,
+        amountNum,
+        fiatAmountNum,
+        timestamp,
+        trackingDetails,
+        '',
+        'pending',
+        'APPLICATION_TRACKING_ONLY',
+        'EXTERNAL_EXECUTION_UNVERIFIED'
+      ]
+    );
 
-    return res.json({
+    return res.status(202).json({
       success: true,
+      externalExecutionVerified: false,
       transaction: {
         id: txId,
-        type: type || 'SEND',
-        assetSymbol,
-        amount,
-        fiatAmount: fiatAmount || 0,
+        type: transactionType,
+        assetSymbol: symbol,
+        amount: amountNum,
+        fiatAmount: fiatAmountNum,
         timestamp,
-        details: details || `Tracked ${type} ${assetSymbol}`,
-        hash: txHash,
-        status,
-        stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
+        details: trackingDetails,
+        hash: null,
+        status: 'pending',
+        stage: 'APPLICATION_TRACKING_ONLY',
+        stageLabel: 'Awaiting an actual provider or network operation',
+        progressPercent: 0,
         confirmations: 0,
-        requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
+        requiredConfirmations: null,
+        estimatedCompletionTime: null,
         lastPolledAt: timestamp
       }
     });
@@ -6320,26 +6325,12 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+// POST /api/transactions/speed-up — only chain-specific replacement transactions can accelerate a broadcast
+app.post('/api/transactions/speed-up', requireAuth, async (_req: any, res: any) => {
+  return res.status(501).json({
+    error: 'CHAIN_SPECIFIC_SPEED_UP_NOT_CONFIGURED',
+    message: 'No transaction state was changed. Fee acceleration requires a verified pending on-chain transaction and a chain-specific replacement transaction handler.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
