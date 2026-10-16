@@ -149,9 +149,17 @@ async function main() {
       const rawFile = fs.readFileSync(dbPath, 'utf-8');
       dbData = JSON.parse(rawFile);
     } catch {
-      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      dbData = decrypted ? JSON.parse(decrypted) : db.getState();
+      // This child server uses the explicit test-only key set in its spawn env.
+      // Read the isolated test ledger with that same key; never fall back to a
+      // production default or an undefined in-process database reference.
+      const decrypted = EncryptedStorage.readEncryptedFile(
+        dbPath,
+        'abcdefghijklmnopqrstuvwxyzABCDEF'
+      );
+      if (!decrypted) {
+        throw new Error('Could not decrypt the isolated test ledger with its configured test key.');
+      }
+      dbData = JSON.parse(decrypted);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');
