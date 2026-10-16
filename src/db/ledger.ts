@@ -158,7 +158,9 @@ const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json')
 const DB_FILE_PATH = configuredDbFilePath
   ? path.resolve(process.cwd(), configuredDbFilePath)
   : defaultDbFilePath;
-const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
+const BOOTSTRAP_LOCK_FILE_PATH = process.env.SOVEREIGN_BOOTSTRAP_LOCK_FILE_PATH
+  ? path.resolve(process.cwd(), process.env.SOVEREIGN_BOOTSTRAP_LOCK_FILE_PATH)
+  : path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
 
 class RelationalLedgerDatabase {
   private state: DatabaseState;
