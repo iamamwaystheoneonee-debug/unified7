@@ -14682,7 +14682,7 @@ async function startServer() {
           String(replayIntent?.metadata?.user_id || '') === userId &&
           String(replayIntent?.metadata?.application_tx_id || '') === txId &&
           Number(replayIntent?.amount) === Math.round(amt * 100) &&
-          String(replayIntent?.currency || '').toUpperCase() === curr.toLowerCase().toUpperCase();
+          String(replayIntent?.currency || '').toUpperCase() === curr;
         if (!replayIsConfirmed) {
           return res.status(202).json({
             success: false,
