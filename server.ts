@@ -11674,9 +11674,8 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedState,
-    code: callbackCode,
-    bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
+    code: resolvedCode,
+    bank_key: bankKey
   }));
 });
 
