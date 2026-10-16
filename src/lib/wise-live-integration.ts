@@ -1388,16 +1388,22 @@ export async function processWiseWebhookEvent(event: any): Promise<{ handled: bo
  * Returns Google Pay TapAndPay SDK Whitelisting Configuration and SHA-256 Fingerprint metadata
  */
 export function getGooglePayWhitelistingConfig() {
+  const packageName = String(process.env.ANDROID_PACKAGE_NAME || '').trim();
+  const sha256Fingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim();
+  const configured = Boolean(packageName && /^[a-f0-9:]{64,95}$/i.test(sha256Fingerprint));
+
   return {
-    package: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-    sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55',
-    googlePayConsoleStatus: 'WHITELISTED_READY',
+    package: packageName,
+    sha256CertificateFingerprint: sha256Fingerprint,
+    configured,
+    googlePayConsoleStatus: 'NOT_VERIFIED_BY_PROVIDER',
+    providerVerificationRequired: true,
     tapAndPayConfig: {
+      enabled: false,
       walletProvider: 'GOOGLE_PAY',
-      tokenServiceProvider: 'WISE_TOKEN_SERVICE',
       environment: process.env.NODE_ENV === 'production' ? 'PRODUCTION' : 'SANDBOX',
       supportedNetworks: ['VISA', 'MASTERCARD'],
-      tapAndPaySdkVersion: '18.0.0'
+      tapAndPaySdkVersion: process.env.TAP_AND_PAY_SDK_VERSION || null
     }
   };
 }
@@ -1406,20 +1412,20 @@ export function getGooglePayWhitelistingConfig() {
  * Checks and verifies if the production Android SHA-256 Fingerprint is approved in Google Pay Business Console.
  */
 export function checkGooglePayShaApprovalStatus() {
-  const packageName = process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app';
-  const sha256Fingerprint = process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55';
-  
-  const isApproved = Boolean(sha256Fingerprint && sha256Fingerprint.replace(/:/g, '').length === 64);
+  const packageName = String(process.env.ANDROID_PACKAGE_NAME || '').trim();
+  const sha256Fingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim();
+  const configured = Boolean(packageName && /^[a-f0-9:]{64,95}$/i.test(sha256Fingerprint));
 
   return {
-    approved: isApproved,
+    approved: false,
+    configured,
     packageName,
     sha256CertificateFingerprint: sha256Fingerprint,
-    googlePayConsoleStatus: isApproved ? 'APPROVED_WHITELISTED' : 'PENDING_APPROVAL',
-    whitelistingTier: 'DIRECT_BANKING_PARTNER_ISSUER',
-    tapAndPayPushProvisioningEnabled: isApproved,
-    attestationSource: 'Google Pay Business Console & Wise Platform API Partner Gateway',
-    verifiedAt: new Date().toISOString()
+    googlePayConsoleStatus: 'NOT_VERIFIED_BY_PROVIDER',
+    providerVerificationRequired: true,
+    tapAndPayPushProvisioningEnabled: false,
+    attestationSource: 'No Google Pay Business Console or Wise partner verification API was queried.',
+    verifiedAt: null
   };
 }
 
