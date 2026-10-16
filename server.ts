@@ -14650,7 +14650,6 @@ async function startServer() {
         const prior = existing[0];
         const priorAmount = Number(prior.amount);
         const priorCurrency = String(prior.assetSymbol || prior.asset_symbol || '').toUpperCase();
-        const priorStatus = String(prior.status || '').toLowerCase();
         const priorPaymentIntentId = String(prior.hash || '');
         if (Math.abs(priorAmount - amt) > 0.000001 || priorCurrency !== curr) {
           return res.status(409).json({
@@ -14659,18 +14658,40 @@ async function startServer() {
             message: 'This idempotency key was already used for a different amount or currency. No second payment was initiated.'
           });
         }
-        const providerConfirmed =
-          priorStatus === 'completed' &&
-          /^pi_[A-Za-z0-9]+$/.test(priorPaymentIntentId);
-        if (!providerConfirmed) {
+
+        // Never treat a local "completed" flag or pi_ prefix as external proof.
+        // Re-fetch the PaymentIntent from Stripe before acknowledging a replay.
+        if (!/^pi_[A-Za-z0-9]+$/.test(priorPaymentIntentId)) {
           return res.status(202).json({
             success: false,
             pendingReconciliation: true,
             idempotentReplay: true,
             txId,
-            paymentIntentId: priorPaymentIntentId || undefined,
             status: prior.status,
-            message: 'A prior record exists but is not confirmed as completed. No second payment was initiated; reconcile before retrying.'
+            message: 'A prior record exists without a valid Stripe PaymentIntent reference. No second payment was initiated.'
+          });
+        }
+        const replayResponse = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(priorPaymentIntentId)}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${stripeKey}` }
+        });
+        const replayIntent: any = await replayResponse.json().catch(() => ({}));
+        const replayIsConfirmed =
+          replayResponse.ok &&
+          String(replayIntent?.status || '').toLowerCase() === 'succeeded' &&
+          String(replayIntent?.metadata?.user_id || '') === userId &&
+          String(replayIntent?.metadata?.application_tx_id || '') === txId &&
+          Number(replayIntent?.amount) === Math.round(amt * 100) &&
+          String(replayIntent?.currency || '').toUpperCase() === curr.toLowerCase().toUpperCase();
+        if (!replayIsConfirmed) {
+          return res.status(202).json({
+            success: false,
+            pendingReconciliation: true,
+            idempotentReplay: true,
+            txId,
+            paymentIntentId: priorPaymentIntentId,
+            status: replayIntent?.status || prior.status,
+            message: 'Stripe has not independently confirmed this prior payment as succeeded for this user, amount, currency, and transaction. No second payment was initiated.'
           });
         }
         return res.status(200).json({
@@ -14683,7 +14704,7 @@ async function startServer() {
           currency: priorCurrency,
           paymentStatus: 'succeeded',
           externalProviderVerified: true,
-          message: 'The existing Stripe-confirmed top-up was returned; no second payment was initiated.'
+          message: 'Stripe independently confirmed the existing PaymentIntent; no second payment was initiated.'
         });
       }
 
