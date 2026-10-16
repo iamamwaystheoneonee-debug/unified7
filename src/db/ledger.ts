@@ -174,10 +174,15 @@ class RelationalLedgerDatabase {
   }
 
   private enforceBootstrapEnvGuard() {
-    if (process.env.NODE_ENV === 'test') return;
     const lockExists = fs.existsSync(BOOTSTRAP_LOCK_FILE_PATH);
-    if (!lockExists || this.state.users.length === 0) return;
-    if (!this.hasBootstrapEnvConfigured()) return;
+    if (!lockExists || !this.hasBootstrapEnvConfigured()) return;
+
+    // A lock remains authoritative even if the user table is unexpectedly empty.
+    // Never allow bootstrap credentials to recreate an owner/admin after provisioning.
+    if (this.state.users.length === 0) {
+      throw new Error('Bootstrap provisioning is locked. Existing bootstrap lock found; refusing to recreate users.');
+    }
+
     throw new Error('BOOTSTRAP_ADMIN_* environment variables must be removed after initial provisioning lock is created.');
   }
 
