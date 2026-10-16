@@ -568,17 +568,24 @@ export async function createWiseQuote(
     payOut: 'BALANCE'
   });
 
-  const quoteId = quote.id;
-  // Find the BALANCE payOut option with lowest fee
-  const options = (quote.paymentOptions || []).filter((o: any) => o.payOut === 'BALANCE');
-  const best = options.sort((a: any, b: any) => (a.fee?.total || 99) - (b.fee?.total || 99))[0] || options[0] || {};
+  const quoteId = String(quote?.id || '').trim();
+  if (!quoteId) throw new Error('WISE_QUOTE_ID_MISSING');
 
-  return {
-    quoteId,
-    targetAmount: Number(best.targetAmount || 0),
-    fee: Number(best.fee?.total || 0),
-    rate: Number(best.rate || quote.rate || 1)
-  };
+  // Select an actual provider-returned BALANCE option; never synthesize a quote.
+  const options = (quote.paymentOptions || []).filter((o: any) => o.payOut === 'BALANCE');
+  const best = options.sort((a: any, b: any) => Number(a.fee?.total ?? Number.POSITIVE_INFINITY) - Number(b.fee?.total ?? Number.POSITIVE_INFINITY))[0];
+  if (!best) throw new Error('WISE_BALANCE_PAYOUT_OPTION_UNAVAILABLE');
+
+  const targetAmount = Number(best.targetAmount);
+  const fee = Number(best.fee?.total ?? 0);
+  const rate = Number(best.rate ?? quote.rate);
+  if (!Number.isFinite(targetAmount) || targetAmount <= 0 ||
+      !Number.isFinite(fee) || fee < 0 ||
+      !Number.isFinite(rate) || rate <= 0) {
+    throw new Error('WISE_QUOTE_RESPONSE_INVALID');
+  }
+
+  return { quoteId, targetAmount, fee, rate };
 }
 
 /**
