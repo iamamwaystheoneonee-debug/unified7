@@ -564,6 +564,7 @@ export async function executeWisePayout(params: {
   sourceAmount: number;
   recipientId: number;
   reference?: string;
+  customerTransactionId?: string;
 }): Promise<WiseTransferResult> {
   const token = getToken();
   if (!token) {
@@ -581,7 +582,10 @@ export async function executeWisePayout(params: {
 
     // Step 2: Create transfer
     // Wise requires a valid UUID for customerTransactionId
-    const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).substring(2,6)}-4${Math.random().toString(16).substring(2,5)}-${(Math.floor(Math.random()*4)+8).toString(16)}${Math.random().toString(16).substring(2,5)}-${Math.random().toString(16).substring(2,14)}`;
+    const idempotencyKey = String(params.customerTransactionId || crypto.randomUUID()).trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+      return { success: false, error: 'WISE_CUSTOMER_TRANSACTION_ID_INVALID' };
+    }
     const transfer = await wisePost('/v1/transfers', {
       targetAccount: recipientId,
       quoteUuid: quoteId,
