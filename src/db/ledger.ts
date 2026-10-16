@@ -220,9 +220,6 @@ class RelationalLedgerDatabase {
         // Only accept a plainly-readable JSON state in non-production. An encrypted
         // payload or unknown JSON envelope must never be treated as an empty ledger.
         const looksLikeJson = rawFileContent.trimStart().startsWith('{');
-        if (process.env.NODE_ENV === 'production') {
-          throw new Error('LEDGER_DECRYPTION_FAILED: configured encryption key could not unlock the ledger. Refusing plaintext fallback or state replacement.');
-        }
         if (!looksLikeJson) {
           throw new Error('LEDGER_DECRYPTION_FAILED: file is not readable JSON and no valid encryption key unlocked it. Original file was left untouched.');
         }
@@ -238,7 +235,9 @@ class RelationalLedgerDatabase {
           throw new Error('LEDGER_FILE_UNRECOGNIZED: file does not match the expected ledger state schema. Original file was left untouched.');
         }
         fileContent = rawFileContent;
-        console.warn('[LEDGER DATABASE] Loaded plaintext JSON in non-production mode only.');
+        console.warn(process.env.NODE_ENV === 'production'
+          ? '[LEDGER DATABASE] WARNING: Existing ledger is plaintext JSON. Reads are allowed for recovery, but writes require a configured encryption key.'
+          : '[LEDGER DATABASE] Loaded plaintext JSON in non-production mode.');
       } else {
         console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
       }
@@ -299,6 +298,7 @@ class RelationalLedgerDatabase {
       }
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      throw e;
     }
   }
 
@@ -726,18 +726,30 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+
+    const previousState = this.state;
+    const committedState = this.transactionSnapshot;
+    this.state = committedState;
     this.transactionSnapshot = null;
-    this.save();
-    console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    try {
+      this.save();
+      console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    } catch (error) {
+      // Preserve the last committed in-memory state and leave the working
+      // snapshot available for an explicit rollback/reconciliation decision.
+      this.state = previousState;
+      this.transactionSnapshot = committedState;
+      throw error;
+    }
   }
 
   public rollback() {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    this.state = this.transactionSnapshot;
+    // Discard the working snapshot; the committed state was never changed.
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. State safely reverted.');
+    console.log('[LEDGER DATABASE] Transaction rolled back. Committed state preserved.');
   }
 
   /**
@@ -746,6 +758,13 @@ class RelationalLedgerDatabase {
    */
   public execute(sql: string, params: any[] = []): any {
     const formattedSql = sql.trim().replace(/\s+/g, ' ');
+    const isMutation = /^(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(formattedSql);
+    const configuredEncryptionKey = String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+    ).trim();
+    if (process.env.NODE_ENV === 'production' && isMutation && !configuredEncryptionKey) {
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: production ledger writes are disabled until the existing encryption key is configured.');
+    }
 
     // 1. SELECT * FROM users
     if (formattedSql === 'SELECT * FROM users') {
