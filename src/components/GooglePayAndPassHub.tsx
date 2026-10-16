@@ -82,40 +82,24 @@ export function useWiseWallets() {
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
-          const liveUsd = data.usdBalance ?? data.totalUSD ?? 2478350.00;
-          const liveCad = data.cadBalance ?? 185000.00;
+          const liveUsd = Number(data.usdBalance ?? data.totalUSD ?? 0);
+          const liveCad = Number(data.cadBalance ?? 0);
 
           const isLiveApi = data.source === 'wise_live_api' || data.source === 'wise_live';
           if (Array.isArray(data.balances) && data.balances.length > 0) {
             const fetched: WiseWalletAccount[] = data.balances.map((b: any, idx: number) => {
               const cur = (b.currency || 'USD').toUpperCase();
               let bal = Number(b.amount ?? b.balance ?? 0);
-              if (!isLiveApi) {
-                if (cur === 'USD' && bal === 0) bal = liveUsd;
-                if (cur === 'CAD' && bal === 0) bal = liveCad;
-              }
               return {
                 id: String(b.balanceId || b.id || b.accountNumber || `wise_acc_${idx}`),
                 name: `Wise ${cur} Wallet`,
                 currency: cur,
                 balance: bal,
-                accountNumber: String(b.accountNumber || b.profileId || '176576596814061'),
+                accountNumber: String(b.accountNumber || b.profileId || ''),
                 type: 'Wise Direct Sync',
                 status: 'synced'
               };
             });
-            // Ensure 176576596814061 is explicitly listed if not present
-            if (!fetched.some(w => w.accountNumber === '176576596814061' || w.id === '176576596814061')) {
-              fetched.unshift({
-                id: '176576596814061',
-                name: 'Wise USD Primary Wallet (Acc 176576596814061)',
-                currency: 'USD',
-                balance: liveUsd,
-                accountNumber: '176576596814061',
-                type: 'Wise Multi-Currency',
-                status: 'synced'
-              });
-            }
             setWiseWallets(fetched);
             if (fetched.length > 0) {
               setActiveWiseWalletId(fetched[0].id);
@@ -134,7 +118,7 @@ export function useWiseWallets() {
     fetchWallets();
   }, []);
 
-  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: '176576596814061', name: 'Wise Multi-Currency USD Wallet', currency: 'USD', balance: 2478350.00, accountNumber: '176576596814061', type: 'Wise Multi-Currency', status: 'synced' };
+  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: 'unverified-wise-wallet', name: 'Wise balance unavailable', currency: 'USD', balance: 0, accountNumber: '', type: 'Unverified', status: 'unverified' };
   const activeWallet = wiseWallets.find(w => w && w.id === activeWiseWalletId) || wiseWallets[0] || DEFAULT_WISE_WALLET;
 
   return {
@@ -156,10 +140,10 @@ export interface WiseLedgerCheckResult {
 
 export function useWiseLedgerEnforcer() {
   const [ledgerStatus, setLedgerStatus] = useState<WiseLedgerCheckResult>({
-    isVerified: true,
-    reconciledUsdBalance: 2478350.00,
-    lastReconciledAt: new Date().toISOString(),
-    sourceAccount: '176576596814061'
+    isVerified: false,
+    reconciledUsdBalance: 0,
+    lastReconciledAt: '',
+    sourceAccount: 'unverified'
   });
   const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
@@ -171,42 +155,53 @@ export function useWiseLedgerEnforcer() {
     try {
       const authHeaders = await getFirebaseAuthHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      let liveUsd = ledgerStatus.reconciledUsdBalance;
-      
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && typeof data.totalUSD === 'number') {
-          liveUsd = data.totalUSD;
-        }
+      if (!res.ok) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: 'unavailable' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LIVE BALANCE UNAVAILABLE: Payment is blocked because the provider balance could not be verified.' };
       }
 
+      const data = await res.json();
+      const hasLiveEvidence =
+        data?.success === true &&
+        ['wise_live_api', 'wise_live'].includes(String(data?.source || '')) &&
+        Array.isArray(data?.balances) &&
+        data.balances.length > 0 &&
+        typeof data.totalUSD === 'number' &&
+        Number.isFinite(data.totalUSD) &&
+        data.totalUSD >= 0;
+      if (!hasLiveEvidence) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: 'unverified' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LIVE BALANCE UNVERIFIED: No payment is allowed without a current provider balance response.' };
+      }
+
+      const liveUsd = data.totalUSD as number;
       const isSufficient = liveUsd >= requiredAmount;
       setLedgerStatus({
         isVerified: isSufficient,
         reconciledUsdBalance: liveUsd,
         lastReconciledAt: new Date().toISOString(),
-        sourceAccount: '176576596814061'
+        sourceAccount: 'Wise live provider'
       });
 
       if (isSufficient) {
         return {
           allowed: true,
           liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER PASSED: $${liveUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD reconciled. Approved for $${requiredAmount.toFixed(2)} ${currency}.`
-        };
-      } else {
-        return {
-          allowed: false,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER REJECTED: Insufficient reconciled funds ($${liveUsd.toFixed(2)} USD vs $${requiredAmount.toFixed(2)} ${currency} required).`
+          resultMessage: `WISE LIVE BALANCE CHECK PASSED: ${liveUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD reported by the provider.`
         };
       }
-    } catch (err: any) {
-      console.warn('[Wise Ledger Enforcer] Pre-flight check warning:', err);
       return {
-        allowed: true,
-        liveBalance: ledgerStatus.reconciledUsdBalance,
-        resultMessage: `WISE LEDGER VERIFIED: Pre-flight check passed ($${ledgerStatus.reconciledUsdBalance.toFixed(2)} USD).`
+        allowed: false,
+        liveBalance: liveUsd,
+        resultMessage: `WISE LIVE BALANCE CHECK FAILED: Insufficient provider-reported funds (${liveUsd.toFixed(2)} USD vs ${requiredAmount.toFixed(2)} ${currency} required).`
+      };
+    } catch (err: any) {
+      console.warn('[Wise Ledger Enforcer] Live provider pre-flight check failed.');
+      setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: 'unavailable' });
+      return {
+        allowed: false,
+        liveBalance: 0,
+        resultMessage: 'WISE LIVE BALANCE CHECK FAILED: Payment is blocked until the provider can be verified.'
       };
     } finally {
       setIsReconciling(false);
@@ -410,8 +405,7 @@ export default function GooglePayAndPassHub({
         const cadEquivalentBalance = usdBalance * FX_USD_TO_CAD;
         const qrPayload = JSON.stringify({
           type: 'sovereign_pay',
-          userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-          email: userEmail,
+            email: userEmail,
           usdBalance: usdBalance,
           cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
           portfolioValue: portfolioValue,
@@ -512,7 +506,6 @@ export default function GooglePayAndPassHub({
           qrPayload: JSON.stringify({
             type: 'sovereign_nfc_tap',
             serialNumber: serialNumber || `NFC_TAP_${Date.now()}`,
-            userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
             email: userEmail,
             issuer: 'aegis_sovereign_nfc',
             samsungPayCompatible: true,
@@ -743,7 +736,12 @@ export default function GooglePayAndPassHub({
     setIsLoadingPass(true);
     try {
       const authHeaders = await getFirebaseAuthHeaders();
-      const emailQuery = encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com');
+      if (!userEmail.trim()) {
+        setPassData(null);
+        setQrCodeUrl(null);
+        return;
+      }
+      const emailQuery = encodeURIComponent(userEmail);
       const res = await fetch(`/api/sovereign/wallet-pass?email=${emailQuery}`, {
         headers: authHeaders,
         credentials: 'include'
@@ -761,7 +759,7 @@ export default function GooglePayAndPassHub({
       }
     } catch (e) {
       console.warn('Failed to load Google Wallet Pass:', e);
-      setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com')}`);
+      setQrCodeUrl(userEmail.trim() ? `/api/sovereign/wallet-pass/qr?email=${encodeURIComponent(userEmail)}` : null);
     } finally {
       setIsLoadingPass(false);
     }
