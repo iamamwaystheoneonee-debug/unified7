@@ -254,10 +254,6 @@ export default function GooglePayAndPassHub({
   const [isProcessingTap, setIsProcessingTap] = useState<boolean>(false);
   const [tapResult, setTapResult] = useState<any>(null);
 
-  // Live Currency FX Rates (CAD ↔ USD Auto-conversion)
-  const FX_CAD_TO_USD = 0.7352; // 1 CAD = 0.7352 USD
-  const FX_USD_TO_CAD = 1.3602; // 1 USD = 1.3602 CAD
-
   // Quick Top-up amount for Google Pay
   const [topUpAmount, setTopUpAmount] = useState<string>('25.00');
 
@@ -273,48 +269,15 @@ export default function GooglePayAndPassHub({
     merchant: string;
     amount: number;
     currency: 'USD' | 'CAD';
-    usdEquivalent: number;
+    usdEquivalent: number | null;
     wiseTxId: string;
     timestamp: string;
     status: 'COMPLETED' | 'RECONCILED';
     method: 'Web NFC POS' | 'Google Pay' | 'Google Pay / Stripe' | 'Samsung Pay APDU' | 'Wallet Pass';
   }
 
-  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([
-    {
-      id: 'WISE_NFC_92A1F8',
-      merchant: 'Tim Hortons (Canada)',
-      amount: 5.25,
-      currency: 'CAD',
-      usdEquivalent: 3.86,
-      wiseTxId: 'WISE_PO_8912401',
-      timestamp: '11:42:15 AM',
-      status: 'RECONCILED',
-      method: 'Samsung Pay APDU'
-    },
-    {
-      id: 'WISE_NFC_74B39C',
-      merchant: 'Production Terminal',
-      amount: 8.50,
-      currency: 'USD',
-      usdEquivalent: 8.50,
-      wiseTxId: 'WISE_PO_8912388',
-      timestamp: '09:15:02 AM',
-      status: 'RECONCILED',
-      method: 'Web NFC POS'
-    },
-    {
-      id: 'GPAY_DEP_30192X',
-      merchant: 'Google Pay Instant Top-Up',
-      amount: 25.00,
-      currency: 'USD',
-      usdEquivalent: 25.00,
-      wiseTxId: 'WISE_DEP_992101',
-      timestamp: 'Yesterday, 04:30 PM',
-      status: 'RECONCILED',
-      method: 'Google Pay'
-    }
-  ]);
+  // Only show transactions returned by verified provider responses during this session.
+  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([]);
 
   // Web Audio API High-Quality "Success Tap" Chime Synthesizer
   const playNfcSuccessAudio = () => {
@@ -377,21 +340,13 @@ export default function GooglePayAndPassHub({
     const generateLiveQrCode = async () => {
       try {
         const QRCode = await import('qrcode');
-        const cadEquivalentBalance = usdBalance * FX_USD_TO_CAD;
+        // This QR is informational only, not a payment credential. Do not expose
+        // email, wallet address, balances, portfolio values, or account identifiers.
         const qrPayload = JSON.stringify({
-          type: 'sovereign_pay',
-            email: userEmail,
-          usdBalance: usdBalance,
-          cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
-          portfolioValue: portfolioValue,
-          walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '',
-          merchantId: '',
+          type: 'sovereign_wallet_pass_reference',
           issuer: 'aegis_sovereign',
-          liveWiseReconciled: false,
-          samsungPayCompatible: false,
-          samsungWalletAid: 'A0000000041010',
-          autoFxCadToUsdRate: FX_CAD_TO_USD,
+          paymentEnabled: false,
+          authorizationRequired: true,
           timestamp: Date.now()
         });
 
@@ -453,8 +408,15 @@ export default function GooglePayAndPassHub({
     setNfcStatus('processing');
     setIsProcessingTap(true);
 
-    // Calculate CAD ↔ USD Auto FX Conversion
-    const usdEquivalent = currencyVal === 'CAD' ? amountVal * FX_CAD_TO_USD : amountVal;
+    // Do not estimate an FX rate for payment authorization. CAD payments remain
+    // blocked until the live provider quote adapter is connected and verified.
+    if (currencyVal === 'CAD') {
+      setNfcStatus('error');
+      setIsProcessingTap(false);
+      showToast?.('Live CAD/USD FX quote is unavailable. No payment was submitted.', 'error');
+      return;
+    }
+    const usdEquivalent = amountVal;
 
     try {
       // Step 1: Immediate live Wise balance check
@@ -490,7 +452,7 @@ export default function GooglePayAndPassHub({
           amount: amountVal,
           currency: currencyVal,
           usdEquivalentAmount: usdEquivalent,
-          fxRateApplied: currencyVal === 'CAD' ? FX_CAD_TO_USD : 1.0,
+          fxRateApplied: 1.0,
           reconciledWiseBalanceUsd: liveWiseUsd
         })
       });
@@ -523,7 +485,7 @@ export default function GooglePayAndPassHub({
           usdEquivalent: usdEquivalent,
           wiseTxId: wiseTxRef,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-          status: 'RECONCILED',
+          status: 'COMPLETED',
           method: 'Web NFC POS'
         };
 
@@ -801,10 +763,10 @@ export default function GooglePayAndPassHub({
       merchant: 'Google Pay Top-Up',
       amount: confirmedAmount,
       currency: confirmedCurrency as 'USD' | 'CAD',
-      usdEquivalent: confirmedCurrency === 'USD' ? confirmedAmount : confirmedAmount / FX_CAD_TO_USD,
+      usdEquivalent: confirmedCurrency === 'USD' ? confirmedAmount : (Number.isFinite(Number(result.usdEquivalentAmount)) ? Number(result.usdEquivalentAmount) : null),
       wiseTxId: String(result.paymentIntentId),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      status: 'RECONCILED',
+      status: 'COMPLETED',
       method: 'Google Pay / Stripe'
     };
 
@@ -1808,7 +1770,7 @@ export default function GooglePayAndPassHub({
                       </td>
 
                       <td className="py-3 px-3 font-mono font-bold text-emerald-600">
-                        -${tx.usdEquivalent.toFixed(2)} USD
+                        {tx.usdEquivalent == null ? '—' : `-${tx.usdEquivalent.toFixed(2)} USD`}
                       </td>
 
                       <td className="py-3 px-3 font-mono text-[11px] text-slate-600">
