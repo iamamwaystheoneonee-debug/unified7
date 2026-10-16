@@ -11338,23 +11338,42 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
     }
 
     const operation = String(req.body.operation_type || 'WITHDRAWAL').toUpperCase();
-    const requestedFxRate = resolveFxRateFromPayload(fxRate, DEFAULT_USD_CAD_RATE);
-    const observedFxRate = Number(requestedFxRate);
-    const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
-    const acceptedFxRate = isWithinRateTolerance(observedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)
-      ? observedFxRate
-      : DEFAULT_USD_CAD_RATE;
-    if (operation === 'WITHDRAWAL' && !isWithinRateTolerance(observedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)) {
-      console.warn(`[FX] Withdrawal initiation requested with non-default rate ${observedFxRate} (source ${fxRateSource || 'unknown'})`);
+    const fapiClientId = String(process.env.FAPI_CLIENT_ID || '').trim();
+    if (!fapiClientId) {
+      return res.status(503).json({ error: 'FAPI_CLIENT_ID_NOT_CONFIGURED', message: 'The bank authorization client is not configured. No authorization was initiated.' });
     }
+
+    let providerFxRate: number;
+    try {
+      const { getWiseLiveExchangeRate } = await import('./src/lib/wise-live-integration.js');
+      providerFxRate = await getWiseLiveExchangeRate('USD', 'CAD');
+    } catch {
+      return res.status(503).json({ error: 'LIVE_FX_RATE_UNAVAILABLE', message: 'A live USD/CAD provider quote is unavailable. No estimated rate was used.' });
+    }
+    if (!Number.isFinite(providerFxRate) || providerFxRate <= 0) {
+      return res.status(503).json({ error: 'LIVE_FX_RATE_INVALID', message: 'The provider returned an invalid USD/CAD quote.' });
+    }
+
+    const observedFxRate = typeof fxRate === 'string' || typeof fxRate === 'number' ? Number(fxRate) : NaN;
+    const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
+    if (Number.isFinite(observedFxRate) && observedFxRate > 0 &&
+        !isWithinRateTolerance(observedFxRate, providerFxRate, configuredTolerance)) {
+      return res.status(409).json({
+        error: 'LIVE_FX_RATE_CHANGED',
+        providerFxRate,
+        fxRateSource: 'wise-live-provider',
+        message: 'The submitted quote differs from the current provider quote. Refresh before continuing.'
+      });
+    }
+    const acceptedFxRate = providerFxRate;
     const now = Math.floor(Date.now() / 1000);
     const jti = 'jti-' + crypto.randomBytes(8).toString('hex');
     const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || `${operation.toLowerCase()}-${jti}`).trim();
     const enforceHardwareSigning = process.env.PRODUCTION_ENFORCE_HARDWARE_SIGNING === 'true';
 
     const jwtPayload = {
-      iss: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
-      sub: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
+      iss: fapiClientId,
+      sub: fapiClientId,
       aud: bank.issuer,
       jti,
       exp: now + 300,
