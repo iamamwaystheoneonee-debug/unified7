@@ -7538,7 +7538,8 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
   }
 }
 
-app.get('/api/coinbase/config', async (req: any, res) => {
+app.get('/api/coinbase/config', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const readiness = await buildRuntimeReadinessReport(process.env);
   const creds = parseCoinbaseCredentials();
   res.json({
@@ -7754,7 +7755,8 @@ app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any)
   }
 });
 
-app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
+app.post('/api/coinbase/config', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const { apiKeyName, privateKey } = req.body || {};
 
   const parsed = parseCoinbaseCredentials(apiKeyName, privateKey);
@@ -7808,7 +7810,8 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
@@ -7839,7 +7842,8 @@ app.get('/api/integrations/credentials', async (req: any, res) => {
   });
 });
 
-app.post('/api/integrations/credentials', async (req: any, res) => {
+app.post('/api/integrations/credentials', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const { wiseApiToken, wiseProfileId, plaidClientId, plaidSecret, plaidEnv } = req.body || {};
 
   const updates: Record<string, string> = {};
@@ -7889,7 +7893,8 @@ app.post('/api/integrations/credentials', async (req: any, res) => {
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
     ? req.body.wiseApiToken
     : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
@@ -7931,7 +7936,8 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
     ? req.body.plaidClientId
     : process.env.PLAID_CLIENT_ID;
