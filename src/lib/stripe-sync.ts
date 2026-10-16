@@ -6,106 +6,111 @@ import crypto from 'crypto';
 export let GLOBAL_STRIPE_BALANCE = {
   available: 0,
   pending: 0,
-  lastUpdated: new Date().toISOString()
+  lastUpdated: new Date(0).toISOString(),
+  syncStatus: 'NOT_SYNCED' as 'NOT_SYNCED' | 'SYNCED' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED'
 };
 
-export async function syncAllStripeBalances() {
+export async function syncAllStripeBalances(): Promise<boolean> {
   const stripeKeyRaw = process.env.STRIPE_SECRET_KEY;
-  if (!isUsableStripeKey(stripeKeyRaw)) return;
+  if (!isUsableStripeKey(stripeKeyRaw)) {
+    GLOBAL_STRIPE_BALANCE.syncStatus = 'NOT_CONFIGURED';
+    return false;
+  }
   const stripeKey = stripeKeyRaw!.trim();
 
   try {
     let totalAvailable = 0;
     let totalPending = 0;
+    let connectedAccountsComplete = true;
 
-    // 1. Fetch primary platform account balance with strict timeout
-    try {
-      const primaryRes = await fetch('https://api.stripe.com/v1/balance', {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${stripeKey}`,
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(3500)
-      });
-
-      if (primaryRes.ok) {
-        const primaryJson = await primaryRes.json() as any;
-        for (const item of primaryJson.available || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          totalAvailable += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-        }
-        for (const item of primaryJson.pending || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          totalPending += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-        }
-      }
-    } catch (primaryErr) {
-      // Offline/timeout fallback: continue without blocking
+    // The primary platform balance is required for a successful sync.
+    const primaryRes = await fetch('https://api.stripe.com/v1/balance', {
+      method: 'GET',
+      headers: { 'Authorization': `Bearer ${stripeKey}`, 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(3500)
+    });
+    if (!primaryRes.ok) {
+      GLOBAL_STRIPE_BALANCE.syncStatus = 'FAILED';
+      return false;
     }
 
-    // 2. Fetch connected accounts with strict timeout
-    try {
-      const accountsRes = await fetch('https://api.stripe.com/v1/accounts?limit=100', {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${stripeKey}`,
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(3500)
-      });
+    const primaryJson = await primaryRes.json() as any;
+    for (const item of primaryJson.available || []) {
+      const amt = Number(item.amount || 0);
+      const curr = String(item.currency || 'usd').toLowerCase();
+      if (!Number.isFinite(amt)) throw new Error('STRIPE_INVALID_PRIMARY_BALANCE');
+      totalAvailable += curr === 'cad' ? amt / DEFAULT_USD_CAD_RATE : amt;
+    }
+    for (const item of primaryJson.pending || []) {
+      const amt = Number(item.amount || 0);
+      const curr = String(item.currency || 'usd').toLowerCase();
+      if (!Number.isFinite(amt)) throw new Error('STRIPE_INVALID_PRIMARY_BALANCE');
+      totalPending += curr === 'cad' ? amt / DEFAULT_USD_CAD_RATE : amt;
+    }
 
-      if (accountsRes.ok) {
-        const accountsJson = await accountsRes.json() as any;
-        const connectedAccounts = accountsJson.data || [];
+    // Connected-account aggregation is optional but must be labelled partial if
+    // the list or any account balance cannot be read successfully.
+    const accountsRes = await fetch('https://api.stripe.com/v1/accounts?limit=100', {
+      method: 'GET',
+      headers: { 'Authorization': `Bearer ${stripeKey}`, 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(3500)
+    });
 
-        for (const account of connectedAccounts) {
-          if (!account.id) continue;
-          try {
-            const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
-              method: 'GET',
-              headers: {
-                'Authorization': `Bearer ${stripeKey}`,
-                'Stripe-Account': account.id,
-                'Accept': 'application/json'
-              },
-              signal: AbortSignal.timeout(3000)
-            });
-
-            if (balanceRes.ok) {
-              const balanceJson = await balanceRes.json() as any;
-              for (const item of balanceJson.available || []) {
-                const amt = item.amount || 0;
-                const curr = (item.currency || 'usd').toLowerCase();
-                totalAvailable += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-              }
-              for (const item of balanceJson.pending || []) {
-                const amt = item.amount || 0;
-                const curr = (item.currency || 'usd').toLowerCase();
-                totalPending += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-              }
-            }
-          } catch (accountErr) {
-            // Non-fatal per-account timeout
+    if (!accountsRes.ok) {
+      connectedAccountsComplete = false;
+    } else {
+      const accountsJson = await accountsRes.json() as any;
+      for (const account of accountsJson.data || []) {
+        if (!account.id) {
+          connectedAccountsComplete = false;
+          continue;
+        }
+        try {
+          const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
+            method: 'GET',
+            headers: {
+              'Authorization': `Bearer ${stripeKey}`,
+              'Stripe-Account': account.id,
+              'Accept': 'application/json'
+            },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (!balanceRes.ok) {
+            connectedAccountsComplete = false;
+            continue;
           }
+          const balanceJson = await balanceRes.json() as any;
+          for (const item of balanceJson.available || []) {
+            const amt = Number(item.amount || 0);
+            const curr = String(item.currency || 'usd').toLowerCase();
+            if (!Number.isFinite(amt)) throw new Error('STRIPE_INVALID_CONNECTED_BALANCE');
+            totalAvailable += curr === 'cad' ? amt / DEFAULT_USD_CAD_RATE : amt;
+          }
+          for (const item of balanceJson.pending || []) {
+            const amt = Number(item.amount || 0);
+            const curr = String(item.currency || 'usd').toLowerCase();
+            if (!Number.isFinite(amt)) throw new Error('STRIPE_INVALID_CONNECTED_BALANCE');
+            totalPending += curr === 'cad' ? amt / DEFAULT_USD_CAD_RATE : amt;
+          }
+        } catch {
+          connectedAccountsComplete = false;
         }
       }
-    } catch (accountsErr) {
-      // Non-fatal accounts query error
     }
 
-    if (totalAvailable > 0 || totalPending > 0) {
-      GLOBAL_STRIPE_BALANCE.available = totalAvailable / 100;
-      GLOBAL_STRIPE_BALANCE.pending = totalPending / 100;
-    }
+    // Update even when a verified balance is exactly zero; never retain a stale
+    // positive balance merely because the provider returned zero.
+    GLOBAL_STRIPE_BALANCE.available = totalAvailable / 100;
+    GLOBAL_STRIPE_BALANCE.pending = totalPending / 100;
     GLOBAL_STRIPE_BALANCE.lastUpdated = new Date().toISOString();
-  } catch (error) {
-    // Non-blocking sync error
+    GLOBAL_STRIPE_BALANCE.syncStatus = connectedAccountsComplete ? 'SYNCED' : 'PARTIAL';
+    return true;
+  } catch {
+    // Preserve the last known amounts but explicitly mark them stale/unverified.
+    GLOBAL_STRIPE_BALANCE.syncStatus = 'FAILED';
+    return false;
   }
 }
-
 export async function runAsymmetricForensicAudit() {
   const stripeKeyRaw = process.env.STRIPE_SECRET_KEY;
   if (!isUsableStripeKey(stripeKeyRaw)) return;
