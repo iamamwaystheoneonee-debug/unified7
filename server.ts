@@ -11573,7 +11573,7 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
       expiresAt,
       redirect_uri: redirect_uri || (process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac'),
       fxRate: acceptedFxRate,
-      fxRateSource: String(fxRateSource || 'server-accepted')
+      fxRateSource: 'wise-live-provider'
     });
 
     const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
@@ -11588,7 +11588,7 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
 
     const params = {
       response_type: 'code',
-      client_id: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
+      client_id: fapiClientId,
       redirect_uri: callbackUri,
       scope: 'openid',
       state,
