@@ -495,36 +495,25 @@ export default function GooglePayAndPassHub({
         })
       });
 
-      let data = await res.json();
-
-      // Fallback to direct /api/wise/payout if needed
-      if (!res.ok) {
-        const payoutRes = await fetch('/api/wise/payout', {
-          method: 'POST',
-          headers: {
-            ...authHeaders,
-            'x-user-email': userEmail
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            amount: amountVal,
-            sourceCurrency: currencyVal,
-            targetCurrency: 'CAD',
-            reference: `Web NFC Tap-to-Pay (${currencyVal}): ${merchant}`
-          })
-        });
-        if (payoutRes.ok) {
-          data = await payoutRes.json();
-        }
+      const data = await res.json().catch(() => ({}));
+      if (
+        !res.ok ||
+        data?.success !== true ||
+        data?.externalProviderVerified !== true ||
+        !data?.txId ||
+        !data?.providerReference
+      ) {
+        setNfcStatus('error');
+        showToast?.(data?.message || 'No verified merchant payment adapter is connected. No NFC payment was recorded.', 'error');
+        return;
       }
 
-      if (data.success || res.ok) {
         // Trigger Haptic Vibration Pulse & Audio Chime
         triggerHapticSuccess();
         playNfcSuccessAudio();
 
-        const txIdGenerated = data.txId || `WISE_NFC_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-        const wiseTxRef = data.wiseTransferId || data.payoutId || `WISE_PO_${Math.floor(1000000 + Math.random() * 9000000)}`;
+        const txIdGenerated = String(data.txId);
+        const wiseTxRef = String(data.providerReference);
 
         const newTxItem: NfcTxItem = {
           id: txIdGenerated,
