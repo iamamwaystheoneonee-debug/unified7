@@ -110,6 +110,24 @@ async function main() {
 
     const base = `http://localhost:${port}`;
 
+    const autoLogin = await fetch(`${base}/api/auth/auto-login`, { method: 'POST' });
+    assert(autoLogin.status === 404, `Expected dev auto-login disabled by default, got ${autoLogin.status}`);
+
+    const legacyExchange = await fetch(`${base}/api/auth/exchange-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'arbitrary-code' })
+    });
+    assert(legacyExchange.status === 503, `Expected unverified session exchange to fail closed, got ${legacyExchange.status}`);
+    assert(!legacyExchange.headers.get('set-cookie'), 'Legacy exchange-code route must not issue a session cookie.');
+
+    const ownerLogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'mlaframboisemm@gmail.com', password: 'must-not-become-the-password' })
+    });
+    assert(ownerLogin.status === 401, `Expected missing owner account login to be rejected, got ${ownerLogin.status}`);
+
     const unauthTrade = await fetch(`${base}/api/exchanges/trade`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
