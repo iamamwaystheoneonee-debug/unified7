@@ -6144,8 +6144,8 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
   }
 });
 
-// GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+// GET /api/transactions/status — authenticated, owner-scoped transaction polling
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   try {
     const requestedId = req.query.id as string | undefined;
     const requestedHash = req.query.hash as string | undefined;
@@ -6153,7 +6153,10 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 
     let txs: any[] = [];
     try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
+      txs = (db.execute(
+        'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 60',
+        [String(req.user.id)]
+      ) as any[]) || [];
     } catch {
       txs = [];
     }
