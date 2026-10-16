@@ -5,29 +5,14 @@ import { GooglePayButton } from './GooglePayButton';
 import { auth } from '../lib/firebase';
 import { useWiseGooglePassSync } from '../lib/wise-google-pass-sync-service';
 
-export async function getFirebaseAuthHeaders(): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json'
-  };
+export async function getAppSessionHeaders(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const sessionToken = typeof window !== 'undefined'
     ? (sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token'))
     : null;
-  if (sessionToken) {
-    headers['Authorization'] = `Bearer ${sessionToken}`;
-  }
-  try {
-    if (auth.currentUser) {
-      const token = await auth.currentUser.getIdToken();
-      headers['Authorization'] = `Bearer ${token}`;
-      headers['x-firebase-uid'] = auth.currentUser.uid;
-    } else if (!sessionToken) {
-      headers['Authorization'] = 'Bearer sovereign-firebase-auth-session';
-    }
-  } catch {
-    if (!sessionToken) {
-      headers['Authorization'] = 'Bearer sovereign-firebase-auth-session';
-    }
-  }
+  // The server's requireAuth middleware validates the app session JWT, not a
+  // Firebase ID token or a client-supplied UID. Never substitute a placeholder.
+  if (sessionToken) headers['Authorization'] = `Bearer ${sessionToken}`;
   return headers;
 }
 
@@ -50,7 +35,7 @@ export function useWiseWallets() {
   const fetchWallets = async () => {
     try {
       setIsLoadingWallets(true);
-      const authHeaders = await getFirebaseAuthHeaders();
+      const authHeaders = await getAppSessionHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
       if (res.ok) {
         const data = await res.json();
@@ -128,7 +113,7 @@ export function useWiseLedgerEnforcer() {
   ): Promise<{ allowed: boolean; liveBalance: number; resultMessage: string }> => {
     setIsReconciling(true);
     try {
-      const authHeaders = await getFirebaseAuthHeaders();
+      const authHeaders = await getAppSessionHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
       if (!res.ok) {
         setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: 'unavailable' });
@@ -334,7 +319,7 @@ export default function GooglePayAndPassHub({
     }
   };
 
-  // Dynamically generate QR code bound directly to live usdBalance state from App.tsx
+  // Generate an informational reference QR; it is not a payment credential.
   useEffect(() => {
     let isMounted = true;
     const generateLiveQrCode = async () => {
@@ -429,7 +414,7 @@ export default function GooglePayAndPassHub({
       }
 
       const liveWiseUsd = ledgerCheck.liveBalance;
-      const authHeaders = await getFirebaseAuthHeaders();
+      const authHeaders = await getAppSessionHeaders();
 
       // Step 2: Immediate Wise API withdrawal / payout transaction
       const res = await fetch('/api/sovereign/wallet-pass/scan', {
@@ -583,12 +568,10 @@ export default function GooglePayAndPassHub({
       setIsNfcWriting(true);
       const ndef = new (window as any).NDEFReader();
       const payload = JSON.stringify({
-        type: 'sovereign_paydirect_pass',
-        email: userEmail,
-        merchant: terminalMerchant,
-        amount: terminalAmount,
-        currency: 'USD',
+        type: 'sovereign_wallet_pass_reference',
         issuer: 'Aegis Sovereign Protocol',
+        paymentEnabled: false,
+        authorizationRequired: true,
         timestamp: new Date().toISOString()
       });
 
@@ -603,7 +586,7 @@ export default function GooglePayAndPassHub({
         ]
       });
 
-      showToast?.(`SUCCESS: Sovereign PayDirect tag written for $${terminalAmount} USD to ${terminalMerchant}!`, 'success');
+      showToast?.('Informational wallet reference written to the NFC tag. It does not authorize or process payments.', 'info');
     } catch (err: any) {
       console.warn('[Web NFC Write Error]:', err);
       showToast?.(`NFC Tag Write Status: ${err.message || err}`, 'info');
@@ -654,7 +637,7 @@ export default function GooglePayAndPassHub({
   const fetchWalletPass = async () => {
     setIsLoadingPass(true);
     try {
-      const authHeaders = await getFirebaseAuthHeaders();
+      const authHeaders = await getAppSessionHeaders();
       if (!userEmail.trim()) {
         setPassData(null);
         setQrCodeUrl(null);
@@ -1574,7 +1557,7 @@ export default function GooglePayAndPassHub({
                 )}
 
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                  Present this QR code to any terminal merchant to pay directly from your Wise balance.
+                  This reference QR does not authorize or process a payment. A verified payment-provider integration is required.
                 </p>
               </div>
 
