@@ -14811,13 +14811,19 @@ async function startServer() {
 
   // GET /api/sovereign/googlepay/config — Return Google Pay config for frontend
   app.get('/api/sovereign/googlepay/config', (req: any, res: any) => {
+    const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
+    const merchantName = String(process.env.GOOGLE_PAY_MERCHANT_NAME || '').trim();
+    const stripePublishableKey = String(process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
+    const gatewayMerchantId = String(process.env.STRIPE_ACCOUNT_ID || '').trim();
+    const configured = Boolean(merchantId && merchantName && stripePublishableKey && gatewayMerchantId);
     return res.json({
-      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'PRODUCTION',
-      merchantId: process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE',
-      merchantName: 'Aegis Sovereign Protocol',
-      stripePublishableKey: process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
+      success: configured,
+      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'TEST',
+      merchantId,
+      merchantName,
+      stripePublishableKey,
       gateway: 'stripe',
-      gatewayMerchantId: process.env.STRIPE_ACCOUNT_ID || 'acct_1TYDUPI8MQ7TKrX3',
+      gatewayMerchantId,
       supportedNetworks: ['MASTERCARD', 'VISA', 'INTERAC'],
       countryCode: 'CA',
       currencyCode: 'CAD'
