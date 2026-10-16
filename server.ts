@@ -11384,7 +11384,10 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
     appendKilnChangelogEntry(`${operation}_INITIATED idempotencyKey=${idempotencyKey} amount=${amount} mode=${process.env.SOVEREIGN_KILN_MODE || 'shim'}`);
 
     // JWT header with kid and alg
-    const kid = kiln.getKid ? kiln.getKid() : (process.env.FAPI_KID || 'sovereign-kid');
+    const kid = String(kiln.getKid ? kiln.getKid() : process.env.FAPI_KID || '').trim();
+    if (!kid) {
+      return res.status(503).json({ error: 'FAPI_KEY_ID_NOT_CONFIGURED', message: 'The signing key identifier is not configured. No authorization assertion was issued.' });
+    }
     const header = { alg: 'RS256', typ: 'JWT', kid };
 
     function base64url(input: string) {
