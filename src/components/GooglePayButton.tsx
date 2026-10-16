@@ -60,6 +60,7 @@ export function GooglePayButton({
   // Reuse the same key after an ambiguous network/provider result to prevent a second charge.
   const idempotencyKeyRef = useRef<string | null>(null);
   const [isReady, setIsReady] = useState(false);
+  const [isUnavailable, setIsUnavailable] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentsClient, setPaymentsClient] = useState<any>(null);
   const [gpayConfig, setGpayConfig] = useState(DEFAULT_GOOGLE_PAY_CONFIG);
@@ -78,6 +79,7 @@ export function GooglePayButton({
       script.onload = () => initGooglePay(config);
       script.onerror = () => {
         setIsReady(false);
+        setIsUnavailable(true);
         onError?.('Google Pay could not be loaded.');
       };
       document.head.appendChild(script);
@@ -117,6 +119,7 @@ export function GooglePayButton({
       })
       .catch((err: any) => {
         setIsReady(false);
+        setIsUnavailable(true);
         onError?.(err?.message || 'Google Pay is not configured.');
       });
 
@@ -157,16 +160,21 @@ export function GooglePayButton({
         const ready = response?.result === true;
         setIsReady(ready);
         setPaymentsClient(ready ? client : null);
-        if (!ready) onError?.('Google Pay is not available for this device or merchant configuration.');
+        if (!ready) {
+          setIsUnavailable(true);
+          onError?.('Google Pay is not available for this device or merchant configuration.');
+        }
       }).catch((err: any) => {
         console.warn('[GooglePay] isReadyToPay failed.');
         setIsReady(false);
+        setIsUnavailable(true);
         setPaymentsClient(null);
         onError?.('Google Pay readiness could not be verified.');
       });
     } catch (e) {
       console.warn('[GooglePay] Init failed.');
       setIsReady(false);
+      setIsUnavailable(true);
       setPaymentsClient(null);
     }
   }
@@ -256,12 +264,8 @@ export function GooglePayButton({
 
   if (!isReady) {
     return (
-      <div className="flex items-center gap-2 px-4 py-2 bg-gray-800 rounded-lg text-gray-400 text-sm">
-        <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-        </svg>
-        Loading Google Pay...
+      <div className="flex items-center gap-2 px-4 py-3 bg-gray-800 rounded-lg text-gray-300 text-sm" role="status" aria-live="polite">
+        {isUnavailable ? 'Google Pay unavailable — live processor integration is not verified.' : 'Checking Google Pay configuration…'}
       </div>
     );
   }
