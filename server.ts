@@ -11870,90 +11870,37 @@ export function mapTransactionToNode(cardId: string): string {
   return 'TANGERINE_CHEQUING_9879'; // Default fallback node
 }
 
-bankAccountStream.on('transaction', async (event: { cardId: string; amount: number; userId?: string }) => {
-  const node = mapTransactionToNode(event.cardId);
-  const userId = event.userId || 'guest_gateway';
-  const amountUsd = Number(event.amount);
-  
-  console.log(`[STREAM] Transaction received on Node ${node}: $${amountUsd} USD`);
-  
-  try {
-    // Retrieve current USD balance
-    const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-    if (walletRows && walletRows.length > 0) {
-      const currentBalance = Number(walletRows[0].balance || 0);
-      const newBalance = Number(Math.max(0, currentBalance - amountUsd).toFixed(2));
-      
-      // Update wallet balance
-      console.log(`[STREAM] Updated wallets balance for user ${userId} to $${newBalance} USD via stream debit`);
-    }
-    
-    // Write entry to ledger
-    await recordLedgerEntry({
-      type: "transfer",
-      status: "executed",
-      payload: {
-        action: "settlement.withdrawal",
-        method: "bank",
-        amount: amountUsd,
-        currency: "USD",
-        amountCad: amountUsd * DEFAULT_USD_CAD_RATE,
-        bankName: "Tangerine",
-        userId,
-        referenceNotes: `Node ${node} updated via internal stream debit`,
-        clearinghouseHash: "0x" + crypto.randomBytes(32).toString("hex")
-      },
-      result: {
-        state: "reconciled",
-        recordedAt: new Date().toISOString(),
-        txHash: "0x" + crypto.randomBytes(32).toString("hex"),
-        amountDelta: `-$${amountUsd.toFixed(2)} USD`
-      }
-    });
-    
-  } catch (err: any) {
-    console.error(`[STREAM] Failed to process transaction event for Node ${node}:`, err.message);
-  }
+bankAccountStream.on('transaction', async (_event: { cardId: string; amount: number; userId?: string }) => {
+  // This legacy in-process event has no authenticated bank/acquirer evidence,
+  // provider transaction ID, or independently verifiable settlement receipt.
+  // Do not mutate balances or create random hashes that look like settlement.
+  console.warn('[STREAM] Ignored unverified transaction event; no balance or ledger state was changed.');
 });
 
 export async function secureRegisterCard(cardToken: string, nodeID: string, userId?: string) {
-  const masterKey = process.env.SOVEREIGN_ENCRYPTION_KEY || 'default-sovereign-master-key-32chars';
-  const resolvedUser = userId || 'guest_gateway';
-  
-  // 1. Encryption: Secure the raw identifier using AES-256
+  const masterKey = String(process.env.SOVEREIGN_ENCRYPTION_KEY || process.env.SOVEREIGN_DB_ENCRYPTION_KEY || '').trim();
+  const resolvedUser = String(userId || '').trim();
+  if (!masterKey) throw new Error('CARD_TOKEN_ENCRYPTION_KEY_NOT_CONFIGURED');
+  if (!resolvedUser) throw new Error('AUTHENTICATED_USER_REQUIRED');
+  if (!String(cardToken || '').trim() || !String(nodeID || '').trim()) {
+    throw new Error('CARD_TOKEN_AND_NODE_ID_REQUIRED');
+  }
+
+  // Card registration is not a financial transfer. Encrypt the token and bind
+  // it to the authenticated user without fabricating a settlement ledger entry.
   const encryptedToken = encryptLedgerDataWithKey({ cardToken }, masterKey);
 
-  // 2. The Log: Create an immutable entry in the signed project ledger
-  await recordLedgerEntry({
-    type: "transfer",
-    status: "executed",
-    payload: {
-      action: "card.registration",
-      method: "vault",
-      nodeId: nodeID,
-      userId: resolvedUser,
-      referenceNotes: `Link established securely with encrypted token signature`,
-      clearinghouseHash: "0x" + crypto.randomBytes(32).toString("hex")
-    },
-    result: {
-      state: "reconciled",
-      recordedAt: new Date().toISOString(),
-      txHash: "0x" + crypto.randomBytes(32).toString("hex")
-    }
-  });
-
-  // 3. The Connection: Bind the identity to your Ledger Node in SQLite database
-  return new Promise<void>((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     interbankDb.run(
       'INSERT OR REPLACE INTO node_bindings (secure_ref, node_id, last_verified) VALUES (?, ?, ?)',
       [encryptedToken, nodeID, Date.now()],
       (err: Error | null) => {
         if (err) {
-          console.error(`[VAULT] Failed to insert node binding for ${nodeID}:`, err.message);
+          console.error('[VAULT] Card token binding could not be saved.');
           reject(err);
-          console.log(`[VAULT] Node ${nodeID} is now live and linked securely.`);
-          resolve();
+          return;
         }
+        resolve();
       }
     );
   });
@@ -11966,7 +11913,10 @@ app.post('/api/card/register', requireAuth, async (req: any, res: any) => {
   }
 
   try {
-    const userId = req.user && req.user.id ? String(req.user.id) : 'guest_gateway';
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'AUTHENTICATED_USER_REQUIRED' });
+    }
     await secureRegisterCard(cardToken, nodeID, userId);
     res.json({ success: true, message: `Node ${nodeID} is now live and linked.` });
   } catch (err: any) {
