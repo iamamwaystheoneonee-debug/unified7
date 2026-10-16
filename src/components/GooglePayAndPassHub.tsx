@@ -1474,7 +1474,7 @@ export default function GooglePayAndPassHub({
                           <Zap className="h-3 w-3 text-amber-400" />
                           Transit & Store Tap Enabled
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono">Merchant ID not configured</span>
                       </div>
                     </div>
                   </motion.div>
