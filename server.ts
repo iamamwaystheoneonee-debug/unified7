@@ -9283,131 +9283,28 @@ app.get('/api/wallets/google-pay/config', async (req: any, res) => {
 });
 
 // 2. Google Wallet & Generic Passes Creation API
-app.post('/api/wallets/google-wallet/create-pass', async (req: any, res) => {
-  const { cardId, passType = 'payment_card', holderName = 'MAXIME LAFRAMBOISE' } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === cardId);
-
-  const issuerId = '3388000000022201991';
-  const classId = `${issuerId}.sovereign_card_class_v1`;
-  const objectId = `${issuerId}.card_${cardId || Date.now()}`;
-
-  const passPayload = {
-    iss: 'sovereign-wallet-issuer@google-wallet.iam.gserviceaccount.com',
-    aud: 'google',
-    typ: 'savetogooglewallet',
-    iat: Math.floor(Date.now() / 1000),
-    origins: ['https://unified-finance.internal', req.headers.origin || 'http://localhost:3000'],
-    payload: {
-      genericObjects: [
-        {
-          id: objectId,
-          classId: classId,
-          logo: {
-            sourceUri: {
-              uri: 'https://images.unsplash.com/photo-1622979135225-d2ba269bc1df?w=128&auto=format&fit=crop&q=80'
-            },
-            contentDescription: {
-              defaultValue: {
-                language: 'en-US',
-                value: 'Sovereign Digital Card Logo'
-              }
-            }
-          },
-          cardTitle: {
-            defaultValue: {
-              language: 'en-US',
-              value: card ? `${card.brand.toUpperCase()} Virtual ${card.currency}` : 'Sovereign Virtual Debit'
-            }
-          },
-          subheader: {
-            defaultValue: {
-              language: 'en-US',
-              value: 'Cardholder'
-            }
-          },
-          header: {
-            defaultValue: {
-              language: 'en-US',
-              value: holderName
-            }
-          },
-          hexBackgroundColor: '#0052FF',
-          barcode: {
-            type: 'QR_CODE',
-            value: `SOV-WALLET-CARD:${card?.id || 'VC-8849'}:${Date.now()}`,
-            alternateText: `•••• ${card?.panLast4 || '8849'}`
-          }
-        }
-      ]
-    }
-  };
-
-  const dummyJwt = `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify(passPayload)).toString('base64url')}.mockSignatureSovereignEncrypted`;
-
-  if (card) {
-    card.walletsProvisioned.googleWallet = true;
-    card.googleWalletProvisioned = true;
-  }
-
-  res.json({
-    success: true,
-    message: 'Google Wallet Pass payload generated and signed successfully.',
-    jwt: dummyJwt,
-    saveUrl: `https://pay.google.com/gp/v/save/${dummyJwt}`,
-    passDetails: {
-      issuerId,
-      classId,
-      objectId,
-      cardholder: holderName,
-      last4: card?.panLast4 || '8849',
-      provisionedAt: new Date().toISOString()
-    }
+app.post('/api/wallets/google-wallet/create-pass', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'GOOGLE_WALLET_ISSUER_NOT_CONFIGURED',
+    message: 'A valid issuer configuration, signed JWT, and Google Wallet API response are required. No pass was generated or marked provisioned.'
   });
 });
 
 // 3. Samsung Pay & Samsung Wallet Knox Config & In-App Push Provisioning
-app.get('/api/wallets/samsung-pay/config', async (req: any, res) => {
-  res.json({
+app.get('/api/wallets/samsung-pay/config', requireAuth, async (_req: any, res: any) => {
+  return res.json({
     success: true,
-    serviceId: 'spay_sovereign_live_ca_us',
-    merchantName: 'Unified Finance & Crypto Hub',
-    knoxSecurityLevel: 'CC EAL6+ Certified Hardware Enclave',
-    supportedNetworks: ['VISA', 'MASTERCARD'],
-    supportedCurrencies: ['USD', 'CAD', 'EUR', 'GBP'],
-    pushProvisioningSupported: true,
-    features: ['Biometric Iris / Fingerprint scan', 'Magnetic Secure Transmission (MST)', 'NFC Tap-to-Pay', 'Galaxy Watch NFC synchronization']
+    providerConfigured: false,
+    status: 'NOT_CONNECTED',
+    pushProvisioningSupported: false,
+    message: 'Samsung Pay issuer/tokenization connectivity has not been verified by this application.'
   });
 });
 
-app.post('/api/wallets/samsung-wallet/push-provision', async (req: any, res) => {
-  const { cardId, deviceId = 'samsung_galaxy_knox_dev_01' } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === cardId);
-
-  if (!card) {
-    return res.status(404).json({ success: false, message: 'Virtual card not found for Samsung Wallet push provisioning.' });
-  }
-
-  // Simulate Samsung Knox In-App Provisioning Tokenization (OPC payload)
-  const tokenRequesterId = '40010075023'; // Samsung Pay TR-ID
-  const cardTokenPayload = {
-    cardId: card.id,
-    tokenRequesterId,
-    deviceId,
-    panLast4: card.panLast4,
-    brand: card.brand,
-    encryptedOpcPayload: `opc_samsung_knox_${Date.now()}_${Buffer.from(card.id + ':' + card.panLast4).toString('base64')}`,
-    provisioningStatus: 'PROVISIONED_READY_FOR_NFC',
-    secureElementBinding: 'SAMSUNG_KNOX_VAULT_BOUND',
-    timestamp: new Date().toISOString()
-  };
-
-  card.walletsProvisioned.samsungWallet = true;
-  card.samsungWalletProvisioned = true;
-
-  res.json({
-    success: true,
-    message: `Virtual Card ${card.brand.toUpperCase()} •••• ${card.panLast4} provisioned to Samsung Wallet!`,
-    provisionData: cardTokenPayload
+app.post('/api/wallets/samsung-wallet/push-provision', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'SAMSUNG_WALLET_ISSUER_NOT_CONFIGURED',
+    message: 'A verified issuer/tokenization response is required. No token was generated and no card was marked provisioned.'
   });
 });
 
