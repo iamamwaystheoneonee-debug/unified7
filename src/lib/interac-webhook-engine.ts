@@ -1,7 +1,9 @@
 /**
- * Real-Time Interac e-Transfer® Auto-Deposit Webhook Engine
- * Processes incoming Interac notifications for whenwerisee@gmail.com / mlaframboisemm@gmail.com,
- * credits CAD ledger cash, and dispatches serverless receipt email notifications.
+ * Interac autodeposit webhook processor.
+ *
+ * Call only after the HTTP adapter verifies the provider's webhook signature.
+ * The payload reference is used as an idempotency key; no balance is fabricated
+ * when a wallet is absent, and no fixed user identity or starting balance is used.
  */
 import { db } from '../db/ledger.js';
 import crypto from 'crypto';
@@ -9,6 +11,7 @@ import { sendServerlessEmail } from './serverless-email.js';
 
 export interface InteracIncomingPayload {
   referenceNumber: string;
+  eventType: string;
   senderName: string;
   senderEmail: string;
   recipientEmail: string;
@@ -18,68 +21,124 @@ export interface InteracIncomingPayload {
   timestamp?: string;
 }
 
-export async function processIncomingInteracAutodeposit(payload: InteracIncomingPayload): Promise<{ success: boolean; txId: string; newCadBalance: number }> {
-  const { referenceNumber, senderName, senderEmail, recipientEmail, amountCad, messageNote, financialInstitution = 'Interac Autodeposit Rail' } = payload;
+export async function processIncomingInteracAutodeposit(
+  payload: InteracIncomingPayload
+): Promise<{ success: boolean; txId: string; newCadBalance: number; duplicate: boolean }> {
+  const referenceNumber = String(payload.referenceNumber || '').trim();
+  const eventType = String(payload.eventType || '').trim().toUpperCase();
+  const senderName = String(payload.senderName || '').trim();
+  const senderEmail = String(payload.senderEmail || '').trim().toLowerCase();
+  const recipientEmail = String(payload.recipientEmail || '').trim().toLowerCase();
+  const financialInstitution = String(payload.financialInstitution || 'Verified Interac provider').trim();
+  const amt = Number(payload.amountCad);
 
-  const amt = Number(amountCad);
-  if (!amt || amt <= 0) {
-    throw new Error('INTERAC_INVALID_AMOUNT');
+  if (!referenceNumber || !recipientEmail || !Number.isFinite(amt) || amt <= 0) {
+    throw new Error('INTERAC_INVALID_OR_INCOMPLETE_PROVIDER_EVENT');
+  }
+  const acceptedEventTypes = new Set([
+    'AUTODEPOSIT_SETTLED',
+    'TRANSFER_SETTLED',
+    'TRANSFER_RECEIVED',
+    'PAYMENT_COMPLETED'
+  ]);
+  if (!acceptedEventTypes.has(eventType)) {
+    throw new Error('INTERAC_EVENT_NOT_CONFIRMED_SETTLED');
   }
 
-  const userId = 'user_marcel_main';
-
-  // Query or create CAD wallet
-  const cadWallets = db.execute('SELECT balance FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'CAD']) as any[];
-  const currentCadBal = cadWallets.length > 0 ? Number(cadWallets[0].balance || 0) : 500000.00;
-  const newCadBal = currentCadBal + amt;
-
-  if (cadWallets.length > 0) {
-    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newCadBal, userId, 'CAD']);
-  } else {
-    db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet-${userId}-cad`, userId, 'CAD', newCadBal, '', '', true, 'live', false, recipientEmail]);
+  // Resolve the recipient by verified account email; never credit a hardcoded user.
+  const matchingUsers = db.execute('SELECT id FROM users WHERE email = ?', [recipientEmail]) as Array<{ id: string }>;
+  if (!matchingUsers || matchingUsers.length !== 1 || !matchingUsers[0]?.id) {
+    throw new Error('INTERAC_RECIPIENT_ACCOUNT_NOT_FOUND_OR_AMBIGUOUS');
   }
+  const userId = String(matchingUsers[0].id);
+  const txId = `interac_in_${crypto.createHash('sha256').update(referenceNumber).digest('hex').slice(0, 32)}`;
 
-  const txId = `interac_in_${referenceNumber || crypto.randomUUID()}`;
-
-  db.execute(
-    'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [
+  // Idempotency: a replay of the same provider reference must never credit twice.
+  const prior = db.execute('SELECT * FROM transactions WHERE id = ?', [txId]) as any[];
+  if (prior.length > 0) {
+    const priorWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [userId, 'CAD']
+    ) as any[];
+    return {
+      success: true,
       txId,
-      userId,
-      'DEPOSIT',
-      'CAD',
-      amt,
-      amt / 1.3622,
-      Date.now(),
-      `Interac e-Transfer Autodeposit from ${senderName} (${senderEmail}) — Ref: ${referenceNumber || txId}`,
-      referenceNumber || txId,
-      'completed',
-      financialInstitution,
-      'CAD Cash Balance'
-    ]
-  );
-
-  // Dispatch receipt notification
-  try {
-    await sendServerlessEmail({
-      category: 'INTERAC_DEPOSIT_RECEIPT',
-      recipientEmail: 'mlaframboisemm@gmail.com',
-      recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      subject: `Interac e-Transfer® Autodeposit Received: $${amt.toFixed(2)} CAD`,
-      title: 'Interac Autodeposit Settlement Received',
-      bodyText: `Your CAD cash balance was credited with $${amt.toFixed(2)} CAD from ${senderName}. Reference Code: ${referenceNumber || txId}.`,
-      metadata: {
-        senderName,
-        senderEmail,
-        referenceNumber,
-        newCadBalance: newCadBal,
-        timestamp: new Date().toISOString()
-      }
-    });
-  } catch (err) {
-    console.warn('[INTERAC-WEBHOOK] Serverless email dispatch notice:', err);
+      newCadBalance: priorWallets.length ? Number(priorWallets[0].balance || 0) : 0,
+      duplicate: true
+    };
   }
 
-  return { success: true, txId, newCadBalance: newCadBal };
+  db.beginTransaction();
+  try {
+    const cadWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [userId, 'CAD']
+    ) as any[];
+    const currentCadBal = cadWallets.length > 0 ? Number(cadWallets[0].balance || 0) : 0;
+    if (!Number.isFinite(currentCadBal) || currentCadBal < 0) {
+      throw new Error('INTERAC_EXISTING_WALLET_BALANCE_INVALID');
+    }
+    const newCadBal = currentCadBal + amt;
+
+    if (cadWallets.length > 0) {
+      db.execute(
+        'UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?',
+        [newCadBal, userId, 'CAD']
+      );
+    } else {
+      db.execute(
+        'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [`wallet-${userId}-cad`, userId, 'CAD', newCadBal, '', '', true, 'live', false, recipientEmail]
+      );
+    }
+
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        txId,
+        userId,
+        'RECEIVE',
+        'CAD',
+        amt,
+        amt,
+        Date.now(),
+        `Verified Interac provider event ${eventType} from ${senderName || 'sender'} (${senderEmail || 'not supplied'}) — Ref: ${referenceNumber}`,
+        referenceNumber,
+        'settled',
+        financialInstitution,
+        'CAD Cash Balance'
+      ]
+    );
+    db.commit();
+
+    // Notify only after the signed provider event and ledger commit succeeded.
+    try {
+      await sendServerlessEmail({
+        category: 'INTERAC_DEPOSIT_RECEIPT',
+        recipientEmail,
+        recipientName: senderName || 'Account holder',
+        subject: `Interac e-Transfer autodeposit recorded: $${amt.toFixed(2)} CAD`,
+        title: 'Provider-Confirmed Interac Deposit',
+        bodyText: `A provider-authenticated Interac event (${eventType}) for $${amt.toFixed(2)} CAD was recorded. Reference: ${referenceNumber}. Keep your bank/provider confirmation for independent reconciliation.`,
+        metadata: {
+          txId,
+          eventType,
+          referenceNumber,
+          amountCad: amt,
+          timestamp: new Date().toISOString()
+        }
+      });
+    } catch (err) {
+      console.warn('[INTERAC-WEBHOOK] Receipt notification could not be sent.');
+    }
+
+    return { success: true, txId, newCadBalance: newCadBal, duplicate: false };
+  } catch (err) {
+    try {
+      db.rollback();
+    } catch {
+      // Preserve the original processing error.
+    }
+    throw err;
+  }
 }
