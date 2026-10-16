@@ -763,12 +763,19 @@ export default function GooglePayAndPassHub({
       }
     }
 
-    const finalUrl = url || 'https://pay.google.com';
+    if (!url) {
+      showToast?.('No verified Google Wallet provisioning URL is available. No card was added.', 'error');
+      return;
+    }
     try {
-      window.open(finalUrl, '_blank');
-      showToast?.('Card added to Google Pay! Google Wallet pass window opened.', 'success');
-    } catch (e) {
-      window.location.href = finalUrl;
+      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      if (opened) {
+        showToast?.('Google Wallet page opened. This does not confirm that a card was provisioned.', 'info');
+      } else {
+        showToast?.('The Google Wallet page was blocked by the browser. No card was provisioned by this action.', 'error');
+      }
+    } catch {
+      showToast?.('Could not open the Google Wallet provisioning page. No card was provisioned.', 'error');
     }
   };
 
@@ -783,24 +790,41 @@ export default function GooglePayAndPassHub({
   };
 
   const handleGooglePaySuccess = (result: any) => {
+    // Only render a success state from the backend's Stripe-confirmed response.
+    if (
+      result?.success !== true ||
+      result?.externalProviderVerified !== true ||
+      String(result?.paymentStatus || '').toLowerCase() !== 'succeeded' ||
+      !result?.txId ||
+      !result?.paymentIntentId
+    ) {
+      showToast?.('Payment is not externally confirmed. No successful top-up was recorded in this view.', 'error');
+      return;
+    }
+
     triggerHapticSuccess();
     playNfcSuccessAudio();
+    const confirmedAmount = Number(result.amount);
+    const confirmedCurrency = String(result.currency || '').toUpperCase();
+    if (!Number.isFinite(confirmedAmount) || confirmedAmount <= 0 || !['CAD', 'USD'].includes(confirmedCurrency)) {
+      showToast?.('Provider response did not contain a valid confirmed amount and currency.', 'error');
+      return;
+    }
 
-    const topUpAmt = parseFloat(topUpAmount) || 25.0;
     const newTxItem: NfcTxItem = {
-      id: `GPAY_DEP_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-      merchant: 'Google Pay Instant Top-Up',
-      amount: topUpAmt,
-      currency: 'USD',
-      usdEquivalent: topUpAmt,
-      wiseTxId: `WISE_DEP_${Math.floor(1000000 + Math.random() * 9000000)}`,
+      id: String(result.txId),
+      merchant: 'Google Pay Top-Up',
+      amount: confirmedAmount,
+      currency: confirmedCurrency as 'USD' | 'CAD',
+      usdEquivalent: confirmedCurrency === 'USD' ? confirmedAmount : confirmedAmount / FX_CAD_TO_USD,
+      wiseTxId: String(result.paymentIntentId),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       status: 'RECONCILED',
-      method: 'Google Pay'
+      method: 'Google Pay / Stripe'
     };
 
     setNfcTxHistory(prev => [newTxItem, ...prev]);
-    showToast?.('Google Pay payment processed successfully! Top-up reconciled.', 'success');
+    showToast?.(`Stripe confirmed the ${confirmedCurrency} top-up. Provider reference: ${result.paymentIntentId}.`, 'success');
     onRefreshBalance?.();
     fetchWalletPass();
   };
@@ -853,7 +877,7 @@ export default function GooglePayAndPassHub({
             <div className="bg-slate-800/90 border border-slate-700/80 px-3.5 py-2 rounded-2xl">
               <span className="text-[9px] uppercase font-extrabold text-slate-400 tracking-wider block">Wise CAD Balance</span>
               <span className="text-sm font-bold font-mono text-emerald-400">
-                CA$185,000.00
+                {wiseWallets.length ? `CA${wiseWallets.filter(w => w.currency === 'CAD').reduce((sum, w) => sum + Number(w.balance || 0), 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Unavailable — not verified'}
               </span>
             </div>
 
@@ -862,7 +886,7 @@ export default function GooglePayAndPassHub({
               <div>
                 <span className="text-[9px] uppercase font-extrabold text-emerald-300 tracking-wider block">KYC Verification</span>
                 <span className="text-xs font-black text-white font-mono">
-                  REGISTERED TO KYC LIVE (Tier 3)
+                  Not verified by this panel
                 </span>
               </div>
             </div>
