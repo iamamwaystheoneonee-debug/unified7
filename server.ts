@@ -15578,6 +15578,28 @@ async function startServer() {
       sourceCurrency = String(body.sourceCurrency || 'USD').trim().toUpperCase();
       const targetCurrency = String(body.targetCurrency || 'CAD').trim().toUpperCase();
       const reference = String(body.reference || '').slice(0, 100);
+      const rawIdempotencyKey = String(req.headers['idempotency-key'] || body.idempotencyKey || '').trim();
+      if (rawIdempotencyKey.length < 8 || rawIdempotencyKey.length > 200) {
+        return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Supply a stable Idempotency-Key for this payout request.' });
+      }
+      const requestDigest = crypto.createHash('sha256').update(`${userId}:${rawIdempotencyKey}`).digest('hex');
+      txId = `wise_payout_${requestDigest.slice(0, 32)}`;
+      const existing = db.execute('SELECT * FROM transactions WHERE id = ?', [txId]) as any[];
+      if (existing.length > 0) {
+        let existingDetails: any = {};
+        try { existingDetails = JSON.parse(String(existing[0].details || '{}')); } catch {}
+        const existingStatus = String(existing[0].status || 'pending').toLowerCase();
+        return res.status(existingStatus === 'completed' || existingStatus === 'settled' ? 200 : existingStatus === 'failed' ? 409 : 202).json({
+          success: existingStatus === 'completed' || existingStatus === 'settled',
+          idempotentReplay: true,
+          transactionId: txId,
+          transferId: existingDetails.transferId || existing[0].hash || null,
+          status: existingStatus,
+          externalSettlementVerified: existingStatus === 'completed' || existingStatus === 'settled',
+          message: 'This idempotency key already has a transaction record. No second payout was initiated.'
+        });
+      }
+      const wiseCustomerTransactionId = crypto.randomUUID();
 
       if (!Number.isFinite(amount) || amount <= 0) {
         return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be a finite positive number.' });
@@ -15612,7 +15634,6 @@ async function startServer() {
         });
       }
 
-      txId = `wise_payout_${crypto.randomUUID()}`;
       const requestedAt = new Date().toISOString();
       const reservedBalance = currentBalance - amount;
 
@@ -15628,7 +15649,7 @@ async function startServer() {
           'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             txId, userId, 'WISE_WITHDRAWAL', sourceCurrency, amount, amount, Date.now(),
-            JSON.stringify({ action: 'wise.payout', state: 'RESERVED_PENDING_PROVIDER', requestedAt, sourceCurrency, targetCurrency }),
+            JSON.stringify({ action: 'wise.payout', state: 'RESERVED_PENDING_PROVIDER', requestedAt, sourceCurrency, targetCurrency, sourceAmount: amount, idempotencyDigest: requestDigest, customerTransactionId: wiseCustomerTransactionId }),
             txId, 'pending', sourceCurrency, `wise_${targetCurrency.toLowerCase()}`
           ]
         );
@@ -15644,7 +15665,8 @@ async function startServer() {
         targetCurrency,
         sourceAmount: amount,
         recipientId,
-        reference: reference || `UNIFIED7 payout ${txId}`
+        reference: reference || `UNIFIED7 payout ${txId}`,
+        customerTransactionId: wiseCustomerTransactionId
       });
 
       if (result.success || result.transferId) {
