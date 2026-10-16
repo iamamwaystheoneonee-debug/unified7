@@ -579,11 +579,24 @@ export async function executeWisePayout(params: {
       await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
         type: 'BALANCE'
       });
-    } catch (fundErr: any) {
-      // Transfer created but funding may need manual action if balance is $0
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[WISE] Transfer funding step:', fundErr.message);
-      }
+    } catch (_fundErr: any) {
+      // The transfer object exists, but funding is not confirmed. Return the
+      // transfer ID so callers retain their reservation and reconcile instead
+      // of refunding or retrying an ambiguous external operation.
+      return {
+        success: false,
+        transferId,
+        quoteId,
+        status: 'FUNDING_STATUS_UNKNOWN',
+        sourceAmount,
+        targetAmount,
+        sourceCurrency,
+        targetCurrency,
+        rate,
+        fee,
+        wiseUrl: `https://wise.com/transactions/activities/by-transfer/${transferId}`,
+        error: 'Wise created a transfer but funding confirmation was not received. Reconcile this transfer ID before retrying.'
+      };
     }
 
     return {
