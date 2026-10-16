@@ -98,7 +98,14 @@ function loadSqliteAdapter(): any {
   try {
     return require('sqlite3');
   } catch (nativeErr: any) {
-    console.warn('[SQLite] Native sqlite3 binary notice (e.g. container glibc mismatch); initializing resilient database adapter:', nativeErr?.message || nativeErr);
+    if (process.env.NODE_ENV === 'production') {
+      // Never acknowledge financial/audit writes against a no-op database adapter.
+      // Production must fail visibly until a real SQLite driver can be loaded.
+      throw new Error(
+        `FATAL_DATABASE_DRIVER_UNAVAILABLE: SQLite driver could not be loaded in production. Refusing to start with a no-op adapter. ${nativeErr?.message || nativeErr}`
+      );
+    }
+    console.warn('[SQLite] Driver unavailable outside production; using a non-persistent development fallback only:', nativeErr?.message || nativeErr);
     class FallbackDatabase {
       private filePath: string;
       constructor(filePath: string, callback?: (err: Error | null) => void) {
