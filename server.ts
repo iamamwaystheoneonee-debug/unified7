@@ -14554,88 +14554,177 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // POST /api/sovereign/googlepay/process — Process a Google Pay token against sovereign ledger
-  app.post('/api/sovereign/googlepay/process', requireAuth, async (req: any, res: any) => {
+  app.post('/api/sovereign/googlepay/process', requireAuth, requireMfa, async (req: any, res: any) => {
+    let paymentIntentId = '';
+    let txId = '';
     try {
-      const { paymentToken, amount, currency = 'CAD', label, paymentData, isTopUp = false } = req.body;
+      const { paymentToken, amount, currency = 'CAD', label, isTopUp = false, idempotencyKey: bodyIdempotencyKey } = req.body || {};
       const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be positive.' });
-      const userId = req.user.id;
-
-      // Convert CAD to USD for ledger
-      const amtUsd = currency === 'CAD' ? amt / 1.40895 : amt;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Determine top-up vs debit
-      const isDeposit = Boolean(isTopUp || (label && label.toLowerCase().includes('top-up')) || (label && label.toLowerCase().includes('deposit')));
-
-      if (!isDeposit && currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance. Have: $${currentBal.toFixed(2)} USD, Need: $${amtUsd.toFixed(2)} USD` });
+      const curr = String(currency || 'CAD').toUpperCase();
+      if (!Number.isFinite(amt) || amt <= 0) {
+        return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be a finite positive number.' });
+      }
+      if (!['CAD', 'USD'].includes(curr)) {
+        return res.status(400).json({ error: 'UNSUPPORTED_CURRENCY', message: 'Google Pay top-ups currently support CAD and USD wallets only.' });
       }
 
-      // Process via Stripe if key available
-      let stripePaymentIntentId = '';
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (paymentToken && stripeKey) {
-        try {
-          const amtCents = Math.round(amt * 100);
-          const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${stripeKey}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              amount: String(amtCents),
-              currency: currency.toLowerCase(),
-              'payment_method_data[type]': 'card',
-              'payment_method_data[card][token]': paymentToken,
-              confirm: 'true',
-              description: `Sovereign PayDirect Google Pay: ${label || 'Payment'}`,
-              'metadata[source]': 'google_pay',
-              'metadata[user]': req.user.email,
-              'metadata[ledger_user_id]': userId
-            }).toString()
-          });
-          const pi = await piResponse.json();
-          if (pi.id) stripePaymentIntentId = pi.id;
-        } catch (stripeErr: any) {
-          console.warn('[GOOGLEPAY] Stripe processing note:', stripeErr.message);
+      const isDeposit = Boolean(isTopUp || (label && String(label).toLowerCase().includes('top-up')) || (label && String(label).toLowerCase().includes('deposit')));
+      if (!isDeposit) {
+        return res.status(503).json({
+          error: 'MERCHANT_PAYMENT_ADAPTER_NOT_CONFIGURED',
+          message: 'This endpoint cannot settle a merchant payment. No wallet balance was debited and no payment was reported completed.'
+        });
+      }
+      if (!paymentToken || typeof paymentToken !== 'string') {
+        return res.status(400).json({ error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A valid Google Pay payment token is required for a top-up.' });
+      }
+
+      const stripeKey = String(process.env.STRIPE_SECRET_KEY || '');
+      if (!stripeKey) {
+        return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'No payment was initiated because Stripe credentials are unavailable.' });
+      }
+
+      const rawIdempotencyKey = String(req.headers['idempotency-key'] || bodyIdempotencyKey || '').trim();
+      if (rawIdempotencyKey.length < 8 || rawIdempotencyKey.length > 200) {
+        return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Supply a stable Idempotency-Key for this top-up request.' });
+      }
+      const userId = String(req.user.id);
+      const requestDigest = crypto.createHash('sha256').update(`${userId}:${rawIdempotencyKey}`).digest('hex');
+      txId = `gpay_${requestDigest.slice(0, 32)}`;
+      const stripeIdempotencyKey = `unified7_gpay_${requestDigest}`;
+
+      const existing = db.execute('SELECT * FROM transactions WHERE id = ?', [txId]) as any[];
+      if (existing.length > 0) {
+        return res.status(200).json({
+          success: true,
+          idempotentReplay: true,
+          txId,
+          status: existing[0].status,
+          paymentIntentId: existing[0].hash,
+          message: 'This idempotency key was already recorded; no second payment was initiated.'
+        });
+      }
+
+      const amountCents = Math.round(amt * 100);
+      const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Idempotency-Key': stripeIdempotencyKey
+        },
+        body: new URLSearchParams({
+          amount: String(amountCents),
+          currency: curr.toLowerCase(),
+          'payment_method_data[type]': 'card',
+          'payment_method_data[card][token]': paymentToken,
+          confirm: 'true',
+          description: `UNIFIED7 Google Pay top-up: ${String(label || 'Account top-up').slice(0, 120)}`,
+          'metadata[source]': 'google_pay',
+          'metadata[user_id]': userId,
+          'metadata[application_tx_id]': txId
+        }).toString()
+      });
+
+      const pi: any = await piResponse.json().catch(() => ({}));
+      paymentIntentId = String(pi.id || '');
+      if (!piResponse.ok || !paymentIntentId) {
+        return res.status(502).json({
+          error: 'STRIPE_PAYMENT_INTENT_FAILED',
+          message: String(pi?.error?.message || 'Stripe did not return a valid PaymentIntent. No app wallet credit was recorded.')
+        });
+      }
+      if (String(pi.status || '').toLowerCase() !== 'succeeded') {
+        const waiting = ['processing', 'requires_action', 'requires_confirmation'].includes(String(pi.status || '').toLowerCase());
+        return res.status(waiting ? 202 : 402).json({
+          success: false,
+          pending: waiting,
+          error: waiting ? 'STRIPE_PAYMENT_PENDING' : 'STRIPE_PAYMENT_NOT_SUCCEEDED',
+          paymentIntentId,
+          paymentStatus: pi.status || 'unknown',
+          message: 'The PaymentIntent has not reached succeeded status. No app wallet credit was recorded.'
+        });
+      }
+
+      const wallets = db.execute(
+        'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [userId, curr]
+      ) as any[];
+      const currentBalance = wallets.length ? Number(wallets[0].balance || 0) : 0;
+      if (!Number.isFinite(currentBalance) || currentBalance < 0) {
+        return res.status(202).json({
+          success: false,
+          pendingReconciliation: true,
+          paymentIntentId,
+          error: 'PAYMENT_SUCCEEDED_LEDGER_REQUIRES_RECONCILIATION',
+          message: 'Stripe reports the payment succeeded, but the app balance could not be safely read. Do not retry this payment; reconcile by PaymentIntent ID.'
+        });
+      }
+
+      const newBalance = currentBalance + amt;
+      db.beginTransaction();
+      try {
+        if (wallets.length > 0) {
+          db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBalance, userId, curr]);
+        } else {
+          db.execute(
+            'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [`wallet-${userId}-${curr.toLowerCase()}`, userId, curr, newBalance, '', '', true, 'live', false, String(req.user.email || '')]
+          );
         }
+        db.execute(
+          'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            txId, userId, 'RECEIVE', curr, amt, amt, Date.now(),
+            JSON.stringify({ action: 'google_pay_topup', paymentIntentId, paymentStatus: 'succeeded', idempotencyDigest: requestDigest }),
+            paymentIntentId, 'completed', 'stripe_payment_intent', `${curr} Wallet`
+          ]
+        );
+        db.commit();
+      } catch (ledgerError) {
+        try { db.rollback(); } catch {}
+        return res.status(202).json({
+          success: false,
+          pendingReconciliation: true,
+          paymentIntentId,
+          txId,
+          error: 'PAYMENT_SUCCEEDED_LEDGER_WRITE_FAILED',
+          message: 'Stripe reports the payment succeeded, but the ledger commit failed. Do not retry; reconcile this PaymentIntent.'
+        });
       }
 
-      // Update sovereign ledger
-      const newBal = isDeposit ? (currentBal + amtUsd) : (currentBal - amtUsd);
-      if (usdWallets.length > 0) {
-      } else if (isDeposit) {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, req.user.email]);
+      try {
+        await recordLedgerEntry({
+          type: 'deposit',
+          status: 'executed',
+          payload: { action: 'google_pay_topup', userId, amount: amt, currency: curr, label, paymentIntentId, txId },
+          result: { success: true, paymentIntentId, providerStatus: 'succeeded' }
+        });
+      } catch {
+        logTransactionEvent('GOOGLEPAY_AUDIT_APPEND_FAILED', { userId, txId, paymentIntentId });
       }
 
-      // Record transaction
-      const txType = isDeposit ? 'GOOGLE_PAY_TOPUP' : 'GOOGLE_PAY';
-      const txId = `gpay_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, txType, 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Pay ${isDeposit ? 'Deposit' : 'Payment'}: ${currency} ${amt.toFixed(2)} — ${label || 'PayDirect'}${stripePaymentIntentId ? ` (Stripe: ${stripePaymentIntentId})` : ''}`,
-         stripePaymentIntentId || txId, 'completed', isDeposit ? 'google_pay' : 'USD', isDeposit ? 'USD' : 'merchant']);
-
-      await recordLedgerEntry({ type: isDeposit ? 'deposit' : 'payment', status: 'executed',
-        payload: { action: 'google_pay', userId, amount: amtUsd, currency, label, isDeposit, stripePaymentIntentId },
-        result: { success: true, txId } });
-
-      logTransactionEvent(txType, { userId, amount: amtUsd, currency, txId, stripePaymentIntentId });
-
-      return res.json({
+      logTransactionEvent('GOOGLE_PAY_TOPUP', { userId, amount: amt, currency: curr, txId, paymentIntentId });
+      return res.status(201).json({
         success: true,
         txId,
+        paymentIntentId,
         amount: amt,
-        currency,
-        amtUsd,
-        stripePaymentIntentId,
-        newLedgerBalance: newBal,
-        message: `Google Pay ${isDeposit ? 'top-up' : 'payment'} of ${currency} $${amt.toFixed(2)} processed successfully. Ledger updated.`
+        currency: curr,
+        newLedgerBalance: newBalance,
+        paymentStatus: 'succeeded',
+        externalProviderVerified: true,
+        message: `Stripe confirmed the ${curr} top-up. The ${curr} wallet was credited.`
       });
     } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLEPAY_ERROR', message: e.message });
+      return res.status(paymentIntentId ? 202 : 502).json({
+        error: paymentIntentId ? 'PAYMENT_REQUIRES_RECONCILIATION' : 'GOOGLEPAY_ERROR',
+        paymentIntentId: paymentIntentId || undefined,
+        transactionId: txId || undefined,
+        message: paymentIntentId
+          ? 'Payment outcome needs reconciliation. Do not retry this request.'
+          : 'Google Pay top-up could not be initiated.'
+      });
     }
   });
 
