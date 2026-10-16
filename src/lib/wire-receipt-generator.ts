@@ -29,6 +29,15 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
     format: 'a4'
   });
 
+  const safeTxId = String(details.txId || '').trim();
+  if (!safeTxId || !String(details.clearingReference || '').trim() ||
+      !Number.isFinite(details.amountCad) || details.amountCad <= 0 ||
+      !Number.isFinite(details.amountUsd) || details.amountUsd <= 0 ||
+      !Number.isFinite(details.exchangeRate) || details.exchangeRate <= 0 ||
+      !String(details.timestamp || '').trim()) {
+    throw new Error('INVALID_TRANSFER_TRACKING_SUMMARY_DETAILS');
+  }
+
   const margin = 15;
   let y = 15;
 
@@ -84,8 +93,8 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addRow('USD Equivalent Debited', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
   addRow('Exchange Rate Applied', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
   addRow('Application Record Timestamp', details.timestamp);
-  addRow('Source of Funds', details.sourceOfFunds || 'Sovereign Treasury Reserve & Liquid Cash Pool');
-  addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Personal Interbank Settlement & Treasury Cashout');
+  addRow('Source of Funds', details.sourceOfFunds || 'Not supplied; not independently verified');
+  addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Not supplied; not independently verified');
   addRow('External Settlement Status', 'NOT VERIFIED BY BANK OR PAYMENT RAIL');
   y += 2.5;
 
@@ -118,15 +127,29 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   y += (splitInst.length * 3.8) + 6;
 
   // Cryptographic Seal
-  const signaturePayload = `${details.txId}:${details.clearingReference}:${details.amountCad}:${details.timestamp}`;
-  const integrityDigest = crypto.createHash('sha256').update(signaturePayload).digest('hex');
+  // Cover every field rendered into this document. This is an unkeyed integrity
+  // digest, not a signature, HMAC, or evidence of bank/rail settlement.
+  const digestPayload = {
+    txId: safeTxId,
+    clearingReference: details.clearingReference,
+    amountCad: details.amountCad,
+    amountUsd: details.amountUsd,
+    exchangeRate: details.exchangeRate,
+    timestamp: details.timestamp,
+    accountHolder: details.accountHolder || '',
+    recipientEmail: details.recipientEmail || '',
+    sourceOfFunds: details.sourceOfFunds || '',
+    reasonForTransfer: details.reasonForTransfer || ''
+  };
+  const integrityDigest = crypto.createHash('sha256').update(JSON.stringify(digestPayload)).digest('hex');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
   doc.text(`SHA-256 integrity digest (not an HMAC or bank signature): ${integrityDigest}`, margin, y);
 
-  const fileName = `RECEIPT_${details.txId}.pdf`;
+  const safeFileId = safeTxId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100);
+  const fileName = `RECEIPT_${safeFileId}.pdf`;
   const outputPath = path.join(process.cwd(), fileName);
   doc.save(outputPath);
 
