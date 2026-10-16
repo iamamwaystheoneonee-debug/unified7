@@ -11765,8 +11765,32 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
   }
 
   try {
-    const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
+    let activeRate: number;
+    try {
+      const { getWiseLiveExchangeRate } = await import('./src/lib/wise-live-integration.js');
+      activeRate = await getWiseLiveExchangeRate('USD', 'CAD');
+    } catch {
+      return res.status(503).json({ error: 'LIVE_FX_RATE_UNAVAILABLE', message: 'A live USD/CAD quote is required before creating a deposit session.' });
+    }
+    if (!Number.isFinite(activeRate) || activeRate <= 0) {
+      return res.status(503).json({ error: 'LIVE_FX_RATE_INVALID', message: 'The provider returned an invalid USD/CAD quote.' });
+    }
+    const requestedRate = typeof fxRate === 'string' || typeof fxRate === 'number' ? Number(fxRate) : NaN;
+    const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
+    if (Number.isFinite(requestedRate) && requestedRate > 0 &&
+        !isWithinRateTolerance(requestedRate, activeRate, configuredTolerance)) {
+      return res.status(409).json({ error: 'LIVE_FX_RATE_CHANGED', providerFxRate: activeRate, message: 'Refresh the provider quote before creating a deposit session.' });
+    }
     const amountUsd = convertCadToUsd(amountCad, activeRate);
+
+    const appBaseUrl = String(process.env.APP_BASE_URL || (process.env.NODE_ENV === 'production' ? '' : `${req.protocol}://${req.get('host')}`)).trim();
+    let safeAppBaseUrl: URL;
+    try {
+      safeAppBaseUrl = new URL(appBaseUrl);
+      if (process.env.NODE_ENV === 'production' && safeAppBaseUrl.protocol !== 'https:') throw new Error('HTTPS_REQUIRED');
+    } catch {
+      return res.status(503).json({ error: 'APP_BASE_URL_NOT_CONFIGURED', message: 'A trusted application base URL is required before creating a Checkout session.' });
+    }
 
     const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
@@ -11777,7 +11801,7 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
       },
       body: new URLSearchParams({
         'success_url': `${origin || 'https://www.pay.sovereigns.ca'}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
-        'cancel_url': `${origin || 'https://www.pay.sovereigns.ca'}/`,
+        'cancel_url': `${safeAppBaseUrl.toString().replace(/\/$/, '')}/`,
         'mode': 'payment',
         'managed_payments[enabled]': 'true',
         'customer_email': req.user.email,
