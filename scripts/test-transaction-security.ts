@@ -156,6 +156,23 @@ async function main() {
       `Expected unauthenticated NFC payment to be denied, got ${unauthNfcPayment.status}`
     );
 
+    const unauthGooglePay = await fetch(`${base}/api/sovereign/googlepay/process`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paymentToken: 'synthetic-test-token',
+        amount: 1,
+        currency: 'CAD',
+        label: 'security test top-up',
+        isTopUp: true,
+        idempotencyKey: 'unauth-test-key-0001'
+      })
+    });
+    assert(
+      unauthGooglePay.status === 401 || unauthGooglePay.status === 403,
+      `Expected unauthenticated Google Pay top-up to be denied, got ${unauthGooglePay.status}`
+    );
+
     const email = `tx-test-${Date.now()}@test.local`;
     const password = 'TxSecurityPass2026X';
 
