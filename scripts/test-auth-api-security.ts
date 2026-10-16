@@ -140,12 +140,32 @@ async function main() {
       `Expected unauthenticated transaction status request to return 401, got ${unauthenticatedStatusRes.status}`
     );
 
+    const unauthenticatedTrackRes = await fetch(`${base}/api/transactions/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assetSymbol: 'BTC', amount: 0.1 })
+    });
+    assert(
+      unauthenticatedTrackRes.status === 401,
+      `Expected unauthenticated transaction tracking to return 401, got ${unauthenticatedTrackRes.status}`
+    );
+
     const authenticatedStatusRes = await fetch(`${base}/api/transactions/status`, {
       headers: { cookie }
     });
     assert(
       authenticatedStatusRes.status === 200,
       `Expected authenticated transaction status request to return 200, got ${authenticatedStatusRes.status}`
+    );
+
+    const speedUpRes = await fetch(`${base}/api/transactions/speed-up`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ id: 'does-not-exist' })
+    });
+    assert(
+      speedUpRes.status === 501,
+      `Expected unsupported generic speed-up to return 501 without changing state, got ${speedUpRes.status}`
     );
 
     const unsignedInteracWebhookRes = await fetch(`${base}/api/v1/interac/webhook`, {
