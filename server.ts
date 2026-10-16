@@ -11646,22 +11646,27 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
     return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
   }
 
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
   if (!resolvedCode) {
     const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
     logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
+      message: 'Bank callback lacked an authorization code; no authorization state was recorded.',
       route: '/api/withdraw/callback',
       bankKey,
       state: resolvedState,
       queryKeys: Object.keys(req.query || {}),
       userAgent: String(req.get('user-agent') || 'unknown')
     });
+    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
+    return res.redirect(buildRedirectUrl(frontend, {
+      error: 'MISSING_AUTHORIZATION_CODE',
+      transfer_id: resolvedState,
+      bank_key: bankKey
+    }));
   }
 
-  // Store the authorization code for later token exchange / finalization
+  // Only a non-empty provider callback code can advance this tracking state.
   transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
+  transfer.authCode = resolvedCode;
   ESCROW_LEDGER.set(resolvedState, transfer);
 
   const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
@@ -11784,23 +11789,33 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
 
   if (resolvedTransferId) {
     transfer = ESCROW_LEDGER.get(resolvedTransferId);
-    if (transfer) {
-      const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`;
-      if (!resolvedCode) {
-        logSystemEvent('WARNING', {
-          message: 'Interac callback returned without authorization code. Applying fallback callback token.',
-          route: '/api/v1/interac/callback',
-          bankKey: String(transfer?.selected_bank_key || transfer?.bankId || 'unknown'),
-          transferId: resolvedTransferId,
-          queryKeys: Object.keys(req.query || {}),
-          userAgent: String(req.get('user-agent') || 'unknown')
-        });
-      }
-      transfer.status = 'AUTHORIZATION_RECEIVED';
-      transfer.authCode = callbackCode;
-      ESCROW_LEDGER.set(resolvedTransferId, transfer);
-    }
   }
+
+  if (!transfer) {
+    const frontend = process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
+    return res.redirect(buildRedirectUrl(frontend, { error: 'INVALID_STATE' }));
+  }
+
+  if (!resolvedCode) {
+    logSystemEvent('WARNING', {
+      message: 'Interac callback lacked an authorization code; no authorization state was recorded.',
+      route: '/api/v1/interac/callback',
+      bankKey: String(transfer.selected_bank_key || transfer.bankId || 'unknown'),
+      transferId: resolvedTransferId,
+      queryKeys: Object.keys(req.query || {}),
+      userAgent: String(req.get('user-agent') || 'unknown')
+    });
+    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
+    return res.redirect(buildRedirectUrl(frontend, {
+      error: 'MISSING_AUTHORIZATION_CODE',
+      transfer_id: resolvedTransferId,
+      bank_key: String(transfer.selected_bank_key || transfer.bankId || '')
+    }));
+  }
+
+  transfer.status = 'AUTHORIZATION_RECEIVED';
+  transfer.authCode = resolvedCode;
+  ESCROW_LEDGER.set(resolvedTransferId, transfer);
 
   const frontend = transfer?.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
 
@@ -11819,9 +11834,8 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedTransferId,
-    code: resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`,
-    bank_key: String(transfer?.selected_bank_key || transfer?.bankId || ''),
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
+    code: resolvedCode,
+    bank_key: String(transfer?.selected_bank_key || transfer?.bankId || '')
   }));
 });
 
