@@ -15911,24 +15911,51 @@ async function startServer() {
   // GET /api/wise/transfer/:id — Get status of a Wise transfer
   app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
     try {
+      const transferId = String(req.params.id || '').trim();
+      if (!/^\\d+$/.test(transferId)) {
+        return res.status(400).json({ error: 'INVALID_WISE_TRANSFER_ID' });
+      }
+      const userId = String(req.user.id);
+      const transactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [userId]) as any[];
+      const ownsTransfer = transactions.some((tx: any) => {
+        if (String(tx.hash || '') === transferId || String(tx.id || '') === transferId) return true;
+        try {
+          const details = typeof tx.details === 'string' ? JSON.parse(tx.details) : tx.details;
+          return String(details?.transferId || details?.wiseTransferId || '') === transferId;
+        } catch {
+          return false;
+        }
+      });
+      if (!ownsTransfer) {
+        return res.status(404).json({ error: 'WISE_TRANSFER_NOT_FOUND', message: 'No Wise transfer associated with this account was found.' });
+      }
+
       const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTransferStatus(Number(req.params.id));
-      return res.json({ success: true, transfer: result });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_STATUS_ERROR', message: e.message });
+      const result = await getWiseTransferStatus(Number(transferId));
+      if (!result || result.error || String(result.id || '') !== transferId) {
+        return res.status(502).json({
+          success: false,
+          error: 'WISE_STATUS_NOT_VERIFIED',
+          externalStatusVerified: false,
+          message: 'Wise did not return a verifiable transfer status.'
+        });
+      }
+      return res.json({ success: true, externalStatusVerified: true, transfer: result });
+    } catch {
+      return res.status(502).json({ error: 'WISE_STATUS_ERROR', externalStatusVerified: false, message: 'Wise transfer status could not be verified.' });
     }
   });
 
-  // GET /api/wise/rate — Get live exchange rate
-  app.get('/api/wise/rate', async (req: any, res: any) => {
+  // GET /api/wise/rate — provider-sourced FX rate only; no reference-rate fallback
+  app.get('/api/wise/rate', requireAuth, async (req: any, res: any) => {
     try {
-      const { getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
-      const source = String(req.query.source || 'USD');
-      const target = String(req.query.target || 'CAD');
-      const rate = await getWiseExchangeRate(source, target);
-      return res.json({ success: true, source, target, rate, fetchedAt: new Date().toISOString() });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RATE_ERROR', message: e.message });
+      const { getWiseLiveExchangeRate } = await import('./src/lib/wise-live-integration.js');
+      const source = String(req.query.source || 'USD').toUpperCase();
+      const target = String(req.query.target || 'CAD').toUpperCase();
+      const rate = await getWiseLiveExchangeRate(source, target);
+      return res.json({ success: true, source, target, rate, rateSource: 'WISE_LIVE_API', fetchedAt: new Date().toISOString() });
+    } catch {
+      return res.status(503).json({ error: 'WISE_LIVE_RATE_UNAVAILABLE', rateSource: 'UNAVAILABLE', message: 'A live Wise FX rate could not be retrieved. No fallback rate was presented as live.' });
     }
   });
 
