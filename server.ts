@@ -2082,26 +2082,11 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'OTC_EXECUTION_ADAPTER_NOT_CONFIGURED',
+    message: 'No verified institutional OTC execution adapter is bound to this route. No order was submitted and no balance was changed.'
+  });
 });
 
 // ============================================================================
@@ -2122,30 +2107,11 @@ app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
   res.json({ success: true, banks: INTERAC_BANKS });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
-    const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
-
-    // ATOMIC LIQUIDATION LOGIC
-    const amountUsd = amountCad / 1.38;
-    const selectedAsset = amountUsd < 5000 ? 'USDF' : 'ETH';
-
-    console.log(`[INTERAC HUB] Atomic e-Transfer to ${bank.name}: CA$${amountCad}`);
-    const txId = `interac_hub_${crypto.randomBytes(12).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      transactionId: txId,
-      amountCad,
-      bankName: bank.name,
-      liquidatedAsset: selectedAsset,
-      status: 'SENT_INSTANT',
-      message: `CA$${amountCad} successfully moved to ${bank.name} account ${bank.account} via Interac Hub.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'INTERAC_HUB_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'INTERAC_SEND_ADAPTER_NOT_CONFIGURED',
+    message: 'This shortcut has no verified Interac provider submission and settlement adapter. No transfer was sent and no balance was changed.'
+  });
 });
 
 // ============================================================================
@@ -16467,26 +16433,17 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
+  app.post('/api/withdrawal/wise/deposit', requireAuth, async (_req: any, res: any) => {
+    return res.status(501).json({
+      error: 'WISE_INBOUND_DEPOSIT_ADAPTER_NOT_CONFIGURED',
+      message: 'Wise has not returned an authenticated inbound deposit event for this request. No deposit was recorded.'
     });
   });
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(501).json({
+      error: 'SOVEREIGN_TO_WISE_FUNDING_ADAPTER_NOT_CONFIGURED',
+      message: 'No verified source-to-Wise funding adapter is connected to this route. No transfer was submitted and no balance was changed.'
     });
   });
 
