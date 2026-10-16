@@ -14744,6 +14744,9 @@ async function startServer() {
 
   // POST & GET /api/sovereign/sync-pass-hub — Service layer to synchronize Wise Card & Google Pay Passes with Account Hub
   const handleSyncPassHub = async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    }
     try {
       const userEmail = String(req.user?.email || '').trim().toLowerCase();
       const userId = String(req.user?.id || req.user?.userId || '').trim();
@@ -14922,11 +14925,12 @@ async function startServer() {
     }
   };
 
-  app.post('/api/sovereign/sync-pass-hub', requireAuth, handleSyncPassHub);
-  app.get('/api/sovereign/sync-pass-hub', requireAuth, handleSyncPassHub);
+  app.post('/api/sovereign/sync-pass-hub', requireAuth, requireMfa, handleSyncPassHub);
+  app.get('/api/sovereign/sync-pass-hub', requireAuth, requireMfa, handleSyncPassHub);
 
   // GET /api/sovereign/wallet-pass/qr — Get just the QR code image
-  app.get('/api/sovereign/wallet-pass/qr', requireAuth, async (req: any, res: any) => {
+  app.get('/api/sovereign/wallet-pass/qr', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
     try {
       const userEmail = String(req.user?.email || '').trim().toLowerCase();
       const userId = String(req.user?.id || req.user?.userId || '').trim();
@@ -15802,6 +15806,9 @@ async function startServer() {
   // UNIFIED SYNCHRONIZATION TASK ROUTE (Coinbase + Wise + Plaid + Stripe)
   // ═══════════════════════════════════════════════════════════════════
   async function handleUnifiedSync(req: any, res: any) {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    }
     try {
       const userEmail = String(req.user?.email || '').trim().toLowerCase();
       const userId = String(req.user?.id || req.user?.userId || '').trim();
@@ -16115,10 +16122,10 @@ async function startServer() {
     }
   }
 
-  app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sync/unified', requireAuth, handleUnifiedSync);
-  app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
+  app.post('/api/sync/unified', requireAuth, requireMfa, handleUnifiedSync);
+  app.get('/api/sync/unified', requireAuth, requireMfa, handleUnifiedSync);
+  app.post('/api/sovereign/sync-unified', requireAuth, requireMfa, handleUnifiedSync);
+  app.get('/api/sovereign/sync-unified', requireAuth, requireMfa, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
   app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
