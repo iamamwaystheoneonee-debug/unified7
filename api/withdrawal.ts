@@ -841,15 +841,19 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => 
  * GET /api/withdrawal/settlements/poll
  * Background polling endpoint for finalized Interac e-Transfer and bank settlements
  */
-withdrawalRouter.get('/settlements/poll', (_req, res) => {
-  const sinceStr = _req.query.since ? String(_req.query.since) : null;
+withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res) => {
+  const sinceStr = req.query.since ? String(req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
+  const userId = String(req.user?.id || '');
 
   let dbTxList: any[] = [];
   try {
-    dbTxList = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 30') as any[]) || [];
+    dbTxList = (db.execute(
+      'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 30',
+      [userId]
+    ) as any[]) || [];
   } catch (err) {
-    dbTxList = [];
+    return res.status(503).json({ error: 'SETTLEMENT_STATUS_UNAVAILABLE', message: 'Transaction records could not be read safely.' });
   }
 
   const dbSettlements = dbTxList.map((tx: any) => {
@@ -922,32 +926,29 @@ const wiseCardState = {
 };
 
 withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    card: wiseCardState,
-    balances: [
-      { currency: 'USD', amount: 2478350.00 },
-      { currency: 'CAD', amount: 185000.00 },
-      { currency: 'EUR', amount: 850000.00 }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_DATA_NOT_VERIFIED',
+    message: 'No live Wise card API response is available for this card. No synthetic card or balance details are returned.'
   });
 });
 
 withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    transactions: [
-      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_TRANSACTIONS_NOT_VERIFIED',
+    message: 'No provider-authenticated Wise card transaction list is available. No sample transactions are returned.'
   });
 });
 
-const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
-withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
-withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
-withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
+const wiseCardUnavailable = (_req: any, res: any) => res.status(503).json({
+  success: false,
+  error: 'WISE_CARD_CONTROL_NOT_CONNECTED',
+  message: 'No verified live Wise card control adapter is connected. No card status, limit, or transaction was changed.'
+});
+withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/limits', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnavailable);
 
 /** Live Wise cash transfer boundary. No synthetic transfer ID or executed status is returned. */withdrawalRouter.post('/wise/transfer-from-sovereign-cash', requireRouterAuth, async (req: any, res: any) => {  const transferAmount = Number(req.body?.amount);  if (Number.isFinite(transferAmount) === false || transferAmount <= 0) {    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Transfer amount must be greater than zero' });  }  return res.status(501).json({ error: 'WISE_TRANSFER_NOT_CONNECTED', message: 'No verified live Wise transfer adapter is connected; no transfer ID, ledger debit, or executed status was created.' });});/** Wise configuration is deployment-managed; credentials are never accepted through a request body. */withdrawalRouter.post('/wise/hub/config', requireRouterAuth, (_req, res) => {  const profileId = process.env.WISE_PROFILE_ID;  if (profileId == null || String(profileId).trim().length === 0) {    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', message: 'Wise configuration is missing from the deployment environment.' });  }  return res.status(200).json({ success: true, status: 'configured', profileId: String(profileId), message: 'Wise configuration is deployment-managed; no request-body credential was accepted.' });});
