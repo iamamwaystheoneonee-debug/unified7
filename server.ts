@@ -13838,22 +13838,26 @@ async function startServer() {
       let isLiveConnected = false;
 
       try {
-        const { getWiseTotalCashUSD, fetchWiseLiveBalances } = await import('./src/lib/wise-live-integration.js');
+        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
         const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && (wiseData.totalUSD > 0 || wiseData.cadBalance > 0 || wiseData.usdBalance > 0)) {
-          wiseUSD = wiseData.usdBalance || wiseUSD;
-          wiseCAD = wiseData.cadBalance || wiseCAD;
-          wiseEUR = (wiseData as any).eurBalance || wiseEUR;
-          wiseTotalUSD = wiseData.totalUSD || (wiseUSD + wiseCAD * 0.7352);
-          isLiveConnected = true;
+        if (wiseData.sourceStatus !== 'LIVE_PROVIDER') {
+          throw new Error('WISE_LIVE_BALANCE_OR_FX_VALUATION_UNAVAILABLE');
         }
-
-        const liveBals = await fetchWiseLiveBalances();
-        if (liveBals && liveBals.length > 0) {
-          isLiveConnected = true;
+        wiseUSD = Number(wiseData.usdBalance);
+        wiseCAD = Number(wiseData.cadBalance);
+        wiseEUR = Number(wiseData.eurBalance || 0);
+        wiseTotalUSD = Number(wiseData.totalUSD);
+        if (![wiseUSD, wiseCAD, wiseEUR, wiseTotalUSD].every(value => Number.isFinite(value) && value >= 0)) {
+          throw new Error('WISE_LIVE_BALANCE_RESPONSE_INVALID');
         }
+        isLiveConnected = true;
       } catch (wiseErr: any) {
-        console.warn('[SYNC-HUB] Wise API Live Query Warning:', wiseErr.message);
+        isLiveConnected = false;
+        wiseUSD = 0;
+        wiseCAD = 0;
+        wiseEUR = 0;
+        wiseTotalUSD = 0;
+        console.warn('[SYNC-HUB] Wise balance/FX evidence unavailable; pass remains unverified.');
       }
 
       // Reconcile into local SQLite wallets table
