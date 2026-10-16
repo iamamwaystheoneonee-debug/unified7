@@ -38,7 +38,7 @@ export interface WiseWalletAccount {
   balance: number;
   accountNumber: string;
   type: string;
-  status: 'active' | 'synced';
+  status: 'active' | 'synced' | 'unverified';
 }
 
 export function useWiseWallets() {
