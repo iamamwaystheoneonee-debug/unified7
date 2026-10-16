@@ -29,10 +29,6 @@ async function getAvailablePort(): Promise<number> {
   });
 }
 
-function readFileIfExists(filePath: string): string | null {
-  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : null;
-}
-
 function writeFileOrDelete(filePath: string, content: string | null) {
   if (content === null) {
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
