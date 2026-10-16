@@ -385,11 +385,11 @@ export default function GooglePayAndPassHub({
           cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
           portfolioValue: portfolioValue,
           walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '176576596814061',
-          merchantId: 'BCR2DN5T43O5JIZE',
+          wiseAccount: activeWallet?.accountNumber || '',
+          merchantId: '',
           issuer: 'aegis_sovereign',
-          liveWiseReconciled: true,
-          samsungPayCompatible: true,
+          liveWiseReconciled: false,
+          samsungPayCompatible: false,
           samsungWalletAid: 'A0000000041010',
           autoFxCadToUsdRate: FX_CAD_TO_USD,
           timestamp: Date.now()
@@ -836,9 +836,9 @@ export default function GooglePayAndPassHub({
             <div className="flex items-center space-x-2">
               <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Wise Reconciled Balance
+                Wise Balance Verification
               </span>
-              <span className="text-[10px] font-mono text-slate-400">MID: BCR2DN5T43O5JIZE</span>
+              <span className="text-[10px] font-mono text-amber-300">Merchant configuration not verified</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
               <span>Sovereign PayDirect Hub</span>
@@ -1320,7 +1320,7 @@ export default function GooglePayAndPassHub({
                           <Lock className="h-3 w-3 text-emerald-400" />
                           NFC & QR Tokenized
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono">Merchant ID not configured</span>
                       </div>
                     </div>
                   </motion.div>
