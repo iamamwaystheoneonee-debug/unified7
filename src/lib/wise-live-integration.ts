@@ -624,6 +624,7 @@ export async function getWiseTransferStatus(transferId: number): Promise<any> {
  * This is what gets shown as the "live Wise cash" in the app
  */
 export async function getWiseTotalCashUSD(): Promise<{
+  sourceStatus: 'LIVE_PROVIDER' | 'UNAVAILABLE';
   cadBalance: number;
   usdBalance: number;
   eurBalance?: number;
