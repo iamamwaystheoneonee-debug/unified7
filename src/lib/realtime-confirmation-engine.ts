@@ -1,23 +1,28 @@
 /**
- * Real-Time Receiving Party Confirmation Engine
- * Manages WebSocket live push frames, ED25519 signed recipient delivery receipts,
- * and automated counterparty acknowledgments.
+ * Application-side receipt tracking.
+ *
+ * This module records a user's confirmation request for a transaction. It does
+ * NOT verify recipient delivery, bank settlement, blockchain finality, or
+ * exchange execution. Those states require provider-authenticated evidence.
  */
 import { db } from '../db/ledger.js';
-import crypto from 'crypto';
-import { sendServerlessEmail } from './serverless-email.js';
 
-export interface RecipientConfirmationAck {
+export type ConfirmationChannel =
+  | 'ON_CHAIN'
+  | 'INTERAC_AUTODEPOSIT'
+  | 'WISE_BANK'
+  | 'CARD_POS';
+
+export interface RecipientConfirmationRecord {
   txId: string;
   receivingPartyName: string;
   receivingPartyEmail: string;
   amount: number;
   currency: string;
-  channel: 'ON_CHAIN' | 'INTERAC_AUTODEPOSIT' | 'WISE_BANK' | 'CARD_POS';
-  status: 'DELIVERED_AND_ACKNOWLEDGED';
-  acknowledgedAt: string;
-  recipientEd25519Signature: string;
-  deliveryProofUrl: string;
+  channel: ConfirmationChannel;
+  status: 'PENDING_EXTERNAL_VERIFICATION';
+  recordedAt: string;
+  externalVerificationRequired: true;
 }
 
 export async function processReceivingPartyConfirmation(params: {
@@ -26,51 +31,49 @@ export async function processReceivingPartyConfirmation(params: {
   receivingPartyEmail: string;
   amount: number;
   currency: string;
-  channel: RecipientConfirmationAck['channel'];
-}): Promise<RecipientConfirmationAck> {
-  const { txId, receivingPartyName, receivingPartyEmail, amount, currency, channel } = params;
+  channel: ConfirmationChannel;
+  userId: string;
+}): Promise<RecipientConfirmationRecord> {
+  const {
+    txId,
+    receivingPartyName,
+    receivingPartyEmail,
+    amount,
+    currency,
+    channel,
+    userId
+  } = params;
 
-  const timestamp = new Date().toISOString();
-  const signaturePayload = `${txId}:${receivingPartyEmail}:${amount}:${currency}:${timestamp}`;
-  const recipientEd25519Signature = `ed25519_ack_sig_${crypto.createHash('sha256').update(signaturePayload).digest('hex')}`;
-  const deliveryProofUrl = `https://sovereign.local/api/sovereign/confirmations/receipt/${txId}`;
+  if (!userId || !txId || !receivingPartyName || !receivingPartyEmail ||
+      !currency || !Number.isFinite(amount) || amount <= 0) {
+    throw new Error('INVALID_CONFIRMATION_RECORD: required fields are missing or invalid');
+  }
 
-  // Log confirmation acknowledgment into ledger database
+  const recordedAt = new Date().toISOString();
+  const safeDetails = JSON.stringify({
+    receivingPartyName,
+    receivingPartyEmail,
+    amount,
+    currency,
+    channel,
+    status: 'PENDING_EXTERNAL_VERIFICATION',
+    recordedAt
+  });
+
+  // This is an application audit record only. It must never be presented as
+  // a recipient signature, delivery receipt, or bank/rail settlement proof.
   db.execute(
     'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [
-      `ack_${txId}`,
-      'user_marcel_main',
-      'RECIPIENT_ACKNOWLEDGEMENT_RECEIVED',
+      `confirmation_request_${txId}`,
+      userId,
+      'APPLICATION_CONFIRMATION_REQUEST_RECORDED',
       Date.now(),
-      '127.0.0.1',
-      'ACKNOWLEDGED',
-      `Receiving party ${receivingPartyName} (${receivingPartyEmail}) confirmed receipt of ${currency} $${amount.toFixed(2)} via ${channel}. Sig: ${recipientEd25519Signature.substring(0, 16)}...`
+      'server',
+      'PENDING_EXTERNAL_VERIFICATION',
+      safeDetails
     ]
   );
-
-  // Dispatch real-time receipt email
-  try {
-    await sendServerlessEmail({
-      category: 'TRANSACTION_RECEIPT',
-      recipientEmail: receivingPartyEmail,
-      recipientName: receivingPartyName,
-      subject: `[CONFIRMED RECEIPT] ${currency} $${amount.toFixed(2)} Received & Acknowledged`,
-      title: 'Transaction Receipt & Delivery Confirmation',
-      bodyText: `Dear ${receivingPartyName},\n\nThis confirms that your payment of ${currency} $${amount.toFixed(2)} (Ref: ${txId}) has been successfully received, settled, and acknowledged.\n\nCryptographic Proof Signature: ${recipientEd25519Signature}`,
-      metadata: {
-        txId,
-        receivingPartyName,
-        amount,
-        currency,
-        channel,
-        recipientEd25519Signature,
-        deliveryProofUrl
-      }
-    });
-  } catch (err) {
-    console.warn('[CONFIRMATION-ENGINE] Email dispatch notice:', err);
-  }
 
   return {
     txId,
@@ -79,9 +82,8 @@ export async function processReceivingPartyConfirmation(params: {
     amount,
     currency,
     channel,
-    status: 'DELIVERED_AND_ACKNOWLEDGED',
-    acknowledgedAt: timestamp,
-    recipientEd25519Signature,
-    deliveryProofUrl
+    status: 'PENDING_EXTERNAL_VERIFICATION',
+    recordedAt,
+    externalVerificationRequired: true
   };
 }
