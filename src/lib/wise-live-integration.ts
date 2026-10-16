@@ -750,50 +750,79 @@ export async function getWiseTotalCashUSD(): Promise<{
   proofDocument?: any;
 }> {
   let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
   try {
     balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
   } catch (e: any) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
+      console.warn('[WISE] Live balance fetch unavailable:', e?.message || e);
     }
+    balances = [];
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
-  let cadBalance = 0;
-  let usdBalance = 0;
-  let eurBalance = 0;
-  let gbpBalance = 0;
-  let totalUSD = 0;
+  const emptyResult = {
+    sourceStatus: 'UNAVAILABLE' as const,
+    cadBalance: 0,
+    usdBalance: 0,
+    eurBalance: 0,
+    gbpBalance: 0,
+    totalUSD: 0,
+    cadBalanceString: '0.00',
+    usdBalanceString: '0.00',
+    totalUSDString: '0.00',
+    cadRate: 0,
+    eurRate: 0,
+    gbpRate: 0,
+    balances: balances.map(b => ({ ...b, amountString: Number(b.amount).toFixed(2) })),
+    proofDocument: null
+  };
+  if (!balances.length) return emptyResult;
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  const currencyBalances = new Map<string, number>();
+  for (const balance of balances) {
+    const currency = String(balance.currency || '').trim().toUpperCase();
+    const amount = Number(balance.amount);
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) {
+      throw new Error('WISE_LIVE_BALANCE_RESPONSE_INVALID');
     }
+    currencyBalances.set(currency, (currencyBalances.get(currency) || 0) + amount);
+  }
+
+  const cadBalance = currencyBalances.get('CAD') || 0;
+  const usdBalance = currencyBalances.get('USD') || 0;
+  const eurBalance = currencyBalances.get('EUR') || 0;
+  const gbpBalance = currencyBalances.get('GBP') || 0;
+  let totalUSD = usdBalance;
+  let cadRate = 0;
+  let eurRate = 0;
+  let gbpRate = 0;
+
+  try {
+    // Never substitute a static reference rate into a live provider valuation.
+    for (const [currency, amount] of currencyBalances.entries()) {
+      if (currency === 'USD' || amount === 0) continue;
+      const rate = await getWiseLiveExchangeRate(currency, 'USD');
+      if (!Number.isFinite(rate) || rate <= 0) {
+        throw new Error('WISE_LIVE_FX_RATE_UNAVAILABLE');
+      }
+      totalUSD += amount * rate;
+      if (currency === 'CAD') cadRate = rate;
+      if (currency === 'EUR') eurRate = rate;
+      if (currency === 'GBP') gbpRate = rate;
+    }
+  } catch {
+    // Raw balances may be available, but an aggregate USD valuation is not verified.
+    return {
+      ...emptyResult,
+      balances: balances.map(b => ({ ...b, amountString: Number(b.amount).toFixed(2) })),
+      cadBalance,
+      usdBalance,
+      eurBalance,
+      gbpBalance
+    };
   }
 
   return {
-    sourceStatus: isLiveFromApi ? 'LIVE_PROVIDER' as const : 'UNAVAILABLE' as const,
+    sourceStatus: 'LIVE_PROVIDER',
     cadBalance,
     usdBalance,
     eurBalance,
@@ -802,20 +831,14 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
-    })),
+    cadRate,
+    eurRate,
+    gbpRate,
+    balances: balances.map(b => ({ ...b, amountString: Number(b.amount).toFixed(2) })),
     proofDocument: null
   };
 }
 
-/**
- * Phase 2 - Step 1: Instantiate Multi-Currency Ledger Account (POST /v4/profiles/{id}/balances)
- */
 export async function createWiseBalanceNode(profileId: number | string, currency = 'USD', type = 'STANDARD'): Promise<any> {
   if (!profileId || !currency) {
     return { success: false, status: 'INVALID_INPUT', error: 'WISE_BALANCE_NODE_INPUT_REQUIRED' };
