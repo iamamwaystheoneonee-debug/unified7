@@ -277,7 +277,7 @@ export default function GooglePayAndPassHub({
     wiseTxId: string;
     timestamp: string;
     status: 'COMPLETED' | 'RECONCILED';
-    method: 'Web NFC POS' | 'Google Pay' | 'Samsung Pay APDU' | 'Wallet Pass';
+    method: 'Web NFC POS' | 'Google Pay' | 'Google Pay / Stripe' | 'Samsung Pay APDU' | 'Wallet Pass';
   }
 
   const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([
