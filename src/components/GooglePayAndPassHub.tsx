@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { CreditCard, QrCode, Smartphone, ExternalLink, CheckCircle2, ShieldCheck, Zap, ArrowRight, RefreshCw, Copy, Check, Lock, DollarSign, Store, Download, DownloadCloud, Wifi, CheckCircle, Radio, Signal, Wallet, Nfc, Activity, Sparkles, AlertCircle, Volume2, Clock, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GooglePayButton } from './GooglePayButton';
-import { auth } from '../lib/firebase';
 import { useWiseGooglePassSync } from '../lib/wise-google-pass-sync-service';
 
 export async function getAppSessionHeaders(): Promise<Record<string, string>> {
@@ -1540,7 +1539,7 @@ export default function GooglePayAndPassHub({
               <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs text-center space-y-4">
                 <div className="flex items-center justify-center space-x-1.5 text-xs font-extrabold text-slate-900">
                   <QrCode className="h-4 w-4 text-blue-600" />
-                  <span>Store Scanner QR Code ({selectedPassType === 'wise_card' ? 'Wise Visa' : selectedPassType === 'loyalty' ? 'Google Loyalty' : 'PayDirect'})</span>
+                  <span>Informational Wallet Reference QR</span>
                 </div>
 
                 {qrCodeUrl ? (
@@ -1565,20 +1564,20 @@ export default function GooglePayAndPassHub({
               <div className="bg-slate-50 rounded-3xl border border-slate-200 p-5 space-y-3">
                 <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
                   <Zap className="h-4 w-4 text-blue-600" />
-                  <span>3-Step Google Wallet Setup</span>
+                  <span>Wallet Reference Information</span>
                 </h4>
                 <div className="space-y-2 text-xs">
                   <div className="flex items-start space-x-2.5">
                     <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                    <p className="text-slate-600">Add digital pass to your Google Wallet app.</p>
+                    <p className="text-slate-600">This QR contains a reference only; it does not provision a payment card.</p>
                   </div>
                   <div className="flex items-start space-x-2.5">
                     <span className="w-5 h-5 rounded-full bg-indigo-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-                    <p className="text-slate-600">Set Sovereign PayDirect as your default for NFC tap payments.</p>
+                    <p className="text-slate-600">A verified issuer must provision a payment credential before contactless payments can work.</p>
                   </div>
                   <div className="flex items-start space-x-2.5">
                     <span className="w-5 h-5 rounded-full bg-emerald-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-                    <p className="text-slate-600">Tap your unlocked phone at checkout at any store.</p>
+                    <p className="text-slate-600">Contactless payments are unavailable until the issuer and payment processor integration is verified.</p>
                   </div>
                 </div>
               </div>
