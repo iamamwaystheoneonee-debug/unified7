@@ -5,7 +5,7 @@
  * The pass displays the application's local ledger snapshot. Its QR code is a reference only, not payment authorization.
  * 
  * Uses Google Wallet REST API with JWT-signed pass objects.
- * Issuer: Aegis Sovereign Protocol (BCR2DN5T43O5JIZE)
+ * Issuer and merchant identity must be supplied by verified deployment configuration.
  */
 
 import crypto from 'crypto';
