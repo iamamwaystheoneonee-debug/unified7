@@ -5360,8 +5360,10 @@ app.post('/api/trade/audit-risk', requireAuth, requireMfa, async (req: any, res:
     const jsonStr = text.replace(/\`\`\`json|\`\`\`/g, '').trim();
     const auditData = JSON.parse(jsonStr);
 
-    const hash = '0x' + crypto.randomBytes(32).toString('hex');
-    auditData.signature = hash;
+    // An AI-generated assessment is not a cryptographic signature, exchange
+    // authorization, or independent proof of liquidity/reconciliation.
+    delete auditData.signature;
+    auditData.evidenceStatus = 'AI_ASSESSMENT_ONLY_NOT_CRYPTOGRAPHICALLY_SIGNED';
 
     return res.json({
       success: true,
