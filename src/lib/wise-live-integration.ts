@@ -372,7 +372,7 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
   const sanitizedBody = sanitizeWisePayload(rawBody);
   const idempotencyKey = extraHeaders['X-Idempotency-UUID'] || crypto.randomUUID();
 
-  let res: Response;
+  let res: WiseHttpResponse;
   try {
     res = await wiseHttpRequest(`${WISE_BASE}${path}`, {
       method: 'POST',
