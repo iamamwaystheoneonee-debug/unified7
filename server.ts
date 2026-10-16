@@ -2676,30 +2676,81 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
-// Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+// Provider-backed balance endpoints. Never substitute locally invented balances
+// when credentials, provider responses, or authenticated owner access are absent.
+app.get('/api/wise/balances', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+  }
   try {
-    const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const live = await getWiseTotalCashUSD();
+    if (live.sourceStatus !== 'LIVE_PROVIDER' || !Array.isArray(live.balances) || live.balances.length === 0) {
+      return res.status(503).json({
+        success: false,
+        source: 'unavailable',
+        sourceStatus: live.sourceStatus,
+        balances: [],
+        message: 'Live Wise provider balances are unavailable; no placeholder balances were returned.'
+      });
+    }
+    return res.json({
+      success: true,
+      source: 'wise_live_api',
+      sourceStatus: live.sourceStatus,
+      balances: live.balances,
+      usdBalance: live.usdBalance,
+      cadBalance: live.cadBalance,
+      totalUSD: live.totalUSD,
+      lastReconciledAt: new Date().toISOString()
+    });
+  } catch {
+    return res.status(502).json({
+      success: false,
+      source: 'unavailable',
+      balances: [],
+      message: 'Wise balance lookup failed; no placeholder balances were returned.'
+    });
   }
 });
 
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
+app.get('/api/coinbase/balances', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
   }
+  const result = await coinbaseRequest<{ accounts?: any[] }>({
+    method: 'GET',
+    path: '/api/v3/brokerage/accounts'
+  });
+  if (!result.ok || !Array.isArray(result.data?.accounts)) {
+    return res.status(502).json({
+      success: false,
+      source: 'unavailable',
+      status: result.status,
+      message: 'Coinbase account balances could not be verified from the provider.'
+    });
+  }
+  const balances = result.data.accounts.map((account: any) => {
+    const available = Number(account?.available_balance?.value ?? 0);
+    const hold = Number(account?.hold?.value ?? 0);
+    const currency = String(account?.currency || '').trim().toUpperCase();
+    return {
+      id: String(account?.uuid || ''),
+      symbol: currency,
+      amount: available,
+      hold,
+      available,
+      name: String(account?.name || currency),
+      source: 'coinbase_live_api'
+    };
+  }).filter((account: any) => account.symbol);
+  return res.json({
+    success: true,
+    source: 'coinbase_live_api',
+    status: 'LIVE_PROVIDER',
+    balances,
+    retrievedAt: new Date().toISOString()
+  });
 });
 
   if (deployHookKey && !deployUrl.includes('key=')) {
