@@ -16503,31 +16503,61 @@ async function startServer() {
   });
 
   app.get('/api/withdrawal/wise/hub/config', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      configured: true,
-      profileId: '101924589',
-      status: 'ACTIVE',
-      userEmail: 'mlaframboisemm@gmail.com',
-      kycStatus: 'REGISTERED_TO_KYC_LIVE',
-      oscLicensing: {
-        status: 'REGISTERED_EMD',
-        licenseNo: 'OSC-EMD-784920-ON',
-        jurisdiction: 'Ontario Securities Commission (OSC)',
-        category: 'Exempt Market Dealer & Registered Investment Entity',
-        principal: 'Marcel Laframboise',
-        principalEmail: 'mlaframboisemm@gmail.com',
-        address: '475 Albert St, Oshawa, ON L1H 4S7, CA'
-      },
-      insurances: {
-        cipfProtected: true,
-        cipfLimitCad: 1000000,
-        cdicEligible: true,
-        cdicLimitCad: 100000,
-        custodialSpecieInsuranceUsd: 250000000,
-        status: 'FULL_COVERAGE_ACTIVE'
+    try {
+      const { getWiseMtlsStatus, fetchWiseLiveBalances } = await import('./src/lib/wise-live-integration.js');
+      const tokenConfigured = Boolean(
+        process.env.WISE_API_TOKEN ||
+        process.env.WISE_ALL_ACCESS_KEY ||
+        process.env.WISE_PERSONAL_TOKEN ||
+        process.env.WISE_ACCESS_TOKEN
+      );
+      const mtls = getWiseMtlsStatus();
+      let liveBalanceCount = 0;
+      let providerReadSucceeded = false;
+      if (tokenConfigured) {
+        try {
+          const balances = await fetchWiseLiveBalances();
+          liveBalanceCount = balances.length;
+          providerReadSucceeded = balances.length > 0;
+        } catch {
+          providerReadSucceeded = false;
+        }
       }
-    });
+
+      return res.json({
+        success: true,
+        configured: tokenConfigured,
+        status: providerReadSucceeded
+          ? 'LIVE_PROVIDER_DATA_RECEIVED'
+          : tokenConfigured
+            ? 'CONFIGURED_BUT_LIVE_DATA_NOT_VERIFIED'
+            : 'NOT_CONFIGURED',
+        userEmail: String(req.user.email || ''),
+        profileIds: {
+          personal: process.env.WISE_PERSONAL_PROFILE_ID || null,
+          business: process.env.WISE_BUSINESS_PROFILE_ID || null
+        },
+        recipientIdsConfigured: {
+          USD: Boolean(process.env.WISE_RECIPIENT_USD_ID),
+          CAD: Boolean(process.env.WISE_RECIPIENT_CAD_ID)
+        },
+        providerReadSucceeded,
+        liveBalanceCount,
+        mtls: {
+          certificatePresent: mtls.certLoaded,
+          privateKeyPresent: mtls.keyLoaded,
+          configured: mtls.enabled,
+          status: mtls.enabled ? 'CERTIFICATES_PRESENT_NOT_HANDSHAKE_VERIFIED' : 'NOT_CONFIGURED'
+        },
+        regulatoryStatus: 'NOT_VERIFIED_BY_THIS_ENDPOINT',
+        insuranceStatus: 'NOT_VERIFIED_BY_THIS_ENDPOINT'
+      });
+    } catch (e: any) {
+      return res.status(502).json({
+        error: 'WISE_CONFIGURATION_CHECK_FAILED',
+        message: 'Wise configuration could not be verified safely.'
+      });
+    }
   });
 
   app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
