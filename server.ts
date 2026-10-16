@@ -15912,7 +15912,7 @@ async function startServer() {
   app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
     try {
       const transferId = String(req.params.id || '').trim();
-      if (!/^\\d+$/.test(transferId)) {
+      if (!/^\d+$/.test(transferId)) {
         return res.status(400).json({ error: 'INVALID_WISE_TRANSFER_ID' });
       }
       const userId = String(req.user.id);
