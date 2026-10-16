@@ -1879,6 +1879,24 @@ app.use('/api/exchanges/etransfer', enforceTransactionAuth, enforceTransactionMf
 app.use('/api/atm', enforceTransactionAuth, enforceTransactionMfa);
 app.use('/api/trade/audit-risk', enforceTransactionAuth, enforceTransactionMfa);
 
+// The in-memory virtual-card handlers below are not connected to a verified card
+// issuer/tokenization processor. Keep them owner-authenticated for read-only
+// inspection, but never let them issue/freeze/provision/authorize cards locally
+// and represent that as an external card-network action.
+app.use('/api/virtual-cards', requireAuth, (req: any, res: any, next: any) => {
+  const ownerEmail = String(process.env.SOVEREIGN_OWNER_EMAIL || 'mlaframboisemm@gmail.com').toLowerCase();
+  if (String(req.user?.email || '').toLowerCase() !== ownerEmail && !isAdminRequest(req)) {
+    return res.status(403).json({ error: 'CARD_ACCOUNT_ACCESS_DENIED' });
+  }
+  if (req.method !== 'GET') {
+    return res.status(503).json({
+      error: 'VIRTUAL_CARD_ISSUER_NOT_CONNECTED',
+      message: 'No verified issuer/processor adapter is bound to this route. No card, token, authorization, balance, or card state was changed.'
+    });
+  }
+  next();
+});
+
 app.use((req, res, next) => {
   const correlationIdRaw = req.headers['x-correlation-id'] || req.headers['x-request-id'] || 
                         'corr_' + crypto.randomUUID();
