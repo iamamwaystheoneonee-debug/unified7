@@ -870,7 +870,7 @@ export default function GooglePayAndPassHub({
                 Wise Live USD Balance
               </span>
               <span className="text-lg font-black font-mono text-emerald-300 block">
-                $2,478,350.00 USD
+                {wiseWallets.length ? `${wiseWallets.filter(w => w.currency === 'USD').reduce((sum, w) => sum + Number(w.balance || 0), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Unavailable — not verified'}
               </span>
             </div>
 
@@ -1532,7 +1532,7 @@ export default function GooglePayAndPassHub({
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-emerald-400" />
                     <span className="text-xs font-black text-emerald-300 uppercase tracking-wider">
-                      REGISTERED TO KYC LIVE
+                      Not verified by this panel
                     </span>
                   </div>
                   <span className="text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-500/30">
