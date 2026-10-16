@@ -212,13 +212,20 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   }
 
   const matches = (db.execute('SELECT * FROM transactions') as any[])
-    .filter((tx) => String(tx?.wiseTransferId || '').trim() === transferId);
+    .filter((tx) => {
+      const details = parseTransactionDetails(String(tx?.details || ''));
+      return String(tx?.wiseTransferId || details?.transferId || '').trim() === transferId;
+    });
 
   if (matches.length !== 1) {
     return { reason: matches.length === 0 ? 'transfer_not_found' : 'transfer_match_not_unique' };
   }
 
   const tx = matches[0];
+  const currentStatus = String(tx.status || '').toLowerCase();
+  if (['completed', 'settled', 'failed'].includes(currentStatus)) {
+    return { matchedTxId: String(tx.id), nextStatus: currentStatus, reason: 'already_final_no_duplicate_mutation' };
+  }
   const rawState = String(
     payload?.data?.current_state
     || payload?.data?.status
@@ -242,21 +249,63 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
     return { matchedTxId: String(tx.id), reason: 'state_not_mapped' };
   }
 
-  mergeTransactionDetails(String(tx.id), nextStatus, {
-    wiseWebhook: {
-      lastEventType: eventType,
-      lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
-      lastDeliveryId: deliveryId || null,
-      transferId,
-      state: rawState || null
-    },
-    ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
-  });
+  const webhookDetails = {
+    lastEventType: eventType,
+    lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
+    lastDeliveryId: deliveryId || null,
+    transferId,
+    state: rawState || null
+  };
+
+  const txDetails = parseTransactionDetails(String(tx.details || ''));
+  if (nextStatus === 'failed' && txDetails.action === 'wise.payout' && !txDetails.reservationRefundedAt) {
+    const sourceCurrency = String(txDetails.sourceCurrency || tx.assetSymbol || '').toUpperCase();
+    const reservedAmount = Number(txDetails.sourceAmount ?? tx.amount);
+    if (!sourceCurrency || !Number.isFinite(reservedAmount) || reservedAmount <= 0) {
+      return { matchedTxId: String(tx.id), reason: 'failed_transfer_reservation_metadata_invalid' };
+    }
+
+    db.beginTransaction();
+    try {
+      const wallets = db.execute(
+        'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [String(tx.userId), sourceCurrency]
+      ) as any[];
+      if (!wallets.length) {
+        throw new Error('Reserved source wallet missing; manual reconciliation required.');
+      }
+      const currentBalance = Number(wallets[0].balance || 0);
+      if (!Number.isFinite(currentBalance) || currentBalance < 0) {
+        throw new Error('Reserved source wallet balance invalid; manual reconciliation required.');
+      }
+      db.execute(
+        'UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?',
+        [currentBalance + reservedAmount, String(tx.userId), sourceCurrency]
+      );
+      mergeTransactionDetails(String(tx.id), 'failed', {
+        wiseWebhook: webhookDetails,
+        reservationRefundedAt: new Date().toISOString(),
+        reservationRefundAmount: reservedAmount,
+        reservationRefundCurrency: sourceCurrency
+      });
+      db.commit();
+    } catch (error) {
+      try { db.rollback(); } catch {}
+      return { matchedTxId: String(tx.id), reason: 'failed_transfer_refund_requires_manual_reconciliation' };
+    }
+  } else {
+    mergeTransactionDetails(String(tx.id), nextStatus, {
+      wiseWebhook: webhookDetails,
+      ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
+    });
+  }
 
   return {
     matchedTxId: String(tx.id),
     nextStatus,
-    reason: 'reconciled_by_transfer_id'
+    reason: nextStatus === 'failed' && txDetails.action === 'wise.payout'
+      ? 'reconciled_by_transfer_id_and_refund_recorded'
+      : 'reconciled_by_transfer_id'
   };
 }
 
