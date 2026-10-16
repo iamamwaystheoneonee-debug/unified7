@@ -16298,31 +16298,49 @@ async function startServer() {
     }
   });
 
-  app.get('/api/coinbase55/wallets', async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      wallets: []
-    });
-  });
-
-  app.get('/api/coinbase55/transactions', async (req: any, res: any) => {
+  app.get('/api/coinbase55/wallets', requireAuth, async (req: any, res: any) => {
     try {
-      const txs = db.execute('SELECT * FROM transactions ORDER BY created_at DESC LIMIT 50') as any[];
+      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user.id)]) as any[];
       return res.json({
         success: true,
-        transactions: (txs || []).map(t => ({
-          id: t.id,
-          source: 'coinbase55',
-          type: t.type || 'TRANSFER',
-          amount: t.amount,
-          currency: t.currency || 'USD',
-          status: t.status || 'COMPLETED',
-          timestamp: t.created_at || new Date().toISOString(),
-          txHash: t.hash || t.transaction_hash || ''
+        source: 'APPLICATION_LEDGER',
+        externalProviderVerified: false,
+        wallets: wallets.map((wallet: any) => ({
+          id: wallet.id,
+          asset: String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase(),
+          balance: Number(wallet.balance || 0),
+          externalBalanceVerified: false
         }))
       });
-    } catch (e: any) {
-      return res.json({ success: true, transactions: [] });
+    } catch {
+      return res.status(503).json({ success: false, error: 'WALLET_READ_UNAVAILABLE' });
+    }
+  });
+
+  app.get('/api/coinbase55/transactions', requireAuth, async (req: any, res: any) => {
+    try {
+      const txs = db.execute(
+        'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50',
+        [String(req.user.id)]
+      ) as any[];
+      return res.json({
+        success: true,
+        source: 'APPLICATION_LEDGER',
+        externalProviderVerified: false,
+        transactions: (txs || []).map(t => ({
+          id: t.id,
+          source: 'application-ledger',
+          type: t.type || 'UNKNOWN',
+          amount: t.amount,
+          currency: t.assetSymbol || t.asset_symbol || 'UNKNOWN',
+          status: t.status || 'UNKNOWN',
+          timestamp: t.timestamp ? new Date(Number(t.timestamp)).toISOString() : null,
+          txHash: t.hash || '',
+          externalProviderVerified: false
+        }))
+      });
+    } catch {
+      return res.status(503).json({ success: false, error: 'TRANSACTION_READ_UNAVAILABLE' });
     }
   });
 
