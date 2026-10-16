@@ -113,6 +113,19 @@ async function main() {
     const autoLogin = await fetch(`${base}/api/auth/auto-login`, { method: 'POST' });
     assert(autoLogin.status === 404, `Expected dev auto-login disabled by default, got ${autoLogin.status}`);
 
+    const unauthReset = await fetch(`${base}/api/reset`, { method: 'POST' });
+    assert(unauthReset.status === 401, `Expected reset endpoint to require auth, got ${unauthReset.status}`);
+
+    const unauthPlaidExchange = await fetch(`${base}/api/plaid/exchange-public-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ public_token: 'public-test-token' })
+    });
+    assert(unauthPlaidExchange.status === 401, `Expected Plaid token exchange to require auth, got ${unauthPlaidExchange.status}`);
+
+    const unauthCoinbaseSummary = await fetch(`${base}/api/coinbase55/summary`);
+    assert(unauthCoinbaseSummary.status === 401, `Expected Coinbase summary to require auth, got ${unauthCoinbaseSummary.status}`);
+
     const unauthCredentialRead = await fetch(`${base}/api/integrations/credentials`);
     assert(unauthCredentialRead.status === 401, `Expected integration credentials to require auth, got ${unauthCredentialRead.status}`);
 
