@@ -16204,45 +16204,32 @@ async function startServer() {
   });
 
   // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
+  app.post('/api/reset', requireAuth, requireMfa, (req: any, res: any) => {
+    if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    return res.status(503).json({
+      success: false,
+      error: 'DESTRUCTIVE_RESET_DISABLED',
+      message: 'This endpoint does not reset financial state. No wallets, credentials, profiles, transactions, or ledgers were changed.'
+    });
   });
 
   // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  app.post('/api/plaid/exchange-public-token', requireAuth, requireMfa, (req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_TOKEN_EXCHANGE_NOT_CONNECTED',
+      message: 'No verified Plaid public-token exchange adapter is connected. No access token was fabricated or stored.'
     });
   });
 
   // Coinbase55 Endpoints
-  app.get('/api/coinbase55/summary', async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD().catch(() => null);
-      const totalUSD = wiseData?.totalUSD ?? 0;
-      return res.json({
-        success: true,
-        connected: Boolean(wiseData),
-        totalBalanceUsd: totalUSD,
-        totalBtc: 0,
-        totalEth: 0,
-        activeWalletsCount: 0,
-        totalTxCount: 0,
-        status: wiseData ? 'CONNECTED' : 'UNCONFIGURED',
-        userEmail: req.user?.email || null,
-        kycStatus: wiseData ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'COINBASE55_SUMMARY_ERROR', message: e.message });
-    }
+  app.get('/api/coinbase55/summary', requireAuth, requireMfa, (req: any, res: any) => {
+    if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED' });
+    return res.status(503).json({
+      success: false,
+      error: 'COINBASE55_PROVIDER_NOT_CONNECTED',
+      message: 'This endpoint previously substituted Wise balances for Coinbase data. No Coinbase provider evidence is available, so no balance or KYC status is reported.'
+    });
   });
 
   app.get('/api/coinbase55/wallets', requireAuth, async (req: any, res: any) => {
