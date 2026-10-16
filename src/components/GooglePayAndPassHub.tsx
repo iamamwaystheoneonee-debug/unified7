@@ -574,7 +574,7 @@ export default function GooglePayAndPassHub({
         timestamp: new Date().toISOString()
       });
 
-      showToast?.('Hold an NFC tag against the back of your phone to program Sovereign PayDirect...', 'info');
+      showToast?.('Hold an NFC tag against the back of your phone to write an informational wallet reference. It will not authorize payments.', 'info');
 
       await ndef.write({
         records: [
