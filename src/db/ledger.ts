@@ -1055,9 +1055,6 @@ class RelationalLedgerDatabase {
       } else if (formattedSql.includes('WHERE id = ?')) {
         const [id] = params;
         txs = txs.filter(t => t.id === id);
-      } else if (formattedSql.includes('WHERE hash = ? OR id = ?')) {
-        const [p1, p2] = params;
-        txs = txs.filter(t => t.hash === p1 || t.id === p2 || t.id === p1 || t.hash === p2);
       } else if (formattedSql.includes('WHERE type = ? AND status = ?')) {
         const [type, status] = params;
         txs = txs.filter(t => t.type === type && t.status === status);
