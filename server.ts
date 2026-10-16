@@ -11685,166 +11685,31 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
 });
 
 // Step 1: Provision dynamic transaction state escrow session
-app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => {
-  const { operation_type, recipient_email, amount_cad, security_answer } = req.body || {};
-
-  // Rate limiting for interac initiation
-  const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
-  try {
-    const { consume } = await import('./src/lib/rate-limiter.js');
-    const result = await consume(userKey);
-    if (!result.allowed) return res.status(429).json({ error: 'RATE_LIMIT_EXCEEDED', message: 'Too many initiation requests. Try again later.' });
-  } catch (e) {
-    console.warn('Rate limiter failed:', getErrorMessage(e));
-  }
-  
-  if (!operation_type || !["DEPOSIT", "WITHDRAWAL"].includes(operation_type)) {
-    return res.status(400).json({ error: "operation_type must be DEPOSIT or WITHDRAWAL" });
-  }
-  if (!recipient_email || !amount_cad || Number(amount_cad) <= 0) {
-    return res.status(400).json({ error: "recipient_email and positive amount_cad are required" });
-  }
-
-  const transfer_id = "TXR-" + crypto.randomBytes(4).toString("hex").toUpperCase();
-  
-  ESCROW_LEDGER.set(transfer_id, {
-    operation: operation_type,
-    recipient: recipient_email,
-    amount: Number(amount_cad),
-    answer: String(security_answer || "sovereigns").trim().toLowerCase(),
-    status: "AWAITING_AUTHENTICATION",
-    userId: req.user.id,
-    redirect_uri: req.body.redirect_uri || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : `http://localhost:${PORT}/`)
+app.post("/api/v1/interac/initiate", requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_BANK_AUTH_NOT_CONNECTED',
+    message: 'No verified Interac/bank authorization adapter is connected. No transfer session or payment authorization was created.'
   });
+});
 
-  // Track the event in Klaviyo
-  trackKlaviyoEvent(recipient_email, "Interac e-Transfer Initiated", {
-    transfer_id,
-    operation_type,
-    amount_cad: Number(amount_cad),
-    timestamp: new Date().toISOString()
+// Step 2: Bank OAuth redirects are disabled until a real participating-bank authorization integration is configured.
+app.get("/api/v1/interac/oauth-url/:bank_key", requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_BANK_OAUTH_NOT_CONNECTED',
+    message: 'The legacy bank-directory links are not OAuth authorization endpoints. No redirect was created.'
   });
-
-  res.json({ status: "SESSION_PROVISIONED", transfer_id });
 });
 
-// Step 2: Compile redirects bouncing users out to their individual bank portals
-app.get("/api/v1/interac/oauth-url/:bank_key", (req: any, res: any) => {
-  const { bank_key } = req.params;
-  const { transfer_id } = req.query;
-
-  const CANADIAN_INTERBANK_DIRECTORY: Record<string, string> = {
-    "RBC": "https://rbcroyalbank.com",
-    "TD": "https://td.com",
-    "Scotiabank": "https://scotiabank.com",
-    "BMO": "https://bmo.com",
-    "CIBC": "https://cibc.com",
-    "Tangerine": "https://www.tangerine.ca/app/#/transfer-in/type-of-account?locale=en_CA",
-    "Desjardins": "https://desjardins.com",
-    "NationalBank": "https://nbc.ca",
-    "Simplii": "https://simplii.com",
-    "Vancity": "https://vancity.com",
-    "Meridian": "https://meridiancu.ca",
-    "ATB": "https://atb.com",
-    "CoastCapital": "https://coastcapitalsavings.com"
-  };
-
-  const matchedKey = Object.keys(CANADIAN_INTERBANK_DIRECTORY).find(
-    (k) => k.toLowerCase() === String(bank_key).toLowerCase()
-  );
-
-  if (!matchedKey) {
-    return res.status(400).json({ error: "Target financial institution unrecognized by clearing registry." });
-  }
-
-  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  const requestOrigin = `${protocol}://${host}`;
-  
-  const isProductionDomain = host.toLowerCase().includes('pay.sovereigns.ca');
-  const callbackBase = (isProductionDomain && process.env.FAPI_CALLBACK_URI) || `${requestOrigin}/api/v1/interac/callback`;
-  const transfer = ESCROW_LEDGER.get(String(transfer_id));
-  const amountStr = transfer ? String(transfer.amount) : "0.00";
-  const operationTypeStr = transfer ? resolveBankFacingOperation(String(transfer.operation || 'DEPOSIT')) : "DEPOSIT";
-
-  const basePortalUrl = CANADIAN_INTERBANK_DIRECTORY[matchedKey];
-  const qs = new URLSearchParams({
-    client_id: 'sovereigns_hub',
-    redirect_uri: callbackBase,
-    amount: amountStr,
-    operation_type: operationTypeStr,
-    bank_key: matchedKey,
-    app_operation: transfer ? String(transfer.operation || 'DEPOSIT') : 'DEPOSIT',
-    state: String(transfer_id || '')
-  }).toString();
-  const separator = basePortalUrl.includes('?') ? '&' : '?';
-  const secure_transport_url = `${basePortalUrl}${separator}${qs}`;
-  
-  res.json({ target_redirect_url: secure_transport_url });
+app.get("/api/v1/interac/callback", requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_CALLBACK_VERIFICATION_NOT_CONNECTED',
+    message: 'No provider-signed authorization-code exchange is connected. No authorization state was advanced.'
+  });
 });
 
-app.get("/api/v1/interac/callback", (req: any, res: any) => {
-  const { transfer_id, state, code } = req.query || {};
-  const rawTransferId = transfer_id || state || '';
-  const resolvedTransferId = Array.isArray(rawTransferId) ? String(rawTransferId[0]) : String(rawTransferId);
-  const resolvedCode = Array.isArray(code) ? String(code[0]) : String(code || '');
-
-  let transfer: any = null;
-
-  if (resolvedTransferId) {
-    transfer = ESCROW_LEDGER.get(resolvedTransferId);
-  }
-
-  if (!transfer) {
-    const frontend = process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-    return res.redirect(buildRedirectUrl(frontend, { error: 'INVALID_STATE' }));
-  }
-
-  if (!resolvedCode) {
-    logSystemEvent('WARNING', {
-      message: 'Interac callback lacked an authorization code; no authorization state was recorded.',
-      route: '/api/v1/interac/callback',
-      bankKey: String(transfer.selected_bank_key || transfer.bankId || 'unknown'),
-      transferId: resolvedTransferId,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-    return res.redirect(buildRedirectUrl(frontend, {
-      error: 'MISSING_AUTHORIZATION_CODE',
-      transfer_id: resolvedTransferId,
-      bank_key: String(transfer.selected_bank_key || transfer.bankId || '')
-    }));
-  }
-
-  transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = resolvedCode;
-  ESCROW_LEDGER.set(resolvedTransferId, transfer);
-
-  const frontend = transfer?.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
-    try {
-      const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      return url.toString();
-    } catch (e) {
-      const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      return `${target}${separator}${query}`;
-    }
-  }
-
-  return res.redirect(buildRedirectUrl(frontend, {
-    action: 'finalize_interac',
-    transfer_id: resolvedTransferId,
-    code: resolvedCode,
-    bank_key: String(transfer?.selected_bank_key || transfer?.bankId || '')
-  }));
-});
-
-
-// Step 3: Headless Transaction Settlement Valve
 app.post("/api/v1/interac/finalize", requireAuth, requireMfa, (req: any, res: any) => {
   // The previous handler could initiate a Stripe payout before verifying bank
   // authorization, then write a random local reference as if settlement succeeded.
