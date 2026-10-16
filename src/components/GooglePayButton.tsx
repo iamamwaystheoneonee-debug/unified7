@@ -57,6 +57,8 @@ export function GooglePayButton({
   disabled = false
 }: GooglePayButtonProps) {
   const buttonRef = useRef<HTMLDivElement>(null);
+  // Reuse the same key after an ambiguous network/provider result to prevent a second charge.
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentsClient, setPaymentsClient] = useState<any>(null);
@@ -176,7 +178,8 @@ export function GooglePayButton({
         onError?.('Google Pay did not return a payment token. No payment was submitted.');
         return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: 'Missing Google Pay token', reason: 'PAYMENT_DATA_INVALID' } };
       }
-      const idempotencyKey = globalThis.crypto.randomUUID();
+      const idempotencyKey = idempotencyKeyRef.current || globalThis.crypto.randomUUID();
+      idempotencyKeyRef.current = idempotencyKey;
       const response = await fetch('/api/sovereign/googlepay/process', {
         method: 'POST',
         headers: { ...getAuthHeaders(), 'Idempotency-Key': idempotencyKey },
@@ -194,9 +197,11 @@ export function GooglePayButton({
 
       const result = await response.json();
       if (result.success) {
+        idempotencyKeyRef.current = null;
         onSuccess?.(result);
         return { transactionState: 'SUCCESS' };
       } else {
+        if (response.status === 400 || response.status === 402) idempotencyKeyRef.current = null;
         onError?.(result.message || 'Payment failed');
         return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: result.message, reason: 'PAYMENT_DATA_INVALID' } };
       }
@@ -229,6 +234,7 @@ export function GooglePayButton({
     };
 
     try {
+      idempotencyKeyRef.current = idempotencyKeyRef.current || globalThis.crypto.randomUUID();
       if (paymentsClient) {
         const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
         const authResult = await onPaymentAuthorized(paymentData);
@@ -236,7 +242,9 @@ export function GooglePayButton({
       }
     } catch (err: any) {
       console.warn('[GooglePay] Payment sheet failed or was cancelled.');
-      if (err?.statusCode !== 'CANCELED') {
+      if (err?.statusCode === 'CANCELED') {
+        idempotencyKeyRef.current = null;
+      } else {
         onError?.('Google Pay could not complete authorization. No fallback payment was submitted.');
       }
     } finally {
