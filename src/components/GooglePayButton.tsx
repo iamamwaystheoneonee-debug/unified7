@@ -89,10 +89,12 @@ export function GooglePayButton({
         return res.json();
       })
       .then(cfg => {
+        if (cfg?.success !== true) throw new Error('Google Pay merchant and Stripe configuration are not verified.');
         const publishableKey = String(cfg?.stripePublishableKey || '').trim();
         const merchantId = String(cfg?.merchantId || cfg?.merchantInfo?.merchantId || '').trim();
         const merchantName = String(cfg?.merchantName || cfg?.merchantInfo?.merchantName || '').trim();
-        if (!publishableKey || !merchantId || !merchantName) {
+        const gatewayMerchantId = String(cfg?.gatewayMerchantId || '').trim();
+        if (!publishableKey || !merchantId || !merchantName || !gatewayMerchantId) {
           throw new Error('Google Pay merchant and Stripe publishable-key configuration is incomplete.');
         }
         const nextConfig = {
@@ -105,7 +107,7 @@ export function GooglePayButton({
               parameters: {
                 ...method.tokenizationSpecification.parameters,
                 'stripe:publishableKey': publishableKey,
-                ...(cfg?.gatewayMerchantId ? { 'stripe:accountId': String(cfg.gatewayMerchantId) } : {})
+                'stripe:accountId': gatewayMerchantId
               }
             }
           }))
