@@ -1197,14 +1197,19 @@ function requireStrongSecret(name: string, minLength = 32): string {
     }
   }
 
-  // Self-bootstrapping secure enclave fallback secret generation for zero-crash production startup
-  const seed = process.env.SOVEREIGN_DEV_SECRET_SEED || 'sovereign-production-master-secret-seed-#ML2026';
-  const generated = crypto
-    .createHash('sha512')
-    .update(`${name}:${process.cwd()}:${seed}:${process.env.PORT || '3000'}`)
-    .digest('hex');
+  if (IS_PRODUCTION) {
+    throw new Error(`FATAL_SECRET_CONFIGURATION: ${name} must be supplied by the configured environment or secret manager. Refusing to derive a predictable production secret.`);
+  }
+
+  // Local/test-only ephemeral secret. It is intentionally random and must not
+  // be used to decrypt or overwrite production financial data.
+  const generated = crypto.randomBytes(48).toString('hex');
   process.env[name] = generated;
-  logSystemEvent('WARNING', { message: `${name} is missing/weak. Using secure self-bootstrapped enclave fallback secret.`, name, environment: process.env.NODE_ENV || 'production' });
+  logSystemEvent('WARNING', {
+    message: `${name} is missing/weak. A temporary random local secret was generated; configure the intended secret before using persistent data.`,
+    name,
+    environment: process.env.NODE_ENV || 'development'
+  });
   return generated;
 }
 
