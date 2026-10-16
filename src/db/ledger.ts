@@ -727,18 +727,19 @@ class RelationalLedgerDatabase {
       throw new Error('No transaction in progress to commit.');
     }
 
-    const previousState = this.state;
-    const committedState = this.transactionSnapshot;
-    this.state = committedState;
-    this.transactionSnapshot = null;
+    // SQL-style mutations are applied to this.state while transactionSnapshot
+    // retains the pre-transaction state. Persist the mutated state first; only
+    // clear the rollback snapshot after the durable save succeeds.
+    const rollbackState = this.transactionSnapshot;
     try {
       this.save();
+      this.transactionSnapshot = null;
       console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
     } catch (error) {
-      // Preserve the last committed in-memory state and leave the working
-      // snapshot available for an explicit rollback/reconciliation decision.
-      this.state = previousState;
-      this.transactionSnapshot = committedState;
+      // Restore the pre-transaction state if persistence fails. Never report a
+      // commit when the durable write did not complete.
+      this.state = rollbackState;
+      this.transactionSnapshot = null;
       throw error;
     }
   }
@@ -747,7 +748,8 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    // Discard the working snapshot; the committed state was never changed.
+    // Mutations have been applied in memory; restore the pre-transaction state.
+    this.state = this.transactionSnapshot;
     this.transactionSnapshot = null;
     console.log('[LEDGER DATABASE] Transaction rolled back. Committed state preserved.');
   }
