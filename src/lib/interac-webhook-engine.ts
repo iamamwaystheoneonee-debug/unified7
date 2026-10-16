@@ -46,11 +46,12 @@ export async function processIncomingInteracAutodeposit(
   }
 
   // Resolve the recipient by verified account email; never credit a hardcoded user.
-  const matchingUsers = db.execute('SELECT id FROM users WHERE email = ?', [recipientEmail]) as Array<{ id: string }>;
+  const matchingUsers = db.execute('SELECT * FROM users WHERE email = ?', [recipientEmail]) as Array<{ id: string; name?: string }>;
   if (!matchingUsers || matchingUsers.length !== 1 || !matchingUsers[0]?.id) {
     throw new Error('INTERAC_RECIPIENT_ACCOUNT_NOT_FOUND_OR_AMBIGUOUS');
   }
-  const userId = String(matchingUsers[0].id);
+  const recipientUser = matchingUsers[0];
+  const userId = String(recipientUser.id);
   const txId = `interac_in_${crypto.createHash('sha256').update(referenceNumber).digest('hex').slice(0, 32)}`;
 
   // Idempotency: a replay of the same provider reference must never credit twice.
@@ -116,7 +117,7 @@ export async function processIncomingInteracAutodeposit(
       await sendServerlessEmail({
         category: 'INTERAC_DEPOSIT_RECEIPT',
         recipientEmail,
-        recipientName: senderName || 'Account holder',
+        recipientName: String(recipientUser.name || 'Account holder'),
         subject: `Interac e-Transfer autodeposit recorded: $${amt.toFixed(2)} CAD`,
         title: 'Provider-Confirmed Interac Deposit',
         bodyText: `A provider-authenticated Interac event (${eventType}) for $${amt.toFixed(2)} CAD was recorded. Reference: ${referenceNumber}. Keep your bank/provider confirmation for independent reconciliation.`,
