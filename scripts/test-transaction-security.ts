@@ -10,6 +10,7 @@ const repoRoot = process.cwd();
 const testRunId = crypto.randomUUID();
 const dbPath = path.join(repoRoot, 'src', 'db', `.security-test-database-${testRunId}.json`);
 const verificationPath = path.join(repoRoot, 'src', 'db', `.security-test-verifications-${testRunId}.json`);
+const bootstrapLockPath = path.join(repoRoot, 'src', 'db', `.security-test-bootstrap-${testRunId}.lock`);
 const nodeExecPath = process.execPath;
 const tsxCliPath = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 
@@ -102,7 +103,8 @@ async function main() {
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         SOVEREIGN_ADMIN_EMAILS: 'tx@test.local',
         SOVEREIGN_DB_FILE_PATH: path.relative(repoRoot, dbPath),
-        SOVEREIGN_EMAIL_VERIFICATIONS_FILE_PATH: path.relative(repoRoot, verificationPath)
+        SOVEREIGN_EMAIL_VERIFICATIONS_FILE_PATH: path.relative(repoRoot, verificationPath),
+        SOVEREIGN_BOOTSTRAP_LOCK_FILE_PATH: path.relative(repoRoot, bootstrapLockPath)
       }
     });
 
@@ -334,6 +336,7 @@ async function main() {
 
     writeFileOrDelete(dbPath, null);
     writeFileOrDelete(verificationPath, null);
+    writeFileOrDelete(bootstrapLockPath, null);
   }
 }
 
