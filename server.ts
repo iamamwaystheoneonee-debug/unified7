@@ -503,30 +503,41 @@ function resolveBankAuthUrl(bankKey: string, configuredAuthUrl: string | undefin
     || process.env[`FAPI_AUTH_URL_${normalizedBankKey}`]
     || ''
   ).trim();
-  if (envOverride) {
-    return envOverride;
+  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+
+  const validateHttpsProviderUrl = (value: string): string => {
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
+    }
+    if (parsed.protocol !== 'https:' || parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' || parsed.hostname.endsWith('.local')) {
+      throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
+    }
+    return parsed.toString();
+  };
+
+  // The checked-in registry contains local development placeholders, not verified
+  // bank OAuth endpoints. Production must supply an explicit HTTPS endpoint.
+  if (isProduction) {
+    if (!envOverride) throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
+    return validateHttpsProviderUrl(envOverride);
   }
+  if (envOverride) return validateHttpsProviderUrl(envOverride);
 
   const rawUrl = String(configuredAuthUrl || '').trim();
   const isLocalMockUrl = rawUrl.includes('/banking-hub/') || /https?:\/\/localhost(?::\d+)?/i.test(rawUrl);
-  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
-
   if (isLocalMockUrl) {
     const portalUrl = resolveBankPortalUrl(bankKey);
     if (portalUrl) return portalUrl;
-    if (isProduction) {
-      throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
-    }
     return rawUrl.replace('http://localhost:3000', requestOrigin);
   }
 
   if (rawUrl) return rawUrl;
-
   const resolvedPortalUrl = resolveBankPortalUrl(bankKey);
-  if (resolvedPortalUrl) {
-    return resolvedPortalUrl;
-  }
-
+  if (resolvedPortalUrl) return resolvedPortalUrl;
   throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
 }
 
