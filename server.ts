@@ -11430,9 +11430,8 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
     const expiresAt = Date.now() + (Number.parseInt(process.env.INTERBANK_ESCROW_TTL_MS ?? '', 10) || 5 * 60 * 1000); // default 5 minutes
     ESCROW_LEDGER.set(jti, {
       operation,
-      recipient: req.body.recipient_email || req.user.email || 'executive@sovereigns.io',
+      recipient: String(req.body.recipient_email || '').trim(),
       amount: Number(amount),
-      answer: 'sovereigns',
       status: 'AWAITING_AUTHENTICATION',
       userId: req.user.id,
       createdAt: Date.now(),
