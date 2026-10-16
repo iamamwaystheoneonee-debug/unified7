@@ -48,7 +48,7 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
       if (settled) return;
       settled = true;
       reject(new Error(`Timed out waiting for server startup. Logs:\n${startupLogs.join('')}`));
-    }, 45000);
+    }, 60000);
 
     const handleData = (chunk: any) => {
       const text = String(chunk || '');
@@ -57,7 +57,7 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
         if (settled) return;
         settled = true;
         clearTimeout(timeout);
-        resolve();
+        setTimeout(resolve, 500);
       }
     };
 
