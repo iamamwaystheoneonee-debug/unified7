@@ -9340,11 +9340,38 @@ app.get('/api/wallets/apple-pay/config', async (req: any, res) => {
 });
 
 // 5. Virtual Cards CRUD & Issuance Engine
-app.get('/api/virtual-cards', async (req: any, res) => {
-  res.json({
+app.get('/api/virtual-cards', requireAuth, (req: any, res) => {
+  const ownerEmail = String(process.env.SOVEREIGN_OWNER_EMAIL || 'mlaframboisemm@gmail.com').toLowerCase();
+  if (String(req.user?.email || '').toLowerCase() !== ownerEmail && !isAdminRequest(req)) {
+    return res.status(403).json({ error: 'CARD_ACCOUNT_ACCESS_DENIED' });
+  }
+
+  // Do not expose PAN/CVV-like in-memory fields or imply issuer state from a
+  // local object. The actual issuer/processor state must be fetched separately.
+  const cards = virtualCardsStore.map((card: any) => ({
+    id: card.id,
+    cardholderName: card.cardholderName,
+    last4: card.panLast4 || card.last4 || null,
+    brand: card.brand,
+    currency: card.currency,
+    status: card.status,
+    issuerProgram: card.issuerProgram,
+    createdAt: card.createdAt,
+    dataSource: 'APPLICATION_MEMORY_ONLY',
+    issuerStateVerified: false,
+    walletsProvisioned: {
+      googleWallet: false,
+      samsungWallet: false,
+      appleWallet: false
+    }
+  }));
+
+  return res.json({
     success: true,
-    totalCards: virtualCardsStore.length,
-    cards: virtualCardsStore
+    totalCards: cards.length,
+    dataSource: 'APPLICATION_MEMORY_ONLY',
+    issuerStateVerified: false,
+    cards
   });
 });
 
