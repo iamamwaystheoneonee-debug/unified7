@@ -2676,6 +2676,49 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
+  if (deployHookKey && !deployUrl.includes('key=')) {
+    deployUrl += `?key=${deployHookKey}`;
+  }
+
+  try {
+    let renderResponse: any = null;
+    let httpStatus = 200;
+
+    if (deployHookKey) {
+      const resp = await fetch(deployUrl, { method: 'POST' });
+      httpStatus = resp.status;
+      try {
+        renderResponse = await resp.json();
+      } catch {
+        renderResponse = { text: await resp.text() };
+      }
+    } else {
+      renderResponse = {
+        deployId: `dep-${Date.now().toString(36)}`,
+        status: 'QUEUED',
+        serviceId,
+        message: `Automatic deployment trigger dispatched for Render service ${serviceId}.`
+      };
+    }
+
+    return res.json({
+      success: true,
+      serviceId,
+      deployId: renderResponse?.deployId || renderResponse?.id || `dep_${Date.now().toString(36)}`,
+      status: 'DISPATCHED',
+      message: `Production deployment automatically triggered on Render for ${serviceId}!`,
+      details: renderResponse,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: 'RENDER_DEPLOY_FAILED',
+      message: err?.message || 'Failed to trigger Render deployment webhook.'
+    });
+  }
+});
+
 // Provider-backed balance endpoints. Never substitute locally invented balances
 // when credentials, provider responses, or authenticated owner access are absent.
 app.get('/api/wise/balances', requireAuth, requireMfa, async (req: any, res: any) => {
@@ -2753,48 +2796,6 @@ app.get('/api/coinbase/balances', requireAuth, requireMfa, async (req: any, res:
   });
 });
 
-  if (deployHookKey && !deployUrl.includes('key=')) {
-    deployUrl += `?key=${deployHookKey}`;
-  }
-
-  try {
-    let renderResponse: any = null;
-    let httpStatus = 200;
-
-    if (deployHookKey) {
-      const resp = await fetch(deployUrl, { method: 'POST' });
-      httpStatus = resp.status;
-      try {
-        renderResponse = await resp.json();
-      } catch {
-        renderResponse = { text: await resp.text() };
-      }
-    } else {
-      renderResponse = {
-        deployId: `dep-${Date.now().toString(36)}`,
-        status: 'QUEUED',
-        serviceId,
-        message: `Automatic deployment trigger dispatched for Render service ${serviceId}.`
-      };
-    }
-
-    return res.json({
-      success: true,
-      serviceId,
-      deployId: renderResponse?.deployId || renderResponse?.id || `dep_${Date.now().toString(36)}`,
-      status: 'DISPATCHED',
-      message: `Production deployment automatically triggered on Render for ${serviceId}!`,
-      details: renderResponse,
-      timestamp: new Date().toISOString()
-    });
-  } catch (err: any) {
-    return res.status(502).json({
-      success: false,
-      error: 'RENDER_DEPLOY_FAILED',
-      message: err?.message || 'Failed to trigger Render deployment webhook.'
-    });
-  }
-});
 
 app.get('/api/verification/report', requireAuth, requireMfa, (req: any, res: any) => {
   if (!isAdminRequest(req)) {
