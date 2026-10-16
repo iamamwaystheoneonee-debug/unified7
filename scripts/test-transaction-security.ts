@@ -6,8 +6,10 @@ import crypto from 'crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 const repoRoot = process.cwd();
-const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
-const verificationPath = path.join(repoRoot, 'src', 'db', 'email_verifications.json');
+// Every run gets isolated temporary state. Never overwrite the developer's or production-like database.
+const testRunId = crypto.randomUUID();
+const dbPath = path.join(repoRoot, 'src', 'db', `.security-test-database-${testRunId}.json`);
+const verificationPath = path.join(repoRoot, 'src', 'db', `.security-test-verifications-${testRunId}.json`);
 const nodeExecPath = process.execPath;
 const tsxCliPath = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 
@@ -80,9 +82,6 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
 async function main() {
   console.log('Running transaction security integration tests...');
 
-  const originalDb = readFileIfExists(dbPath);
-  const originalVerification = readFileIfExists(verificationPath);
-
   let serverProc: ReturnType<typeof spawn> | null = null;
 
   try {
@@ -105,7 +104,9 @@ async function main() {
         PORT: String(port),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
-        SOVEREIGN_ADMIN_EMAILS: 'tx@test.local'
+        SOVEREIGN_ADMIN_EMAILS: 'tx@test.local',
+        SOVEREIGN_DB_FILE_PATH: path.relative(repoRoot, dbPath),
+        SOVEREIGN_EMAIL_VERIFICATIONS_FILE_PATH: path.relative(repoRoot, verificationPath)
       }
     });
 
@@ -287,8 +288,8 @@ async function main() {
       serverProc.kill();
     }
 
-    writeFileOrDelete(dbPath, originalDb);
-    writeFileOrDelete(verificationPath, originalVerification);
+    writeFileOrDelete(dbPath, null);
+    writeFileOrDelete(verificationPath, null);
   }
 }
 
