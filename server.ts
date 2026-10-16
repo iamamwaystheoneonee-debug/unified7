@@ -7352,16 +7352,7 @@ async function getTransactionsFromLedger() {
   const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
   const list: any[] = [];
   
-  list.push({
-    id: 'tx-initial-deposit',
-    type: 'RECEIVE',
-    assetSymbol: 'USD',
-    amount: 4200.00,
-    fiatAmount: 4200.00,
-    timestamp: Date.now() - 3 * 24 * 60 * 60 * 1000,
-    details: 'Initial ACH Bank Deposit Confirmed',
-    status: 'completed'
-  });
+  // No synthetic deposits are added to transaction history; display only persisted ledger entries.
   
   if (fs.existsSync(ledgerPath)) {
     try {
