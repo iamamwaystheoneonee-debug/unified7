@@ -148,6 +148,21 @@ async function main() {
       `Expected authenticated transaction status request to return 200, got ${authenticatedStatusRes.status}`
     );
 
+    const unsignedInteracWebhookRes = await fetch(`${base}/api/v1/interac/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        referenceNumber: 'test-reference',
+        eventType: 'AUTODEPOSIT_SETTLED',
+        recipientEmail: 'admin@secure.local',
+        amountCad: 500000
+      })
+    });
+    assert(
+      unsignedInteracWebhookRes.status === 503,
+      `Expected unsigned Interac webhook to be rejected when no provider secret is configured, got ${unsignedInteracWebhookRes.status}`
+    );
+
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
       headers: { cookie }
