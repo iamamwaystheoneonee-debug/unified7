@@ -134,6 +134,28 @@ async function main() {
     });
     assert(unauthAudit.status === 401, `Expected unauthenticated trade audit 401, got ${unauthAudit.status}`);
 
+    const unauthWiseBalances = await fetch(`${base}/api/wise/balances`);
+    assert(
+      unauthWiseBalances.status === 401 || unauthWiseBalances.status === 403,
+      `Expected unauthenticated Wise balance lookup to be denied, got ${unauthWiseBalances.status}`
+    );
+
+    const unauthCoinbaseBalances = await fetch(`${base}/api/coinbase/balances`);
+    assert(
+      unauthCoinbaseBalances.status === 401 || unauthCoinbaseBalances.status === 403,
+      `Expected unauthenticated Coinbase balance lookup to be denied, got ${unauthCoinbaseBalances.status}`
+    );
+
+    const unauthNfcPayment = await fetch(`${base}/api/sovereign/wallet-pass/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 1, currency: 'USD', merchantName: 'Security test' })
+    });
+    assert(
+      unauthNfcPayment.status === 401 || unauthNfcPayment.status === 403,
+      `Expected unauthenticated NFC payment to be denied, got ${unauthNfcPayment.status}`
+    );
+
     const email = `tx-test-${Date.now()}@test.local`;
     const password = 'TxSecurityPass2026X';
 
