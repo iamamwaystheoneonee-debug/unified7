@@ -1,0 +1,41 @@
+name: UNIFIED7 CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/truthful-financial-verification
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build production artifacts
+        run: npm run build
+
+      - name: Run isolated security test suite
+        run: npm test
+        env:
+          NODE_ENV: test
