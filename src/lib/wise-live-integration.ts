@@ -452,17 +452,8 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
-
+  // Never fabricate provider balances. An empty result means no verified live
+  // balances were returned; callers must present this as unavailable/empty.
   return results;
 }
 
@@ -697,15 +688,8 @@ export async function getWiseTotalCashUSD(): Promise<{
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
-
   return {
+    sourceStatus: isLiveFromApi ? 'LIVE_PROVIDER' as const : 'UNAVAILABLE' as const,
     cadBalance,
     usdBalance,
     eurBalance,
