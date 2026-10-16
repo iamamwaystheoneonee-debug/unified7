@@ -1279,26 +1279,25 @@ async function sendSystemAlert(level: 'INFO' | 'WARNING' | 'CRITICAL', title: st
  * Uses SOVEREIGN_ENCRYPTION_KEY from environment
  */
 function encryptLedgerData(data: any): string {
-  const encryptionKey = process.env.SOVEREIGN_ENCRYPTION_KEY;
-  if (!encryptionKey || encryptionKey.length < 32) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption key too short, storing unencrypted', severity: 'warn' });
-    return JSON.stringify(data);
+  const encryptionKey = String(process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
+  if (encryptionKey.length < 32) {
+    throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger data without the configured encryption key.');
   }
-  
+
   try {
     const iv = crypto.randomBytes(16);
-    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32 
+    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32
       ? Buffer.from(encryptionKey.slice(0, 32), 'hex')
       : crypto.pbkdf2Sync(encryptionKey, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-    
+
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     let encrypted = cipher.update(JSON.stringify(data), 'utf-8', 'hex');
     encrypted += cipher.final('hex');
-    
+
     return iv.toString('hex') + ':' + encrypted;
-  } catch (err) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption failed, storing unencrypted', error: err, severity: 'error' });
-    return JSON.stringify(data);
+  } catch {
+    // Never downgrade a failed encrypted write to plaintext.
+    throw new Error('LEDGER_ENCRYPTION_FAILED: refusing to write unencrypted ledger data.');
   }
 }
 
