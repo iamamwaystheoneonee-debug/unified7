@@ -15281,46 +15281,43 @@ async function startServer() {
   });
 
   // GET /api/sovereign/googlepay/config & GET /api/googlepay/config — Fetch active Google Pay configuration
-  const handleGooglePayConfig = async (req: any, res: any) => {
-    try {
-      const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'PRODUCTION';
-      const merchantId = process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE';
-      const merchantName = process.env.GOOGLE_PAY_MERCHANT_NAME || 'Aegis Sovereign Protocol';
-      const stripePubKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_51TYDUPI8MQ7TKrX3';
+  const handleGooglePayConfig = async (_req: any, res: any) => {
+    const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'TEST';
+    const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
+    const merchantName = String(process.env.GOOGLE_PAY_MERCHANT_NAME || '').trim();
+    const stripePubKey = String(process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
+    const gatewayMerchantId = String(process.env.STRIPE_ACCOUNT_ID || '').trim();
+    const certificateFingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim();
+    const configured = Boolean(merchantId && merchantName && stripePubKey && gatewayMerchantId);
 
-      return res.json({
-        success: true,
-        status: 'ACTIVE_CONFIGURED',
-        apiVersion: 2,
-        apiVersionMinor: 0,
-        environment: gpayEnv,
-        merchantInfo: {
-          merchantId,
-          merchantName
-        },
-        allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-        allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2024-06-20',
-            'stripe:publishableKey': stripePubKey
-          }
-        },
-        pushProvisioning: {
-          enabled: true,
-          packageName: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-          sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55'
+    return res.status(configured ? 200 : 503).json({
+      success: configured,
+      status: configured ? 'CONFIGURED_NOT_PROCESSOR_VERIFIED' : 'NOT_CONFIGURED',
+      apiVersion: 2,
+      apiVersionMinor: 0,
+      environment: gpayEnv,
+      merchantInfo: { merchantId, merchantName },
+      allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
+      allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
+      tokenizationSpecification: {
+        type: 'PAYMENT_GATEWAY',
+        parameters: {
+          gateway: 'stripe',
+          'stripe:version': '2024-06-20',
+          'stripe:publishableKey': stripePubKey,
+          'stripe:accountId': gatewayMerchantId
         }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
+      },
+      pushProvisioning: {
+        enabled: Boolean(process.env.ANDROID_PACKAGE_NAME && certificateFingerprint),
+        packageName: process.env.ANDROID_PACKAGE_NAME || '',
+        sha256CertificateFingerprint: certificateFingerprint
+      }
+    });
   };
   app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
 
-  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
+  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], requireAuth, handleGooglePayProcess);
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
   app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
     try {
