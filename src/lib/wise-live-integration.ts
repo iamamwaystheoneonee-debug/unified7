@@ -504,6 +504,27 @@ export async function getWiseExchangeRate(source: string, target: string): Promi
 }
 
 /**
+ * Fetch a provider-sourced Wise FX rate without reference-rate fallbacks.
+ * Use this for quote/display endpoints that explicitly claim a live rate.
+ */
+export async function getWiseLiveExchangeRate(source: string, target: string): Promise<number> {
+  const s = String(source || '').trim().toUpperCase();
+  const t = String(target || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) {
+    throw new Error('WISE_FX_CURRENCY_INVALID');
+  }
+  if (s === t) return 1;
+  if (!getToken()) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
+
+  const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('WISE_LIVE_FX_RATE_UNAVAILABLE');
+  }
+  return rate;
+}
+
+/**
  * Create a Wise quote for a transfer
  */
 export async function createWiseQuote(
