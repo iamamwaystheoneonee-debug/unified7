@@ -14756,13 +14756,12 @@ async function startServer() {
   // POST & GET /api/sovereign/sync-pass-hub — Service layer to synchronize Wise Card & Google Pay Passes with Account Hub
   const handleSyncPassHub = async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      const userId = String(req.user?.id || req.user?.userId || '').trim();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
       }
-      const userName = req.user?.name || req.user?.fullName || 'Marcel Laframboise';
+      const userName = String(req.user?.name || req.user?.fullName || 'Account holder');
 
       // 1. Fetch live Wise Multi-Currency Balances & Reconcile Account Hub Ledger
       let wiseUSD = 0;
@@ -14793,11 +14792,8 @@ async function startServer() {
       // Reconcile into local SQLite wallets table
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
       const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
-      if (usdWallet) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', wiseTotalUSD, '', '', true, 'live', false, userEmail]);
-      }
+      // Provider-reported Wise balances are display/reconciliation inputs only.
+      // Never create or credit a local wallet from a balance lookup response.
 
       // 2. Compute Portfolio Valuation
       const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
@@ -14943,11 +14939,10 @@ async function startServer() {
   // GET /api/sovereign/wallet-pass/qr — Get just the QR code image
   app.get('/api/sovereign/wallet-pass/qr', requireAuth, async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      const userId = String(req.user?.id || req.user?.userId || '').trim();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
       }
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
       const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
@@ -15813,11 +15808,10 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
   async function handleUnifiedSync(req: any, res: any) {
     try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      const userId = String(req.user?.id || req.user?.userId || '').trim();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
       }
 
       // 1. COINBASE BALANCES & CRYPTO HOLDINGS
