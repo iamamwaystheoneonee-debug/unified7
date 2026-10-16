@@ -14325,13 +14325,55 @@ async function startServer() {
 
   app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
 
-  // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
+  // POST /api/v1/interac/webhook — signed provider events only
   app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
+    const secret = String(process.env.INTERAC_WEBHOOK_SECRET || '');
+    if (!secret) {
+      return res.status(503).json({ error: 'INTERAC_WEBHOOK_NOT_CONFIGURED' });
+    }
+
+    const signatureHeader = String(req.headers['x-interac-signature'] || '').trim();
+    const timestampHeader = String(req.headers['x-interac-timestamp'] || '').trim();
+    if (!/^([a-f0-9]{64})$/i.test(signatureHeader) || !/^\\d{10}$/.test(timestampHeader)) {
+      return res.status(401).json({ error: 'INTERAC_WEBHOOK_SIGNATURE_REQUIRED' });
+    }
+
+    const timestampSeconds = Number(timestampHeader);
+    if (!Number.isFinite(timestampSeconds) || Math.abs(Math.floor(Date.now() / 1000) - timestampSeconds) > 300) {
+      return res.status(401).json({ error: 'INTERAC_WEBHOOK_TIMESTAMP_EXPIRED' });
+    }
+
+    const rawBody = req.rawBody;
+    if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+      return res.status(400).json({ error: 'INTERAC_WEBHOOK_RAW_BODY_REQUIRED' });
+    }
+
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(timestampHeader + '.')
+      .update(rawBody)
+      .digest();
+    const suppliedSignature = Buffer.from(signatureHeader, 'hex');
+    if (suppliedSignature.length !== expectedSignature.length ||
+        !crypto.timingSafeEqual(suppliedSignature, expectedSignature)) {
+      return res.status(401).json({ error: 'INTERAC_WEBHOOK_SIGNATURE_INVALID' });
+    }
+
     try {
       const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
+      return res.status(200).json(result);
     } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
+      const message = String(e?.message || '');
+      const clientErrors = new Set([
+        'INTERAC_INVALID_OR_INCOMPLETE_PROVIDER_EVENT',
+        'INTERAC_EVENT_NOT_CONFIRMED_SETTLED',
+        'INTERAC_RECIPIENT_ACCOUNT_NOT_FOUND_OR_AMBIGUOUS',
+        'INTERAC_EXISTING_WALLET_BALANCE_INVALID'
+      ]);
+      return res.status(clientErrors.has(message) ? 400 : 500).json({
+        error: 'INTERAC_WEBHOOK_PROCESSING_FAILED',
+        message: clientErrors.has(message) ? message : 'Provider event could not be recorded.'
+      });
     }
   });
 
