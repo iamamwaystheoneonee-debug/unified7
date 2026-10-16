@@ -14218,37 +14218,13 @@ async function startServer() {
 
   // GET /api/sovereign/googlepay/config & GET /api/googlepay/config — Fetch active Google Pay configuration
   const handleGooglePayConfig = async (_req: any, res: any) => {
-    const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'TEST';
-    const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
-    const merchantName = String(process.env.GOOGLE_PAY_MERCHANT_NAME || '').trim();
-    const stripePubKey = String(process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
-    const gatewayMerchantId = String(process.env.STRIPE_ACCOUNT_ID || '').trim();
-    const certificateFingerprint = String(process.env.ANDROID_SHA256_FINGERPRINT || '').trim();
-    const configured = Boolean(merchantId && merchantName && stripePubKey && gatewayMerchantId);
-
-    return res.status(configured ? 200 : 503).json({
-      success: configured,
-      status: configured ? 'CONFIGURED_NOT_PROCESSOR_VERIFIED' : 'NOT_CONFIGURED',
-      apiVersion: 2,
-      apiVersionMinor: 0,
-      environment: gpayEnv,
-      merchantInfo: { merchantId, merchantName },
-      allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-      allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
-      tokenizationSpecification: {
-        type: 'PAYMENT_GATEWAY',
-        parameters: {
-          gateway: 'stripe',
-          'stripe:version': '2024-06-20',
-          'stripe:publishableKey': stripePubKey,
-          'stripe:accountId': gatewayMerchantId
-        }
-      },
-      pushProvisioning: {
-        enabled: Boolean(process.env.ANDROID_PACKAGE_NAME && certificateFingerprint),
-        packageName: process.env.ANDROID_PACKAGE_NAME || '',
-        sha256CertificateFingerprint: certificateFingerprint
-      }
+    // The payment-processing route intentionally fails closed until a verified
+    // Google Pay tokenization + live processor adapter is connected.
+    return res.status(503).json({
+      success: false,
+      status: 'PROCESSOR_ADAPTER_NOT_CONNECTED',
+      error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED',
+      message: 'Google Pay is unavailable because no verified live payment-processor adapter is connected. No payment token will be collected.'
     });
   };
   app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
