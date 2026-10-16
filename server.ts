@@ -4325,7 +4325,9 @@ app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requi
  * Links to bank networks or Coinbase/Kraken deposit and withdrawal methods.
  */
 const ETRANSFERS_FILE = path.join(process.cwd(), 'etransfers.json');
-const EMAIL_VERIFICATIONS_FILE = path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const EMAIL_VERIFICATIONS_FILE = process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE_PATH
+  ? path.resolve(process.cwd(), process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE_PATH)
+  : path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
 
 // Memory cache or file sync helper
 function readETransfers(): Record<string, any> {
