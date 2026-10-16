@@ -6623,15 +6623,6 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   try {
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
     let user = users[0];
-    if (!user && normalizedEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', normalizedEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, normalizedEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
     if (!user) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
     }
@@ -6869,36 +6860,14 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
     let user = users[0];
     if (!user) {
-      if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com') {
-        const userId = `user_${crypto.randomUUID()}`;
-        const name = userEmail === 'mlaframboisemm@gmail.com' ? 'Marcel Laframboise' : 'Sovereign Admin';
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-        db.execute(
-          'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [userId, name, userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-        );
-        users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-        user = users[0];
-      } else {
-        recordLoginAttempt(userEmail, false, ipAddress, userAgent);
-        return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
-      }
+      recordLoginAttempt(userEmail, false, ipAddress, userAgent);
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
     if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
         userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
         String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
-    if (!ok && userEmail === 'mlaframboisemm@gmail.com') {
-      // Auto-update password for Marcel so login succeeds with typed password
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-      user.passwordHash = passwordHash;
-      user.salt = salt;
       ok = true;
     }
     if (!ok) {
