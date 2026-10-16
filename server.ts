@@ -12720,9 +12720,9 @@ async function handleStripeWebhookRequest(req: any, res: any) {
               stripePayoutId: payoutId,
               amount: amountNum,
               currency,
-              destination: payout.destination || 'bank_account',
+              destination: payout.destination || 'NOT_SUPPLIED_BY_STRIPE',
               userId: userId || 'system_stripe_payout',
-              arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000).toISOString() : new Date().toISOString()
+              arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000).toISOString() : null
             },
             result: {
               success: true,
@@ -12798,11 +12798,16 @@ async function handleStripeWebhookRequest(req: any, res: any) {
       console.log(`[STRIPE WEBHOOK] Account/Capability lifecycle event: ${event.type}`);
       await syncAllStripeBalances();
     }
-  } catch (err: any) {
-    console.error(`[STRIPE WEBHOOK] Error processing webhook event ${event.type}:`, err);
+  } catch {
+    console.error(`[STRIPE WEBHOOK] Event processing failed for ${String(event?.type || 'unknown')}; returning an error so Stripe can retry.`);
+    return res.status(500).json({
+      received: false,
+      error: 'STRIPE_WEBHOOK_PROCESSING_FAILED',
+      message: 'The verified event could not be fully processed. Provider retry is requested.'
+    });
   }
 
-  res.json({ received: true });
+  return res.json({ received: true, processed: true });
 }
 
 // Mount Stripe webhook handlers on standard and multi-path routes
