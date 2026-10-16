@@ -14646,13 +14646,43 @@ async function startServer() {
 
       const existing = db.execute('SELECT * FROM transactions WHERE id = ?', [txId]) as any[];
       if (existing.length > 0) {
+        const prior = existing[0];
+        const priorAmount = Number(prior.amount);
+        const priorCurrency = String(prior.assetSymbol || prior.asset_symbol || '').toUpperCase();
+        const priorStatus = String(prior.status || '').toLowerCase();
+        const priorPaymentIntentId = String(prior.hash || '');
+        if (Math.abs(priorAmount - amt) > 0.000001 || priorCurrency !== curr) {
+          return res.status(409).json({
+            success: false,
+            error: 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH',
+            message: 'This idempotency key was already used for a different amount or currency. No second payment was initiated.'
+          });
+        }
+        const providerConfirmed =
+          priorStatus === 'completed' &&
+          /^pi_[A-Za-z0-9]+$/.test(priorPaymentIntentId);
+        if (!providerConfirmed) {
+          return res.status(202).json({
+            success: false,
+            pendingReconciliation: true,
+            idempotentReplay: true,
+            txId,
+            paymentIntentId: priorPaymentIntentId || undefined,
+            status: prior.status,
+            message: 'A prior record exists but is not confirmed as completed. No second payment was initiated; reconcile before retrying.'
+          });
+        }
         return res.status(200).json({
           success: true,
           idempotentReplay: true,
           txId,
-          status: existing[0].status,
-          paymentIntentId: existing[0].hash,
-          message: 'This idempotency key was already recorded; no second payment was initiated.'
+          status: prior.status,
+          paymentIntentId: priorPaymentIntentId,
+          amount: priorAmount,
+          currency: priorCurrency,
+          paymentStatus: 'succeeded',
+          externalProviderVerified: true,
+          message: 'The existing Stripe-confirmed top-up was returned; no second payment was initiated.'
         });
       }
 
