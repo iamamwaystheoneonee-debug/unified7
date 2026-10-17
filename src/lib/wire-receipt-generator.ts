@@ -86,8 +86,8 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
     y += 5.2;
   };
 
-  const pcrnCode = details.lynxPcrn || `CA${new Date().getFullYear()}1014LYNX${details.txId.replace(/[^0-9]/g, '').substring(0, 10)}`;
-  const uetrCode = details.swiftUetr || `f81d4fae-7dec-11d0-a765-${crypto.createHash('sha256').update(details.txId).digest('hex').substring(0, 12)}`;
+  const pcrnCode = details.lynxPcrn?.trim() || 'NOT PROVIDED';
+  const uetrCode = details.swiftUetr?.trim() || 'NOT PROVIDED';
 
   // Section 1: Wire Transfer & Settlement Parameters
   addHeader('1. WIRE TRANSFER & SETTLEMENT PARAMETERS');
@@ -102,7 +102,7 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addRow('Date & Timestamp of Wire', details.timestamp);
   addRow('Source of Funds', details.sourceOfFunds || 'Sovereign Treasury Reserve & Liquid Cash Pool');
   addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Personal Interbank Settlement & Treasury Cashout');
-  addRow('Settlement Status', 'DISPATCHED, CLEARED & RECONCILED ON LEDGER');
+  addRow('Settlement Status', 'NOT INDEPENDENTLY VERIFIED — EXTERNAL EVIDENCE REQUIRED');
   y += 2.5;
 
   // Section 2: Originating & Beneficiary Institution Coordinates
@@ -127,7 +127,7 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addRow('Beneficiary Bank Address', 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5');
   addRow('Beneficiary Credit Account', '1183326');
   addRow('Beneficiary Bank SWIFT Code', 'ROYCCAT2');
-  addRow('Receiving Bank Confirmation', `MNLF_RCV_CONF_${Date.now().toString().substring(0, 10)}`);
+  addRow('Receiving Bank Confirmation', 'NOT PROVIDED — OBTAIN FROM AUTHORIZED RECEIVING BANK');
   y += 2.5;
 
   // Section 4: Manulife Bank Document Submission Instructions
@@ -143,14 +143,27 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.text(splitInst, margin, y);
   y += (splitInst.length * 3.8) + 6;
 
-  // Cryptographic Seal
-  const signaturePayload = `${details.txId}:${details.clearingReference}:${pcrnCode}:${uetrCode}:${details.amountCad}:${details.timestamp}`;
-  const hmacSeal = crypto.createHash('sha256').update(signaturePayload).digest('hex');
+  // Cryptographic HMAC Seal
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+
+  const signaturePayload = [
+    details.txId,
+    details.clearingReference,
+    pcrnCode,
+    uetrCode,
+    String(details.amountCad),
+    details.timestamp
+  ].join(':');
+
+  const hmacSeal = crypto
+    .createHmac('sha256', hmacSecret)
+    .update(signaturePayload, 'utf8')
+    .digest('hex');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Cryptographic SHA-256 HMAC Seal: ${hmacSeal}`, margin, y);
+  doc.text(`HMAC-SHA256 Integrity Seal: ${hmacSeal}`, margin, y);
 
   const pdfOutputDir = path.join(process.cwd(), 'backups', 'receipts');
   if (!fs.existsSync(pdfOutputDir)) {

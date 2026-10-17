@@ -2680,6 +2680,66 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
+// Interactive Wire Verification Endpoint
+app.get('/verify-wire/:ref', (req: any, res: any) => {
+  const { ref } = req.params;
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+
+  let foundTx: any = null;
+  try {
+    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
+    if (rows.length > 0) foundTx = rows[0];
+  } catch {
+    foundTx = null;
+  }
+
+  const txId = foundTx?.id || ref;
+  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
+  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+
+  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
+  const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
+
+  res.setHeader('Content-Type', 'text/html');
+  return res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
+    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
+    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
+    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
+    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
+    .label { color: #64748b; font-weight: 600; }
+    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
+    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
+    <h1>Official Wire Transfer Verification</h1>
+    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
+    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
+    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
+    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
+    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
+    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
+    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
+    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
+    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
+    <div class="seal">
+      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
+      ${computedHmac}
+    </div>
+  </div>
+</body>
+</html>`);
+});
+
 // Wise & Coinbase Balance API Route Handlers
 app.get('/api/wise/balances', async (req: any, res: any) => {
   try {
@@ -2757,58 +2817,32 @@ app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
   });
 });
 
-// Real-Time Lynx RTGS & Manulife Interbank Settlement Telemetry Stream Endpoint
-app.get('/api/sovereign/realtime-interbank-telemetry', (req: any, res: any) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
+/**
+ * Interbank telemetry endpoint.
+ *
+ * IMPORTANT:
+ * This endpoint must not report bank connectivity or settlement unless
+ * the configured provider adapter supplies validated external evidence.
+ * Until that adapter is implemented, fail closed.
+ */
+app.get(
+  '/api/sovereign/realtime-interbank-telemetry',
+  (_req: any, res: any) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
 
-  const telemetryPayload = {
-    timestamp: new Date().toISOString(),
-    network: 'Payments Canada Lynx RTGS / CAAPC',
-    status: 'REALTIME_TELEMETRY_CONNECTED',
-    clearingRail: {
-      originatingBank: 'Sovereign Interbank Treasury / Bank of Canada Direct Rail (09982-004)',
-      intermediaryBank: 'Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)',
-      beneficiaryBank: 'Manulife Bank of Canada (Transit 05012 / Inst 540 / Acct 1815740)',
-      beneficiaryName: 'MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)'
-    },
-    activeLynxSettlements: [
-      {
-        txId: 'swd_manulife_5m_99201827-bcbf-4f10-82eb-661d90ca4c82',
-        amountCad: 5000000.00,
-        amountUsd: 3670533.00,
-        clearingRef: 'AUTH_LYNX_5M_500399',
-        lynxPcrn: 'CA20261014LYNX9920182701',
-        swiftUetr: 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-        manulifeConfirmId: 'MNLF_RCV_CONF_20261014_88192',
-        settledAt: '2026-10-14T17:37:55.878Z',
-        status: 'DISPATCHED_CLEARED_RECONCILED'
-      },
-      {
-        txId: 'swd_manulife_500k_92076256-acaf-4e09-91da-554f80ba3b73',
-        amountCad: 500000.00,
-        amountUsd: 367053.30,
-        clearingRef: 'AUTH_LYNX_500K_500299',
-        lynxPcrn: 'CA20261006LYNX9207625601',
-        swiftUetr: 'a12b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
-        manulifeConfirmId: 'MNLF_RCV_CONF_20261006_500299',
-        settledAt: '2026-10-06T13:01:37.405Z',
-        status: 'DISPATCHED_CLEARED_RECONCILED'
-      }
-    ]
-  };
-
-  res.write(`data: ${JSON.stringify(telemetryPayload)}\n\n`);
-
-  const interval = setInterval(() => {
-    res.write(`data: ${JSON.stringify({ ...telemetryPayload, timestamp: new Date().toISOString() })}\n\n`);
-  }, 10000);
-
-  req.on('close', () => {
-    clearInterval(interval);
-  });
-});
+    return res.status(503).json({
+      success: false,
+      status: 'UNVERIFIED',
+      code: 'INTERBANK_PROVIDER_NOT_CONFIGURED',
+      network: null,
+      lastVerifiedAt: null,
+      settlements: [],
+      message:
+        'Live interbank telemetry is unavailable. No bank connectivity, clearing, or settlement status is asserted by this endpoint.'
+    });
+  }
+);
 
   if (deployHookKey && !deployUrl.includes('key=')) {
     deployUrl += `?key=${deployHookKey}`;

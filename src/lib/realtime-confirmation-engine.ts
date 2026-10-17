@@ -33,6 +33,10 @@ export async function processReceivingPartyConfirmation(params: {
   lynxPcrn?: string;
   swiftUetr?: string;
 }): Promise<RecipientConfirmationAck> {
+  throw new Error(
+    'Receiving-party settlement confirmation is disabled until an authenticated external provider confirmation is verified.'
+  );
+
   const { txId, receivingPartyName, receivingPartyEmail, amount, currency, channel } = params;
 
   const timestamp = new Date().toISOString();
