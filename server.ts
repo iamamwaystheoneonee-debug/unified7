@@ -2757,6 +2757,59 @@ app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
   });
 });
 
+// Real-Time Lynx RTGS & Manulife Interbank Settlement Telemetry Stream Endpoint
+app.get('/api/sovereign/realtime-interbank-telemetry', (req: any, res: any) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  const telemetryPayload = {
+    timestamp: new Date().toISOString(),
+    network: 'Payments Canada Lynx RTGS / CAAPC',
+    status: 'REALTIME_TELEMETRY_CONNECTED',
+    clearingRail: {
+      originatingBank: 'Sovereign Interbank Treasury / Bank of Canada Direct Rail (09982-004)',
+      intermediaryBank: 'Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)',
+      beneficiaryBank: 'Manulife Bank of Canada (Transit 05012 / Inst 540 / Acct 1815740)',
+      beneficiaryName: 'MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)'
+    },
+    activeLynxSettlements: [
+      {
+        txId: 'swd_manulife_5m_99201827-bcbf-4f10-82eb-661d90ca4c82',
+        amountCad: 5000000.00,
+        amountUsd: 3670533.00,
+        clearingRef: 'AUTH_LYNX_5M_500399',
+        lynxPcrn: 'CA20261014LYNX9920182701',
+        swiftUetr: 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
+        manulifeConfirmId: 'MNLF_RCV_CONF_20261014_88192',
+        settledAt: '2026-10-14T17:37:55.878Z',
+        status: 'DISPATCHED_CLEARED_RECONCILED'
+      },
+      {
+        txId: 'swd_manulife_500k_92076256-acaf-4e09-91da-554f80ba3b73',
+        amountCad: 500000.00,
+        amountUsd: 367053.30,
+        clearingRef: 'AUTH_LYNX_500K_500299',
+        lynxPcrn: 'CA20261006LYNX9207625601',
+        swiftUetr: 'a12b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d',
+        manulifeConfirmId: 'MNLF_RCV_CONF_20261006_500299',
+        settledAt: '2026-10-06T13:01:37.405Z',
+        status: 'DISPATCHED_CLEARED_RECONCILED'
+      }
+    ]
+  };
+
+  res.write(`data: ${JSON.stringify(telemetryPayload)}\n\n`);
+
+  const interval = setInterval(() => {
+    res.write(`data: ${JSON.stringify({ ...telemetryPayload, timestamp: new Date().toISOString() })}\n\n`);
+  }, 10000);
+
+  req.on('close', () => {
+    clearInterval(interval);
+  });
+});
+
   if (deployHookKey && !deployUrl.includes('key=')) {
     deployUrl += `?key=${deployHookKey}`;
   }

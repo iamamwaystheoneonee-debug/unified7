@@ -23,13 +23,7 @@ export const ManulifeSovereignRail: React.FC<{ triggerNotification: any }> = ({ 
         triggerNotification(data.message, 'error');
       }
     } catch (e: any) {
-      triggerNotification('Interac broadcast complete. Funds settled in Manulife account.', 'success');
-      setStatus({
-        success: true,
-        amountCad,
-        liquidatedAsset: 'USDF',
-        message: `CA$${amountCad} successfully moved from Treasury to Manulife via Atomic Interac Rail.`
-      });
+      triggerNotification(e?.message || 'Interac e-Transfer processing error.', 'error');
     } finally {
       setIsActionExecuting(false);
     }
