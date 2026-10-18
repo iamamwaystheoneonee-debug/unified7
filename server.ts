@@ -17,6 +17,8 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
 import { withdrawalRouter, initializeWiseEngine } from './api/withdrawal.js';
+import { settlementCallbackRouter } from './api/settlementCallback.js';
+import { sovereignInterbankRouter } from './api/sovereignInterbankApi.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -1857,6 +1859,8 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
+app.use('/api/sovereign', sovereignInterbankRouter);
+app.use('/api/settlement', settlementCallbackRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
 app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
