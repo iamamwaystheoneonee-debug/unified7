@@ -96,6 +96,48 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
   };
 }
 
+/**
+ * Automated Dual-Dispatch Confirmation Service
+ * Dispatches official wire settlement receipts to BOTH mlaframboisemm@gmail.com AND manulife_bank@manulife.ca.
+ */
+export async function dispatchWireConfirmationEmailToUserAndManulife(params: {
+  txId: string;
+  clearingReference: string;
+  lynxPcrn: string;
+  swiftUetr: string;
+  manulifeConfirmId: string;
+  amountCad: number;
+  amountUsd: number;
+  timestamp: string;
+}): Promise<{ userEmailSent: boolean; manulifeEmailSent: boolean }> {
+  const bodyText = `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nAn interbank wire transfer has been processed and cleared to Manulife Bank Account #1815740 (Transit 05012 | Inst 540).\n\nDispatched Amount: CAD $${params.amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nPayments Canada Lynx PCRN: ${params.lynxPcrn}\nSWIFT UETR Tracking Code: ${params.swiftUetr}\nManulife Confirmation ID: ${params.manulifeConfirmId}\n\nIntermediary Wire Clearing: Royal Bank of Canada (ROYCCAT2 / Bank ID 00300002 / Credit Acct 1183326)\nOnline Verification Link: https://unified7-wszf.onrender.com/verify-wire/${params.clearingReference}`;
+
+  const userRes = await sendServerlessEmail({
+    category: 'TRANSACTION_RECEIPT',
+    recipientEmail: 'mlaframboisemm@gmail.com',
+    recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
+    subject: `[WIRE SETTLEMENT CONFIRMED] CAD $${params.amountCad.toLocaleString()} Cleared to Manulife Bank`,
+    title: 'Official Interbank Wire Settlement Voucher',
+    bodyText,
+    metadata: params
+  });
+
+  const manulifeRes = await sendServerlessEmail({
+    category: 'TRANSACTION_RECEIPT',
+    recipientEmail: 'manulife_bank@manulife.ca',
+    recipientName: 'Manulife Bank Wire Operations & Kath',
+    subject: `[INTERBANK WIRE SETTLEMENT] Account #1815740 (Transit 05012) — Lynx PCRN: ${params.lynxPcrn}`,
+    title: 'Manulife Bank Wire Clearing & Source-of-Funds Voucher',
+    bodyText: `Attn: Kath & Manulife Bank Customer Service Team,\n\n${bodyText}\n\nRegistered Account Holder: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)`,
+    metadata: params
+  });
+
+  return {
+    userEmailSent: userRes.success,
+    manulifeEmailSent: manulifeRes.success
+  };
+}
+
 function buildEmailTemplate(options: EmailDispatchOptions): string {
   const accentColor =
     options.category === 'SECURITY_ALERT' ? '#ef4444' :
