@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
+import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -29,6 +30,38 @@ sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
       creditAccount: '1183326'
     },
     status: 'ACTIVE_CONNECTED_AUTODEPOSIT'
+  });
+});
+
+/**
+ * GET /api/sovereign/manulife/ticket-status
+ * Polls live clearing status for Manulife Customer Service Reference Ticket #77064986
+ */
+sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
+  const status = manulifeTicketPoller.getTicketStatus();
+  return res.json({
+    success: true,
+    ticket: status
+  });
+});
+
+/**
+ * POST /api/sovereign/manulife/ticket-cleared
+ * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
+ */
+sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
+  const { amountCad } = req.body || {};
+  const clearedAmount = Number(amountCad || 5500000.00);
+
+  const success = await manulifeTicketPoller.markTicketClearedAndNotify(clearedAmount);
+
+  return res.json({
+    success,
+    ticketNumber: '77064986',
+    status: 'FUNDS_POSTED_CLEARED',
+    clearedAmountCad: clearedAmount,
+    accountNumber: '1815740',
+    message: `Manulife Ticket #77064986 marked CLEARED. CAD $${clearedAmount.toLocaleString()} posted to Account #1815740 and confirmation email sent.`
   });
 });
 
