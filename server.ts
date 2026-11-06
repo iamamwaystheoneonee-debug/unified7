@@ -21,6 +21,9 @@ import { settlementCallbackRouter } from './api/settlementCallback.js';
 import { sovereignInterbankRouter } from './api/sovereignInterbankApi.js';
 import { blockchainVaultRouter } from './api/blockchainVaultApi.js';
 import { directBankingRouter } from './api/directBankingApi.js';
+import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
+import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
+import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -1864,6 +1867,9 @@ app.use('/api/admin', strictLimiter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 app.use('/api/sovereign/banking', directBankingRouter);
+app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
+app.use('/api/sovereign/universal', universalGatewayRouter);
+app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.

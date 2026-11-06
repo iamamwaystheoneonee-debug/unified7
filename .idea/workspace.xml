@@ -5,7 +5,20 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/api/sovereignRebalancerApi.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/api/sovereignTreasuryAnalyticsApi.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/api/sovereignUniversalGatewayApi.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/components/PasskeyRegistrationModal.tsx" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/components/PortfolioRebalancerWidget.tsx" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/components/SovereignCommandPalette.tsx" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/components/SovereignUniversalStatusWidget.tsx" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/lib/discord-telegram-notifier.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/lib/multichain-rpc-optimizer.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/api/sovereignInterbankApi.ts" beforeDir="false" afterPath="$PROJECT_DIR$/api/sovereignInterbankApi.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server.ts" beforeDir="false" afterPath="$PROJECT_DIR$/server.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/components/BlockchainWalletComponent.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/BlockchainWalletComponent.tsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -52,23 +65,23 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "Notification.DisplayName-DoNotAsk-Error Report": "Internal error report submitted",
-    "Notification.DoNotAsk-Error Report": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.cidr.known.project.marker": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "RunOnceActivity.readMode.enableVisualFormatting": "true",
-    "cf.first.check.clang-format": "false",
-    "cidr.known.project.marker": "true",
-    "git-widget-placeholder": "main",
-    "ignore.virus.scanning.warn.message": "true",
-    "kotlin-language-version-configured": "true",
-    "settings.editor.selected.configurable": "com.google.urlassistant.datalayer.db.AppLinksAssistantSettingsConfigurable"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;Notification.DisplayName-DoNotAsk-Error Report&quot;: &quot;Internal error report submitted&quot;,
+    &quot;Notification.DoNotAsk-Error Report&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.readMode.enableVisualFormatting&quot;: &quot;true&quot;,
+    &quot;cf.first.check.clang-format&quot;: &quot;false&quot;,
+    &quot;cidr.known.project.marker&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;ignore.virus.scanning.warn.message&quot;: &quot;true&quot;,
+    &quot;kotlin-language-version-configured&quot;: &quot;true&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;com.google.urlassistant.datalayer.db.AppLinksAssistantSettingsConfigurable&quot;
   }
-}]]></component>
+}</component>
   <component name="RunManager" selected="Android App.androidTest">
     <configuration name="androidTest" type="AndroidRunConfigurationType" factoryName="Android App" activateToolWindowBeforeRun="false">
       <module name="UNIFIED4.app.androidTest" />
