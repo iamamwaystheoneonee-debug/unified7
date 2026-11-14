@@ -37,10 +37,14 @@ try {
   
   for (const file of files) {
     const filePath = path.join(backupDir, file);
-    const stats = fs.statSync(filePath);
-    if (now - stats.mtimeMs > maxAge) {
-      fs.unlinkSync(filePath);
-      console.log(`🗑️ Pruned expired ledger backup: ${file}`);
+    try {
+      const stats = fs.statSync(filePath);
+      if (!stats.isDirectory() && now - stats.mtimeMs > maxAge) {
+        fs.unlinkSync(filePath);
+        console.log(`🗑️ Pruned expired ledger backup: ${file}`);
+      }
+    } catch {
+      // Ignore directory or access errors
     }
   }
 } catch (err: any) {
