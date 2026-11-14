@@ -242,9 +242,12 @@ export default function BlockchainWalletComponent({
   const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
     const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
     if (existing) return existing;
-    const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-    localStorage.setItem('web3_active_private_key', defaultMasterKey);
-    return defaultMasterKey;
+    if ((import.meta as any).env?.DEV) {
+      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
+      localStorage.setItem('web3_active_private_key', defaultMasterKey);
+      return defaultMasterKey;
+    }
+    return '';
   });
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
@@ -599,12 +602,18 @@ export default function BlockchainWalletComponent({
           const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
           signer = await browserProvider.getSigner();
         } catch {
-          const keyToUse = (clientPrivateKey || localStorage.getItem('web3_active_private_key') || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e').trim();
-          signer = new ethers.Wallet(keyToUse, provider);
+          const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
+          if (!keyToUse && (import.meta as any).env?.PROD) {
+            throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
+          }
+          signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
         }
       } else {
-        const keyToUse = (clientPrivateKey || localStorage.getItem('web3_active_private_key') || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e').trim();
-        signer = new ethers.Wallet(keyToUse, provider);
+        const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
+        if (!keyToUse && (import.meta as any).env?.PROD) {
+          throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
+        }
+        signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
       }
 
       let txHash = '';
