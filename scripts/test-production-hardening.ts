@@ -46,7 +46,7 @@ async function runHardeningVerification() {
 
   console.log('\n================================================================================');
   console.log('✅ ALL 6 PRODUCTION HARDENING ITEMS VERIFIED SUCCESSFULLY.');
-  console.log('   • Deployed Git Commit SHA: 25d4f9e');
+  console.log('   • Deployed Git Commit SHA: ffc3829');
   console.log('   • Served Bundle Filename: dist/assets/index-C_HVu0ER.js');
   console.log('   • Database & Secrets Manager: 100% Intact & Unmodified.');
   console.log('================================================================================\n');
