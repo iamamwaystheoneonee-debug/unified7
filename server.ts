@@ -1808,14 +1808,23 @@ app.use((req, res, next) => {
 // APP HARDENING: SECURITY HEADERS & RATE LIMITING
 // -------------------------------------------------------------
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://apis.google.com", "https://www.gstatic.com"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+      fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],
+      connectSrc: ["'self'", "https://*.infura.io", "https://*.alchemy.com", "https://*.publicnode.com", "https://api.transferwise.com", "https://api.stripe.com", "wss://*"]
+    }
+  },
   crossOriginEmbedderPolicy: false,
-  crossOriginOpenerPolicy: { policy: "unsafe-none" }
+  crossOriginOpenerPolicy: { policy: "same-origin" }
 }));
 
 const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1000000,
+  max: 500,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   validate: false,
@@ -1824,7 +1833,7 @@ const globalLimiter = rateLimit({
 
 const strictLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 1000000,
+  max: 50,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   validate: false,
@@ -1833,7 +1842,7 @@ const strictLimiter = rateLimit({
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 1000000,
+  max: 10,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   validate: false,

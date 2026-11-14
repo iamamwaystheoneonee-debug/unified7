@@ -5,20 +5,11 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/api/sovereignRebalancerApi.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/api/sovereignTreasuryAnalyticsApi.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/api/sovereignUniversalGatewayApi.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/components/PasskeyRegistrationModal.tsx" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/components/PortfolioRebalancerWidget.tsx" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/components/SovereignCommandPalette.tsx" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/components/SovereignUniversalStatusWidget.tsx" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/lib/discord-telegram-notifier.ts" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/lib/multichain-rpc-optimizer.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/api/sovereignInterbankApi.ts" beforeDir="false" afterPath="$PROJECT_DIR$/api/sovereignInterbankApi.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/api/sovereignUniversalGatewayApi.ts" beforeDir="false" afterPath="$PROJECT_DIR$/api/sovereignUniversalGatewayApi.ts" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/server.ts" beforeDir="false" afterPath="$PROJECT_DIR$/server.ts" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/components/BlockchainWalletComponent.tsx" beforeDir="false" afterPath="$PROJECT_DIR$/src/components/BlockchainWalletComponent.tsx" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
