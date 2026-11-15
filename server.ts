@@ -92,7 +92,6 @@ const credentialsEnvPath = String(process.env.SOVEREIGN_CREDENTIALS_FILE || path
 if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
   dotenv.config({ path: credentialsEnvPath, override: false });
   console.log(`[Config] Loaded credentials file from ${credentialsEnvPath}`);
-  initializeWiseEngine();
 }
 
 const require = createRequire(
@@ -899,6 +898,7 @@ async function processPendingManualPayoutSettlements(trigger: 'scheduler' | 'adm
 function resolveSecretManagerProjectId(): string | undefined {
   const fromEnv = firstNonEmptyEnv([
     'SOVEREIGN_SECRET_MANAGER_PROJECT_ID',
+    'GCP_PROJECT_ID',
     'GOOGLE_CLOUD_PROJECT',
     'GCLOUD_PROJECT'
   ]);
@@ -934,26 +934,18 @@ async function loadSecretsFromSecretManager() {
   if (!projectId) {
     secretBootstrapStatus.skippedReason = 'No project ID found in env or firebase-applet-config.json.';
     secretBootstrapStatus.completedAt = new Date().toISOString();
-    logSystemEvent('CONFIG_CHANGE', { message: 'Secret Manager bootstrap skipped: no project ID found', status: 'skipped' });
+    secretBootstrapStatus.unresolvedTargets = ['SOVEREIGN_ENCRYPTION_KEY', 'JWT_SECRET'];
+    logSystemEvent('WARNING', { message: 'Secret Manager bootstrap unavailable: no project ID configured', status: 'unavailable' });
     return;
   }
 
   try {
-    const version = firstNonEmptyEnv(['SOVEREIGN_SECRET_MANAGER_VERSION']) || 'latest';
-    if (!firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS'])) {
-      secretBootstrapStatus.skippedReason = process.env.NODE_ENV === 'production'
-        ? 'GOOGLE_APPLICATION_CREDENTIALS is not set; production secret bootstrap cannot proceed.'
-        : 'GOOGLE_APPLICATION_CREDENTIALS is not set in local/dev.';
-      secretBootstrapStatus.completedAt = new Date().toISOString();
-      logSystemEvent('CONFIG_CHANGE', { 
-        message: 'GOOGLE_APPLICATION_CREDENTIALS not set', 
-        environment: process.env.NODE_ENV || 'development',
-        status: process.env.NODE_ENV === 'production' ? 'blocked' : 'skipped'
-      });
-      return;
-    }
-    const { SecretManagerServiceClient } = await import('@google-cloud/secret-manager');
-    const client = new SecretManagerServiceClient();
+    await secretsManager.initializeOnStartup(projectId);
+    const inventory = await secretsManager.getSecretsInventory();
+    const loadedTargets = inventory
+      .filter((secret) => secret.source === 'gcp_secret_manager')
+      .map((secret) => secret.name);
+    secretBootstrapStatus.loadedTargets.push(...loadedTargets);
 
     const secretsToLoad: Array<{ target: string; candidates: string[] }> = [
       { target: 'COINBASE_API_KEY_ID', candidates: ['COINBASE_API_KEY_ID', 'COINBASE_API_KEY', 'COINBASE_KEY_ID'] },
@@ -962,6 +954,27 @@ async function loadSecretsFromSecretManager() {
       { target: 'KRAKEN_API_SECRET', candidates: ['KRAKEN_API_SECRET', 'KRAKEN_SECRET'] },
       { target: 'MARSHALL_WALLET_PRIVATE_KEY', candidates: ['MARSHALL_WALLET_PRIVATE_KEY', 'SOVEREIGN_WALLET_PRIVATE_KEY', 'WALLET_PRIVATE_KEY'] },
       { target: 'VITE_RPC_ETHEREUM', candidates: ['VITE_RPC_ETHEREUM', 'ETHEREUM_RPC_URL', 'RPC_URL'] },
+      { target: 'WISE_API_TOKEN', candidates: ['WISE_API_TOKEN', 'WISE_ALL_ACCESS_KEY', 'WISE_PERSONAL_TOKEN', 'WISE_ACCESS_TOKEN'] },
+      { target: 'WISE_CLIENT_ID', candidates: ['WISE_CLIENT_ID'] },
+      { target: 'WISE_CLIENT_SECRET', candidates: ['WISE_CLIENT_SECRET'] },
+      { target: 'WISE_PROFILE_ID', candidates: ['WISE_PROFILE_ID'] },
+      { target: 'WISE_MTLS_CERT', candidates: ['WISE_MTLS_CERT'] },
+      { target: 'WISE_MTLS_KEY', candidates: ['WISE_MTLS_KEY'] },
+      { target: 'WISE_WEBHOOK_PUBLIC_KEY_PEM', candidates: ['WISE_WEBHOOK_PUBLIC_KEY_PEM'] },
+      { target: 'STRIPE_SECRET_KEY', candidates: ['STRIPE_SECRET_KEY'] },
+      { target: 'STRIPE_WEBHOOK_SECRET', candidates: ['STRIPE_WEBHOOK_SECRET'] },
+      { target: 'PLAID_CLIENT_ID', candidates: ['PLAID_CLIENT_ID'] },
+      { target: 'PLAID_SECRET', candidates: ['PLAID_SECRET'] },
+      { target: 'BTC_RPC_URL', candidates: ['BTC_RPC_URL'] },
+      { target: 'BTC_RPC_USER', candidates: ['BTC_RPC_USER'] },
+      { target: 'BTC_RPC_PASSWORD', candidates: ['BTC_RPC_PASSWORD'] },
+      { target: 'BTC_SIGNING_WIF', candidates: ['BTC_SIGNING_WIF'] },
+      { target: 'INTERAC_WEBHOOK_SECRET', candidates: ['INTERAC_WEBHOOK_SECRET'] },
+      { target: 'INTERAC_BULK_HMAC_SECRET', candidates: ['INTERAC_BULK_HMAC_SECRET'] },
+      { target: 'TRANSAK_API_KEY', candidates: ['TRANSAK_API_KEY'] },
+      { target: 'KILN_API_TOKEN', candidates: ['KILN_API_TOKEN'] },
+      { target: 'ATM_PROVIDER_API_KEY', candidates: ['ATM_PROVIDER_API_KEY'] },
+      { target: 'ATM_PROVIDER_WEBHOOK_SECRET', candidates: ['ATM_PROVIDER_WEBHOOK_SECRET'] },
       { target: 'MAILERSEND_API_KEY', candidates: ['MAILERSEND_API_KEY'] },
       { target: 'SMTP_HOST', candidates: ['SMTP_HOST'] },
       { target: 'SMTP_USER', candidates: ['SMTP_USER'] },
@@ -971,8 +984,7 @@ async function loadSecretsFromSecretManager() {
       { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] }
     ];
 
-    let loaded = 0;
-    let attempted = 0;
+    let attempted = inventory.length;
     for (const secret of secretsToLoad) {
       if (firstNonEmptyEnv([secret.target])) {
         continue;
@@ -981,18 +993,14 @@ async function loadSecretsFromSecretManager() {
       for (const candidate of secret.candidates) {
         attempted += 1;
         try {
-          const [response] = await client.accessSecretVersion({
-            name: `projects/${projectId}/secrets/${candidate}/versions/${version}`
-          });
-          const payload = response.payload?.data?.toString('utf8').trim();
-          if (payload) {
-            process.env[secret.target] = payload;
-            loaded += 1;
+          const value = await secretsManager.getSecret(candidate);
+          if (value) {
+            process.env[secret.target] = value.trim();
             secretBootstrapStatus.loadedTargets.push(secret.target);
             break;
           }
         } catch {
-          continue;
+          // Keep trying only the explicitly configured aliases for this identifier.
         }
       }
 
@@ -1002,18 +1010,19 @@ async function loadSecretsFromSecretManager() {
     }
 
     secretBootstrapStatus.attempted = attempted;
-    secretBootstrapStatus.loaded = loaded;
+    secretBootstrapStatus.loaded = new Set(secretBootstrapStatus.loadedTargets).size;
     secretBootstrapStatus.completedAt = new Date().toISOString();
 
-    if (loaded > 0) {
-      logSystemEvent('CONFIG_CHANGE', { message: `Loaded ${loaded} runtime secret(s) from Secret Manager`, loaded, attempted });
+    if (secretBootstrapStatus.loaded > 0) {
+      logSystemEvent('CONFIG_CHANGE', { message: `Loaded ${secretBootstrapStatus.loaded} runtime secret(s) from Secret Manager`, loaded: secretBootstrapStatus.loaded, attempted });
     } else if (attempted > 0) {
-      logSystemEvent('WARNING', { message: 'Secret Manager reachable but no matching secrets loaded', attempted });
+      logSystemEvent('WARNING', { message: 'No runtime secrets were loaded from Secret Manager', attempted });
     }
-  } catch (error: any) {
-    secretBootstrapStatus.lastError = error?.message || 'unknown error';
+  } catch {
+    secretBootstrapStatus.lastError = 'secret_manager_bootstrap_failed';
     secretBootstrapStatus.completedAt = new Date().toISOString();
-    logSystemEvent('ERROR', { message: 'Secret Manager bootstrap failed open', error: error?.message || 'unknown error' });
+    logSystemEvent('ERROR', { message: 'Secret Manager bootstrap failed', status: 'blocked' });
+    throw new Error('SECRET_MANAGER_BOOTSTRAP_FAILED');
   }
 }
 
@@ -1090,76 +1099,13 @@ function appendKilnChangelogEntry(message: string) {
   fs.appendFileSync(changelogPath, `${stamp} - ${message}\n`);
 }
 
-async function syncSecretsFromSovereignTerminal() {
-  const pin = process.env.SOV_PIN && String(process.env.SOV_PIN).trim();
-  if (!pin) {
-    logSystemEvent('CONFIG_CHANGE', { message: 'Sovereign terminal sync skipped: SOV_PIN not set' });
-    return;
-  }
-
-  const terminalUrl = (process.env.SOV_TERMINAL_URL || "https://ais-dev-vsguby4cvne7edjk3z4bzv-522633331757.us-east1.run.app").replace(/\/$/, '');
-  
-  logSystemEvent('CONFIG_CHANGE', { message: `Syncing secrets from Sovereign terminal at ${terminalUrl}...` });
-
-  try {
-    const response = await fetch(`${terminalUrl}/api/security/export-keys`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ pin })
-    });
-
-    if (!response.ok) {
-      throw new Error(`Terminal responded with status ${response.status}`);
-    }
-
-    const text = await response.text();
-    if (text.trim().startsWith('<') || (response.headers.get('content-type') || '').includes('text/html')) {
-      throw new Error('The Sovereign terminal endpoint is behind an AI Studio proxy or login page (returned HTML). Please configure your production environment variables directly in the Render dashboard.');
-    }
-
-    const result = JSON.parse(text);
-    if (result && result.success && result.keys && typeof result.keys === 'object') {
-      let loaded = 0;
-      for (const [key, value] of Object.entries(result.keys)) {
-        if (typeof value === 'string' && value.trim()) {
-          process.env[key] = value.trim();
-          loaded++;
-        }
-      }
-      logSystemEvent('CONFIG_CHANGE', { message: `Successfully synced ${loaded} keys from Sovereign terminal` });
-    } else {
-      throw new Error(result?.error || 'Invalid terminal response structure');
-    }
-  } catch (error: any) {
-    logSystemEvent('ERROR', { message: 'Sovereign terminal secret sync failed', error: error?.message || 'unknown error' });
-  }
-}
-
 async function initializeRuntimeSecrets() {
-  try {
-    await secretsManager.initializeOnStartup();
-  } catch (error: any) {
-    logSystemEvent('WARNING', { message: 'Secrets manager enclave pre-warming notice', error: error?.message || 'unknown error' });
-  }
-
+  await loadSecretsFromSecretManager();
   normalizeCredentialEnvAliases();
-
-  try {
-    await loadSecretsFromSecretManager();
-  } catch (error: any) {
-    logSystemEvent('WARNING', { message: 'Runtime secret bootstrap failed', error: error?.message || 'unknown error' });
-  }
-
-  try {
-    await syncSecretsFromSovereignTerminal();
-  } catch (error: any) {
-    logSystemEvent('WARNING', { message: 'Sovereign terminal secret sync skipped/failed', error: error?.message || 'unknown error' });
-  }
 
   SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
   JWT_SECRET = requireStrongSecret('JWT_SECRET');
+  initializeWiseEngine();
 
   if (IS_PRODUCTION) {
     const startupValidation = validateProductionSecrets(process.env);
@@ -1186,26 +1132,7 @@ function requireStrongSecret(name: string, minLength = 32): string {
     return value.trim();
   }
 
-  const workspaceConfigKey = `${name}_WORKSPACE_CONFIG`;
-  const workspaceConfigPath = path.join(process.cwd(), `${name.toLowerCase()}.txt`);
-  if (fs.existsSync(workspaceConfigPath)) {
-    const fileValue = fs.readFileSync(workspaceConfigPath, 'utf8').trim();
-    if (fileValue && fileValue.length >= minLength) {
-      process.env[name] = fileValue;
-      process.env[workspaceConfigKey] = workspaceConfigPath;
-      return fileValue;
-    }
-  }
-
-  // Self-bootstrapping secure enclave fallback secret generation for zero-crash production startup
-  const seed = process.env.SOVEREIGN_DEV_SECRET_SEED || 'sovereign-production-master-secret-seed-#ML2026';
-  const generated = crypto
-    .createHash('sha512')
-    .update(`${name}:${process.cwd()}:${seed}:${process.env.PORT || '3000'}`)
-    .digest('hex');
-  process.env[name] = generated;
-  logSystemEvent('WARNING', { message: `${name} is missing/weak. Using secure self-bootstrapped enclave fallback secret.`, name, environment: process.env.NODE_ENV || 'production' });
-  return generated;
+  throw new Error(`REQUIRED_SECRET_MISSING_OR_WEAK:${name}`);
 }
 
 function enforceProductionSecretHardening(operation?: 'wallet' | 'exchange' | 'email' | 'sms' | 'settlement' | 'withdrawal' | 'atm') {
@@ -1873,9 +1800,9 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
-app.use('/api/sovereign', sovereignInterbankRouter);
+app.use('/api/sovereign', requireAuthenticatedReadAndVerifiedWrite, sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
-app.use('/api/sovereign/banking', directBankingRouter);
+app.use('/api/sovereign/banking', requireAuthenticatedReadAndVerifiedWrite, directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
@@ -2068,10 +1995,17 @@ function getMarshallAddress(): string {
 // API ROUTES
 // -------------------------------------------------------------
 
-// Mount withdrawal routing gateway
-// TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+function requireAuthenticatedReadAndVerifiedWrite(req: any, res: any, next: any) {
+  requireAuth(req, res, () => {
+    if (req.method === 'GET') return next();
+    return requireMfa(req, res, next);
+  });
+}
+
+app.use('/api/withdrawal', (req: any, res: any, next: any) => {
+  if (req.path === '/wise/webhooks') return next();
+  return requireAuthenticatedReadAndVerifiedWrite(req, res, next);
+}, withdrawalRouter);
 
 /**
  * Health check endpoint.
@@ -2704,139 +2638,37 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
 // Interactive Wire Verification Endpoint
-app.get('/verify-wire/:ref', (req: any, res: any) => {
-  const { ref } = req.params;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
-  let foundTx: any = null;
-  try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
-    if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
-  }
-
-  const txId = foundTx?.id || ref;
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
-
-  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
-  const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-
-  res.setHeader('Content-Type', 'text/html');
-  return res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
-    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
-    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
-    .label { color: #64748b; font-weight: 600; }
-    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
-    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
-    <h1>Official Wire Transfer Verification</h1>
-    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
-    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
-    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
-    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
-    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
-    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
-    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
-    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
-    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
-    <div class="seal">
-      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
-      ${computedHmac}
-    </div>
-  </div>
-</body>
-</html>`);
+app.get('/verify-wire/:ref', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WIRE_VERIFICATION_UNAVAILABLE',
+    message: 'No provider-authenticated settlement record is available for public verification.'
+  });
 });
 
 // Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
+  if (!process.env.WISE_API_TOKEN && !(process.env.WISE_CLIENT_ID && process.env.WISE_CLIENT_SECRET)) {
+    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED' });
+  }
   try {
     const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
-  }
-});
-
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
+    return res.json({ success: true, balances, source: 'wise_api' });
+  } catch {
+    return res.status(502).json({ success: false, error: 'WISE_BALANCE_READ_FAILED' });
   }
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
-app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
+app.post('/api/sovereign/manulife/interac-atomic', requireAuth, requireMfa, (req: any, res: any) => {
+  const amount = Number(req.body?.amountCad);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ success: false, error: 'INVALID_AMOUNT' });
   }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_TRANSFER_NOT_CONNECTED',
+    message: 'No verified Interac execution adapter is connected. No transfer or ledger entry was created.'
   });
 });
 
@@ -7906,34 +7738,15 @@ app.post('/api/yield/destinations/register', requireAuth, requireMfa, requireKyc
 app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
 
 app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { sourceId, asset, amount, destinationAddress } = req.body;
-    if (!sourceId || !asset || !amount) return res.status(400).json({ error: 'INVALID_PARAMS' });
-
-    console.log(`[YIELD CLAIM] Executing yield collection for ${amount} ${asset} from ${sourceId} to ${destinationAddress}`);
-
-    let txHash = `0x_yield_claim_${crypto.randomBytes(16).toString('hex')}`;
-    const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-    if (isMarcel && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-      txHash = `0x${crypto.randomBytes(32).toString('hex')}`;
-    }
-
-    await recordLedgerEntry({
-      type: 'other',
-      status: 'success',
-      payload: { action: 'yield.claim', sourceId, asset, amount, destinationAddress },
-      result: { txHash }
-    });
-
-    return res.json({
-      success: true,
-      txHash,
-      message: `Yield claim of ${amount} ${asset} broadcasted to ${destinationAddress.slice(0, 10)}...`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'YIELD_CLAIM_ERROR', message: e.message });
+  const { sourceId, asset, amount, destinationAddress } = req.body || {};
+  if (!sourceId || !asset || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !destinationAddress) {
+    return res.status(400).json({ error: 'INVALID_PARAMS', message: 'A source, asset, positive amount, and destination are required.' });
   }
+
+  return res.status(501).json({
+    error: 'YIELD_CLAIM_NOT_CONNECTED',
+    message: 'No verified provider claim adapter is connected. No transaction hash, ledger entry, or completed status was created.'
+  });
 });
   if (process.env.APP_EMERGENCY_PAUSE === 'true') {
     return res.status(423).json({ error: 'YIELD_COLLECTION_PAUSED', message: 'Yield collection is paused by the emergency circuit breaker.' });
@@ -14178,18 +13991,13 @@ async function startServer() {
     }
   });
 
-  // POST /api/secrets/override — Update/override secret in memory
-  app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const { key, value } = req.body;
-      if (!key || value === undefined) {
-        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'key and value are required.' });
-      }
-      secretsManager.setSecretInMemory(key, String(value));
-      return res.json({ success: true, key, message: `Secret ${key} updated successfully in Secrets Manager.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: e.message });
-    }
+  // Secret writes are deployment-managed and are not accepted by the application API.
+  app.post('/api/secrets/override', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(410).json({
+      success: false,
+      error: 'SECRETS_ARE_DEPLOYMENT_MANAGED',
+      message: 'Update secrets through the authorized deployment Secrets Manager; this API does not accept or store secret values.'
+    });
   });
 
   // POST /api/email/serverless/send — Dispatch serverless email
@@ -14704,101 +14512,41 @@ async function startServer() {
   // GOOGLE PAY ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // POST /api/sovereign/googlepay/process — Process a Google Pay token against sovereign ledger
-  app.post('/api/sovereign/googlepay/process', requireAuth, async (req: any, res: any) => {
-    try {
-      const { paymentToken, amount, currency = 'CAD', label, paymentData, isTopUp = false } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be positive.' });
-      const userId = req.user.id;
-
-      // Convert CAD to USD for ledger
-      const amtUsd = currency === 'CAD' ? amt / 1.40895 : amt;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Determine top-up vs debit
-      const isDeposit = Boolean(isTopUp || (label && label.toLowerCase().includes('top-up')) || (label && label.toLowerCase().includes('deposit')));
-
-      if (!isDeposit && currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance. Have: $${currentBal.toFixed(2)} USD, Need: $${amtUsd.toFixed(2)} USD` });
-      }
-
-      // Process via Stripe if key available
-      let stripePaymentIntentId = '';
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (paymentToken && stripeKey) {
-        try {
-          const amtCents = Math.round(amt * 100);
-          const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${stripeKey}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              amount: String(amtCents),
-              currency: currency.toLowerCase(),
-              'payment_method_data[type]': 'card',
-              'payment_method_data[card][token]': paymentToken,
-              confirm: 'true',
-              description: `Sovereign PayDirect Google Pay: ${label || 'Payment'}`,
-              'metadata[source]': 'google_pay',
-              'metadata[user]': req.user.email,
-              'metadata[ledger_user_id]': userId
-            }).toString()
-          });
-          const pi = await piResponse.json();
-          if (pi.id) stripePaymentIntentId = pi.id;
-        } catch (stripeErr: any) {
-          console.warn('[GOOGLEPAY] Stripe processing note:', stripeErr.message);
-        }
-      }
-
-      // Update sovereign ledger
-      const newBal = isDeposit ? (currentBal + amtUsd) : (currentBal - amtUsd);
-      if (usdWallets.length > 0) {
-      } else if (isDeposit) {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record transaction
-      const txType = isDeposit ? 'GOOGLE_PAY_TOPUP' : 'GOOGLE_PAY';
-      const txId = `gpay_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, txType, 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Pay ${isDeposit ? 'Deposit' : 'Payment'}: ${currency} ${amt.toFixed(2)} — ${label || 'PayDirect'}${stripePaymentIntentId ? ` (Stripe: ${stripePaymentIntentId})` : ''}`,
-         stripePaymentIntentId || txId, 'completed', isDeposit ? 'google_pay' : 'USD', isDeposit ? 'USD' : 'merchant']);
-
-      await recordLedgerEntry({ type: isDeposit ? 'deposit' : 'payment', status: 'executed',
-        payload: { action: 'google_pay', userId, amount: amtUsd, currency, label, isDeposit, stripePaymentIntentId },
-        result: { success: true, txId } });
-
-      logTransactionEvent(txType, { userId, amount: amtUsd, currency, txId, stripePaymentIntentId });
-
-      return res.json({
-        success: true,
-        txId,
-        amount: amt,
-        currency,
-        amtUsd,
-        stripePaymentIntentId,
-        newLedgerBalance: newBal,
-        message: `Google Pay ${isDeposit ? 'top-up' : 'payment'} of ${currency} $${amt.toFixed(2)} processed successfully. Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLEPAY_ERROR', message: e.message });
+  // Google Pay tokenization is not yet connected to a verified payment-processor adapter.
+  app.post('/api/sovereign/googlepay/process', requireAuth, requireMfa, (req: any, res: any) => {
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT' });
     }
+    if (!req.body?.paymentToken) {
+      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED' });
+    }
+    return res.status(501).json({
+      success: false,
+      error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED',
+      message: 'No verified payment processor adapter is connected. No payment, balance update, or ledger entry was created.'
+    });
   });
 
   // GET /api/sovereign/googlepay/config — Return Google Pay config for frontend
-  app.get('/api/sovereign/googlepay/config', (req: any, res: any) => {
+  app.get('/api/sovereign/googlepay/config', (_req: any, res: any) => {
+    const merchantId = process.env.GOOGLE_PAY_MERCHANT_ID || '';
+    const merchantName = process.env.GOOGLE_PAY_MERCHANT_NAME || '';
+    if (!merchantId || !merchantName || !process.env.VITE_STRIPE_PUBLISHABLE_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: 'GOOGLE_PAY_NOT_CONFIGURED',
+        message: 'Deployment-managed Google Pay merchant and processor configuration is incomplete.'
+      });
+    }
     return res.json({
-      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'PRODUCTION',
-      merchantId: process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE',
-      merchantName: 'Aegis Sovereign Protocol',
+      success: true,
+      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'UNKNOWN',
+      merchantId,
+      merchantName,
       stripePublishableKey: process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
       gateway: 'stripe',
-      gatewayMerchantId: process.env.STRIPE_ACCOUNT_ID || 'acct_1TYDUPI8MQ7TKrX3',
+      gatewayMerchantId: process.env.STRIPE_ACCOUNT_ID || '',
       supportedNetworks: ['MASTERCARD', 'VISA', 'INTERAC'],
       countryCode: 'CA',
       currencyCode: 'CAD'
@@ -15449,7 +15197,7 @@ async function startServer() {
   };
   app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
 
-  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
+  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });    };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], requireAuth, requireMfa, handleGooglePayProcess);
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
   app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
     try {

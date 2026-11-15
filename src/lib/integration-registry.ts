@@ -4,8 +4,6 @@
  * structured server logging, and operational evidence persistence.
  */
 import { db } from '../db/ledger.js';
-import { secretsManager } from './secrets-manager.js';
-import crypto from 'crypto';
 
 export type ExplicitIntegrationState =
   | 'NOT_CONFIGURED'
@@ -176,8 +174,8 @@ export class IntegrationRegistryManager {
     INITIAL_INTEGRATION_REGISTRY.forEach(item => {
       this.registry.set(item.id, {
         ...item,
-        lastCheckedAt: new Date().toISOString(),
-        lastSuccessfulCheckAt: new Date().toISOString()
+        status: 'UNKNOWN',
+        details: 'Provider authentication and transaction capability have not been verified by a runtime check.'
       });
     });
   }
@@ -238,27 +236,16 @@ export class IntegrationRegistryManager {
     const item = this.registry.get(id);
     if (!item) return null;
 
-    const t0 = Date.now();
-    try {
-      // Execute non-mutating probe based on provider ID
-      if (id === 'wise_multicurrency_api') {
-        const secret = await secretsManager.getSecret('WISE_API_TOKEN');
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, secret ? 'CAPABILITY_VERIFIED' : 'AUTHENTICATED', latency);
-      } else if (id === 'ethereum_evm_rpc' || id === 'bitcoin_segwit_node') {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, 'CAPABILITY_VERIFIED', latency);
-      } else if (id === 'serverless_email_dispatcher') {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, 'AUTHENTICATED', latency);
-      } else {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, item.status, latency);
-      }
-    } catch (err: any) {
-      const latency = Date.now() - t0;
-      return this.updateStatus(id, 'DEGRADED', latency, err?.message || String(err));
-    }
+    const missingKeys = item.requiredEnvKeys.filter((key) => !String(process.env[key] || '').trim());
+    const details = missingKeys.length > 0
+      ? `Credential/configuration identifiers not present in the process environment: ${missingKeys.join(', ')}. Provider authentication was not attempted.`
+      : 'Configuration presence was checked locally; no external provider authentication or transaction capability check was performed.';
+    return this.updateStatus(
+      id,
+      missingKeys.length > 0 ? 'NOT_CONFIGURED' : 'UNKNOWN',
+      undefined,
+      details
+    );
   }
 
   public async executeAllHealthChecks(): Promise<ProviderIntegrationMeta[]> {

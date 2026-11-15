@@ -229,6 +229,27 @@ async function main() {
     assert(typeof spendabilityBody.allRailsSpendable === 'boolean', 'Expected allRailsSpendable boolean in spendability payload.');
     assert(spendabilityBody.rails?.walletSend, 'Expected rails.walletSend in spendability payload.');
 
+    const unauthenticatedBankingStatus = await fetch(`${base}/api/sovereign/banking/manulife/live-account`);
+    assert(
+      unauthenticatedBankingStatus.status === 401,
+      `Expected unauthenticated banking status 401, got ${unauthenticatedBankingStatus.status}`
+    );
+
+    const bankingStatus = await fetch(`${base}/api/sovereign/banking/manulife/live-account`, {
+      headers: { cookie }
+    });
+    const bankingStatusBody = await bankingStatus.json() as any;
+    assert(bankingStatus.status === 503, `Expected unverified Manulife status 503, got ${bankingStatus.status}`);
+    assert(bankingStatusBody?.success === false, 'Unverified bank connection must not report success.');
+    assert(!('availableBalanceCad' in bankingStatusBody), 'Unverified bank connection must not report an available balance.');
+
+    const unauthenticatedGooglePay = await fetch(`${base}/api/sovereign/googlepay/process`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 10, paymentToken: 'test-token' })
+    });
+    assert(unauthenticatedGooglePay.status === 401, `Expected unauthenticated Google Pay 401, got ${unauthenticatedGooglePay.status}`);
+
     const unknownTransferRes = await fetch(`${base}/api/exchanges/etransfer/get/non-existent-transfer-id`, {
       headers: { cookie }
     });

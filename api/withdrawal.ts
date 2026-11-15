@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import jwt from 'jsonwebtoken';
 import WiseApiEngine, { WiseRecipientPayload } from '../src/lib/wise-api-engine.js';
 import { db } from '../src/db/ledger.js';
 import { createStructuredLogger } from '../src/lib/structured-logger.js';
@@ -619,7 +618,7 @@ export function initializeWiseEngine() {
     }
 
     wiseApiEngine = new WiseApiEngine(wiseToken, wiseIsSandbox);
-    logger.info('Wise API Engine initialized successfully', {
+    logger.info('Wise API engine configured; external authentication remains unverified', {
       mode: wiseIsSandbox ? 'sandbox' : 'production',
       authMode: hasOAuthClient ? 'oauth_client_credentials' : 'personal_token'
     });
@@ -629,37 +628,9 @@ export function initializeWiseEngine() {
 }
 
 function requireRouterAuth(req: any, res: any, next: any) {
-  if (req.user?.id) {
-    trackSessionDurabilityContext(req);
-    return next();
+  if (!req.user?.id) {
+    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required.' });
   }
-
-  const token = req.headers?.authorization?.startsWith('Bearer ')
-    ? req.headers.authorization.substring(7).trim()
-    : (req.cookies?.cb_session || null);
-
-  if (token) {
-    try {
-      const jwtSecret = process.env.JWT_SECRET || 'sovereign-super-secret-jwt-key-change-in-production-2026';
-      const decoded = jwt.verify(token, jwtSecret) as any;
-      if (decoded && decoded.sub) {
-        req.user = {
-          id: decoded.sub,
-          email: decoded.email || 'mlaframboisemm@gmail.com',
-          name: decoded.name || 'Marcel Laframboise'
-        };
-        trackSessionDurabilityContext(req);
-        return next();
-      }
-    } catch (_) {}
-  }
-
-  const headerUserId = String(req.header('X-User-ID') || '').trim();
-  req.user = {
-    id: headerUserId || 'user_mlaframboisemm',
-    email: 'mlaframboisemm@gmail.com',
-    name: 'Marcel Laframboise'
-  };
   trackSessionDurabilityContext(req);
   return next();
 }
