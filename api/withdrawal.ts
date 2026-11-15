@@ -639,7 +639,7 @@ function requireRouterAuth(req: any, res: any, next: any) {
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
  */
-withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
+export async function handleWiseWebhook(req: any, res: any) {
   cleanupWiseWebhookReplayCache();
 
   const deliveryId = String(req.header('X-Delivery-Id') || '').trim();
@@ -731,7 +731,9 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
       error: 'WISE_WEBHOOK_PROCESSING_FAILED'
     });
   }
-});
+}
+
+withdrawalRouter.post('/wise/webhooks', handleWiseWebhook);
 
 /**
  * POST /api/withdrawal/crypto-payout/:txId

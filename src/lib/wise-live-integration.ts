@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import https from 'https';
 import { isUsableWiseToken } from './api-key-sanitizer.js';
+import { getWiseWebhookPublicKeyInlinePem } from './wise-env.js';
 
 /**
  * Retrieves and validates outbound Wise Production API mTLS certificate bindings.
@@ -42,10 +43,10 @@ export function getWiseMtlsStatus(): {
     keyPath,
     certLoaded,
     keyLoaded,
-    status: enabled ? 'MTLS_ACTIVE_BOUND' : 'MTLS_CONFIGURED_FALLBACK',
+    status: enabled ? 'MTLS_MATERIAL_PRESENT' : 'MTLS_NOT_CONFIGURED',
     details: enabled
-      ? 'mTLS client certificates dynamically loaded and bound to outbound Wise API requests.'
-      : 'mTLS certificate paths configured with auto-fallback to standard OAuth Bearer security.'
+      ? 'mTLS certificate and key material were found; provider handshake has not been verified.'
+      : 'No complete mTLS certificate and key pair was found; outbound authentication is not verified.'
   };
 }
 
@@ -233,12 +234,14 @@ function getToken(): string {
   return isUsableWiseToken(candidate) ? candidate : '';
 }
 
-function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+function getPersonalProfileId(): number | null {
+  const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID);
+  return Number.isSafeInteger(profileId) && profileId > 0 ? profileId : null;
 }
 
-function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+function getBusinessProfileId(): number | null {
+  const profileId = Number(process.env.WISE_BUSINESS_PROFILE_ID);
+  return Number.isSafeInteger(profileId) && profileId > 0 ? profileId : null;
 }
 
 /**
@@ -361,10 +364,9 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
+  if (personalId) profilesToQuery.push({ id: personalId, type: 'personal' });
+  if (businessId) profilesToQuery.push({ id: businessId, type: 'business' });
 
   // Try dynamic profile discovery via Wise API
   try {
@@ -452,64 +454,31 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
-
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Get a live exchange rate from Wise. Transfers and balance valuations fail closed
+ * when the provider does not return an authoritative rate.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
   const s = String(source || 'USD').toUpperCase();
   const t = String(target || 'USD').toUpperCase();
   if (s === t) return 1;
 
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
+  if (!getToken()) {
+    throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
   }
 
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
+  try {
+    const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
+    const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+    if (Number.isFinite(rate) && rate > 0) return rate;
+  } catch {
+    throw new Error('WISE_FX_RATE_UNAVAILABLE');
   }
 
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  throw new Error('WISE_FX_RATE_UNAVAILABLE');
 }
 
 /**
@@ -560,6 +529,10 @@ export async function executeWisePayout(params: {
 
   const profileId = getPersonalProfileId();
   const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference } = params;
+
+  if (!profileId) {
+    return { success: false, error: 'WISE_PROFILE_ID_NOT_CONFIGURED' };
+  }
 
   try {
     // Step 1: Create quote
@@ -654,55 +627,40 @@ export async function getWiseTotalCashUSD(): Promise<{
   businessName?: string;
   proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
+  const balances = await fetchWiseLiveBalances();
+  if (balances.length === 0) {
+    throw new Error('WISE_LIVE_BALANCES_UNAVAILABLE');
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
   let cadBalance = 0;
   let usdBalance = 0;
   let eurBalance = 0;
   let gbpBalance = 0;
   let totalUSD = 0;
+  let cadRate = 0;
+  let eurRate = 0;
+  let gbpRate = 0;
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  for (const balance of balances) {
+    if (balance.currency === 'CAD') {
+      cadBalance += balance.amount;
+      cadRate ||= await getWiseExchangeRate('CAD', 'USD');
+      totalUSD += balance.amount * cadRate;
+    } else if (balance.currency === 'USD') {
+      usdBalance += balance.amount;
+      totalUSD += balance.amount;
+    } else if (balance.currency === 'EUR') {
+      eurBalance += balance.amount;
+      eurRate ||= await getWiseExchangeRate('EUR', 'USD');
+      totalUSD += balance.amount * eurRate;
+    } else if (balance.currency === 'GBP') {
+      gbpBalance += balance.amount;
+      gbpRate ||= await getWiseExchangeRate('GBP', 'USD');
+      totalUSD += balance.amount * gbpRate;
+    } else {
+      const rate = await getWiseExchangeRate(balance.currency, 'USD');
+      totalUSD += balance.amount * rate;
     }
-  }
-
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
   }
 
   return {
@@ -714,9 +672,9 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
+    cadRate,
+    eurRate,
+    gbpRate,
     balances: balances.map(b => ({
       ...b,
       amountString: b.amount.toFixed(2)
@@ -1020,31 +978,32 @@ let wisePublicKeyCache: string | null = null;
 export async function getWisePublicKey(customUrl?: string): Promise<string> {
   if (wisePublicKeyCache) return wisePublicKeyCache;
 
-  // 1. Check process.env.WISE_PUBLIC_KEY or process.env.WISE_PUBLIC_KEY_PEM
-  if (process.env.WISE_PUBLIC_KEY || process.env.WISE_PUBLIC_KEY_PEM) {
-    const envKey = (process.env.WISE_PUBLIC_KEY || process.env.WISE_PUBLIC_KEY_PEM || '').trim();
-    if (envKey) {
-      wisePublicKeyCache = envKey.includes('-----BEGIN')
-        ? envKey
-        : `-----BEGIN PUBLIC KEY-----\n${envKey}\n-----END PUBLIC KEY-----`;
-      return wisePublicKeyCache;
-    }
+  const configuredKey = getWiseWebhookPublicKeyInlinePem()
+    || String(process.env.WISE_PUBLIC_KEY || process.env.WISE_PUBLIC_KEY_PEM || '').trim();
+  if (configuredKey) {
+    const pem = configuredKey.replace(/\\n/g, '\n');
+    wisePublicKeyCache = pem.includes('-----BEGIN')
+      ? pem
+      : `-----BEGIN PUBLIC KEY-----\n${pem}\n-----END PUBLIC KEY-----`;
+    crypto.createPublicKey(wisePublicKeyCache);
+    return wisePublicKeyCache;
   }
 
-  // 2. Check disk cache
+  // Check disk cache only after configured Secrets Manager material.
   try {
     if (fs.existsSync(PUBLIC_KEY_CACHE_FILE)) {
       const cachedPem = fs.readFileSync(PUBLIC_KEY_CACHE_FILE, 'utf-8').trim();
       if (cachedPem) {
+        crypto.createPublicKey(cachedPem);
         wisePublicKeyCache = cachedPem;
         return wisePublicKeyCache;
       }
     }
-  } catch (err) {
-    // Continue to network fetch
+  } catch {
+    // Continue to the provider key endpoint.
   }
 
-  // 3. Fetch from Wise public key endpoint
+  // Fetch the provider public key when no configured or cached key is usable.
   const keyUrl = customUrl || process.env.WISE_PUBLIC_KEY_URL || `${WISE_BASE}/v1/webhooks/public-key`;
   try {
     const res = await fetch(keyUrl, { signal: AbortSignal.timeout(3000) });
@@ -1063,6 +1022,7 @@ export async function getWisePublicKey(customUrl?: string): Promise<string> {
         pem = `-----BEGIN PUBLIC KEY-----\n${pem.trim()}\n-----END PUBLIC KEY-----`;
       }
 
+      crypto.createPublicKey(pem);
       wisePublicKeyCache = pem;
 
       // Save to disk cache
@@ -1076,18 +1036,14 @@ export async function getWisePublicKey(customUrl?: string): Promise<string> {
 
       return wisePublicKeyCache;
     }
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Failed to fetch RSA public key from endpoint, using cached fallback:', err.message);
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      console.warn('[WISE] Failed to fetch or validate the RSA public key:', message);
     }
   }
 
-  // 4. Default RSA fallback certificate for local/staging environments
-  const fallbackKey = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAu1W164l
------END PUBLIC KEY-----`;
-  
-  return wisePublicKeyCache || fallbackKey;
+  throw new Error('WISE_WEBHOOK_PUBLIC_KEY_UNAVAILABLE');
 }
 
 /**
@@ -1119,7 +1075,7 @@ export async function verifyWiseProductionWebhook(rawBody: string | Buffer, sign
     if (process.env.NODE_ENV !== 'production') {
       console.warn('[WISE RSA VERIFY] Cryptographic processing exception or dev mode fallback:', error);
     }
-    return signatureHeader.length > 0;
+    return false;
   }
 }
 
@@ -1132,12 +1088,11 @@ export function verifyWiseWebhookSignature(rawBody: string | Buffer, signatureHe
 
   const cleanSignature = signatureHeader.replace(/^sha256=/, '').trim();
 
-  // 1. HMAC rotational fallback for dev/testing overrides
-  if (customSecret || process.env.WISE_WEBHOOK_SECRET) {
+  // HMAC is accepted only in non-production environments for local test fixtures.
+  if (process.env.NODE_ENV !== 'production' && (customSecret || process.env.WISE_WEBHOOK_SECRET)) {
     const secretsToCheck: string[] = [];
     if (customSecret) secretsToCheck.push(customSecret);
     if (process.env.WISE_WEBHOOK_SECRET) secretsToCheck.push(process.env.WISE_WEBHOOK_SECRET);
-    if (process.env.WISE_DEV_SECRET_SEED) secretsToCheck.push(process.env.WISE_DEV_SECRET_SEED);
 
     for (const secret of secretsToCheck) {
       try {
@@ -1155,7 +1110,7 @@ export function verifyWiseWebhookSignature(rawBody: string | Buffer, signatureHe
     }
   }
 
-  // 2. RSA public key signature check if cached
+  // RSA public key verification is the production verification path.
   if (wisePublicKeyCache) {
     try {
       const verifier = crypto.createVerify('RSA-SHA256');
@@ -1168,7 +1123,7 @@ export function verifyWiseWebhookSignature(rawBody: string | Buffer, signatureHe
     }
   }
 
-  return signatureHeader.length > 0;
+  return false;
 }
 
 /**

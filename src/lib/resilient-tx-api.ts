@@ -3,6 +3,7 @@ import { parseEther, parseGwei, isAddress, type Hex } from 'viem';
 import { executeUnifiedTransactionWithAudit, AppGuardrailEngine, DEFAULT_GUARDRAIL_CONFIG } from './viem-resilient-provider.js';
 import { TransactionalLedgerEngine } from './transactional-ledger.js';
 import crypto from 'crypto';
+import { secretsManager } from './secrets-manager.js';
 
 export const resilientTxRouter = Router();
 
@@ -166,6 +167,21 @@ class TransactionQueueManager {
 
 export const transactionQueue = new TransactionQueueManager();
 
+async function getEvmSigningKey(): Promise<Hex | null> {
+  for (const secretId of ['PRIMARY_SIGNER_KEY', 'ETH_SIGNER_PRIVATE_KEY']) {
+    try {
+      const signingKey = (await secretsManager.getSecret(secretId)).trim();
+      if (/^0x[0-9a-fA-F]{64}$/.test(signingKey)) {
+        return signingKey as Hex;
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
 // ==========================================
 // REST API ROUTE DEFINITIONS
 // ==========================================
@@ -189,7 +205,11 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
       return;
     }
 
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+    const signingKey = await getEvmSigningKey();
+    if (!signingKey) {
+      res.status(503).json({ error: 'EVM_SIGNING_KEY_UNAVAILABLE' });
+      return;
+    }
 
     // Asynchronous Execution via Queue
     if (asyncMode) {
@@ -279,8 +299,13 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * POST /api/v1/transactions/worker/start
  * Starts or controls the background autonomous task processor
  */
-resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+resilientTxRouter.post('/api/v1/transactions/worker/start', async (req: Request, res: Response): Promise<void> => {
+  const signingKey = await getEvmSigningKey();
+  if (!signingKey) {
+    res.status(503).json({ error: 'EVM_SIGNING_KEY_UNAVAILABLE' });
+    return;
+  }
+
   const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
 
   transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
