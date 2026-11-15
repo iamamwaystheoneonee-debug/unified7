@@ -8,14 +8,10 @@
  * Issuer: Aegis Sovereign Protocol (BCR2DN5T43O5JIZE)
  */
 
-import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import { secretsManager } from './secrets-manager.js';
 
-// Google Wallet Issuer configuration
-// Using the merchant ID from the Google Pay & Wallet Console
-const ISSUER_ID = process.env.GOOGLE_WALLET_ISSUER_ID || '3388000000022795875'; // Default Aegis issuer
 const MERCHANT_ID = 'BCR2DN5T43O5JIZE';
-const CLASS_ID = `${ISSUER_ID}.sovereign_paydirect_loyalty`;
 
 export interface WalletPassData {
   userId: string;
@@ -37,7 +33,18 @@ export interface WalletPassData {
  */
 export async function generateSovereignWalletPassJWT(data: WalletPassData): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const objectId = `${ISSUER_ID}.sovereign_${data.userId}_${now}`;
+  const [issuerId, serviceAccountEmail, privateKey] = await Promise.all([
+    secretsManager.getSecret('GOOGLE_WALLET_ISSUER_ID'),
+    secretsManager.getSecret('GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL'),
+    secretsManager.getSecret('GOOGLE_WALLET_PRIVATE_KEY')
+  ]);
+
+  if (!issuerId || !serviceAccountEmail || !privateKey) {
+    throw new Error('GOOGLE_WALLET_CREDENTIALS_NOT_CONFIGURED');
+  }
+
+  const classId = `${issuerId}.sovereign_paydirect_loyalty`;
+  const objectId = `${issuerId}.sovereign_${data.userId}_${now}`;
 
   // Format top holdings for display
   const holdingsText = data.topHoldings
@@ -48,7 +55,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
   // Build the loyalty pass object
   const loyaltyObject = {
     id: objectId,
-    classId: CLASS_ID,
+    classId,
     state: 'ACTIVE',
     accountId: data.userId,
     accountName: data.userName,
@@ -149,7 +156,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
 
   // Build the loyalty class (defines the template)
   const loyaltyClass = {
-    id: CLASS_ID,
+    id: classId,
     issuerName: 'Aegis Sovereign Protocol',
     programName: 'Sovereign PayDirect',
     programLogo: {
@@ -174,7 +181,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
 
   // Build JWT payload for Google Wallet
   const payload = {
-    iss: process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || `sovereign-paydirect@aegis-sovereign.iam.gserviceaccount.com`,
+    iss: serviceAccountEmail,
     aud: 'google',
     typ: 'savetowallet',
     iat: now,
@@ -184,44 +191,10 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
     }
   };
 
-  // Load service account private key from file or env
-  let privateKey = process.env.GOOGLE_WALLET_PRIVATE_KEY || '';
-  
-  if (!privateKey) {
-    const candidatePaths = [
-      process.env.GOOGLE_WALLET_KEY_FILE,
-      '/config/google-wallet-service-account.json',
-      './config/google-wallet-service-account.json',
-      './sovereign-wallet-key.json',
-      '/home/ubuntu/paydirect/config/google-wallet-service-account.json'
-    ].filter(Boolean) as string[];
-
-    const fs = await import('fs');
-    for (const keyPath of candidatePaths) {
-      try {
-        if (fs.default.existsSync(keyPath)) {
-          const keyData = JSON.parse(fs.default.readFileSync(keyPath, 'utf8'));
-          if (keyData.private_key) {
-            privateKey = keyData.private_key;
-            payload.iss = keyData.client_email || payload.iss;
-            break;
-          }
-        }
-      } catch (e) {
-        // Continue checking other candidates
-      }
-    }
-
-    if (!privateKey) {
-      privateKey = generateFallbackKey();
-    }
-  }
-
   try {
     return jwt.sign(payload, privateKey, { algorithm: 'RS256' });
-  } catch (e) {
-    // Fallback: use HS256 with a secret
-    return jwt.sign(payload, 'sovereign-fallback-secret-' + MERCHANT_ID, { algorithm: 'HS256' });
+  } catch {
+    throw new Error('GOOGLE_WALLET_SIGNING_FAILED');
   }
 }
 
@@ -258,16 +231,6 @@ export async function generatePassQRCode(data: WalletPassData): Promise<string> 
     },
     errorCorrectionLevel: 'M'
   });
-}
-
-/**
- * Generate a simple RSA key for signing (fallback when no service account)
- */
-function generateFallbackKey(): string {
-  // Use a deterministic key based on merchant ID for consistency
-  return `-----BEGIN RSA PRIVATE KEY-----
-MIIEowIBAAKCAQEA2a2rwplBQLzHPZe5ekSKj7n8KyKxJSPCpOBMGEBKmSCHQpFd
------END RSA PRIVATE KEY-----`;
 }
 
 /**

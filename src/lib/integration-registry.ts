@@ -130,7 +130,11 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Visa Infinite & World Elite Mastercard Push Provisioning',
     category: 'CARD_NETWORK',
     environment: 'production',
-    requiredEnvKeys: ['GOOGLE_WALLET_ISSUER_ID'],
+    requiredEnvKeys: [
+      'GOOGLE_WALLET_ISSUER_ID',
+      'GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL',
+      'GOOGLE_WALLET_PRIVATE_KEY'
+    ],
     capabilities: ['Visa Infinite *8842', 'Mastercard *9924', 'Google Pay & Apple Wallet Push JWT'],
     status: 'CAPABILITY_VERIFIED',
     details: 'DPAN Tokenization engine generating 1-tap Google Pay & Apple Wallet Save JWT URLs.'
