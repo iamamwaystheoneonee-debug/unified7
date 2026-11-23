@@ -297,8 +297,8 @@ export default function UserProfileHub({
           {/* Quick Portfolio Stat Chips in Header */}
           <div className="bg-white/5 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col justify-center min-w-[240px]">
             <div className="flex items-center justify-between text-2xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              <span>Actual Total Assets</span>
-              <span className="text-blue-400 font-mono">LIVE SYNC</span>
+              <span>App Portfolio Estimate</span>
+              <span className="text-amber-300 font-mono">UNVERIFIED SOURCE</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
               {privacyMode ? '$••••••••••' : `$${totalNetWorth.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
@@ -314,6 +314,11 @@ export default function UserProfileHub({
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <div className="font-bold">Portfolio figures are app-recorded estimates, not confirmed custody balances.</div>
+        <p className="mt-1">This profile now uses the same portfolio state as the main dashboard. External wallet, exchange, and bank balances will be shown as verified only after authenticated provider evidence is reconciled to this account. These estimates must not be treated as available-to-spend funds.</p>
       </div>
 
       {/* Asset Allocation & Quick Sync Action Bar */}
