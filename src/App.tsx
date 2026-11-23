@@ -1969,7 +1969,7 @@ export default function App() {
       isCash: true,
       symbol: 'USD',
       name: 'USD Cash',
-      sublabel: 'Fiat Cash Balance',
+      sublabel: 'App-recorded cash estimate — unverified',
       color: '#16a34a',
       amountFormatted: `$${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       amountNum: liveCashBalance,
@@ -2846,7 +2846,7 @@ export default function App() {
                     <div>
                       <div className="flex items-center space-x-2">
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                          Total Net Worth ({getCurrencySymbol(citizenship)})
+                          App Portfolio Estimate ({getCurrencySymbol(citizenship)})
                         </span>
                         <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -4341,7 +4341,7 @@ export default function App() {
                       <div>
                         <h5 className="text-xs font-bold text-gray-900">Total Net Worth Calculation</h5>
                         <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed font-medium">
-                          Your <strong>Total Net Worth (CAD)</strong> is calculated as the sum of USD Cash and active crypto balances. Any Stripe card deposits or bank payouts immediately update this figure.
+                          This estimate combines app-recorded USD cash and crypto quantities using the current app price feed. It does not prove custody, bank settlement, or available-to-spend funds.
                         </p>
                       </div>
 
