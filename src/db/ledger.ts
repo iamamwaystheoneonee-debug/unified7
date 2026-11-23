@@ -199,11 +199,11 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
 
     if (fs.existsSync(DB_FILE_PATH)) {
       let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      const decrypted = encryptionKey ? EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey) : null;
       if (decrypted) {
         fileContent = decrypted;
         console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
@@ -214,15 +214,19 @@ class RelationalLedgerDatabase {
 
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
-      this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+      if (process.env.NODE_ENV !== 'production') {
+        this.maybeBootstrapAdminUser();
+        this.maybeBootstrapUserMlaframboise();
+      }
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       return;
     }
 
     this.initializeEmptyState();
-    this.maybeBootstrapAdminUser();
-    this.maybeBootstrapUserMlaframboise();
+    if (process.env.NODE_ENV !== 'production') {
+      this.maybeBootstrapAdminUser();
+      this.maybeBootstrapUserMlaframboise();
+    }
     this.save();
   }
 
@@ -239,31 +243,26 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Persist only encrypted state in production. Never silently acknowledge a failed write.
   private save() {
-    try {
-      const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+    const dir = path.dirname(DB_FILE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
-
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
-      }
-
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+      throw new Error('Ledger persistence is disabled: production encryption key is not configured.');
     }
+
+    const jsonState = JSON.stringify(this.state, null, 2);
+    if (encryptionKey) {
+      EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
+    } else {
+      const tempPath = `${DB_FILE_PATH}.tmp`;
+      fs.writeFileSync(tempPath, jsonState, { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(tempPath, DB_FILE_PATH);
+    }
+    if (!fs.existsSync(DB_FILE_PATH)) throw new Error('Ledger persistence verification failed: database file was not created.');
+    this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
   }
 
   private normalizeUser(user: any): DBUser {
