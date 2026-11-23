@@ -123,10 +123,10 @@ export default function UserProfileHub({
         amount,
         avgBuyPrice: buyPrice
       };
-      showToast(`Updated ${selectedCoinSymbol} position to ${amount} tokens`, 'success');
+      showToast(`Updated ${selectedCoinSymbol} portfolio estimate; not a verified balance`, 'info');
     } else {
       updated = [...holdings, { symbol: selectedCoinSymbol, amount, avgBuyPrice: buyPrice }];
-      showToast(`Added ${amount} ${selectedCoinSymbol} to your live assets`, 'success');
+      showToast(`Added ${amount} ${selectedCoinSymbol} as a portfolio estimate; not a verified balance`, 'info');
     }
 
     onUpdateHoldings(updated);
@@ -151,49 +151,9 @@ export default function UserProfileHub({
     } else {
       const updated = holdings.map((h) => (h.symbol === symbol ? { ...h, amount: parsed } : h));
       onUpdateHoldings(updated);
-      showToast(`Updated ${symbol} amount to ${parsed}`, 'success');
+      showToast(`Updated ${symbol} portfolio estimate; not a verified balance`, 'info');
     }
     setEditingSymbol(null);
-  };
-
-  // Presets for quick syncing of user's actual assets
-  const applyPresetPortfolio = (presetType: 'diversified' | 'highConviction' | 'reset') => {
-    if (presetType === 'diversified') {
-      const newHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.15, avgBuyPrice: 61500.00 },
-        { symbol: 'ETH', amount: 2.50, avgBuyPrice: 3200.00 },
-        { symbol: 'SOL', amount: 18.00, avgBuyPrice: 138.50 },
-        { symbol: 'AVAX', amount: 35.00, avgBuyPrice: 26.80 },
-        { symbol: 'SUI', amount: 450.00, avgBuyPrice: 1.65 },
-        { symbol: 'LINK', amount: 65.00, avgBuyPrice: 12.80 },
-        { symbol: 'POL', amount: 1200.00, avgBuyPrice: 0.39 },
-        { symbol: 'NEAR', amount: 120.00, avgBuyPrice: 4.60 },
-        { symbol: 'USDC', amount: 1500.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(newHoldings);
-      onUpdateUsdBalance(6500.00);
-      showToast('Synced Full Multi-Chain Diversified Asset Portfolio!', 'success');
-    } else if (presetType === 'highConviction') {
-      const newHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.45, avgBuyPrice: 58500.00 },
-        { symbol: 'ETH', amount: 4.80, avgBuyPrice: 3050.00 },
-        { symbol: 'SOL', amount: 35.00, avgBuyPrice: 132.00 },
-        { symbol: 'USDC', amount: 3000.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(newHoldings);
-      onUpdateUsdBalance(8000.00);
-      showToast('Synced High-Conviction Core Portfolio!', 'success');
-    } else {
-      const defaultHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.082, avgBuyPrice: 59000.00 },
-        { symbol: 'ETH', amount: 1.15, avgBuyPrice: 3100.00 },
-        { symbol: 'SOL', amount: 12.5, avgBuyPrice: 135.00 },
-        { symbol: 'USDC', amount: 500.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(defaultHoldings);
-      onUpdateUsdBalance(4200.00);
-      showToast('Reset assets to base portfolio allocation', 'info');
-    }
   };
 
   // Export holdings to JSON / CSV
@@ -355,35 +315,8 @@ export default function UserProfileHub({
           </div>
         </div>
 
-        {/* Preset Sync Buttons */}
-        <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-blue-600 shrink-0" />
-            <div>
-              <div className="text-xs font-bold text-blue-900">One-Click Portfolio Sync Presets</div>
-              <div className="text-2xs text-blue-700">Quickly apply your diversified asset positions or restore standard allocations</div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => applyPresetPortfolio('diversified')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-800 text-xs font-bold hover:bg-blue-100 transition-colors shadow-2xs cursor-pointer"
-            >
-              Multi-Chain Diversified (9 Assets)
-            </button>
-            <button
-              onClick={() => applyPresetPortfolio('highConviction')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-800 text-xs font-bold hover:bg-blue-100 transition-colors shadow-2xs cursor-pointer"
-            >
-              High-Conviction (BTC+ETH+SOL)
-            </button>
-            <button
-              onClick={() => applyPresetPortfolio('reset')}
-              className="px-2.5 py-1.5 rounded-lg text-gray-500 hover:text-gray-800 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
+        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700">
+          Portfolio entries on this page are editable app records only. They do not establish ownership, custody, or available-to-spend funds. Provider-confirmed balances will be displayed separately when authenticated source evidence is available.
         </div>
 
         {/* Visual Allocation Bar */}
