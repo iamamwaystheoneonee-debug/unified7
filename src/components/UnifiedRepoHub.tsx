@@ -914,10 +914,9 @@ export default function UnifiedRepoHub({
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-2xs sm:text-xs text-slate-400 font-mono">
                   <span>User: <strong className="text-white">{info.username}</strong></span>
-                  <span>Environment: <strong className="text-blue-300">Production Live</strong></span>
+                  <span>Environment: <strong className="text-amber-300">Not independently verified</strong></span>
                   <span>Host Port: <strong className="text-emerald-300">{info.port}</strong></span>
                   <span>Admin: <strong className="text-white">{prodConfig.sovereignAdminEmails}</strong></span>
-                  <span>PIN: <strong className="text-amber-300">{prodConfig.sovPin}</strong></span>
                 </div>
               </div>
             </div>
@@ -1193,92 +1192,16 @@ export default function UnifiedRepoHub({
             </table>
           </div>
 
-          {/* Institutional Proof of Backing & Wise Banking Hub Cards */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-            {/* Wise US Inc Banking Hub Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-blue-950 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                    <DollarSign className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
-                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
-                <div>
-                  <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
-                <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
-              </div>
+            <div className="rounded-2xl p-5 border border-amber-200 bg-amber-50 text-amber-950 space-y-2">
+              <div className="flex items-center gap-2 font-bold"><Landmark className="w-4 h-4" /> Banking provider evidence</div>
+              <div className="text-xs font-bold">UNVERIFIED — no authenticated live Wise balance is available in this panel.</div>
+              <p className="text-xs">Previously reported account details and balances are not treated as proof of account access, settlement, or available funds. Confirmed balances must come from an authenticated provider response or bank statement.</p>
             </div>
-
-            {/* Institutional Proof of Backing Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-amber-950/60 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Institutional Custody & Audited Backing</h4>
-                    <span className="text-2xs text-amber-300 font-mono">Falcon USDF & Tether Gold XAUT</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
-                  </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
-                  </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Custodian: <strong>BNY Mellon & Swiss Vaults</strong></span>
-                <span className="text-emerald-400 font-bold">Proof of Reserves Verified Live</span>
-              </div>
+            <div className="rounded-2xl p-5 border border-amber-200 bg-amber-50 text-amber-950 space-y-2">
+              <div className="flex items-center gap-2 font-bold"><ShieldAlert className="w-4 h-4" /> Custody and reserve evidence</div>
+              <div className="text-xs font-bold">UNVERIFIED — no current third-party proof-of-reserves evidence is attached.</div>
+              <p className="text-xs">Prior audit, issuer, custodian, and reserve statements remain claims until independently matched to current issuer reports, custody statements, wallet addresses, and on-chain records.</p>
             </div>
           </div>
         </div>
