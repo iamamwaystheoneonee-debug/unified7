@@ -979,31 +979,12 @@ withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
  * POST /api/withdrawal/initiate
  * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
  */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
-  });
-
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
+withdrawalRouter.post('/initiate', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_AUTHORIZATION_NOT_CONFIGURED',
+    status: 'NOT_CONNECTED',
+    message: 'No authenticated bank authorization adapter is configured. No bank session, authorization token, transfer, or settlement was created.'
   });
 });
 
@@ -1025,47 +1006,31 @@ withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) =>
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = {
-  id: 'card_wise_mastercard_9924',
-  last4: '9924',
-  brand: 'Mastercard',
-  type: 'Virtual Business',
-  status: 'ACTIVE',
-  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-  expiry: '11/29',
-  limits: {
-    dailyTotal: { limit: 50000.00, spent: 213.00 },
-    dailyContactless: { limit: 10000.00, spent: 42.50 },
-    dailyAtm: { limit: 5000.00, spent: 0.00 },
-    monthlyTotal: { limit: 250000.00, spent: 213.00 },
-    singleTransaction: { limit: 25000.00, spent: 78.50 }
-  }
-};
-
 withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    card: wiseCardState,
-    balances: [
-      { currency: 'USD', amount: 2478350.00 },
-      { currency: 'CAD', amount: 185000.00 },
-      { currency: 'EUR', amount: 850000.00 }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_NOT_CONNECTED',
+    status: 'NOT_VERIFIED',
+    message: 'No authenticated live Wise card account is connected. No card details or balances are available.'
   });
 });
 
 withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    transactions: [
-      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_NOT_CONNECTED',
+    status: 'NOT_VERIFIED',
+    transactions: [],
+    message: 'No authenticated live Wise card account is connected. No card transactions are available.'
   });
 });
 
-const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
+const wiseCardUnavailable = (_req: any, res: any) => res.status(503).json({
+  success: false,
+  error: 'WISE_CARD_NOT_CONNECTED',
+  status: 'NOT_VERIFIED',
+  message: 'No authenticated live Wise card adapter is connected.'
+});
 withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
@@ -1410,9 +1375,11 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    const wallets = db.execute('SELECT assetSymbol, balance FROM wallets WHERE user_id = ?', [userId]) as any[];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1422,7 +1389,7 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
 
     return res.status(200).json({
       success: true,
-      source: 'ledger',
+      source: 'authenticated_user_ledger',
       balances,
       walletCount: wallets.length
     });
