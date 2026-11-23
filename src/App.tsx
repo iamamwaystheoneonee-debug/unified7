@@ -1933,6 +1933,18 @@ export default function App() {
 
   const netWorth = cryptoTotalValue + liveCashBalance;
 
+  // The profile, dashboard, and sovereign view share the same app-recorded holdings.
+  // These remain estimates until reconciled against authenticated external providers.
+  const sharedSovereignTokens = useMemo(() => holdings.map((holding) => {
+    const coin = coins.find((item) => item.symbol === holding.symbol);
+    return {
+      symbol: holding.symbol,
+      name: coin?.name || holding.symbol,
+      balance: holding.amount,
+      priceFallback: coin?.price || 0
+    };
+  }), [holdings, coins]);
+
   // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
     const list: Array<{
@@ -4468,12 +4480,12 @@ export default function App() {
 
             <ErrorBoundary name="SovereignIntelligenceView">
             <SovereignIntelligenceView 
-              user={{ uid: userEmail || 'cb_user_id', email: userEmail || 'user@secure.local', displayName: userName }}
+              user={{ uid: userEmail || '', email: userEmail || '', displayName: userName }}
               sovIntelState={sovIntelState}
               onSaveIntel={async (newIntel) => {
                 setSovIntelState(newIntel);
               }}
-              sovereignTokens={sovereignTokens}
+              sovereignTokens={sharedSovereignTokens}
               usdRates={Object.fromEntries(coins.map((coin) => [coin.symbol, coin.price]))}
               requestSovereignAuthorization={requestSovereignAuthorization}
               triggerNotification={triggerNotification}
@@ -4484,11 +4496,26 @@ export default function App() {
               setActiveReconTab={setActiveReconTab}
               onUpdateTokens={async (newTokens) => {
                 setSovereignTokens(newTokens);
+                setHoldings((previous) => {
+                  const previousBySymbol = new Map(previous.map((holding) => [holding.symbol, holding]));
+                  return newTokens
+                    .map((token: any) => {
+                      const amount = Number(token?.balance);
+                      if (!token?.symbol || !Number.isFinite(amount) || amount < 0) return null;
+                      const prior = previousBySymbol.get(String(token.symbol));
+                      return {
+                        symbol: String(token.symbol),
+                        amount,
+                        avgBuyPrice: prior?.avgBuyPrice ?? Number(token?.priceFallback || 0)
+                      };
+                    })
+                    .filter((holding): holding is Holding => holding !== null);
+                });
               }}
               wallets={[
                 { walletId: 'sovereign-hub-cash', name: 'Sovereign Hub USD Deposit Account', address: '', chainType: 'Wise live account (provider connection required)' },
                 { walletId: 'marshall-main', name: 'Marshall Sovereign Treasury', address: marshallConfig?.address || '', chainType: 'Ethereum provider connection required' },
-                { walletId: 'yield-vault', name: 'Sovereign Yield Destination', address: marshallConfig?.address || '0x0364981E458b8C6960B49994b1087e466Ef2c412', chainType: 'Primary Reward Sink' }
+                { walletId: 'yield-vault', name: 'Sovereign Yield Destination', address: '', chainType: 'Provider destination not verified' }
               ]}
               marshallConfig={marshallConfig}
               onCreateYieldWallet={handleCreateYieldWallet}
