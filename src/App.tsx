@@ -3482,6 +3482,10 @@ export default function App() {
               <UserProfileHub
                 userEmail={userEmail}
                 userName={userName || 'Marcel Laframboise'}
+                coins={coins}
+                holdings={holdings}
+                usdBalance={liveCashBalance}
+                privacyMode={privacyMode}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
                 onVerificationSuccess={(newLevel) => {
