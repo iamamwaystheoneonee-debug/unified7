@@ -219,13 +219,13 @@ export default function UnifiedRepoHub({
       },
       {
         id: 'upg-tsl3-uwb',
-        name: 'TSL-3 UWB 8.24 GHz Proximity Watchdog & Hardware Vault',
+        name: 'Hardware Proximity Attestation (unconfigured)',
         service: 'marshall-banking-hub',
         category: 'hardware',
-        status: 'active',
-        version: 'v1.9.0',
-        description: 'Ultra-Wideband physical security watchdog broadcasting on 8.24 GHz with 99.8% signal quality and continuous hardware proximity validation.',
-        perks: ['8.24 GHz UWB hardware transceiver', '99.8% signal quality link', 'Physical proximity verification active'],
+        status: 'not_configured',
+        version: 'unverified',
+        description: 'No hardware device identity or authenticated proximity attestation is configured.',
+        perks: ['No device identity registered', 'No signed telemetry', 'No proximity assertion'],
         deployedDate: 'Sept 2026'
       },
       {
