@@ -179,23 +179,16 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
+const PUBLISHED_BTC_BALANCE = 0;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
 function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
+  // Preserve only holdings already present in the user's saved app state.
+  // Never inject a published/demo quantity into the user's portfolio.
+  return Array.isArray(holdings) ? [...holdings] : [];
 }
 
 const DEFAULT_COIN_LIST: Coin[] = [
@@ -1940,7 +1933,7 @@ export default function App() {
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
+      const coinPrice = (coin && coin.price > 0) ? coin.price : 0;
       return sum + (hold.amount * coinPrice);
     }, 0);
   }, [holdings, coins]);
@@ -2004,7 +1997,7 @@ export default function App() {
         buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
       
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
+      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0;
       const assetVal = assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
@@ -3558,7 +3551,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}
