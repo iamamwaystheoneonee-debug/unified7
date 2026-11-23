@@ -907,10 +907,11 @@ export default function App() {
     }
 
     const scopedUsdBalance = read('cb_usd_balance');
-    if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
+    if (scopedUsdBalance !== null && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) >= 0) {
       setUsdBalance(Number(scopedUsdBalance));
     } else {
-      setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
+      // Do not carry a previous user's cash figure into this authenticated profile.
+      setUsdBalance(DEFAULT_USD_BALANCE);
     }
 
     try {
