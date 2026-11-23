@@ -2734,13 +2734,31 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Provider balance routes do not manufacture balances when credentials or live reads are unavailable.
-app.get('/api/wise/balances', async (_req: any, res: any) => {
+app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
+  const ownerEmails = String(process.env.WISE_ACCOUNT_OWNER_EMAIL || process.env.SOVEREIGN_ADMIN_EMAILS || '')
+    .split(',')
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const authenticatedEmail = String(req.user?.email || '').trim().toLowerCase();
+
+  if (ownerEmails.length === 0) {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_ACCOUNT_OWNER_NOT_CONFIGURED',
+      balances: [],
+      message: 'Wise account ownership is not bound to an authenticated application identity.'
+    });
+  }
+  if (!authenticatedEmail || !ownerEmails.includes(authenticatedEmail)) {
+    return res.status(403).json({ success: false, error: 'WISE_ACCOUNT_ACCESS_DENIED', balances: [] });
+  }
+
   try {
     const balances = await fetchWiseLiveBalances();
     if (!Array.isArray(balances) || balances.length === 0) {
       return res.status(503).json({ success: false, error: 'WISE_LIVE_BALANCES_UNAVAILABLE', balances: [], message: 'Wise did not return authoritative balances.' });
     }
-    return res.json({ success: true, balances, source: 'wise_provider_response', status: 'LIVE_READ' });
+    return res.json({ success: true, balances, source: 'wise_provider_response', status: 'LIVE_READ', fetchedAt: new Date().toISOString() });
   } catch {
     return res.status(503).json({ success: false, error: 'WISE_LIVE_READ_FAILED', balances: [], message: 'No verified Wise balance data is available.' });
   }
@@ -15078,40 +15096,6 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
   // WISE LIVE INTEGRATION ROUTES
   // ═══════════════════════════════════════════════════════════════════
-
-  // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTotalCashUSD();
-      return res.json({
-        success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
-      });
-    }
-  });
 
   // GET /api/wise/ownership-proof — Fetch official Wise Proof of Account Ownership certificate
   app.get(['/api/wise/ownership-proof', '/api/wise/proof'], requireAuth, async (req: any, res: any) => {
