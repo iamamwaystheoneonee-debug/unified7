@@ -653,21 +653,21 @@ export default function App() {
       }
     }
     return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
+      stakedEth: 0,
+      stakingProvider: 'Not verified',
+      rwaAllocated: 0,
+      rwaInstrument: 'Not verified',
+      multiSigStatus: 'UNVERIFIED',
+      timelockDelay: 0,
+      lastAuditDate: 'Not verified',
+      nodesOnline: 0,
+      autoYieldEnabled: false,
       targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
+      delegationPepeStatus: 'PENDING',
+      delegationBlockdaemonStatus: 'PENDING',
+      delegationMpcStatus: 'PENDING',
+      delegationGoldStatus: 'PENDING',
+      clientDiversityRatio: 'Not verified',
       yieldHistory: []
     };
   });
