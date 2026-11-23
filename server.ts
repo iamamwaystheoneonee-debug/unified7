@@ -3834,7 +3834,7 @@ app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requ
     return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
   }
 
-  const { action, symbol, amount, exchange = 'all', fiat = 'USD', side, assetSymbol } = req.body;
+  const { action, symbol, amount, exchange = 'all', fiat = 'USD', side, assetSymbol, fiatAmount } = req.body;
   const activeSymbol = symbol || assetSymbol;
   const activeAction = action || side;
 
@@ -3864,9 +3864,14 @@ app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requ
     if (cbKey && cbSecret) {
       try {
         const seed = String(req.headers['x-idempotency-key'] || `${req.user.id}:${isBuy ? 'BUY' : 'SELL'}:${activeSymbol}:${amount}:${fiat}`).trim();
-        const price = await getLivePriceUSD(activeSymbol);
-        const calculatedFiatAmount = parseFloat(amount) * price;
-        const tradeSize = isBuy ? calculatedFiatAmount.toFixed(2) : String(amount);
+        const quoteAmount = Number(fiatAmount);
+        if (isBuy && (!Number.isFinite(quoteAmount) || quoteAmount <= 0)) {
+          return res.status(400).json({
+            error: 'FIAT_QUOTE_AMOUNT_REQUIRED',
+            message: 'A positive fiatAmount must be supplied for Coinbase BUY orders. The server will not derive an order size from a fallback/reference price.'
+          });
+        }
+        const tradeSize = isBuy ? quoteAmount.toFixed(2) : String(amount);
         const orderResult = await executeCoinbaseOrder(isBuy ? 'BUY' : 'SELL', activeSymbol, tradeSize, fiat, req.user.id, seed);
         results.coinbase = { success: true, live: true, data: orderResult };
         executedReal = true;
