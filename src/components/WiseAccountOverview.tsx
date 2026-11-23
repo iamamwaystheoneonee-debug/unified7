@@ -304,7 +304,7 @@ export default function WiseAccountOverview({
         ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
-          setWsStatus('connected');
+          setWsStatus('connected'); // WebSocket transport connected; Wise balance remains unverified until an authenticated provider payload arrives.
           ws?.send(JSON.stringify({ type: 'REQUEST_WISE_BALANCES' }));
 
           // Latency ping test
@@ -325,7 +325,7 @@ export default function WiseAccountOverview({
               }
             } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
               const data = parsed.data;
-              if (data && data.success !== false) {
+              if (data && data.success === true && data.source === 'wise_provider_response' && data.authenticated === true && Array.isArray(data.balances) && data.balances.length > 0) {
                 setOverviewData(prev => ({
                   ...prev,
                   profileName: data.profileName || prev.profileName,
@@ -340,7 +340,7 @@ export default function WiseAccountOverview({
                   cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
                   balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
                   fetchedAt: data.fetchedAt || new Date().toISOString(),
-                  source: 'wise_ws_live'
+                  source: 'wise_provider_response'
                 }));
                 setWsLastUpdate(new Date().toLocaleTimeString());
                 setEventCount(c => c + 1);
