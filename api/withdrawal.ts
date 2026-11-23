@@ -849,7 +849,7 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => 
  */
 withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any) => {
   const authenticatedUserId = String(req.user?.id || '').trim();
-  const sinceStr = _req.query.since ? String(_req.query.since) : null;
+  const sinceStr = req.query.since ? String(req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
 
   let dbTxList: any[] = [];
