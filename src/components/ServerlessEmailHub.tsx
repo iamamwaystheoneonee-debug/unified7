@@ -344,10 +344,10 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-red-400 font-bold text-xs mb-1">
                 <ShieldAlert className="w-4 h-4" />
-                Security PIN 849201 Alert
+                Security event notification — disabled
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches high-priority security alert when Sovereign PIN 849201 is used to decrypt credentials or authorize liquidation.
+                Example security notification only. No PIN, credential, or liquidation event is verified.
               </p>
             </div>
             <button
