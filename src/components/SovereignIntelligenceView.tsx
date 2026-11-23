@@ -384,7 +384,7 @@ export default function SovereignIntelligenceView({
         doc.setFont('Helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(255, 255, 255);
-        doc.text(`SECURITY REFERENCE ID: MSW-CERT-9022-X`, 15, 7.5);
+        doc.text(`REPORT TYPE: APP-RECORDED SUMMARY`, 15, 7.5);
         doc.text(`CONFIDENTIAL - EYES ONLY`, 155, 7.5);
 
         // Page number at bottom
@@ -392,7 +392,7 @@ export default function SovereignIntelligenceView({
         doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
         doc.text(`Page ${pageNumber} of 3`, 100, 287, { align: 'center' });
         doc.text(`MARSHALL SOVEREIGN TERMINAL ΓÇó SWISS CUSTODY GUILD`, 15, 287);
-        doc.text(`AUTHENTICITY SECURED`, 165, 287);
+        doc.text(`NOT AN AUDIT / NOT VERIFIED`, 165, 287);
       };
 
       // --- PAGE 1: TITLE & EXECUTIVE ASSET LEDGER ---
@@ -407,15 +407,15 @@ export default function SovereignIntelligenceView({
       doc.setFontSize(10);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('OFFICIAL CRYPTOGRAPHIC PORTFOLIO AUDIT CERTIFICATE', 15, 32);
+      doc.text('APP-RECORDED PORTFOLIO SUMMARY — NOT AN AUDIT', 15, 32);
 
       // Metas
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text(`Audited Principal: Marcel (mlaframboisemm@gmail.com)`, 15, 40);
+      doc.text(`Profile: ${user?.displayName || 'Not provided'}`, 15, 40);
       doc.text(`Timestamp: ${new Date().toUTCString()} (UTC)`, 15, 45);
-      doc.text(`Verification Authority: Zurich Swiss-Alpine Custody HSM Nodes`, 15, 50);
+      doc.text(`External verification: Not performed; no third-party audit attached`, 15, 50);
 
       // Decorative divider
       drawLine(55);
@@ -429,7 +429,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(15, 23, 42); // Deep text
-      const summaryText = `This document certifies the real-world assets, balances, on-chain yields, and regulatory-grade configurations of the Marshall Sovereign Wealth Treasury. Assets are held under an on-chain distributed multi-sig security architecture combined with ultra-secure HSM hardware modules. There are 0% discrepancies found between the physical vault audits and on-chain ledger entries.`;
+      const summaryText = `This document is an app-generated summary of records currently stored in the interface. It is not an audit and does not verify asset ownership, custody, bank balances, provider connectivity, physical reserves, yield, or transaction settlement. Independent evidence must be obtained from the relevant bank, exchange, issuer, custodian, or public blockchain.`;
       const splitSummary = doc.splitTextToSize(summaryText, 180);
       doc.text(splitSummary, 15, 68);
 
@@ -504,7 +504,7 @@ export default function SovereignIntelligenceView({
 
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
-      const certificationNotice = `The above financial record represents an authentic, real-time snapshot of the on-chain digital asset keys held under Switzerland regulatory compliance frameworks. The total of $${totalValue.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD is 100% matched across Switzerland, Singapore, and New York custody ledgers.`;
+      const certificationNotice = `The values above are app-recorded estimates only. No independent custody audit, wallet ownership test, reserve attestation, or reconciliation across financial institutions has been performed. The total shown must not be treated as available-to-spend funds.`;
       const splitNotice = doc.splitTextToSize(certificationNotice, 172);
       doc.text(splitNotice, 19, y + 9);
 
@@ -529,8 +529,8 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
-      const stakedEthText = `ΓÇó Ethereum Liquid Staking: ${sovIntelState.stakedEth.toLocaleString()} ETH actively delegated via ${sovIntelState.stakingProvider} institutional validation nodes. Active validators online: ${sovIntelState.nodesOnline}. Generates dynamic live on-chain compounding yield with direct smart-contract slashing protections.`;
-      const rwaText = `ΓÇó Real-World Assets (RWA): $${sovIntelState.rwaAllocated.toLocaleString()} USDF allocated into ${sovIntelState.rwaInstrument} high-liquidity government-backed yield reserves. Regulated and fully audited under NYDFS supervision.`;
+      const stakedEthText = `Ethereum staking record: ${sovIntelState.stakedEth.toLocaleString()} ETH reported in app state. Provider delegation, validator count, rewards, and custody have not been independently verified.`;
+      const rwaText = `RWA record: ${sovIntelState.rwaAllocated.toLocaleString()} is an app-recorded allocation estimate. Issuer, custodian, reserve backing, and regulatory status have not been independently verified.`;
       
       const splitStakedEth = doc.splitTextToSize(stakedEthText, 180);
       doc.text(splitStakedEth, 15, y);
@@ -561,12 +561,7 @@ export default function SovereignIntelligenceView({
       const totalGoldWeight = xautBal + paxgBal;
       const goldVal = totalGoldWeight * goldPriceEstimate;
 
-      const goldReserveText = `ΓÇó Total Vaulted Assets: ${totalGoldWeight.toLocaleString(undefined, { maximumFractionDigits: 2 })} troy ounces of fine gold physically secured in Z├╝rich private Swiss Alpine bunkers (CH-80029 to CH-83149 bar serial registry).
-ΓÇó Custodian & Auditor: Managed by Z├╝rcher Kantonalbank and audited by Inspectorate International. Proof of Reserves ID: CH-ZH-XAUT-9022.
-ΓÇó Issuer Diversification: Rebalanced target strategy actively splits holdings into:
-  - Tether Gold (XAUT): ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((xautBal / totalGoldWeight) * 100).toFixed(0)}%)
-  - Pax Gold (PAXG): ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((paxgBal / totalGoldWeight) * 100).toFixed(0)}%)
-ΓÇó Aggregate Value: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD fully collateralized on-chain.`;
+      const goldReserveText = 'Gold and tokenized reserve balances are app records only. No physical bullion, vault custody, issuer reserve, or proof-of-reserves evidence has been independently verified.';
 
       const splitGoldText = doc.splitTextToSize(goldReserveText, 180);
       doc.text(splitGoldText, 15, y);
