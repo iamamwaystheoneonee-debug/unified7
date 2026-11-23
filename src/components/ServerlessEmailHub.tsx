@@ -352,7 +352,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('security')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'security' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -373,7 +373,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('timelock')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'timelock' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -394,7 +394,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('digest')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'digest' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
@@ -415,7 +415,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             </div>
             <button
               onClick={() => handleSendTest('price')}
-              disabled={!!sendingScenario}
+              disabled={true}
               className="w-full py-2 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
               {sendingScenario === 'price' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
