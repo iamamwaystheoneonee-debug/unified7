@@ -15605,54 +15605,13 @@ async function startServer() {
   });
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-      }
-
-      // Fetch live Wise balances
-      const wiseData = await getWiseTotalCashUSD();
-      const wiseTotalUsd = wiseData.totalUSD;
-
-      // Get current app USD balance
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentAppUsd = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Sync wallet balance to live Wise balance
-      const reconciledBalance = wiseTotalUsd;
-
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', reconciledBalance, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record reconciliation
-      const txId = `wise_recon_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'RECONCILE', 'USD', wiseTotalUsd, wiseTotalUsd, Date.now(),
-         `Wise Balance Reconciliation: CAD ${wiseData.cadBalance.toFixed(2)} + USD ${wiseData.usdBalance.toFixed(2)} = USD ${wiseTotalUsd.toFixed(2)}`,
-         txId, 'completed', 'wise_account', 'USD']);
-
-      logSystemEvent('WISE_RECONCILE', { userId, wiseCAD: wiseData.cadBalance, wiseUSD: wiseData.usdBalance, wiseTotalUsd, previousAppUsd: currentAppUsd, reconciledBalance });
-
-      return res.json({
-        success: true,
-        message: `Wise balance reconciled into app wallet`,
-        wiseCADBalance: wiseData.cadBalance,
-        wiseUSDBalance: wiseData.usdBalance,
-        wiseTotalUSD: wiseTotalUsd,
-        previousAppUSDBalance: currentAppUsd,
-        reconciledAppUSDBalance: reconciledBalance,
-        cadToUsdRate: wiseData.cadRate,
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILE_ERROR', message: e.message });
-    }
+  app.post('/api/wise/reconcile', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      reconciled: false,
+      error: 'CUSTODY_RECONCILIATION_NOT_IMPLEMENTED',
+      message: 'A third-party Wise account balance is not an app-custodied wallet balance. No app wallet was created or modified.'
+    });
   });
 
   // Balance Verification Route: Atomic reconciliation check between database ledger and live Wise API response
