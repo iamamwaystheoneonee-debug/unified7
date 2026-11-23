@@ -391,7 +391,7 @@ export default function SovereignIntelligenceView({
         doc.setFontSize(8);
         doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
         doc.text(`Page ${pageNumber} of 3`, 100, 287, { align: 'center' });
-        doc.text(`MARSHALL SOVEREIGN TERMINAL ΓÇó SWISS CUSTODY GUILD`, 15, 287);
+        doc.text(`UNIFIED7 APP-RECORDED SUMMARY`, 15, 287);
         doc.text(`NOT AN AUDIT / NOT VERIFIED`, 165, 287);
       };
 
@@ -424,7 +424,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('I. EXECUTIVE PORTFOLIO AUDIT REPORT', 15, 62);
+      doc.text('I. APP-RECORDED PORTFOLIO SUMMARY', 15, 62);
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(9);
@@ -500,7 +500,7 @@ export default function SovereignIntelligenceView({
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('CRYPTOGRAPHIC ACCURACY CERTIFICATION:', 19, y + 5);
+      doc.text('DATA LIMITATIONS:', 19, y + 5);
 
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
@@ -517,13 +517,13 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('II. SECURE CUSTODY & GOVERNANCE AUDIT', 15, y);
+      doc.text('II. REPORTED SETTINGS — NOT VERIFIED', 15, y);
       y += 8;
 
       // Section: On-Chain Yield & Staking
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIQUID STAKING & INSTITUTIONAL YIELD NETWORKS', 15, y);
+      doc.text('A. STAKING RECORDS — NOT VERIFIED', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
@@ -547,7 +547,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. SWISS ALPINE GOLD ANCHOR RESERVES', 15, y);
+      doc.text('B. GOLD / RESERVE RECORDS — NOT VERIFIED', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
