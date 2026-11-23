@@ -626,99 +626,17 @@ export default function UnifiedRepoHub({
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
-      {/* ========================================================================= */}
-      {/* 1. STANDBY / BLOCKED PRODUCTION ALERT BANNER (Directly Addressing The Log) */}
-      {/* ========================================================================= */}
-      {prodConfig.isBlocked ? (
-        <div className="bg-amber-500/10 border-2 border-amber-500 rounded-3xl p-6 shadow-xl relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-amber-500 text-slate-950 font-black">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight flex items-center gap-2">
-                    <span>PRODUCTION CONFIGURATION STANDBY ALERT</span>
-                    <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-2xs font-extrabold uppercase">
-                      status: 'blocked'
-                    </span>
-                  </h3>
-                  <p className="text-xs text-amber-800 font-medium mt-0.5">
-                    Service <code className="font-bold bg-amber-100 px-1 py-0.5 rounded text-slate-900 font-mono">marshall-banking-hub</code> is running in standby mode on <a href={info.renderUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold text-blue-800">{info.renderUrl}</a>. Money-moving features are deactivated.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3 bg-white/80 rounded-xl border border-amber-300 font-mono text-xs text-amber-950 space-y-1">
-                <div className="text-rose-700 font-bold flex items-center gap-1.5">
-                  <XSquare className="w-4 h-4 shrink-0" />
-                  <span>Missing credentials: SOVEREIGN_ADMIN_EMAILS, SOV_PIN, MAILERSEND_API_KEY, ATM Provider</span>
-                </div>
-                <div className="text-2xs text-gray-600 pl-5">
-                  Interac Gateway is on <em>sidecar standby</em> and Sovereign terminal sync was <em>skipped</em>.
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-              <button
-                onClick={handleApplyFixAndUnblock}
-                className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                id="fix-unblock-button"
-              >
-                <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
-              </button>
-              <button
-                onClick={() => setActivePillar('fix-status')}
-                className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>Inspect Missing Env Vars</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+      <div className="bg-amber-500/10 border-2 border-amber-500 rounded-3xl p-6 shadow-xl relative overflow-hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2">
+            <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight">PRODUCTION STATUS: STANDBY / NOT VERIFIED</h3>
+            <p className="text-xs text-amber-800">This browser interface cannot establish provider authentication, bank connectivity, settlement, or permission to move funds. Money-moving actions remain blocked until the server independently verifies the required controls.</p>
           </div>
+          <button onClick={() => setActivePillar('fix-status')} className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+            <span>Review Server-Side Configuration</span><ChevronRight className="w-4 h-4" />
+          </button>
         </div>
-      ) : (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-500 text-white">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-emerald-950">
-                  Marshall Banking Hub: Operational & Fully Unblocked
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-2xs font-extrabold uppercase font-mono">
-                  status: 'operational'
-                </span>
-              </div>
-              <p className="text-xs text-emerald-800 mt-0.5">
-                Admin: <code className="font-mono font-bold text-emerald-900">{prodConfig.sovereignAdminEmails}</code> | SOV_PIN: <code className="font-mono text-emerald-900">••••••</code> | Interac Gateway & Wise WS Active.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleToggleBlockState}
-              className="px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Test standby mode"
-            >
-              <Power className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Simulate Standby Toggle</span>
-            </button>
-            <button
-              onClick={() => setActivePillar('fix-status')}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              Configure Credentials
-            </button>
-          </div>
-        </div>
-      )}
+      </div>
 
       {/* ========================================================================= */}
       {/* 2. HERO BANNER: Marshall Banking Hub & Repo Unified Identity               */}
