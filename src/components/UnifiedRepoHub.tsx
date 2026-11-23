@@ -52,9 +52,9 @@ export interface ProductionCredentials {
   isBlocked: boolean;
   status: 'blocked' | 'operational';
   interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
-  sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'active';
+  wiseWsStatus: 'standby' | 'operational';
+  sqliteSchemaStatus: 'uninitialized' | 'initialized';
+  uwbHardwareStatus: 'unverified' | 'active';
   uwbFrequency: string;
   uwbSignalQuality: string;
 }
@@ -123,27 +123,42 @@ export default function UnifiedRepoHub({
   const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
     const saved = localStorage.getItem('cb_unified_prod_credentials');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
+      try {
+        const parsed = JSON.parse(saved);
+        return {
+          ...parsed,
+          // Never restore secrets from browser storage.
+          sovPin: '',
+          mailerSendApiKey: '',
+          atmProviderEnabled: false,
+          isBlocked: true,
+          status: 'blocked',
+          interacStatus: 'standby',
+          wiseWsStatus: 'standby',
+          sqliteSchemaStatus: 'uninitialized',
+          uwbHardwareStatus: 'unverified'
+        };
+      } catch (e) { /* use safe defaults */ }
     }
-    // Initially matches the real log standby/blocked state
     return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
-      sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
+      sovereignAdminEmails: '',
+      sovPin: '',
+      mailerSendApiKey: '',
+      atmProviderEnabled: false,
+      isBlocked: true,
+      status: 'blocked',
+      interacStatus: 'standby',
+      wiseWsStatus: 'standby',
+      sqliteSchemaStatus: 'uninitialized',
+      uwbHardwareStatus: 'unverified',
+      uwbFrequency: 'Not verified',
+      uwbSignalQuality: 'Not verified'
     };
   });
 
   useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
+    const { sovPin, mailerSendApiKey, ...nonSecretConfig } = prodConfig;
+    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(nonSecretConfig));
   }, [prodConfig]);
 
   // --- 2. Master System Info State ---
@@ -445,52 +460,10 @@ export default function UnifiedRepoHub({
   // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
   // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    showToast(
+      'Configuration cannot be enabled from this browser panel. Configure real provider credentials in the deployment secret store and verify each connection server-side. No credentials or money-moving features were changed.',
+      'error'
+    );
   };
 
   const handleToggleBlockState = () => {
