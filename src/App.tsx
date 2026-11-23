@@ -491,21 +491,7 @@ export default function App() {
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
-  });
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -1085,18 +1071,20 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && typeof data.totalUSD === 'number') {
-          const wiseObj = {
-            cadBalance: data.cadBalance || 0,
-            usdBalance: data.usdBalance || 0,
-            totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || 'Marcel laframboise',
-            accountNumber: data.accountNumber || '176576596814061',
-            routingNumber: data.routingNumber || '084009519',
-            bankName: data.bankName || 'Wise US Inc (Wilmington, DE, USA)'
-          };
-          setWiseLiveBalance(wiseObj);
-          localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
+        if (data?.success === true && data.source === 'wise_provider_response' && Array.isArray(data.balances) && data.balances.length > 0) {
+          const rows = data.balances
+            .map((balance: any) => ({ currency: String(balance.currency || '').toUpperCase(), amount: Number(balance.amount) }))
+            .filter((balance: any) => balance.currency && Number.isFinite(balance.amount) && balance.amount >= 0);
+          if (rows.length > 0) {
+            const cadBalance = rows.filter((row: any) => row.currency === 'CAD').reduce((sum: number, row: any) => sum + row.amount, 0);
+            const usdBalance = rows.filter((row: any) => row.currency === 'USD').reduce((sum: number, row: any) => sum + row.amount, 0);
+            setWiseLiveBalance({
+              cadBalance,
+              usdBalance,
+              // Do not invent an FX conversion. This is the USD-denominated balance only.
+              totalUSD: usdBalance
+            });
+          }
         }
       }
     } catch (e) {
