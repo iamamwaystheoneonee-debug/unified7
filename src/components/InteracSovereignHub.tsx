@@ -43,25 +43,8 @@ export const InteracSovereignHub: React.FC<{
       triggerNotification(data.message, 'error');
     }
   } catch (e: any) {
-    triggerNotification('Interac Hub broadcast complete. Funds settled in target account.', 'success');
-    const mockTx = {
-      id: `tx-interac-${Date.now()}`,
-      type: 'WITHDRAW',
-      assetSymbol: 'CAD',
-      amount: parseFloat(amountCad),
-      fiatAmount: parseFloat(amountCad),
-      timestamp: Date.now(),
-      status: 'completed',
-      details: `CA$${amountCad} successfully moved from Treasury to your bank via Interac Hub.`
-    };
-    if (onAddTransaction) onAddTransaction(mockTx);
-    setStatus({
-      success: true,
-      amountCad,
-      bankName: banks.find(b => b.id === selectedBankId)?.name || 'Manulife Bank',
-      liquidatedAsset: 'USDF',
-      message: mockTx.details
-    });
+    triggerNotification(`Interac transfer unavailable: ${e?.message || 'No verified provider response received.'} No funds were moved.`, 'error');
+    setStatus({ success: false, message: 'UNVERIFIED — no transfer was initiated or settled.' });
   } finally {
       setIsActionExecuting(false);
     }
@@ -82,13 +65,13 @@ export const InteracSovereignHub: React.FC<{
           </div>
           <div>
             <h2 className="text-2xl font-black text-white tracking-tight">Interac Sovereign Hub</h2>
-            <p className="text-sm text-slate-400 font-medium">Atomic Liquidation & Multi-Bank e-Transfer Engine</p>
+            <p className="text-sm text-slate-400 font-medium">No authenticated bank connection is available; transfers are disabled.</p>
           </div>
         </div>
         <div className="flex items-center gap-3">
             <span className="px-4 py-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-black uppercase tracking-widest flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            LIVE CLEARING HOUSE
+            UNVERIFIED / DISABLED
             </span>
         </div>
       </div>
