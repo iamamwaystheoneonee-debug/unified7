@@ -886,7 +886,7 @@ export default function SovereignIntelligenceView({
                 <h3 className="text-base font-display font-bold text-white">Ethereum Native Liquid Staking</h3>
               </div>
               <span className="text-[10px] font-mono bg-amber-500/10 text-amber-500 px-2.5 py-1 rounded-full font-bold uppercase">
-                {sovIntelState.nodesOnline} VALIDATORS LIVE
+                {sovIntelState.nodesOnline} VALIDATOR COUNT — UNVERIFIED
               </span>
             </div>
             
@@ -1695,7 +1695,7 @@ export default function SovereignIntelligenceView({
                     <h3 className="text-base font-extrabold text-white tracking-tight">Real-Time Ledger & Banking Cross-Reference Matrix</h3>
                     <span className="px-2.5 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[11px] font-bold rounded-full flex items-center gap-1.5">
                       <Zap className="w-3 h-3 text-amber-400" />
-                      LIVE CROSS-CHECK
+                      PROVIDER CHECK — UNVERIFIED
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
@@ -2045,7 +2045,7 @@ export default function SovereignIntelligenceView({
                   How Your Assets are Synced in Real Time
                 </h5>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Our system combines JSON-RPC nodes with institutional WebSocket feeds. This ensures the 116,998.23 ETH native balance is locked, verified, and safely available within the core ledger at all times, independent of local connection state.
+                  Wallet balances are shown only when supplied by the connected provider. This panel does not establish custody, private-key control, or ledger availability.
                 </p>
               </div>
             </div>
@@ -2316,7 +2316,7 @@ export default function SovereignIntelligenceView({
                     <strong className="text-slate-300">Fiat Yield Payouts:</strong> Liquid rewards are routed monthly to our Swiss custodian bank (Z├╝rcher Kantonalbank), automatically converted to USD, and made available for direct self-custody card spending or physical fiat wire payouts.
                   </li>
                   <li>
-                    <strong className="text-slate-300">Zero Principal Contact:</strong> Your principal (116,998.23 ETH) remains entirely untouched in cold-storage vaults, insulated from spending and fully protected.
+                    <strong className="text-slate-300">Principal custody:</strong> Not independently verified. This panel cannot confirm cold-storage status, balances, or asset protection.
                   </li>
                 </ul>
               </div>
