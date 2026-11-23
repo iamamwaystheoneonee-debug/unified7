@@ -98,7 +98,7 @@ export default function SovereignIntelligenceView({
   // Unified Synchronization Task State (Coinbase + Wise + Plaid + Stripe)
   const [unifiedSyncData, setUnifiedSyncData] = useState<any>(null);
   const [isSyncingUnified, setIsSyncingUnified] = useState(false);
-  const [isAutoSyncActive, setIsAutoSyncActive] = useState(true);
+  const [isAutoSyncActive, setIsAutoSyncActive] = useState(false);
   const [lastAutoSyncedAt, setLastAutoSyncedAt] = useState<string | null>(null);
   const [xrefFilter, setXrefFilter] = useState<'ALL' | 'RECONCILED' | 'PENDING' | 'DISCREPANCY'>('ALL');
   const [xrefSearch, setXrefSearch] = useState('');
@@ -108,14 +108,16 @@ export default function SovereignIntelligenceView({
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
   const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
+  // Show only explicitly supplied reward fields. Never synthesize pending yield.
   const yieldCandidates = useMemo(() => {
-    return sovereignTokens.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
+    return sovereignTokens.map((token) => {
+      const pending = Number(token?.unclaimedRewards ?? token?.pendingYield ?? 0);
+      return {
+        symbol: String(token?.symbol || ''),
+        name: String(token?.name || token?.symbol || 'Asset'),
+        pending: Number.isFinite(pending) && pending > 0 ? pending : 0
+      };
+    }).filter((item) => item.symbol && item.pending > 0);
   }, [sovereignTokens]);
 
   const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
