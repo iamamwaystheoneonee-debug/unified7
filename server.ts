@@ -2150,7 +2150,6 @@ app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, (
     message: 'No verified custody or inheritance execution provider is connected. No transfer authority was created.'
   });
 });
-});
 
 /**
  * reCAPTCHA Verification endpoint for Authentication flows.
