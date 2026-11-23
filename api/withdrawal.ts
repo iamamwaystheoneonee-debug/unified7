@@ -847,13 +847,14 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => 
  * GET /api/withdrawal/settlements/poll
  * Background polling endpoint for finalized Interac e-Transfer and bank settlements
  */
-withdrawalRouter.get('/settlements/poll', (_req, res) => {
+withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any) => {
+  const authenticatedUserId = String(req.user?.id || '').trim();
   const sinceStr = _req.query.since ? String(_req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
 
   let dbTxList: any[] = [];
   try {
-    dbTxList = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 30') as any[]) || [];
+    dbTxList = ((db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 100') as any[]) || []).filter((tx: any) => String(tx.userId || tx.user_id || '') === authenticatedUserId);
   } catch (err) {
     dbTxList = [];
   }
@@ -1285,9 +1286,11 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const authenticatedUserId = String(req.user?.id || '').trim();
+    const allWallets = db.execute('SELECT * FROM wallets') as any[];
+    const wallets = allWallets.filter((wallet: any) => String(wallet.userId || wallet.user_id || '') === authenticatedUserId);
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1474,6 +1477,10 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
         error: 'NOT_FOUND',
         message: 'Transaction not found in ledger'
       });
+    }
+
+    if (String(txRecord.userId || (txRecord as any).user_id || '') !== String(req.user?.id || '')) {
+      return res.status(403).json({ error: 'FORBIDDEN', message: 'You do not have permission to view this transaction.' });
     }
 
     return res.status(200).json({
