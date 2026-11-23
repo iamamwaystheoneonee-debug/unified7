@@ -638,8 +638,8 @@ export default function GooglePayAndPassHub({
         merchant: terminalMerchant,
         amount: terminalAmount,
         currency: 'USD',
-        wiseAccount: '176576596814061',
-        liveWiseSynced: true,
+        wiseAccount: activeWallet?.accountNumber || '',
+        liveWiseSynced: ledgerStatus.isVerified,
         issuer: 'Aegis Sovereign Protocol',
         timestamp: new Date().toISOString()
       });
@@ -1267,7 +1267,7 @@ export default function GooglePayAndPassHub({
                         ${usdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                       </span>
                       <p className="text-[10px] text-slate-400 pt-1 font-mono">
-                        Wise Synced Account: 176576596814061
+                        Wise account: {activeWallet.accountNumber || 'Not connected'}
                       </p>
                     </div>
 
@@ -1379,9 +1379,9 @@ export default function GooglePayAndPassHub({
                       <div className="flex justify-between text-[10px] text-emerald-400/90 font-mono">
                         <span className="flex items-center gap-1 font-bold font-sans">
                           <Wifi className="h-3 w-3 text-emerald-400" />
-                          Contactless Terminal Ready
+                          Contactless terminal integration unverified
                         </span>
-                        <span>ACCOUNT: 176576596814061</span>
+                        <span>ACCOUNT: NOT CONNECTED</span>
                       </div>
                     </div>
                   </motion.div>
