@@ -201,12 +201,18 @@ class RelationalLedgerDatabase {
 
     const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
 
+    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+      throw new Error('Production ledger is locked: configure the existing ledger encryption key before opening or writing financial state.');
+    }
+
     if (fs.existsSync(DB_FILE_PATH)) {
       let fileContent = '';
       const decrypted = encryptionKey ? EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey) : null;
       if (decrypted) {
         fileContent = decrypted;
         console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
+      } else if (process.env.NODE_ENV === 'production') {
+        throw new Error('Production ledger could not be decrypted with the configured key; refusing plaintext fallback or empty-state recovery.');
       } else {
         fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
         console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
@@ -222,11 +228,12 @@ class RelationalLedgerDatabase {
       return;
     }
 
-    this.initializeEmptyState();
-    if (process.env.NODE_ENV !== 'production') {
-      this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production ledger file is missing; refusing to create a new empty financial ledger. Restore the verified ledger from backup or configure its mounted persistent path.');
     }
+    this.initializeEmptyState();
+    this.maybeBootstrapAdminUser();
+    this.maybeBootstrapUserMlaframboise();
     this.save();
   }
 
