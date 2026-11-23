@@ -14412,11 +14412,10 @@ async function startServer() {
   app.get('/api/sovereign/onchain-tokens', requireAuth, async (req: any, res: any) => {
     try {
       const address = getMarshallAddress();
-      const userId = req.user.id;
       const { provider } = await getResilientProvider();
 
       // 1. Fetch live native ETH balance
-      const ethBalanceWei = await provider.getBalance(address).catch(() => 0n);
+      const ethBalanceWei = await provider.getBalance(address);
       const ethBalanceFormatted = parseFloat(ethers.formatEther(ethBalanceWei));
 
       // 2. Fetch live ERC-20 token balances
@@ -14446,7 +14445,9 @@ async function startServer() {
               verifiedOnChain: true
             });
           }
-        } catch {}
+        } catch (tokenReadError) {
+          throw new Error(`TOKEN_BALANCE_READ_FAILED_${symbol}: ${tokenReadError instanceof Error ? tokenReadError.message : 'provider read failed'}`);
+        }
       }
 
       // Add Native ETH
@@ -14458,24 +14459,16 @@ async function startServer() {
         verifiedOnChain: true
       });
 
-      // Synchronize into database wallets table
-      for (const tok of tokenResults) {
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, tok.symbol]) as any[];
-        if (wallets.length > 0) {
-          db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
-        } else {
-          db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
-        }
-      }
-
       return res.json({
         success: true,
         address,
         network: 'Ethereum Mainnet',
         tokens: tokenResults,
+        source: 'ethereum_mainnet_rpc',
+        addressControlVerified: false,
+        ledgerSynced: false,
         fetchedAt: new Date().toISOString(),
-        message: `Live on-chain balances pulled for ${address}. Database ledger synchronized.`
+        message: `Read-only on-chain balances for configured address ${address}. Address ownership is not established here and no internal wallet or ledger was modified.`
       });
     } catch (e: any) {
       return res.status(500).json({ error: 'ONCHAIN_FETCH_ERROR', message: e.message });
