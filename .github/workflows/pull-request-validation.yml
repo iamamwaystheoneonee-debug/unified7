@@ -1,6 +1,9 @@
 name: Pull Request Validation
 
 on:
+  push:
+    branches:
+      - recovery/production-safety-hardening-2026-11-23
   pull_request:
     branches:
       - main
