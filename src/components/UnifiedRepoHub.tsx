@@ -164,27 +164,29 @@ export default function UnifiedRepoHub({
       } catch (e) { /* fallback */ }
     }
     return {
-      username: 'whenwerisee',
-      principalName: 'Marcel Laframboise',
-      serviceName: 'marshall-banking-hub',
-      renderUrl: 'https://unified6-10v1.onrender.com',
+      username: 'Not verified',
+      principalName: 'Not verified',
+      serviceName: 'UNIFIED7',
+      repoName: 'whenwerisee-spec/unified7',
+      branch: 'main',
+      renderUrl: 'https://unified7-wszf.onrender.com',
       port: 10000,
-      environment: 'Production Live (In-App Sovereign Vault)',
-      architecture: 'Native Full-Stack Interbank Architecture',
-      email: 'whenwerisee@gmail.com',
-      alertEmail: 'mlaframboisemm@gmail.com',
-      uid: '253248747',
-      tier: 'Tier 3 Institutional VIP',
-      kycLevel: 'Level 3 Verified',
-      ensDomain: 'whenwerisee.eth',
-      solDomain: 'whenwerisee.sol',
-      jurisdiction: 'Oshawa, Ontario, Canada',
-      wiseAccount: '176576596814061',
-      wiseRouting: '084009519',
-      dailyFiatLimit: 1000000,
-      dailyCryptoLimit: 'Unlimited',
-      lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
+      environment: 'Runtime verification pending',
+      architecture: 'Not independently verified',
+      email: '',
+      alertEmail: '',
+      uid: '',
+      tier: 'Not verified',
+      kycLevel: 'Not verified',
+      ensDomain: '',
+      solDomain: '',
+      jurisdiction: '',
+      wiseAccount: '',
+      wiseRouting: '',
+      dailyFiatLimit: 0,
+      dailyCryptoLimit: 'Not configured',
+      lastSyncedAt: 'Not verified',
+      accountNotes: 'App metadata only; provider, custody, and identity verification pending'
     };
   });
 
@@ -363,14 +365,14 @@ export default function UnifiedRepoHub({
       timestamp: '2026-09-13T22:02:17.917Z',
       level: 'INFO',
       service: 'marshall-banking-hub',
-      message: '[Prices API] Live price provider loaded reference rates.'
+      message: '[Prices API] Historical app log entry; not independently verified.'
     },
     {
       id: 'log-11',
       timestamp: '2026-09-13T22:02:36.446Z',
       level: 'SYSTEM',
       service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
+      message: '[Watchdog] Historical app log entry; hardware connection not independently verified.'
     },
     {
       id: 'log-12',
@@ -1262,7 +1264,7 @@ export default function UnifiedRepoHub({
                   <span>Deployed: {u.deployedDate}</span>
                   <span className="text-emerald-600 font-bold flex items-center gap-1">
                     <CheckCircle className="w-3 h-3" />
-                    Active Service
+                    Configured in app (runtime unverified)
                   </span>
                 </div>
               </div>
@@ -1272,7 +1274,7 @@ export default function UnifiedRepoHub({
       )}
 
       {/* ========================================================================= */}
-      {/* TAB: LIVE TELEMETRY LOGS (Actual log inspector matching user prompt)      */}
+      {/* TAB: STORED TELEMETRY ENTRIES (not a live health signal)      */}
       {/* ========================================================================= */}
       {(activePillar === 'all' || activePillar === 'telemetry') && (
         <div className="bg-slate-950 text-slate-100 rounded-3xl p-6 shadow-2xl border border-slate-800 space-y-4">
