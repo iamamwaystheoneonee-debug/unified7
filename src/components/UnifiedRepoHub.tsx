@@ -467,22 +467,10 @@ export default function UnifiedRepoHub({
   };
 
   const handleToggleBlockState = () => {
-    setProdConfig((prev) => {
-      const nextBlocked = !prev.isBlocked;
-      const nextStatus = nextBlocked ? 'blocked' : 'operational';
-      showToast(
-        nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
-        nextBlocked ? 'error' : 'success'
-      );
-      return {
-        ...prev,
-        isBlocked: nextBlocked,
-        status: nextStatus,
-        interacStatus: nextBlocked ? 'standby' : 'operational'
-      };
-    });
+    showToast(
+      'Operational status is controlled by verified server-side provider health. This browser control cannot unblock banking, ATM, or transaction functions.',
+      'error'
+    );
   };
 
   // Portfolio calculations
