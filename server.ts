@@ -7689,8 +7689,14 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
     try {
       const content = fs.readFileSync(ledgerPath, 'utf-8');
       ledger = decryptLedgerData(content);
-    } catch (e) {
-      console.warn('Failed to parse ledger on record, resetting.');
+      if (!ledger || !Array.isArray(ledger.entries)) {
+        throw new Error('Ledger payload is invalid or missing its entries array.');
+      }
+    } catch (e: any) {
+      // Never replace an unreadable existing financial ledger with an empty one.
+      // Preserve the original bytes for an audited recovery process.
+      console.error('[LEDGER] Existing ledger could not be read; refusing to reset or overwrite it.');
+      throw new Error('LEDGER_READ_FAILED: Existing financial ledger is unreadable; no data was changed.');
     }
   }
   
