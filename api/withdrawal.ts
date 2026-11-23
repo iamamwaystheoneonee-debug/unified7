@@ -1379,7 +1379,7 @@ withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res) => {
   try {
     const userId = String(req.user?.id || '').trim();
     if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
-    const wallets = db.execute('SELECT assetSymbol, balance FROM wallets WHERE user_id = ?', [userId]) as any[];
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
