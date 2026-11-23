@@ -105,73 +105,44 @@ function loadSqliteAdapter(): any {
   try {
     return require('sqlite3');
   } catch (nativeErr: any) {
-    console.warn('[SQLite] Native sqlite3 binary notice (e.g. container glibc mismatch); initializing resilient database adapter:', nativeErr?.message || nativeErr);
-    class FallbackDatabase {
-      private filePath: string;
-      constructor(filePath: string, callback?: (err: Error | null) => void) {
-        this.filePath = filePath;
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+    const detail = nativeErr?.message || String(nativeErr);
+    console.error('[SQLite] Native driver unavailable; database operations will fail closed:', detail);
+    const unavailable = () => new Error('SQLite native driver is unavailable; refusing to simulate database success.');
+    class UnavailableDatabase {
+      constructor(_filePath: string, callback?: (err: Error | null) => void) {
+        if (callback) queueMicrotask(() => callback(unavailable()));
       }
-
-      serialize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
-      }
-
-      parallelize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
-      }
-
+      serialize(fn?: () => void) { if (typeof fn === 'function') fn(); }
+      parallelize(fn?: () => void) { if (typeof fn === 'function') fn(); }
       run(_sql: string, paramsOrCallback?: any, callback?: any) {
-        let cb: any = null;
-        if (typeof paramsOrCallback === 'function') {
-          cb = paramsOrCallback;
-        } else {
-          cb = callback;
-        }
-
-        if (cb) {
-          const ctx = { changes: 1, lastID: 1 };
-          setTimeout(() => cb.call(ctx, null), 0);
-        }
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       get(_sql: string, paramsOrCallback?: any, callback?: any) {
         const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, null), 0);
-        }
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
-      all(_sql: string, _paramsOrCallback?: any, callback?: any) {
-        const cb = typeof _paramsOrCallback === 'function' ? _paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, []), 0);
-        }
+      all(_sql: string, paramsOrCallback?: any, callback?: any) {
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        if (cb) queueMicrotask(() => cb(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       exec(_sql: string, callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        if (callback) queueMicrotask(() => callback(unavailable()));
+        else throw unavailable();
+        return this;
       }
-
       close(callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        if (callback) queueMicrotask(() => callback(null));
+        return this;
       }
     }
-
-    return {
-      Database: FallbackDatabase,
-      verbose: () => ({ Database: FallbackDatabase })
-    };
+    return { Database: UnavailableDatabase, verbose: () => ({ Database: UnavailableDatabase }) };
   }
 }
 
