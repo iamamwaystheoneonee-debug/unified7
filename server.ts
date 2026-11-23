@@ -14049,17 +14049,16 @@ const handleLivePosCardPurchase = (_req: any, res: any) => {
 app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
 
 // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
-  app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
-    try {
-      const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
-    }
+  app.post('/api/v1/interac/webhook', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'INTERAC_WEBHOOK_SIGNATURE_VERIFICATION_NOT_CONFIGURED',
+    message: 'Incoming Interac events are not credited until a verified provider signature and settlement status can be checked.'
   });
+});
 
-  // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
-  app.post('/api/sovereign/autopilot/evaluate', requireAuth, async (req: any, res: any) => {
+app.post('/api/sovereign/autopilot/evaluate', requireAuth, async (req: any, res: any) => {
     try {
       const result = await evaluateTreasuryAutopilotRules(req.user.id);
       return res.json(result);
