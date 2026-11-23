@@ -153,7 +153,10 @@ export interface LedgerIntegrityReport {
   warnings: LedgerIntegrityFinding[];
 }
 
-const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+// Keep the runtime ledger path aligned with Render's configured LEDGER_DB_PATH.
+const configuredDbFilePath = String(
+  process.env.SOVEREIGN_DB_FILE_PATH || process.env.LEDGER_DB_PATH || ''
+).trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const DB_FILE_PATH = configuredDbFilePath
   ? path.resolve(process.cwd(), configuredDbFilePath)
@@ -1205,7 +1208,18 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    const decrypted = encryptionKey ? EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey) : null;
+
+    let fileContent: string;
+    if (decrypted !== null) {
+      fileContent = decrypted;
+    } else if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production ledger reload failed authentication; refusing to parse encrypted data as plaintext.');
+    } else {
+      fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    }
+
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }
