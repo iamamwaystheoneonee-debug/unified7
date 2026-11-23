@@ -438,7 +438,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIVE HOLDINGS & VALUATIONS LEDGER', 15, y);
+      doc.text('A. APP-RECORDED HOLDINGS — NOT INDEPENDENTLY VERIFIED', 15, y);
       y += 5;
 
       // Table Columns
@@ -657,11 +657,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
 
-      const defaultWalletsList = [
-        { name: 'Sovereign Treasury Vault (Master)', chainType: 'EVM', address: addressVal || 'Unconfigured', balance: 4135384937.92 },
-      { name: 'Zurich Reserve Hot Wallet', chainType: 'EVM', address: 'Unconfigured' },
-      { name: 'Singapore Bullion Multi-Sig', chainType: 'EVM', address: 'Unconfigured' }
-      ];
+      const defaultWalletsList: any[] = []; // Never invent treasury addresses or balances in an exported report.
 
       const userWalletsList = wallets && wallets.length > 0 ? wallets : [];
       const printableWallets = [...defaultWalletsList];
@@ -816,8 +812,11 @@ export default function SovereignIntelligenceView({
               Sovereign Intelligence Report
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-              Balance sheet optimization, liquid yield staking metrics, tokenized real-world assets, gold reserves, and active multi-sig cryptographic governance.
+              Portfolio, staking, reserve, and governance records. External balances, custody, yield, and hardware status remain unverified until matched to authenticated provider evidence.
             </p>
+            <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+              <strong>Verification status: UNVERIFIED.</strong> Values retained from prior app records are not proof of ownership, custody, available funds, active staking, or earned rewards. This screen does not authorize transfers or yield claims.
+            </div>
           </div>
 
           <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl flex flex-col items-end shrink-0 min-w-[200px]">
