@@ -1,20 +1,17 @@
 /**
  * Sovereign Secrets Manager
- * Integrates Google Cloud Secret Manager with encrypted local vault fallback
- * and environment masking for production security.
+ * Integrates Google Cloud Secret Manager and explicitly configured deployment environment secrets.
  * Loads only secrets supplied by the configured secret manager or deployment environment.
  */
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'prewarmed_enclave';
+  source: 'gcp_secret_manager' | 'environment' | 'runtime_memory';
   lastRefreshedAt: string;
   isMasked: boolean;
   valuePreview?: string;
 }
-
-const DEFAULT_ENCLAVE_SECRETS: Record<string, string> = {};
 
 class SovereignSecretsManager {
   private gcpClient: SecretManagerServiceClient | null = null;
@@ -24,8 +21,8 @@ class SovereignSecretsManager {
   private isInitialized = false;
 
   constructor() {
-    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID) {
+    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || '';
+    if ((process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT) && this.projectId) {
       try {
         this.gcpClient = new SecretManagerServiceClient();
       } catch (err: any) {
@@ -35,7 +32,7 @@ class SovereignSecretsManager {
   }
 
   /**
-   * Pre-warms and loads ALL operational secrets into cache on server startup.
+   * Loads configured operational secrets into the in-memory cache on server startup.
    */
   async initializeOnStartup(): Promise<void> {
     if (this.isInitialized) return;
@@ -76,11 +73,11 @@ class SovereignSecretsManager {
     }
 
     this.isInitialized = true;
-    console.log(`[SECRETS-MANAGER] Startup initialization complete. Pre-warmed ${loadedCount}/${knownKeys.length} operational enclave secrets.`);
+    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${knownKeys.length} configured secrets.`);
   }
 
   /**
-   * Retrieves a secret only from GCP Secret Manager or an explicitly configured environment variable.
+   * Retrieves secrets only from GCP Secret Manager or explicitly configured environment variables. Caller defaults are never accepted for credential-like keys.
    */
   async getSecret(key: string, defaultValue = ''): Promise<string> {
     const cached = this.cache.get(key);
@@ -99,7 +96,7 @@ class SovereignSecretsManager {
           return secretValue;
         }
       } catch {
-        // Fallback to local environment or default
+        // Continue to the explicitly configured environment variable; never synthesize a credential.
       }
     }
 
@@ -110,14 +107,15 @@ class SovereignSecretsManager {
       return envVal;
     }
 
-    return defaultValue;
+    const credentialLikeKey = /(?:SECRET|TOKEN|_KEY$|PRIVATE|PASSWORD|_PASS$|PIN|CERTIFICATE|XPRV|HMAC|CREDENTIAL)/i.test(key);
+    return credentialLikeKey ? '' : defaultValue;
   }
 
   /**
-   * Manually sets or overrides a secret in the in-memory cache and environment.
+   * Manually sets or overrides a secret in the process environment and runtime cache.
    */
   setSecretInMemory(key: string, value: string): void {
-    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'local_encrypted_vault' });
+    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'runtime_memory' });
     process.env[key] = value;
   }
 
