@@ -14,7 +14,7 @@
  * This script never broadcasts, signs, or modifies a transaction or ledger.
  * It reports only facts returned by the configured Ethereum JSON-RPC endpoint.
  */
-import { JsonRpcProvider, getAddress, formatEther } from 'ethers';
+import { JsonRpcProvider, getAddress, formatEther, parseEther } from 'ethers';
 
 const RPC_URL = String(process.env.ETHEREUM_RPC_URL || process.env.ETH_RPC_URL || '').trim();
 const TX_HASH = String(process.argv[2] || process.env.VERIFY_TX_HASH || '').trim();
@@ -51,8 +51,16 @@ async function main() {
 
   const expectedFrom = normalizeOptionalAddress(EXPECTED_FROM, 'EXPECTED_FROM');
   const expectedTo = normalizeOptionalAddress(EXPECTED_TO, 'EXPECTED_TO');
-  const provider = new JsonRpcProvider(RPC_URL);
+  let expectedWei: bigint | undefined;
+  if (EXPECTED_VALUE_ETH) {
+    try {
+      expectedWei = parseEther(EXPECTED_VALUE_ETH);
+    } catch {
+      fail('EXPECTED_VALUE_ETH is not a valid ETH amount.');
+    }
+  }
 
+  const provider = new JsonRpcProvider(RPC_URL);
   try {
     const network = await provider.getNetwork();
     console.log('READ-ONLY ETHEREUM TRANSACTION VERIFICATION');
@@ -74,7 +82,6 @@ async function main() {
     const confirmations = Math.max(0, latestBlock - receipt.blockNumber + 1);
     const from = getAddress(transaction.from);
     const to = transaction.to ? getAddress(transaction.to) : null;
-    const valueEth = formatEther(transaction.value);
 
     console.log(`Transaction hash: ${transaction.hash}`);
     console.log(`Receipt status: ${receipt.status === 1 ? 'SUCCESS' : receipt.status === 0 ? 'FAILED' : 'UNKNOWN'}`);
@@ -83,7 +90,7 @@ async function main() {
     console.log(`Confirmations: ${confirmations}`);
     console.log(`From: ${from}`);
     console.log(`To: ${to || '(contract creation)'}`);
-    console.log(`Native ETH value: ${valueEth} ETH`);
+    console.log(`Native ETH value: ${formatEther(transaction.value)} ETH`);
     console.log(`Gas used: ${receipt.gasUsed.toString()}`);
     console.log(`Effective gas price: ${receipt.gasPrice?.toString() || 'not reported'} wei`);
     console.log(`Explorer: https://etherscan.io/tx/${transaction.hash}`);
@@ -94,15 +101,8 @@ async function main() {
     }
     if (expectedFrom && from !== expectedFrom) fail('On-chain sender does not match EXPECTED_FROM.');
     if (expectedTo && to !== expectedTo) fail('On-chain recipient does not match EXPECTED_TO.');
-    if (EXPECTED_VALUE_ETH) {
-      let expectedWei: bigint;
-      try {
-        const { parseEther } = await import('ethers');
-        expectedWei = parseEther(EXPECTED_VALUE_ETH);
-      } catch {
-        fail('EXPECTED_VALUE_ETH is not a valid ETH amount.');
-      }
-      if (transaction.value !== expectedWei) fail('On-chain ETH value does not match EXPECTED_VALUE_ETH.');
+    if (expectedWei !== undefined && transaction.value !== expectedWei) {
+      fail('On-chain ETH value does not match EXPECTED_VALUE_ETH.');
     }
 
     console.log('Ledger reconciliation: NOT CHECKED by this chain-only verifier.');
