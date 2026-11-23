@@ -38,7 +38,7 @@ export interface WiseWalletAccount {
   balance: number;
   accountNumber: string;
   type: string;
-  status: 'active' | 'synced';
+  status: 'active' | 'synced' | 'unavailable';
 }
 
 export function useWiseWallets() {
@@ -102,7 +102,7 @@ export function useWiseWallets() {
     balance: 0,
     accountNumber: '',
     type: 'unavailable',
-    status: 'active' as const
+    status: 'unavailable' as const
   };
 
   return {
