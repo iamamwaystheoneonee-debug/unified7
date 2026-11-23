@@ -354,32 +354,17 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Ensure all wallets / transactions have their corresponding user records to guarantee ledger integrity
+    // Never infer or synthesize an authenticated/KYC identity from a wallet row.
+    // Keep the original ledger file untouched and fail closed so orphaned records
+    // can be reconciled through an explicit, audited recovery procedure.
     const userIds = new Set(users.map((u: DBUser) => u.id));
-    for (const wallet of wallets) {
-      if (wallet.userId && !userIds.has(wallet.userId)) {
-        const userEmail = wallet.lockedToEmail || 'mlaframboisemm@gmail.com';
-        const recoveredUser: DBUser = {
-          id: wallet.userId,
-          name: 'Marcel Laframboise',
-          email: userEmail,
-          passwordHash: '',
-          salt: '',
-          twoFactorSecret: '',
-          twoFactorEnabled: false,
-          kycLevel: 3,
-          citizenship: 'CA',
-          identityLocked: true,
-          productionMode: wallet.productionMode || 'live',
-          blockchainLinked: wallet.blockchainLinked,
-          lockedToEmail: userEmail,
-          lockedAt: wallet.lockedAt || new Date().toISOString(),
-          kycFullName: 'Marcel Laframboise',
-          kycVerifiedAt: wallet.lockedAt || new Date().toISOString()
-        };
-        users.push(recoveredUser);
-        userIds.add(wallet.userId);
-      }
+    const orphanWalletIds = wallets
+      .filter((wallet: DBWallet) => wallet.userId && !userIds.has(wallet.userId))
+      .map((wallet: DBWallet) => wallet.id);
+    if (orphanWalletIds.length > 0) {
+      throw new Error(
+        `LEDGER_ORPHAN_WALLET_USER: ${orphanWalletIds.length} wallet record(s) reference missing users. No identity or KYC profile was synthesized; preserve the ledger and reconcile these records through audited recovery.`
+      );
     }
 
     return {
