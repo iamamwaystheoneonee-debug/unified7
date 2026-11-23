@@ -48,7 +48,6 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
-import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
 import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
