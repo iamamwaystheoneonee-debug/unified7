@@ -617,17 +617,7 @@ export default function App() {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    return []; // No provider-confirmed asset snapshot is available at initialization.
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -2848,7 +2838,7 @@ export default function App() {
                         </span>
                         <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
+                          APP-RECORDED ESTIMATE
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
@@ -4484,9 +4474,7 @@ export default function App() {
                 setSovIntelState(newIntel);
               }}
               sovereignTokens={sovereignTokens}
-              usdRates={{
-                BTC: 98450.00, ETH: 2474.83, SOL: 145.00, POL: 0.52, BNB: 575.00, USDF: 1.00, XAUT: 2350.00, LEO: 5.85, OP: 1.42, ARB: 0.58
-              }}
+              usdRates={Object.fromEntries(coins.map((coin) => [coin.symbol, coin.price]))}
               requestSovereignAuthorization={requestSovereignAuthorization}
               triggerNotification={triggerNotification}
               saveAuditLog={async (uid, action, details) => {
