@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, Download, FileCode, CheckCircle2, Landmark, Copy, Check, ArrowRight, ExternalLink } from 'lucide-react';
+import { X, ShieldCheck, Download, FileCode, CheckCircle2, Landmark, Copy, Check, ArrowRight, ShieldAlert } from 'lucide-react';
 import { InterbankConnectionPathDiagram } from './InterbankConnectionPathDiagram.js';
 import { generateIso20022Pacs008Xml } from '../lib/iso20022-generator.js';
 
