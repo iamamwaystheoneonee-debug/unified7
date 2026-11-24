@@ -279,10 +279,10 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
   if (eventType === 'transfers#payout-failure') {
     nextStatus = 'failed';
-  } else if (['completed', 'settled'].includes(rawState)) {
-    nextStatus = 'completed';
-  } else if (rawState === 'outgoing_payment_sent') {
-    // Provider says it sent the payment; beneficiary-bank credit is not proven.
+  } else if (['completed', 'settled', 'outgoing_payment_sent'].includes(rawState)) {
+    // Wise's transfer lifecycle is provider-side evidence. Do not mark the
+    // beneficiary withdrawal complete until an authenticated destination-bank
+    // credit confirmation is matched to this exact transaction.
     nextStatus = 'processing';
   } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
