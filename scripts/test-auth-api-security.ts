@@ -229,6 +229,16 @@ async function main() {
     });
     assert(returnWithSession.status === 501, `Expected bank return adapter unavailable 501, got ${returnWithSession.status}`);
 
+    const cardDetails = await fetch(`${base}/api/withdrawal/wise/card/details`, {
+      headers: { cookie: cookie2 }
+    });
+    assert(cardDetails.status === 503, `Expected Wise card details unavailable 503, got ${cardDetails.status}`);
+
+    const cardTransactions = await fetch(`${base}/api/withdrawal/wise/card/transactions`, {
+      headers: { cookie: cookie2 }
+    });
+    assert(cardTransactions.status === 503, `Expected Wise card transactions unavailable 503, got ${cardTransactions.status}`);
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {
