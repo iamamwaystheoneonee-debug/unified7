@@ -469,8 +469,8 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(textGray[0], textGray[1], textGray[2]);
-  doc.text(`Audit ID: BTC-PROOF-${Date.now().toString(36).toUpperCase()}`, rightX, currentY + 13, { align: 'right' });
-  doc.text('Cryptographic Verification: SHA-256 Merkle Match', rightX, currentY + 19, { align: 'right' });
+  doc.text(`Local report ID: ${Date.now().toString(36).toUpperCase()}`, rightX, currentY + 13, { align: 'right' });
+  doc.text('No external cryptographic proof attached', rightX, currentY + 19, { align: 'right' });
 
   currentY += 32;
 
@@ -478,13 +478,13 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
-  doc.text('I. PROOF OF RESERVES & TOTAL BITCOIN VALUATION', margin, currentY);
+  doc.text('I. REPORTED BTC AMOUNT & ESTIMATED VALUATION', margin, currentY);
 
   currentY += 4;
   const cardWidth = (pageWidth - (margin * 2) - 8) / 3;
   const cardHeight = 22;
 
-  // Total Verified Holdings
+  // Reported BTC amount; this PDF does not verify custody or UTXOs
   doc.setFillColor(254, 243, 199); // amber-100
   doc.roundedRect(margin, currentY, cardWidth, cardHeight, 2, 2, 'F');
   doc.setDrawColor(251, 191, 36);
@@ -661,7 +661,7 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
-  doc.text(`TAX ADVISORY & RECONCILIATION CERTIFICATE (RECOMMENDED RESERVE: ${taxReservePercent}%)`, margin + 4, currentY + 6);
+  doc.text(`ESTIMATED TAX RESERVE — NOT A TAX OR RECONCILIATION CERTIFICATE (${taxReservePercent}%)`, margin + 4, currentY + 6);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
@@ -672,7 +672,7 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
     currentY + 11
   );
   doc.text(
-    `Reconciliation Status: 100% Cryptographic Match. Bitcoin Mainnet Tip #${mempoolBlockHeight} | Quorum: ${multisigQuorum.replace('_', '-')}`,
+    `Reconciliation status: NOT VERIFIED. No live UTXO proof, multisig descriptor, or signer evidence attached. Configured quorum: ${multisigQuorum.replace('_', '-')}`,
     margin + 4,
     currentY + 16
   );
