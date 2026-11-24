@@ -108,15 +108,9 @@ export default function SovereignIntelligenceView({
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
   const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
-  const yieldCandidates = useMemo(() => {
-    return sovereignTokens.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
-  }, [sovereignTokens]);
+  // No authenticated validator or RWA reward feed is currently wired into this view.
+  // Do not manufacture pending-yield amounts from portfolio balances or assumed APYs.
+  const yieldCandidates = useMemo<Array<{ symbol: string; name: string; pending: number }>>(() => [], []);
 
   const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
 
@@ -2010,20 +2004,20 @@ export default function SovereignIntelligenceView({
                   <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block">2. Your Yield Sources</span>
                   <div className="space-y-2.5 text-xs font-mono">
                     <div className="flex justify-between">
-                      <span className="text-slate-400">ETH Liquid Staking Yield (3.6% APR):</span>
+                      <span className="text-slate-400">ETH yield assumption (3.6% APR — unverified):</span>
                       <span className="text-white font-bold">
                         {((sovIntelState.stakedEth > 0 ? sovIntelState.stakedEth : totalEthAvailable) * 0.036).toLocaleString(undefined, { maximumFractionDigits: 2 })} ETH/yr
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-400">BlackRock BUIDL Yield (5.2% APR):</span>
+                      <span className="text-slate-400">RWA yield assumption (5.2% APR — unverified):</span>
                       <span className="text-white font-bold">
                         ${(sovIntelState.rwaAllocated * 0.052).toLocaleString(undefined, { maximumFractionDigits: 2 })}/yr
                       </span>
                     </div>
                     <div className="h-px bg-slate-800 my-1"></div>
                     <div className="flex justify-between text-amber-500 font-bold">
-                      <span>Total Annual Yield Value:</span>
+                      <span>Illustrative annualized estimate (not accrued):</span>
                       <span>
                         ${(
                           ((sovIntelState.stakedEth > 0 ? sovIntelState.stakedEth : totalEthAvailable) * ethPrice * 0.036) +
@@ -2035,7 +2029,7 @@ export default function SovereignIntelligenceView({
                 </div>
 
                 <div className="space-y-4 lg:border-l lg:border-slate-800 lg:pl-6">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-amber-400">4. Live Pending Rewards</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-amber-400">4. Provider reward data</span>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
                       <label className="text-[9px] text-slate-500 uppercase block font-bold px-1">Select Claimable Asset</label>
