@@ -15340,141 +15340,38 @@ async function startServer() {
       // Generate structured cross-referenced ledger records
       const crossReferencedTransactions: any[] = [];
       
-      // Known baseline cross-reference institutional records
-      const defaultBankFeeds = [
-        {
-          id: 'xref_wise_101',
-          date: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
-          ledgerRef: 'JRNL-2026-0811',
-          description: 'Wise USD Multi-Currency Wire Deposit (Ref: 101924589)',
-          provider: 'Wise',
-          category: 'Bank Transfer',
-          internalAmount: 12500.00,
-          externalAmount: 12500.00,
-          currency: 'USD',
-          externalTxId: 'WISE-TX-9982310',
-          matchStatus: 'RECONCILED',
-          confidenceScore: 100,
-          discrepancyReason: null,
-          settlementChannel: 'Swift / ACH Direct'
-        },
-        {
-          id: 'xref_stripe_102',
-          date: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-          ledgerRef: 'JRNL-2026-0810',
-          description: 'Stripe Merchant Google Pay Settlement',
-          provider: 'Stripe',
-          category: 'Card Sales / Checkout',
-          internalAmount: 3450.50,
-          externalAmount: 3450.50,
-          currency: 'USD',
-          externalTxId: 'ch_3M00002eZvKYlo2C01234567',
-          matchStatus: 'RECONCILED',
-          confidenceScore: 100,
-          discrepancyReason: null,
-          settlementChannel: 'Stripe Instant Payout'
-        },
-        {
-          id: 'xref_plaid_103',
-          date: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
-          ledgerRef: 'JRNL-2026-0808',
-          description: 'Plaid ACH Settlement - Sovereign Checking (Chase)',
-          provider: 'Plaid',
-          category: 'Treasury Funding',
-          internalAmount: 50000.00,
-          externalAmount: 50000.00,
-          currency: 'USD',
-          externalTxId: 'PLD-ACH-7729104',
-          matchStatus: 'RECONCILED',
-          confidenceScore: 100,
-          discrepancyReason: null,
-          settlementChannel: 'Federal Reserve FedNow / ACH'
-        },
-        {
-          id: 'xref_cb_104',
-          date: new Date(Date.now() - 1000 * 60 * 360).toISOString(),
-          ledgerRef: 'JRNL-2026-0805',
-          description: 'Coinbase Custody ETH Beacon Staking Reward Sweep',
-          provider: 'Coinbase',
-          category: 'Staking / Crypto yield',
-          internalAmount: 1850.25,
-          externalAmount: 1850.25,
-          currency: 'USD',
-          externalTxId: '0x93a2f4c1e...b891a2',
-          matchStatus: 'RECONCILED',
-          confidenceScore: 100,
-          discrepancyReason: null,
-          settlementChannel: 'Ethereum Mainnet On-Chain'
-        },
-        {
-          id: 'xref_pending_105',
-          date: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
-          ledgerRef: 'JRNL-2026-0812',
-          description: 'Wise CAD-to-USD Wire FX Conversion Clearance',
-          provider: 'Wise',
-          category: 'FX Swap',
-          internalAmount: 8500.00,
-          externalAmount: 8500.00,
-          currency: 'USD',
-          externalTxId: 'WISE-WIRE-PEND-441',
-          matchStatus: 'PENDING_CLEARANCE',
-          confidenceScore: 92,
-          discrepancyReason: 'Awaiting final Interac e-Transfer clearance batch from bank node',
-          settlementChannel: 'Interac e-Transfer / Wise FX'
-        },
-        {
-          id: 'xref_disc_106',
-          date: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
-          ledgerRef: 'JRNL-2026-0809',
-          description: 'External Wire Processing Fee Variance Check',
-          provider: 'Plaid',
-          category: 'Bank Fee / Wire Adjustment',
-          internalAmount: 1000.00,
-          externalAmount: 985.00,
-          currency: 'USD',
-          externalTxId: 'PLD-FEE-88210',
-          matchStatus: 'DISCREPANCY',
-          confidenceScore: 85,
-          discrepancyReason: '$15.00 intermediary bank wire fee deducted by beneficiary institution',
-          settlementChannel: 'Correspondent Wire Network'
-        }
-      ];
-
-      crossReferencedTransactions.push(...defaultBankFeeds);
+      // No sample provider transactions are injected; only persisted local records follow.
 
       // Append transactions from SQLite database
       dbTransactions.slice(0, 15).forEach((tx: any, idx: number) => {
-        const providerName = tx.type?.includes('WISE') ? 'Wise' : tx.type?.includes('STRIPE') ? 'Stripe' : tx.type?.includes('PLAID') ? 'Plaid' : 'Coinbase';
-        const isCompleted = tx.status === 'completed' || tx.status === 'RECONCILED' || tx.status === 'success';
-        const isPending = tx.status === 'pending' || tx.status === 'processing';
-        
+        const providerName = tx.type?.includes('WISE') ? 'Wise' : tx.type?.includes('STRIPE') ? 'Stripe' : tx.type?.includes('PLAID') ? 'Plaid' : 'Unclassified';
         crossReferencedTransactions.push({
-          id: `xref_db_${tx.id || idx}`,
+          id: `local_tx_${tx.id || idx}`,
           date: new Date(tx.timestamp || Date.now()).toISOString(),
           ledgerRef: `DB-TX-${String(tx.id).slice(0, 8)}`,
-          description: tx.details || `${providerName} Treasury Action (${tx.type || 'TRANSFER'})`,
-          provider: providerName,
+          description: tx.details || `Local ledger entry (${tx.type || 'TRANSFER'})`,
+          providerLabel: providerName,
           category: tx.type || 'Ledger Movement',
           internalAmount: Number(tx.fiat_amount || tx.amount || 0),
-          externalAmount: Number(tx.fiat_amount || tx.amount || 0),
+          externalAmount: null,
           currency: tx.asset_symbol || 'USD',
-          externalTxId: tx.hash ? `${tx.hash.slice(0, 12)}...` : `EXT-${tx.id}`,
-          matchStatus: isCompleted ? 'RECONCILED' : isPending ? 'PENDING_CLEARANCE' : 'RECONCILED',
-          confidenceScore: isCompleted ? 100 : 90,
-          discrepancyReason: null,
-          settlementChannel: `${providerName} Direct Institutional API`
+          externalTxId: null,
+          matchStatus: 'NOT_CROSS_REFERENCED',
+          confidenceScore: null,
+          evidenceClass: 'LOCAL_DATABASE_RECORD_ONLY',
+          discrepancyReason: 'No matching external provider transaction was independently retrieved.',
+          settlementChannel: null
         });
       });
 
       // Calculate real-time cross-referencing metrics
       const totalCount = crossReferencedTransactions.length;
-      const matchedCount = crossReferencedTransactions.filter(t => t.matchStatus === 'RECONCILED').length;
-      const pendingCount = crossReferencedTransactions.filter(t => t.matchStatus === 'PENDING_CLEARANCE').length;
-      const discrepancyCount = crossReferencedTransactions.filter(t => t.matchStatus === 'DISCREPANCY').length;
-      const reconciliationRate = totalCount > 0 ? Number(((matchedCount / totalCount) * 100).toFixed(1)) : 100.0;
-      const totalMatchedUsd = crossReferencedTransactions
-        .filter(t => t.matchStatus === 'RECONCILED')
-        .reduce((sum, t) => sum + Number(t.internalAmount || 0), 0);
+      // Local records are not classified as matched/pending/discrepant without external evidence.
+      const matchedCount = 0;
+      const pendingCount = 0;
+      const discrepancyCount = 0;
+      const reconciliationRate = null;
+      const totalMatchedUsd = 0;
 
       const reconciliationSummary = {
         totalCount,
@@ -15493,8 +15390,9 @@ async function startServer() {
         proofOfReconciliation: {
           proofHash,
           algorithm: 'SHA-256',
-          verifier: 'Sovereign Double-Entry Treasury Enclave',
-          verified: true
+          verifier: 'Local synchronization digest only',
+          verified: false,
+          evidenceClass: 'LOCAL_COMPUTED_DIGEST_NOT_EXTERNAL_SETTLEMENT_PROOF'
         },
         balances: {
           coinbaseUsd: coinbaseCryptoUsd + coinbaseUsdWallet,
