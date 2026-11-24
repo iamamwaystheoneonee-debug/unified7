@@ -534,19 +534,7 @@ export function generateBlockchainWallet(chain: ChainType): {
       mnemonic: walletEvm.mnemonic?.phrase || ''
     };
   } else {
-    // Bitcoin Wallet
-    const privateKeyBytes = window.crypto.getRandomValues(new Uint8Array(32));
-    const privateKeyHex = Array.from(privateKeyBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-    // Bitcoin mainnet legacy address starts with 1
-    const rawAddrBytes = new Uint8Array([0x00, ...window.crypto.getRandomValues(new Uint8Array(20))]);
-    const publicAddress = '1' + encodeBase58(rawAddrBytes).substring(0, 33);
-    
-    const walletEvm = ethers.Wallet.createRandom();
-    return {
-      address: publicAddress,
-      privateKey: privateKeyHex,
-      mnemonic: walletEvm.mnemonic?.phrase || ''
-    };
+    throw new Error('BITCOIN_WALLET_GENERATION_UNAVAILABLE: this application has no standards-compliant BIP-84 or multisig derivation adapter. Existing vault keys and addresses are not modified.');
   }
 }
 
@@ -573,8 +561,6 @@ export function importWalletFromKey(chain: ChainType, key: string): { address: s
       return { address: encodeBase58(addrBytes), privateKey: trimmedKey };
     }
   } else {
-    // Bitcoin private key (WIF or hex)
-    const addrBytes = new Uint8Array([0x00, ...window.crypto.getRandomValues(new Uint8Array(20))]);
-    return { address: '1' + encodeBase58(addrBytes).substring(0, 33), privateKey: trimmedKey };
+    throw new Error('BITCOIN_KEY_IMPORT_UNAVAILABLE: this application cannot safely derive or verify a Bitcoin address from the supplied key. Use an audited Bitcoin wallet workflow; do not paste seed phrases or private keys into this application.');
   }
 }
