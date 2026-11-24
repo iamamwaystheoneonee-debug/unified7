@@ -83,7 +83,7 @@ import { fetchShakepayStatus, verifyShakepayIntegrationReady } from './server/sh
 import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/marshall-config.js';
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
-import { integrationsApiRouter, integrationsWebhookRouter } from './src/lib/integration-adapters.js';
+import { integrationsApiRouter, integrationsWebhookRouter, integrationsWorkerRouter } from './src/lib/integration-adapters.js';
 
 dotenv.config();
 
@@ -1882,6 +1882,7 @@ app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
 app.use('/api/integrations/webhooks', integrationsWebhookRouter);
+app.use('/api/integrations/worker', integrationsWorkerRouter);
 app.use('/api/integrations', requireAuth, requireMfa, integrationsApiRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
