@@ -14942,73 +14942,216 @@ async function startServer() {
 
   // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
-  app.post('/api/wise/payout', requireAuth, async (req: any, res: any) => {
-    try {
-      const { executeWisePayout, getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
-      const { amount, sourceCurrency = 'USD', targetCurrency = 'CAD', reference } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
+  app.post('/api/wise/payout', requireAuth, requireMfa, async (req: any, res: any) => {
+    const userId = String(req.user?.id || '');
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '').trim();
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    if (!uuidPattern.test(idempotencyKey)) {
+      return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Supply a stable UUID in X-Idempotency-Key so retries cannot create duplicate transfers.' });
+    }
 
-      // Deduct from app USD wallet first
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = sourceCurrency === 'CAD' ? amt / 1.40895 : amt;
-      if (currentUsdBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient USD. Have: $${currentUsdBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
+    const amount = Number(req.body?.amount);
+    const sourceCurrency = String(req.body?.sourceCurrency || 'USD').toUpperCase();
+    const targetCurrency = String(req.body?.targetCurrency || 'CAD').toUpperCase();
+    if (!Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) !== amount * 100) {
+      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be a positive currency amount with at most two decimal places.' });
+    }
+    if (!/^[A-Z]{3}$/.test(sourceCurrency) || !/^[A-Z]{3}$/.test(targetCurrency)) {
+      return res.status(400).json({ error: 'INVALID_CURRENCY' });
+    }
+
+    const recipientId = Number(process.env[`WISE_RECIPIENT_${targetCurrency}_ID`] || 0);
+    if (!Number.isSafeInteger(recipientId) || recipientId <= 0) {
+      return res.status(503).json({
+        error: 'WISE_RECIPIENT_NOT_CONFIGURED',
+        status: 'NOT_SUBMITTED',
+        message: `A verified WISE_RECIPIENT_${targetCurrency}_ID must be configured. No recipient was guessed and no transfer was submitted.`
+      });
+    }
+
+    const transactionId = `wise_payout_${idempotencyKey}`;
+    let wallet: any;
+    let reservedBalance = 0;
+
+    // Reserve the user's existing currency balance and persist the idempotency
+    // record before contacting Wise. A retry returns the same operation rather
+    // than creating a second transfer.
+    try {
+      db.begin();
+      const existing = db.execute(
+        'SELECT * FROM transactions WHERE id = ? OR hash = ?',
+        [transactionId, idempotencyKey]
+      ) as any[];
+      if (existing.length > 0) {
+        const prior = existing.find((row: any) => String(row.user_id || row.userId || '') === userId);
+        db.rollback();
+        if (!prior) return res.status(409).json({ error: 'IDEMPOTENCY_KEY_CONFLICT', message: 'This idempotency key is already associated with another account.' });
+        let details: any = {};
+        try { details = typeof prior.details === 'string' ? JSON.parse(prior.details) : (prior.details || {}); } catch {}
+        if (String(prior.asset_symbol || prior.assetSymbol || '').toUpperCase() !== sourceCurrency ||
+            Number(prior.amount) !== amount ||
+            String(details.targetCurrency || '').toUpperCase() !== targetCurrency) {
+          return res.status(409).json({ error: 'IDEMPOTENCY_KEY_REUSED', message: 'The idempotency key was already used with different payout parameters.' });
+        }
+        return res.status(202).json({
+          success: true,
+          status: String(prior.status || 'pending').toUpperCase(),
+          transactionId: prior.id,
+          wiseTransferId: details.wiseTransferId || null,
+          idempotentReplay: true,
+          message: 'Existing payout operation returned; no second Wise transfer was submitted.'
+        });
       }
 
-      // Determine recipient ID
-      const recipientId = targetCurrency === 'USD'
-        ? Number(process.env.WISE_RECIPIENT_USD_ID || 1504691893)
-        : Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
+      const wallets = db.execute(
+        'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [userId, sourceCurrency]
+      ) as any[];
+      if (wallets.length !== 1) {
+        db.rollback();
+        return res.status(409).json({ error: 'SOURCE_WALLET_NOT_UNAMBIGUOUS', message: `Exactly one existing ${sourceCurrency} wallet is required. No wallet was created or changed.` });
+      }
+      wallet = wallets[0];
+      const currentBalance = Number(wallet.balance || 0);
+      if (!Number.isFinite(currentBalance) || currentBalance < amount) {
+        db.rollback();
+        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', available: Number.isFinite(currentBalance) ? currentBalance : null, required: amount });
+      }
 
-      // Execute real Wise transfer
-      const result = await executeWisePayout({
+      reservedBalance = Number((currentBalance - amount).toFixed(2));
+      db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [reservedBalance, wallet.id]);
+      const now = Date.now();
+      const details = {
+        provider: 'wise',
+        idempotencyKey,
         sourceCurrency,
         targetCurrency,
-        sourceAmount: amt,
+        sourceAmount: amount,
         recipientId,
-        reference: reference || `Sovereign PayDirect payout ${new Date().toISOString()}`
-      });
-
-      if (result.success) {
-        // Deduct from app wallet
-        const newBal = currentUsdBal - amtUsd;
-        if (usdWallets.length > 0) {
-        }
-        // Record transaction
-        const txId = `wise_payout_${crypto.randomUUID()}`;
-        db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(),
-           `Wise Payout: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)} (Transfer #${result.transferId})`,
-           String(result.transferId || txId), 'completed', 'USD', `wise_${targetCurrency.toLowerCase()}`]);
-        await recordLedgerEntry({ type: 'transfer', status: 'executed',
-          payload: { action: 'wise.payout', userId, amount: amtUsd, sourceCurrency, targetCurrency, wiseTransferId: result.transferId },
-          result: { success: true, transferId: result.transferId } });
-        logTransactionEvent('WISE_PAYOUT', { userId, amount: amtUsd, sourceCurrency, targetCurrency, transferId: result.transferId });
-        return res.json({
-          success: true,
-          message: `Wise transfer created: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)}`,
-          transferId: result.transferId,
-          quoteId: result.quoteId,
-          status: result.status,
-          sourceAmount: result.sourceAmount,
-          targetAmount: result.targetAmount,
-          sourceCurrency: result.sourceCurrency,
-          targetCurrency: result.targetCurrency,
-          fee: result.fee,
-          rate: result.rate,
-          wiseUrl: result.wiseUrl,
-          appWalletDeducted: amtUsd,
-          newAppUsdBalance: newBal
-        });
-      } else {
-        return res.status(502).json({ error: 'WISE_TRANSFER_FAILED', message: result.error });
-      }
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_PAYOUT_ERROR', message: e.message });
+        lifecycle: 'SUBMISSION_PENDING',
+        reservedAt: new Date(now).toISOString(),
+        providerSettlementConfirmed: false
+      };
+      db.execute(
+        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [transactionId, userId, 'WITHDRAWAL', sourceCurrency, amount, amount, now, JSON.stringify(details), idempotencyKey, 'pending', sourceCurrency, `wise_${targetCurrency.toLowerCase()}`]
+      );
+      db.commit();
+    } catch (reservationError: any) {
+      try { db.rollback(); } catch {}
+      console.error('[WISE_PAYOUT] Reservation failed:', reservationError?.message || reservationError);
+      return res.status(500).json({ error: 'PAYOUT_RESERVATION_FAILED', message: 'No Wise request was made because the local balance reservation did not commit.' });
     }
+
+    let result: any;
+    try {
+      const { executeWisePayout } = await import('./src/lib/wise-live-integration.js');
+      result = await executeWisePayout({
+        sourceCurrency,
+        targetCurrency,
+        sourceAmount: amount,
+        recipientId,
+        reference: String(req.body?.reference || `Unified7 payout ${transactionId}`).slice(0, 140),
+        idempotencyKey
+      });
+    } catch (providerError: any) {
+      result = { success: false, stage: 'TRANSFER_SUBMISSION', error: providerError?.message || 'WISE_PROVIDER_ERROR' };
+    }
+
+    const knownNotSubmitted = result?.stage === 'QUOTE' ||
+      (result?.stage === 'TRANSFER_SUBMISSION' && /failed \[(400|401|403|404|422)\]/.test(String(result.error || '')));
+    if (!result?.success || !result?.transferId) {
+      const lifecycle = knownNotSubmitted ? 'FAILED_REFUNDED' : 'SUBMISSION_UNKNOWN';
+      try {
+        db.begin();
+        const rows = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [wallet.id, userId]) as any[];
+        if (knownNotSubmitted && rows.length === 1) {
+          const current = Number(rows[0].balance || 0);
+          db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [Number((current + amount).toFixed(2)), wallet.id]);
+        }
+        db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+          knownNotSubmitted ? 'failed' : 'pending',
+          JSON.stringify({
+            provider: 'wise', idempotencyKey, sourceCurrency, targetCurrency, sourceAmount: amount,
+            recipientId, lifecycle, providerError: String(result?.error || 'WISE_SUBMISSION_UNKNOWN').slice(0, 500),
+            reservedAt: new Date().toISOString(), refunded: knownNotSubmitted
+          }),
+          transactionId, userId
+        ]);
+        db.commit();
+      } catch (stateError: any) {
+        try { db.rollback(); } catch {}
+        console.error('[WISE_PAYOUT] Failed to persist provider outcome:', stateError?.message || stateError);
+      }
+      return res.status(knownNotSubmitted ? 502 : 202).json({
+        success: false,
+        status: lifecycle,
+        transactionId,
+        error: result?.error || 'WISE_SUBMISSION_UNKNOWN',
+        ledgerChanged: !knownNotSubmitted,
+        externalExecution: false,
+        message: knownNotSubmitted
+          ? 'Wise rejected the request before creating a transfer; the reserved app balance was released.'
+          : 'The Wise submission outcome is uncertain. The app balance remains reserved to prevent duplicate spending; reconcile this same idempotency key before retrying.'
+      });
+    }
+
+    const lifecycle = result.fundingStatus === 'FUNDING_PENDING' ? 'WISE_TRANSFER_CREATED_FUNDING_PENDING' : 'WISE_TRANSFER_CREATED_PENDING_SETTLEMENT';
+    try {
+      db.begin();
+      db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+        'pending',
+        JSON.stringify({
+          provider: 'wise', idempotencyKey, sourceCurrency, targetCurrency, sourceAmount: amount,
+          recipientId, lifecycle, wiseTransferId: result.transferId, wiseQuoteId: result.quoteId,
+          providerStatus: result.status || 'unknown', fundingStatus: result.fundingStatus || 'unknown',
+          fundingError: result.fundingError || null, providerSettlementConfirmed: false
+        }),
+        transactionId, userId
+      ]);
+      db.commit();
+    } catch (stateError: any) {
+      try { db.rollback(); } catch {}
+      console.error('[WISE_PAYOUT] Transfer created but local status update failed:', stateError?.message || stateError);
+      return res.status(202).json({
+        success: true, status: 'PROVIDER_CREATED_LOCAL_RECONCILIATION_REQUIRED',
+        transactionId, wiseTransferId: result.transferId,
+        message: 'Wise returned a transfer ID. Local reservation exists, but provider metadata needs reconciliation.'
+      });
+    }
+
+    try {
+      await recordLedgerEntry({
+        type: 'transfer',
+        status: 'pending',
+        payload: { action: 'wise.payout', userId, amount, sourceCurrency, targetCurrency, wiseTransferId: result.transferId, idempotencyKey },
+        result: { status: lifecycle, transferId: result.transferId, providerSettlementConfirmed: false }
+      });
+    } catch (auditError: any) {
+      console.error('[WISE_PAYOUT] Audit journal append failed:', auditError?.message || auditError);
+    }
+
+    logTransactionEvent('WISE_PAYOUT_PENDING', { userId, amount, sourceCurrency, targetCurrency, transferId: result.transferId });
+    return res.status(202).json({
+      success: true,
+      status: lifecycle,
+      transactionId,
+      transferId: result.transferId,
+      quoteId: result.quoteId,
+      providerStatus: result.status,
+      fundingStatus: result.fundingStatus,
+      sourceAmount: result.sourceAmount,
+      targetAmount: result.targetAmount,
+      sourceCurrency: result.sourceCurrency,
+      targetCurrency: result.targetCurrency,
+      fee: result.fee,
+      rate: result.rate,
+      wiseUrl: result.wiseUrl,
+      appWalletReserved: amount,
+      settlementConfirmed: false,
+      message: 'Wise created the transfer. The app balance is reserved; settlement remains pending until Wise confirms the final transfer state.'
+    });
   });
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
