@@ -39,6 +39,11 @@ jobs:
       - name: TypeScript validation
         run: npm run lint
 
+      - name: Stripe crypto payout input validation test
+        env:
+          NODE_ENV: test
+        run: npm run test:stripe-crypto-validation
+
       - name: Ledger transaction commit and rollback regression test
         env:
           NODE_ENV: test
