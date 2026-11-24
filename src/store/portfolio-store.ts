@@ -56,7 +56,6 @@ export interface OptimizedStore extends PortfolioState {
 
 // Initial baseline holdings (Live data will override these on first sync)
 const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
   ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
   OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
   ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
