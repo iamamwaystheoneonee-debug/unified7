@@ -89,6 +89,7 @@ import {
 } from './lib/indexeddb-offline-sync';
 
 import { usePortfolioStore } from './store/portfolio-store';
+import { useLivePortfolioSync } from './hooks/useLivePortfolioSync';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
@@ -583,23 +584,7 @@ export default function App() {
   });
 
   // Sovereign/Unified Finance State
-  const [sovereignTokens, setSovereignTokens] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_sovereign_tokens');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
-  });
+  const [sovereignTokens, setSovereignTokens] = useState<any[]>([]);
 
   const [sovIntelState, setSovIntelState] = useState<{
     stakedEth: number;
@@ -618,39 +603,25 @@ export default function App() {
     delegationGoldStatus?: 'PENDING' | 'EXECUTED';
     clientDiversityRatio?: string;
     yieldHistory?: any[];
-  }>(() => {
-    const saved = localStorage.getItem('cb_sov_intel_state');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return {
-          ...parsed,
-          autoYieldEnabled: false,
-          targetYieldAddress: undefined,
-          yieldHistory: []
-        };
-      } catch {
-        // Fall through to the live-only empty state below.
-      }
-    }
-    return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
-      targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
-      yieldHistory: []
-    };
+    evidenceStatus?: 'UNVERIFIED' | 'LIVE_VERIFIED';
+  }>({
+    stakedEth: 0,
+    stakingProvider: 'Not verified',
+    rwaAllocated: 0,
+    rwaInstrument: 'Not verified',
+    multiSigStatus: 'UNVERIFIED',
+    timelockDelay: 0,
+    lastAuditDate: '',
+    nodesOnline: 0,
+    autoYieldEnabled: false,
+    targetYieldAddress: undefined,
+    delegationPepeStatus: 'PENDING',
+    delegationBlockdaemonStatus: 'PENDING',
+    delegationMpcStatus: 'PENDING',
+    delegationGoldStatus: 'PENDING',
+    clientDiversityRatio: 'Not verified',
+    yieldHistory: [],
+    evidenceStatus: 'UNVERIFIED'
   });
 
   const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport'>('unified');
@@ -686,38 +657,42 @@ export default function App() {
   const [showSovVerifyModal, setShowSovVerifyModal] = useState(false);
 
   // --- Global Portfolio Store Synchronization ---
-  // Connects the universal background data pipeline to the App's local state
+  // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
+  const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
   const { balances: storeBalances } = usePortfolioStore();
 
   useEffect(() => {
-    if (storeBalances && Object.keys(storeBalances).length > 0) {
-      // 1. Synchronize Holdings
-      const nextHoldings: Holding[] = [];
-      Object.entries(storeBalances).forEach(([symbol, data]) => {
-        // Exclude internal routing symbols or fiat cash if needed,
-        // but here we want "Turnkey Synchronization"
-        if (symbol === 'USD' || symbol === 'WISE_USD' || symbol === 'STRIPE_USD') {
-          return;
-        }
-        nextHoldings.push({
-          symbol,
-          amount: parseFloat(data.balanceFormatted.replace(/,/g, '')),
-          avgBuyPrice: data.priceUsd
-        });
+    const nextHoldings: Holding[] = [];
+    const nextSovereignTokens: any[] = [];
+    Object.entries(storeBalances || {}).forEach(([assetKey, data]: [string, any]) => {
+      const amount = Number.parseFloat(String(data.balanceFormatted || '').replace(/,/g, ''));
+      const isWise = assetKey.startsWith('WISE_');
+      const isChain = assetKey.startsWith('CHAIN:');
+      if (!Number.isFinite(amount)) return;
+
+      nextSovereignTokens.push({
+        symbol: data.symbol,
+        name: data.name,
+        balance: data.balanceFormatted,
+        chainType: data.network,
+        usdValue: data.valuationAvailable ? data.fiatValue.toFixed(2) : 'Unavailable',
+        dataStatus: data.dataStatus,
+        contractAddress: data.depositAddress || null
       });
 
-      if (nextHoldings.length > 0) {
-        setHoldings(nextHoldings);
+      if (isWise || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
+      if (isChain) {
+        nextHoldings.push({
+          symbol: data.symbol,
+          amount,
+          avgBuyPrice: Number(data.priceUsd || 0),
+          network: data.network,
+          dataStatus: data.dataStatus
+        } as Holding);
       }
-
-      // 2. Synchronize Fiat Cash Balance
-      // Priority: WISE_USD > STRIPE_USD > USD
-      const liveCash = storeBalances['WISE_USD'] || storeBalances['STRIPE_USD'] || storeBalances['USD'];
-      if (liveCash) {
-        const cashAmt = parseFloat(liveCash.balanceFormatted.replace(/,/g, ''));
-        setUsdBalance(cashAmt);
-      }
-    }
+    });
+    setHoldings(nextHoldings);
+    setSovereignTokens(nextSovereignTokens);
   }, [storeBalances]);
   const [sovVerifyAction, setSovVerifyAction] = useState<{
     callback: () => void;
@@ -792,20 +767,6 @@ export default function App() {
       localStorage.setItem(getUserScopedStorageKey(userEmail, 'cb_inbox_emails'), JSON.stringify(emails));
     }
   }, [emails]);
-
-  useEffect(() => {
-    localStorage.setItem('cb_sovereign_tokens', JSON.stringify(sovereignTokens));
-    if (isAuthenticated && userEmail) {
-      localStorage.setItem(getUserScopedStorageKey(userEmail, 'cb_sovereign_tokens'), JSON.stringify(sovereignTokens));
-    }
-  }, [sovereignTokens, isAuthenticated, userEmail]);
-
-  useEffect(() => {
-    localStorage.setItem('cb_sov_intel_state', JSON.stringify(sovIntelState));
-    if (isAuthenticated && userEmail) {
-      localStorage.setItem(getUserScopedStorageKey(userEmail, 'cb_sov_intel_state'), JSON.stringify(sovIntelState));
-    }
-  }, [sovIntelState, isAuthenticated, userEmail]);
 
   useEffect(() => {
     localStorage.setItem('cb_marshall_config', JSON.stringify(marshallConfig));
@@ -893,19 +854,7 @@ export default function App() {
       // keep existing state on parse failure
     }
 
-    try {
-      const scopedSovState = read('cb_sov_intel_state');
-      if (scopedSovState) setSovIntelState(JSON.parse(scopedSovState));
-    } catch {
-      // keep existing state on parse failure
-    }
 
-    try {
-      const scopedSovTokens = read('cb_sovereign_tokens');
-      if (scopedSovTokens) setSovereignTokens(JSON.parse(scopedSovTokens));
-    } catch {
-      // keep existing state on parse failure
-    }
 
     // Do not restore wallet balances, addresses, or key claims from browser storage; authoritative state must come from live providers.
 
