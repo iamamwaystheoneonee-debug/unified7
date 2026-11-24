@@ -165,7 +165,7 @@ export default function SendReceiveModal({
 
     // Fallback to Environment Variables
     if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
     }
 
     if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
