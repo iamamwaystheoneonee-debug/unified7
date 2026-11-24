@@ -15828,89 +15828,59 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // Auto-sync all ledgers
-  app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      return res.json({
-        success: true,
-        syncedAt: new Date().toISOString(),
-        userEmail,
-        status: 'RECONCILED',
-        message: 'All ledger connections synchronized successfully.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTO_SYNC_ERROR', message: e.message });
-    }
+  app.post('/api/ledger/auto-sync-all', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEDGER_SYNC_ADAPTERS_NOT_CONFIGURED',
+      synchronized: false,
+      ledgerChanged: false
+    });
   });
 
   // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
+  app.post('/api/reset', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+    return res.status(410).json({
+      success: false,
+      error: 'DESTRUCTIVE_RESET_DISABLED',
+      ledgerChanged: false,
+      message: 'Destructive ledger reset is disabled. Existing profiles, credentials, assets and ledger records are preserved.'
+    });
   });
 
   // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  app.post('/api/plaid/exchange-public-token', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_EXCHANGE_ADAPTER_NOT_CONFIGURED',
+      accessTokenIssued: false,
+      message: 'No Plaid public-token exchange was performed. No synthetic access token is issued.'
     });
   });
 
   // Coinbase55 Endpoints
-  app.get('/api/coinbase55/summary', async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD().catch(() => null);
-      const totalUSD = wiseData?.totalUSD ?? 0;
-      return res.json({
-        success: true,
-        connected: Boolean(wiseData),
-        totalBalanceUsd: totalUSD,
-        totalBtc: 0,
-        totalEth: 0,
-        activeWalletsCount: 0,
-        totalTxCount: 0,
-        status: wiseData ? 'CONNECTED' : 'UNCONFIGURED',
-        userEmail: req.user?.email || null,
-        kycStatus: wiseData ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'COINBASE55_SUMMARY_ERROR', message: e.message });
-    }
+  app.get('/api/coinbase55/summary', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEGACY_COINBASE55_ADAPTER_NOT_CONFIGURED',
+      source: 'NO_COINBASE55_PROVIDER'
+    });
   });
 
-  app.get('/api/coinbase55/wallets', async (req: any, res: any) => {
-    return res.json({
-      success: true,
+  app.get('/api/coinbase55/wallets', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEGACY_COINBASE55_ADAPTER_NOT_CONFIGURED',
       wallets: []
     });
   });
 
-  app.get('/api/coinbase55/transactions', async (req: any, res: any) => {
-    try {
-      const txs = db.execute('SELECT * FROM transactions ORDER BY created_at DESC LIMIT 50') as any[];
-      return res.json({
-        success: true,
-        transactions: (txs || []).map(t => ({
-          id: t.id,
-          source: 'coinbase55',
-          type: t.type || 'TRANSFER',
-          amount: t.amount,
-          currency: t.currency || 'USD',
-          status: t.status || 'COMPLETED',
-          timestamp: t.created_at || new Date().toISOString(),
-          txHash: t.hash || t.transaction_hash || ''
-        }))
-      });
-    } catch (e: any) {
-      return res.json({ success: true, transactions: [] });
-    }
+  app.get('/api/coinbase55/transactions', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEGACY_COINBASE55_ADAPTER_NOT_CONFIGURED',
+      transactions: []
+    });
   });
 
   // Wise Withdrawal & Card Details Endpoints
@@ -15977,58 +15947,22 @@ async function startServer() {
     });
   });
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
+  app.get('/api/deposit/stripe-canada-details', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'STRIPE_CANADA_BANK_DETAILS_NOT_VERIFIED',
+      paymentInstructionsAvailable: false
     });
   });
 
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
+  app.post('/api/deposit/stripe-canada-wire', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'STRIPE_CANADA_WIRE_ADAPTER_NOT_CONFIGURED',
+      status: 'NOT_SUBMITTED',
+      depositRegistered: false,
+      ledgerChanged: false,
+      externalSubmission: false
     });
   });
 
