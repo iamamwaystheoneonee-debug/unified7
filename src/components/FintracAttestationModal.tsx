@@ -253,7 +253,7 @@ export default function FintracAttestationModal({
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-1 flex items-center justify-between">
               <span>Schedule 1: Large Value Electronic Funds Transfer (EFTR) Details</span>
-              <span className="text-emerald-700 font-mono font-bold">Payments Canada Lynx RTGS &bull; CAAPC</span>
+              <span className="text-amber-700 font-mono font-bold">Reported rail claim — not confirmed</span>
             </h3>
 
             <div className="border border-gray-200 rounded-xl overflow-hidden text-xs">
@@ -261,13 +261,13 @@ export default function FintracAttestationModal({
                 <div>Trace & Lynx Identifier</div>
                 <div>Principal Beneficiary</div>
                 <div>Routing & Account</div>
-                <div className="text-right">Settled Amount (CAD)</div>
+                <div className="text-right">Reported Amount (CAD)</div>
               </div>
               <div className="p-4 grid grid-cols-1 sm:grid-cols-4 gap-4 font-mono items-center bg-white">
                 <div>
                   <div className="font-bold text-gray-900">TRACE-CA-540-05012-1815740-1M</div>
                   <div className="text-[10px] text-gray-500">Lynx: LYNX20260922MNLF0092147</div>
-                  <div className="text-[10px] text-emerald-600 font-bold">Status: ACSC (Settled)</div>
+                  <div className="text-[10px] text-amber-700 font-bold">Status: UNVERIFIED — external confirmation not attached</div>
                 </div>
                 <div>
                   <div className="font-bold text-gray-900 font-sans">Marcel William Joey Laframboise</div>
@@ -279,17 +279,17 @@ export default function FintracAttestationModal({
                   <div className="text-[10px] text-gray-500">Rule L1 Priority Queue</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-base font-black text-emerald-700">$1,403,380.00 CAD</div>
+                  <div className="text-base font-black text-amber-700">Reported: $1,403,380.00 CAD</div>
                   <div className="text-[10px] text-gray-500">($1,000,000.00 USD @ 1.403380)</div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Virtual Currency Reserves Attestation */}
+          {/* Historical Virtual Currency Claims — Not Attested */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-1">
-              Schedule 2: Large Virtual Currency Solvency & Custodial Anchors
+              Schedule 2: Reported Virtual Currency Holdings & Address References
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
@@ -302,17 +302,17 @@ export default function FintracAttestationModal({
                   Historical application claim: 1,280.50 BTC • No independent Coinbase custody confirmation.
                 </div>
                 <div className="text-[10px] text-gray-400 break-all select-all pt-1">
-                  Reported address failed Bitcoin mainnet validation. No on-chain balance established.
+                  The U6 cold-reserve address fails Bech32 validation. U7 separately associates this claim with the checksum-valid named U6 personal address; neither mapping has independently verified balance, ownership, or custody evidence.
                 </div>
               </div>
 
               <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-1">
                 <div className="flex justify-between items-center font-bold text-gray-900">
                   <span>Ethereum L1 Beacon Vault</span>
-                  <span className="text-emerald-700">109,094.28 ETH</span>
+                  <span className="text-amber-700">UNVERIFIED — 109,094.28 ETH CLAIM</span>
                 </div>
                 <div className="text-[11px] text-gray-500 font-sans">
-                  Valuation: <strong>$421,014,000.00 CAD</strong> &bull; Proof-of-Stake Validated
+                  Historical application valuation claim: $421,014,000.00 CAD • No independent custody or Beacon Chain proof attached
                 </div>
                 <div className="text-[10px] text-gray-400 break-all select-all pt-1">
                   Authority: 0x742d35Cc6634C0532925a3b844Bc454e4438f44e
