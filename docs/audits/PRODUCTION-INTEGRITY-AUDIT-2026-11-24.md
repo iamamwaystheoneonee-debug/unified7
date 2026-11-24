@@ -267,3 +267,8 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - Wise card details and card transaction endpoints previously returned a hardcoded active card, fabricated balances and sample purchases. They now return HTTP 503 until an authenticated card adapter exists; card control endpoints also fail closed.
 - Settlement polling is now restricted to the authenticated user's transactions and explicitly labels results as local-ledger-only, not external bank confirmation.
 - Stripe crypto payout dispatch no longer marks a transaction `settled` immediately after initiation. It records `pending_confirmation` and returns HTTP 202 with `settled: false`; an authenticated external confirmation is still required before settlement.
+
+
+- The withdrawal router's generic `/disburse` endpoint no longer reports that a disbursement is "ready" when it has no executor; it returns HTTP 503.
+- Removed the dormant hardcoded Wise card object from source after the card endpoints were changed to fail closed.
+- CAD Stripe payout initiation now leaves the transaction in `pending_confirmation` rather than marking it `settled` immediately. Only a later authenticated provider confirmation may move it to a final settlement state.
