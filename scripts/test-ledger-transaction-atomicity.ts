@@ -42,6 +42,46 @@ async function main() {
       'commit must persist staged writes to the encrypted ledger file'
     );
 
+    db.beginTransaction();
+    db.execute(
+      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin) VALUES (?, ?, ?, ?, ?, ?)',
+      ['committed-eth-wallet', 'committed-user', 'ETH', 2.5, '0x0000000000000000000000000000000000000001', '']
+    );
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ['committed-trade', 'committed-user', 'BUY', 'ETH', 1, 2000, Date.now(), JSON.stringify({ provider: 'coinbase' }), 'idempotency-test-key', 'pending', 'USD', 'ETH']
+    );
+    db.commit();
+
+    const ownerEthWallets = db.execute('SELECT * FROM wallets WHERE asset_symbol = ?', ['ETH']) as any[];
+    assert.equal(ownerEthWallets.length, 1, 'Asset-scoped wallet reads must return the wallet owner record');
+    assert.equal(ownerEthWallets[0].publicAddressEthereum, '0x0000000000000000000000000000000000000001');
+
+    const userEthWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      ['committed-user', 'ETH']
+    ) as any[];
+    assert.equal(userEthWallets.length, 1, 'User and asset scoped wallet reads must return exactly the matching wallet');
+
+    db.beginTransaction();
+    db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [1.5, 'committed-eth-wallet']);
+    db.execute(
+      'UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?',
+      ['completed', JSON.stringify({ provider: 'coinbase', lifecycle: 'FULL_FILL_VERIFIED' }), 'committed-trade', 'committed-user']
+    );
+    db.commit();
+
+    const updatedWallet = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      ['committed-user', 'ETH']
+    ) as any[];
+    assert.equal(updatedWallet[0].balance, 1.5, 'Wallet reservation and settlement updates must persist by wallet ID');
+    const updatedTransaction = db.execute(
+      'SELECT * FROM transactions WHERE id = ? OR hash = ?',
+      ['committed-trade', 'idempotency-test-key']
+    ) as any[];
+    assert.equal(updatedTransaction[0].status, 'completed', 'Transaction state update must persist through the supported adapter SQL');
+
     // Simulate another process writing the encrypted ledger. A subsequent
     // read must decrypt and reload it rather than JSON.parse ciphertext.
     const externallyUpdatedState = JSON.parse(
