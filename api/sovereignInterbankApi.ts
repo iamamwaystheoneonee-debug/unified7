@@ -11,25 +11,13 @@ export const sovereignInterbankRouter = express.Router();
  * Manulife Bank Direct Clearing Rail Account Status & Coordinates
  */
 sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
-  return res.json({
-    success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    email: 'mlaframboisemm@gmail.com',
-    bankName: 'Manulife Bank of Canada',
-    bankAddress: '500 King Street North, Waterloo, Ontario N2J 4C6',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    chequeSequenceNumber: '028',
-    eftRouting: '05012-540',
-    intermediaryWireBank: {
-      bankName: 'Royal Bank of Canada',
-      address: 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5',
-      swiftCode: 'ROYCCAT2',
-      bankIdCode: '00300002',
-      creditAccount: '1183326'
-    },
-    status: 'ACTIVE_CONNECTED_AUTODEPOSIT'
+  return res.status(503).json({
+    success: false,
+    bankConnectionVerified: false,
+    status: 'UNVERIFIED',
+    source: 'NO_AUTHENTICATED_BANK_ADAPTER',
+    balance: null,
+    message: 'No authenticated Manulife account adapter is configured. Application configuration is not proof of bank connectivity or account balance.'
   });
 });
 
