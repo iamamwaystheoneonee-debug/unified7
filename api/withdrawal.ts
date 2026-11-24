@@ -774,16 +774,17 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
 
     db.execute(
       'UPDATE transactions SET status = ?, hash = ?, details = ? WHERE id = ?',
-      ['settled', result.hash || '', JSON.stringify({ stripePayoutId: result.payoutId, network, destinationAddress, settledAt: new Date().toISOString() }), txId]
+      ['pending_confirmation', result.hash || '', JSON.stringify({ stripePayoutId: result.payoutId, network, destinationAddress, initiatedAt: new Date().toISOString(), externalSettlementConfirmed: false }), txId]
     );
 
     return res.status(202).json({
       success: true,
       transactionId: txId,
-      status: 'settled',
+      status: 'pending_confirmation',
+      settled: false,
       payoutId: result.payoutId,
       hash: result.hash,
-      message: `Stripe USDC payout initiated on ${network}`
+      message: `Stripe USDC payout initiated on ${network}; settlement is not yet confirmed.`
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'CRYPTO_PAYOUT_FAILED', message: err.message });
@@ -814,13 +815,14 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => 
  * GET /api/withdrawal/settlements/poll
  * Background polling endpoint for finalized Interac e-Transfer and bank settlements
  */
-withdrawalRouter.get('/settlements/poll', (_req, res) => {
-  const sinceStr = _req.query.since ? String(_req.query.since) : null;
+withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req, res) => {
+  const sinceStr = req.query.since ? String(req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
+  const userId = String(req.user.id);
 
   let dbTxList: any[] = [];
   try {
-    dbTxList = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 30') as any[]) || [];
+    dbTxList = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 30', [userId]) as any[]) || [];
   } catch (err) {
     dbTxList = [];
   }
@@ -855,7 +857,9 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
     totalCount: dbSettlements.length,
     newCount: sinceTime > 0 ? newItems.length : 0,
     hasNew: sinceTime > 0 && newItems.length > 0,
-    settlements: dbSettlements
+    settlements: dbSettlements,
+    source: 'LOCAL_LEDGER_ONLY',
+    externalBankConfirmation: false
   });
 });
 
