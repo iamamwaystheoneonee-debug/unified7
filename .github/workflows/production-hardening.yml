@@ -55,6 +55,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:rate-limiter
 
+      - name: Financial compatibility route fail-closed regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:financial-compat-routes
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
