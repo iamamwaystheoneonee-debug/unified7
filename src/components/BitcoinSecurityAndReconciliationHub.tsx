@@ -530,7 +530,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Proof of Reserves Engine</span>
+                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Address Audit Engine</span>
                 <h3 className="text-lg font-black text-white flex items-center gap-2 mt-0.5">
                   Platform Ledger ↔ Public Blockchain Reconciliation
                 </h3>
@@ -582,7 +582,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Audit Log Box */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="font-mono font-bold text-slate-300">Live Cryptographic Audit Trail</span>
+                <span className="font-mono font-bold text-slate-300">Read-only Address Audit Trail</span>
                 <span>Last updated: {lastReconciledTime}</span>
               </div>
               <div className="bg-black/60 rounded-xl p-4 font-mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800">
