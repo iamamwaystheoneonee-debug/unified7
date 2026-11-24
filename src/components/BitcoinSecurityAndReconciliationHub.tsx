@@ -475,28 +475,11 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <p className="text-xs text-gray-600 leading-relaxed">
-                Transactions out of the Cold Vault require mathematical approval from multiple independent hardware signers before network broadcast, eliminating any single point of failure.
+                Intended security policy only. No verified multisig descriptor, signer registry, or hardware-signing attestation is connected to this application view.
               </p>
 
-              <div className="space-y-2.5">
-                {[
-                  { name: 'Key 1 (Primary Platform / App Key)', status: 'ONLINE / ACTIVE', type: 'ECDSA Native Key', verified: true },
-                  { name: 'Key 2 (Coldcard Mk4 Air-Gapped Key)', status: 'OFFLINE / HARDWARE', type: 'MicroSD / NFC PSBT', verified: true },
-                  { name: 'Key 3 (Institutional Escrow Backup Key)', status: 'SECURED / COLD', type: 'Disaster Recovery Shard', verified: true }
-                ].map((k, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-xl border border-gray-100 text-xs">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <div>
-                        <span className="font-bold text-gray-800 block">{k.name}</span>
-                        <span className="text-[10px] text-gray-500 font-mono">{k.type}</span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold bg-white text-gray-700 px-2 py-1 rounded border border-gray-200">
-                      {k.status}
-                    </span>
-                  </div>
-                ))}
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                No verified signer registry is connected. No hardware key availability or signing quorum is being asserted.
               </div>
 
               <div className="pt-2 flex items-center justify-between gap-3">
