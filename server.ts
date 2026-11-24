@@ -1832,9 +1832,10 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
-app.use('/api/sovereign', sovereignInterbankRouter);
-app.use('/api/sovereign/blockchain', blockchainVaultRouter);
-app.use('/api/sovereign/banking', directBankingRouter);
+// Interbank and direct-banking account endpoints expose private financial data.
+app.use('/api/sovereign', requireAuth, sovereignInterbankRouter);
+app.use('/api/sovereign/blockchain', requireAuth, blockchainVaultRouter);
+app.use('/api/sovereign/banking', requireAuth, directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
