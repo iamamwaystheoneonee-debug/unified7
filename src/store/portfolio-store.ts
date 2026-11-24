@@ -220,6 +220,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
         const newAddresses = {
           connectedWallet: addresses.connectedWallet !== undefined ? addresses.connectedWallet : state.activeAddresses.connectedWallet,
           selectedVault: addresses.selectedVault !== undefined ? addresses.selectedVault : state.activeAddresses.selectedVault,
+          bitcoin: addresses.bitcoin !== undefined ? addresses.bitcoin : state.activeAddresses.bitcoin,
           monitoredAddresses: addresses.monitoredAddresses || state.activeAddresses.monitoredAddresses
         };
 
