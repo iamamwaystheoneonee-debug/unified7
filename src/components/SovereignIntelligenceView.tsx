@@ -902,7 +902,7 @@ export default function SovereignIntelligenceView({
 
             {/* INTERACTIVE FORM */}
             <div className="space-y-3.5 bg-slate-950/40 p-4 rounded-xl border border-slate-900">
-              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block font-bold">Initiate Treasury Subscription</span>
+              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block font-bold">RWA provider not connected</span>
               
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1239,7 +1239,7 @@ export default function SovereignIntelligenceView({
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            AUDIT CUSTODIAL VAULT TELEMETRY
+            Custody provider not connected
           </button>
         </div>
 
@@ -1313,7 +1313,7 @@ export default function SovereignIntelligenceView({
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer mt-2"
           >
             <RefreshCw className="w-4 h-4 text-amber-500 animate-spin-slow" />
-            ROTATE THRESHOLD QUORUM KEYS
+            Key rotation provider required
           </button>
         </div>
 
