@@ -385,6 +385,12 @@ class RelationalLedgerDatabase {
   }
 
   private maybeBootstrapAdminUser() {
+    // Bootstrap is a one-time empty-database operation. Never reset an existing
+    // administrator's password, MFA secret, or identity during ordinary startup.
+    if (this.state.users.length > 0) {
+      return;
+    }
+
     const email = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
     if (!email) {
       if (this.state.users.length === 0) {
@@ -462,12 +468,17 @@ class RelationalLedgerDatabase {
       });
     }
 
+    // Persist the encrypted initial account before creating the lock. If the
+    // save fails, no lock is left behind that could block a safe retry.
+    this.save();
+
     const lockDir = path.dirname(BOOTSTRAP_LOCK_FILE_PATH);
     if (!fs.existsSync(lockDir)) {
       fs.mkdirSync(lockDir, { recursive: true });
     }
+    const lockTempPath = `${BOOTSTRAP_LOCK_FILE_PATH}.tmp`;
     fs.writeFileSync(
-      BOOTSTRAP_LOCK_FILE_PATH,
+      lockTempPath,
       JSON.stringify({
         createdAt: new Date().toISOString(),
         reason: 'one-time-bootstrap-completed',
@@ -475,9 +486,9 @@ class RelationalLedgerDatabase {
       }, null, 2),
       'utf-8'
     );
+    fs.renameSync(lockTempPath, BOOTSTRAP_LOCK_FILE_PATH);
 
-    console.warn(`[LEDGER DATABASE] Bootstrapped initial admin user for ${email}. Rotate bootstrap credentials after first login.`);
-    this.save();
+    console.warn(`[LEDGER DATABASE] Bootstrapped initial admin user for ${email}.`);
   }
 
   private maybeBootstrapUserMlaframboise() {
