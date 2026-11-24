@@ -424,12 +424,12 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('INSTITUTIONAL BITCOIN VAULT & AUDIT STATEMENT', margin, 13);
+  doc.text('BITCOIN VAULT APPLICATION SUMMARY', margin, 13);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(148, 163, 184);
-  doc.text('PROOF OF RESERVES • COLD STORAGE TIERING • MULTISIG BIP-48 • TAX BASIS', margin, 20);
+  doc.text('LOCAL APPLICATION DATA • CUSTODY / UTXO STATUS NOT INDEPENDENTLY VERIFIED', margin, 20);
 
   // Top Right Status Badge
   doc.setFillColor(emeraldGreen[0], emeraldGreen[1], emeraldGreen[2]);
@@ -437,7 +437,7 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.text('VERIFIED 100% ON-CHAIN', pageWidth - margin - 25, 14.5, { align: 'center' });
+  doc.text('UNVERIFIED', pageWidth - margin - 25, 14.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.text(`Block #${mempoolBlockHeight}`, pageWidth - margin - 25, 19, { align: 'center' });
@@ -457,7 +457,7 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(textGray[0], textGray[1], textGray[2]);
-  doc.text(`Email: ${userEmail || 'mlaframboisemm@gmail.com'}`, margin + 5, currentY + 13);
+  doc.text(`Email: ${userEmail || 'Not provided'}`, margin + 5, currentY + 13);
   doc.text(`Native SegWit Address (BIP-84): ${btcAddress}`, margin + 5, currentY + 19);
 
   const rightX = pageWidth - margin - 5;
@@ -493,13 +493,13 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(180, 83, 9); // amber-700
-  doc.text('VERIFIED BTC BALANCE', margin + 4, currentY + 6);
+  doc.text('REPORTED BTC AMOUNT', margin + 4, currentY + 6);
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
   doc.text(`${btcBalance.toFixed(2)} BTC`, margin + 4, currentY + 13);
   doc.setFontSize(7);
   doc.setTextColor(textGray[0], textGray[1], textGray[2]);
-  doc.text(`100% Confirmed UTXO Set`, margin + 4, currentY + 18);
+  doc.text('UTXO confirmation not established by this report', margin + 4, currentY + 18);
 
   // Total Fair Market USD Value
   const card2X = margin + cardWidth + 4;
@@ -548,8 +548,8 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
   currentY += 4;
 
   const storageSummaryData = [
-    ['Deep Cold Hardware Vault (BIP-48 P2WSH)', `${coldPercent}%`, `${coldBtc.toFixed(2)} BTC`, `$${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD`, 'Offline / Air-Gapped Signers'],
-    ['Hot Operational Liquidity Tier', `${100 - coldPercent}%`, `${hotBtc.toFixed(2)} BTC`, `$${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD`, 'Instant P2P Broadcast']
+    ['Reported deep-cold allocation (not attested)', `${coldPercent}%`, `${coldBtc.toFixed(2)} BTC`, `${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD`, 'Signer custody evidence not attached'], 
+    ['Reported operational allocation (not attested)', `${100 - coldPercent}%`, `${hotBtc.toFixed(2)} BTC`, `${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD`, 'Spendability / signing not verified']
   ];
 
   autoTable(doc, {
