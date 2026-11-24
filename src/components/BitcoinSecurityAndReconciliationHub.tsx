@@ -93,7 +93,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [lastReconciledTime, setLastReconciledTime] = useState('Never');
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
   const [reconciliationStatus, setReconciliationStatus] = useState<'UNVERIFIED' | 'MATCHED' | 'DISCREPANCY'>('UNVERIFIED');
-  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([\n    'No live on-chain reconciliation has been performed in this session.',\n    'Balances, ownership, ledger parity and proof-of-reserves status remain unverified.'\n  ]);\n  const [onChainBtcBalance, setOnChainBtcBalance] = useState<number | null>(null);\n  const [onChainUtxoCount, setOnChainUtxoCount] = useState<number | null>(null);\n  const [providerAgreement, setProviderAgreement] = useState<'NOT_CHECKED' | 'MATCH' | 'MISMATCH'>('NOT_CHECKED');
+  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
+    'No live on-chain reconciliation has been performed in this session.',
+    'Balances, ownership, ledger parity and proof-of-reserves status remain unverified.'
+  ]);
+  const [onChainBtcBalance, setOnChainBtcBalance] = useState<number | null>(null);
+  const [onChainUtxoCount, setOnChainUtxoCount] = useState<number | null>(null);
+  const [providerAgreement, setProviderAgreement] = useState<'NOT_CHECKED' | 'MATCH' | 'MISMATCH'>('NOT_CHECKED');
 
   // Direct P2P Withdrawal state
   const [withdrawAddress, setWithdrawAddress] = useState('');
