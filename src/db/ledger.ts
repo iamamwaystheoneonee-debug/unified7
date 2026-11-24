@@ -140,6 +140,16 @@ export interface DBYieldDestination {
   lastClaimAt?: string;
 }
 
+export interface DBProviderConnection {
+  id: string;
+  provider: 'coinbase' | 'wise' | 'stripe' | 'plaid';
+  userId: string;
+  externalAccountRef: string;
+  status: 'active' | 'revoked';
+  verifiedAt: string;
+  metadata: string;
+}
+
 export interface DatabaseState {
   users: DBUser[];
   wallets: DBWallet[];
@@ -147,6 +157,7 @@ export interface DatabaseState {
   auditLogs: DBAuditLog[];
   bankAccounts?: DBBankAccount[];
   yieldDestinations?: DBYieldDestination[];
+  providerConnections?: DBProviderConnection[];
 }
 
 export interface LedgerIntegrityFinding {
@@ -263,6 +274,56 @@ class RelationalLedgerDatabase {
   public getState(): any {
     this.reloadFromDiskIfNeeded();
     return this.transactionSnapshot || this.state;
+  }
+
+  public getProviderConnection(provider: DBProviderConnection['provider']): DBProviderConnection | null {
+    const targetState = this.transactionSnapshot || this.state;
+    const connection = (targetState.providerConnections || []).find(
+      (candidate: DBProviderConnection) => candidate.provider === provider && candidate.status === 'active'
+    );
+    return connection ? { ...connection } : null;
+  }
+
+  /**
+   * Bind a verified provider credential set to exactly one app user. Only
+   * provider account references and verification metadata are stored; secrets
+   * remain in the deployment secret manager and are never copied into the DB.
+   */
+  public upsertProviderConnection(connection: DBProviderConnection): DBProviderConnection {
+    const targetState = this.transactionSnapshot || this.state;
+    const allowedProviders = ['coinbase', 'wise', 'stripe', 'plaid'];
+    if (!allowedProviders.includes(connection.provider) ||
+        !String(connection.userId || '').trim() ||
+        !String(connection.externalAccountRef || '').trim() ||
+        !String(connection.verifiedAt || '').trim()) {
+      throw new Error('Invalid provider ownership connection record.');
+    }
+
+    if (!Array.isArray(targetState.providerConnections)) targetState.providerConnections = [];
+    const existingOwner = targetState.providerConnections.find(
+      (candidate: DBProviderConnection) => candidate.provider === connection.provider && candidate.status === 'active'
+    );
+    if (existingOwner && existingOwner.userId !== connection.userId) {
+      throw new Error('Provider account is already mapped to a different app user.');
+    }
+
+    const normalized: DBProviderConnection = {
+      id: `provider-${connection.provider}`,
+      provider: connection.provider,
+      userId: connection.userId,
+      externalAccountRef: connection.externalAccountRef,
+      status: 'active',
+      verifiedAt: connection.verifiedAt,
+      metadata: String(connection.metadata || '{}')
+    };
+    const existingIndex = targetState.providerConnections.findIndex(
+      (candidate: DBProviderConnection) => candidate.provider === connection.provider
+    );
+    if (existingIndex >= 0) targetState.providerConnections[existingIndex] = normalized;
+    else targetState.providerConnections.push(normalized);
+
+    if (!this.transactionSnapshot) this.save();
+    return { ...normalized };
   }
 
   public exportEncryptedState() {
@@ -390,6 +451,19 @@ class RelationalLedgerDatabase {
       bankAccounts: Array.isArray(parsed?.bankAccounts) ? parsed.bankAccounts : [],
       yieldDestinations: Array.isArray(parsed?.yieldDestinations)
         ? parsed.yieldDestinations.map((destination: any) => this.normalizeYieldDestination(destination))
+        : [],
+      providerConnections: Array.isArray(parsed?.providerConnections)
+        ? parsed.providerConnections
+            .filter((connection: any) => ['coinbase', 'wise', 'stripe', 'plaid'].includes(String(connection?.provider)))
+            .map((connection: any) => ({
+              id: String(connection.id || `provider-${connection.provider}`),
+              provider: connection.provider,
+              userId: String(connection.userId || ''),
+              externalAccountRef: String(connection.externalAccountRef || ''),
+              status: connection.status === 'revoked' ? 'revoked' : 'active',
+              verifiedAt: String(connection.verifiedAt || ''),
+              metadata: String(connection.metadata || '{}')
+            }))
         : []
     };
   }
@@ -401,7 +475,8 @@ class RelationalLedgerDatabase {
       transactions: [],
       auditLogs: [],
       bankAccounts: [],
-      yieldDestinations: []
+      yieldDestinations: [],
+      providerConnections: []
     };
   }
 
