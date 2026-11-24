@@ -13813,28 +13813,16 @@ async function handleStripeWebhookRequest(req: any, res: any) {
 app.post(['/api/webhooks/stripe', '/webhook/stripe', '/webhooks/stripe', '/api/stripe/webhook'], handleStripeWebhookRequest);
 
 // --- NEW: Transak Webhook Receiver ---
-app.post(['/api/webhooks/transak', '/webhook/transak'], async (req: any, res: any) => {
-  try {
-    const { event, data } = req.body || {};
-    if (!event) return res.status(400).json({ error: 'MISSING_EVENT' });
-
-    console.log(`[TRANSAK WEBHOOK] Received event: ${event}`);
-    const internalEvent = mapTransakEventToInternal(event, data);
-
-    // Log to ledger/audit
-    await recordLedgerEntry({
-      type: 'other',
-      status: 'success',
-      payload: { source: 'transak', event, data },
-      result: { internalEvent }
-    });
-
-    logSystemEvent('EXTERNAL_WEBHOOK', { source: 'transak', event, status: 'received' });
-    return res.json({ success: true, event_received: event });
-  } catch (error: any) {
-    console.error('[TRANSAK WEBHOOK ERROR]', error);
-    return res.status(500).json({ error: error.message });
-  }
+app.post(['/api/webhooks/transak', '/webhook/transak'], (_req: any, res: any) => {
+  // No verified Transak webhook signature adapter is configured in this
+  // endpoint. Do not trust or journal arbitrary client-supplied event bodies.
+  return res.status(503).json({
+    success: false,
+    error: 'TRANSAK_WEBHOOK_VERIFICATION_NOT_CONFIGURED',
+    eventProcessed: false,
+    ledgerChanged: false,
+    externalSettlementVerified: false
+  });
 });
 // -------------------------------------
 
