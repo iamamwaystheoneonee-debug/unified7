@@ -121,7 +121,6 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const estimatedTaxReserveUsd = useMemo(() => (totalUnrealizedGain * taxReservePercent) / 100, [totalUnrealizedGain, taxReservePercent]);
 
   // Watchtower state
-  const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
   const watchtowerEvents: Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }> = [];
 
@@ -883,7 +882,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 </span>
                 <button
                   id="simulate-watchtower-alert-btn"
-                  onClick={handleSimulateWatchtowerAlert}\n                  disabled={true}
+                  onClick={handleSimulateWatchtowerAlert}
+                  disabled={true}
                   className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
                 >
                   Alert test unavailable
