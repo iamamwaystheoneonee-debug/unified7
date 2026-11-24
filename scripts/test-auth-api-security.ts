@@ -128,6 +128,16 @@ async function main() {
     });
     assert(forgedIdentityRes.status === 401, `Expected forged X-User-ID to be rejected with 401, got ${forgedIdentityRes.status}`);
 
+    const unauthenticatedDisburseRes = await fetch(`${base}/api/withdrawal/disburse`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert(unauthenticatedDisburseRes.status === 401, `Expected unauthenticated disbursement to be rejected with 401, got ${unauthenticatedDisburseRes.status}`);
+
+    const unauthenticatedLedgerBalanceRes = await fetch(`${base}/api/withdrawal/ledger/balance`);
+    assert(unauthenticatedLedgerBalanceRes.status === 401, `Expected unauthenticated withdrawal ledger balance to be rejected with 401, got ${unauthenticatedLedgerBalanceRes.status}`);
+
     const invalidBearerRes = await fetch(`${base}/api/withdrawal/wise/hub`, {
       headers: { authorization: 'Bearer definitely-not-a-valid-jwt' }
     });
