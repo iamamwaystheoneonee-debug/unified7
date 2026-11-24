@@ -36,6 +36,7 @@ type IdempotencyEntry = {
   txId?: string;
   responseStatus?: number;
   responseBody?: any;
+  requestHash: string;
 };
 
 const idempotencyTtlMs = Math.max(60_000, Number(process.env.WITHDRAWAL_IDEMPOTENCY_TTL_MS || 24 * 60 * 60 * 1000));
@@ -318,7 +319,7 @@ function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
     return reconcileWiseTransferEvent(payload, deliveryId);
   }
-  if (eventType === 'swift-in#credit' || eventType === 'balances#credit' || eventType === 'balances#update') {
+  if (eventType === 'swift-in#credit') {
     return reconcileWiseCreditEvent(payload, deliveryId);
   }
   return { reason: 'audit_only_event' };
@@ -475,7 +476,15 @@ function withIdempotencyProtection(req: any, res: any, next: any) {
 
   const userId = String(req.user?.id || '').trim();
   const compositeKey = `${userId}::${req.path}::${key}`;
+  const requestHash = crypto.createHash('sha256').update(JSON.stringify(req.body ?? {})).digest('hex');
   const existing = idempotencyCache.get(compositeKey);
+
+  if (existing && existing.requestHash !== requestHash) {
+    return res.status(409).json({
+      error: 'IDEMPOTENCY_KEY_PAYLOAD_MISMATCH',
+      message: 'This idempotency key was already used with a different request payload.'
+    });
+  }
 
   if (existing?.status === 'in_progress') {
     return res.status(409).json({
@@ -498,6 +507,7 @@ function withIdempotencyProtection(req: any, res: any, next: any) {
     createdAt: Date.now(),
     userId,
     route: req.path,
+    requestHash,
     txId: String(req.params?.txId || '').trim() || undefined
   });
 
@@ -672,11 +682,6 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     return res.status(200).json({ status: 'ok', duplicate: true });
   }
 
-  const now = Date.now();
-  replayKeys.forEach((key) => {
-    wiseWebhookReplayCache.set(key, now);
-  });
-
   try {
     writeAuditLog('WISE_WEBHOOK_RECEIVED', 'success', {
       deliveryId: deliveryId || null,
@@ -688,6 +693,8 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     });
 
     if (isTestNotification) {
+      const now = Date.now();
+      replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, now));
       return res.status(200).json({ status: 'ok', test: true });
     }
 
@@ -703,6 +710,11 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
       eventType,
       outcome
     });
+
+    // Do not poison the replay cache when reconciliation throws: a provider retry
+    // must remain eligible after a transient processing failure.
+    const processedAt = Date.now();
+    replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, processedAt));
 
     return res.status(200).json({
       status: 'ok',
