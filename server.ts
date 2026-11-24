@@ -2700,33 +2700,6 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
-  try {
-    const balances = await fetchWiseLiveBalances();
-    if (!Array.isArray(balances) || balances.length === 0) {
-      return res.status(503).json({
-        success: false,
-        error: 'WISE_LIVE_BALANCES_UNAVAILABLE',
-        balances: [],
-        source: 'NO_PROVIDER_BALANCE_RESPONSE'
-      });
-    }
-    return res.json({
-      success: true,
-      balances,
-      source: 'WISE_API_RESPONSE',
-      providerReturnedAt: new Date().toISOString()
-    });
-  } catch (err: any) {
-    return res.status(502).json({
-      success: false,
-      error: 'WISE_LIVE_READ_FAILED',
-      balances: [],
-      message: err?.message || 'Wise live balance read failed.'
-    });
-  }
-});
-
 // Manulife Interac Atomic Direct Deposit Route Handler
 app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
   const { amountCad } = req.body || {};
@@ -14798,35 +14771,38 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const result = await getWiseTotalCashUSD();
+      if (!result || !Array.isArray(result.balances) || result.balances.length === 0) {
+        return res.status(503).json({
+          success: false,
+          error: 'WISE_LIVE_BALANCES_UNAVAILABLE',
+          source: 'NO_PROVIDER_BALANCE_RESPONSE',
+          balances: []
+        });
+      }
       return res.json({
         success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
+        source: 'WISE_API_RESPONSE',
+        cadBalance: result.cadBalance ?? null,
+        usdBalance: result.usdBalance ?? null,
+        eurBalance: result.eurBalance ?? null,
+        gbpBalance: result.gbpBalance ?? null,
+        totalUSD: result.totalUSD ?? null,
+        cadToUsdRate: result.cadRate ?? null,
+        balances: result.balances,
+        externalVerification: true,
         fetchedAt: new Date().toISOString()
       });
     } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
+      return res.status(502).json({
+        success: false,
+        error: 'WISE_LIVE_READ_FAILED',
+        source: 'NO_PROVIDER_BALANCE_RESPONSE',
         balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
+        message: e?.message || 'Wise live balance read failed.'
       });
     }
   });
