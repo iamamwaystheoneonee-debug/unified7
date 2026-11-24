@@ -58,7 +58,8 @@
     "test:wise-payout-route-integrity": "tsx scripts/test-wise-payout-route-integrity.ts",
     "test:eth-send-ownership": "tsx scripts/test-eth-send-ownership.ts",
     "test:unified-provider-snapshot": "tsx scripts/test-unified-provider-snapshot.ts",
-    "test:exchange-fill-verification": "tsx scripts/test-exchange-fill-verification.ts"
+    "test:exchange-fill-verification": "tsx scripts/test-exchange-fill-verification.ts",
+    "test:coinbase-trade-integrity": "tsx scripts/test-coinbase-trade-integrity.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
