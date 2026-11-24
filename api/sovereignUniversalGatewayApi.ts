@@ -4,10 +4,7 @@
  * into a single unified telemetry endpoint.
  */
 import express from 'express';
-import crypto from 'crypto';
 import Stripe from 'stripe';
-import { db } from '../src/db/ledger.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 
 export const universalGatewayRouter = express.Router();
 
