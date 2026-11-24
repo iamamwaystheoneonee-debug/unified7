@@ -55,6 +55,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:rate-limiter
 
+      - name: Bitcoin RPC read-only client regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:bitcoin-rpc-client
+
       - name: Bitcoin UTXO audit synthetic regression test
         env:
           NODE_ENV: test
