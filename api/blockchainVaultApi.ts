@@ -71,7 +71,7 @@ async function readNetworkAssets(
       ]);
       const assets: LiveAsset[] = [];
       let complete = true;
-      if (nativeBalance > 0n) {
+      {
         assets.push({
           id: `CHAIN:${network.chainId}:${network.nativeSymbol}`,
           symbol: network.nativeSymbol,
@@ -181,7 +181,10 @@ blockchainVaultRouter.get('/vault-summary', async (_req, res) => {
   const successfulChainIds = networkStatus
     .filter(item => item.status === 'LIVE')
     .map(item => item.chainId);
-  if (successfulChainIds.length === 0) {
+  const queriedChainIds = networkStatus
+    .filter(item => item.status === 'LIVE' || item.status === 'PARTIAL')
+    .map(item => item.chainId);
+  if (queriedChainIds.length === 0) {
     return res.status(503).json({
       success: false,
       status: 'ASSET_DATA_UNAVAILABLE',
@@ -206,6 +209,7 @@ blockchainVaultRouter.get('/vault-summary', async (_req, res) => {
     assets,
     networkStatus,
     successfulChainIds,
+    queriedChainIds,
     reconciledNetWorthUsd: null,
     valuationStatus: 'UNPRICED_UNTIL_LIVE_ORACLE_QUOTE',
     verifiedAt: new Date().toISOString()
