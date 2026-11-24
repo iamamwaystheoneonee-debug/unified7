@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
+import { EncryptedStorage } from '../src/lib/encrypted-db.ts';
 
 const repoRoot = process.cwd();
 const ledgerModulePath = path.resolve(repoRoot, 'src', 'db', 'ledger.ts');
@@ -29,7 +30,15 @@ function setBootstrapEnv(overrides: Partial<Record<BootstrapKey, string>>) {
 }
 
 function readJson(filePath: string): any {
-  return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+  const raw = fs.readFileSync(filePath, 'utf-8');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const key = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || '');
+    const decrypted = key ? EncryptedStorage.readEncryptedFile(filePath, key) : null;
+    if (!decrypted) throw new Error('Unable to read test database using the configured test encryption key.');
+    return JSON.parse(decrypted);
+  }
 }
 
 async function importLedger(uniqueTag: string) {
@@ -105,6 +114,56 @@ async function testPartialBootstrapEnvFailsClosed() {
     }
 
     assert(threw, 'Expected import to fail when bootstrap env is partial.');
+  } finally {
+    clearTempDbPath();
+    process.chdir(prevCwd);
+    cleanupTempWorkspace(tmp);
+  }
+}
+
+async function testExistingAdminCredentialsArePreserved() {
+  const tmp = makeTempDbWorkspace();
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(tmp);
+    setTempDbPath();
+    setBootstrapEnv({
+      BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
+      BOOTSTRAP_ADMIN_PASSWORD: 'NewBootstrapPassword!987',
+      BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP'
+    });
+
+    const dbPath = path.join(tmp, 'src', 'db', 'database.json');
+    const originalState = {
+      users: [{
+        id: 'existing-admin',
+        name: 'Existing Admin',
+        email: 'admin@secure.local',
+        passwordHash: 'existing-password-hash',
+        salt: 'existing-salt',
+        twoFactorSecret: 'EXISTINGTOTPSECRET',
+        twoFactorEnabled: true,
+        kycLevel: 3,
+        citizenship: 'CA',
+        identityLocked: true,
+        productionMode: 'live',
+        blockchainLinked: false,
+        lockedToEmail: 'admin@secure.local',
+        lockedAt: '2026-01-01T00:00:00.000Z'
+      }],
+      wallets: [],
+      transactions: [],
+      auditLogs: []
+    };
+    fs.writeFileSync(dbPath, JSON.stringify(originalState), 'utf-8');
+
+    const loaded = await importLedger('existing-admin-credentials-preserved');
+    const user = loaded.db.getState().users[0];
+    assert(user.passwordHash === 'existing-password-hash', 'Existing admin password hash must not be overwritten during startup.');
+    assert(user.salt === 'existing-salt', 'Existing admin salt must not be overwritten during startup.');
+    assert(user.twoFactorSecret === 'EXISTINGTOTPSECRET', 'Existing admin MFA secret must not be overwritten during startup.');
+    assert(!fs.existsSync(path.join(tmp, 'src', 'db', 'bootstrap.lock')), 'Startup must not create a bootstrap lock for an existing user database.');
+    assert(fs.readFileSync(dbPath, 'utf-8') === JSON.stringify(originalState), 'Existing database file must not be rewritten by bootstrap on startup.');
   } finally {
     clearTempDbPath();
     process.chdir(prevCwd);
@@ -195,12 +254,17 @@ async function testBootstrapEnvMustBeRemovedAfterProvisioning() {
 async function main() {
   console.log('Running bootstrap security tests...');
 
+  const previousEncryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+  process.env.SOVEREIGN_DB_ENCRYPTION_KEY = 'test-only-ledger-encryption-key-32-bytes';
   await testNoBootstrapEnvLeavesEmptyState();
   await testPartialBootstrapEnvFailsClosed();
+  await testExistingAdminCredentialsArePreserved();
   await testOneTimeBootstrapLockBehavior();
   await testBootstrapEnvMustBeRemovedAfterProvisioning();
 
   setBootstrapEnv({});
+  if (previousEncryptionKey === undefined) delete process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+  else process.env.SOVEREIGN_DB_ENCRYPTION_KEY = previousEncryptionKey;
   process.chdir(repoRoot);
   console.log('Bootstrap security tests passed.');
 }
