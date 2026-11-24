@@ -922,15 +922,12 @@ withdrawalRouter.post('/initiate', (_req: any, res: any) => {
   });
 });
 
-withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) => {
-  const profileId = process.env.WISE_PROFILE_ID;
-  writeAuditLog('WISE_RECONCILIATION_AUDIT_EXECUTIVE', 'success', {
-    profileId,
-    accountHolder: 'Marcel laframboise',
-    accountNumber: '176576596814061'
+withdrawalRouter.post('/wise/reconcile', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'WISE_RECONCILIATION_ADAPTER_NOT_CONNECTED',
+    message: 'A Wise balance read is not a ledger reconciliation. No local ledger entry or ownership proof was created.'
   });
-  const proof = await generateWiseReconciliationProof(profileId);
-  return res.json(proof);
 });
 
 /**
@@ -980,173 +977,12 @@ withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnav
  *
  * The withdrawal amount is sourced from the internal ledger transaction only.
  */
-withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
-  const { txId } = req.params;
-  const { bankRouting, bankAccount, recipientName, currency, address, transferReference } = req.body;
-
-  try {
-    // Validate Wise engine is initialized
-    if (!wiseApiEngine) {
-      logger.error('Wise API Engine not initialized', { txId });
-      return res.status(503).json({
-        error: 'SERVICE_UNAVAILABLE',
-        message: 'Wise integration not configured'
-      });
-    }
-
-    // Validate request payload (amount is derived from the ledger transaction)
-    if (!bankRouting || !bankAccount || !recipientName) {
-      logger.warn('Invalid withdrawal request', { txId, missingFields: [] });
-      return res.status(400).json({
-        error: 'VALIDATION_ERROR',
-        message: 'Missing required fields: bankRouting, bankAccount, recipientName'
-      });
-    }
-
-    // Verify transaction exists in ledger and is in valid state
-    const ledgerTx = db.getTransaction(txId);
-
-    if (!ledgerTx) {
-      logger.error('Transaction not found', { txId, userId: req.user?.id });
-      return res.status(404).json({
-        error: 'NOT_FOUND',
-        message: 'Transaction not found in ledger'
-      });
-    }
-
-    if (ledgerTx.userId !== req.user?.id) {
-      logger.warn('Unauthorized transaction access attempt', { txId, userId: req.user?.id, txOwner: ledgerTx.userId });
-      return res.status(403).json({
-        error: 'FORBIDDEN',
-        message: 'You do not have permission to process this transaction'
-      });
-    }
-
-    if (ledgerTx.status !== 'pending') {
-      logger.warn('Transaction already processed', { txId, currentStatus: ledgerTx.status });
-      return res.status(400).json({
-        error: 'INVALID_STATE',
-        message: `Transaction is already ${ledgerTx.status}. Only pending transactions can be withdrawn.`
-      });
-    }
-
-    const amount = ledgerTx.amount;
-
-    logger.info('Processing Wise direct debit withdrawal', {
-      txId,
-      userId: req.user.id,
-      amount,
-      currency: currency || 'USD'
-    });
-
-    // Prepare Wise transfer payload
-    const wisePayload: WiseRecipientPayload = {
-      amount,
-      currency: currency || 'USD',
-      recipientName: String(recipientName).trim(),
-      routingNumber: String(bankRouting).trim(),
-      accountNumber: String(bankAccount).trim(),
-      ...(transferReference ? { reference: String(transferReference).trim() } as any : {}),
-      accountType: 'CHECKING',
-      address: address && typeof address === 'object'
-        ? {
-            country: String(address.country || '').trim(),
-            city: String(address.city || '').trim(),
-            postCode: String(address.postCode || '').trim(),
-            firstLine: String(address.firstLine || '').trim(),
-            state: String(address.state || '').trim()
-          }
-        : undefined
-    };
-
-    // Execute Wise direct debit transfer
-    const directDebitExecution = await wiseApiEngine.executeDirectDebit(txId, wisePayload);
-    const wiseTransferId = String((directDebitExecution as any)?.transferId || directDebitExecution);
-    const payInMethod = String((directDebitExecution as any)?.payInMethod || 'DIRECT_DEBIT').toUpperCase();
-
-    // Update ledger transaction with Wise transfer metadata
-    db.execute(
-      `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-      [
-        'processing',
-        JSON.stringify({
-          wiseTransferId,
-          wisePayInMethod: payInMethod,
-          bankRouting,
-          bankAccount,
-          recipientName,
-          transferReference: String(transferReference || '').trim() || undefined
-        }),
-        txId
-      ]
-    );
-
-    logger.info('Direct debit initiated successfully', {
-      txId,
-      wiseTransferId,
-      userId: req.user.id
-    });
-
-    // Start async polling for transfer completion
-    pollWiseTransferStatus(txId, wiseTransferId);
-
-    return res.status(202).json({
-      success: true,
-      message: 'Direct debit initiated and queued for clearing',
-      transactionId: txId,
-      wiseTransferId,
-      wisePayInMethod: payInMethod,
-      transferReference: String(transferReference || '').trim() || undefined,
-      status: 'processing'
-    });
-  } catch (err: any) {
-    const rawMessage = String(err?.message || '');
-    if (rawMessage.startsWith('WISE_SCA_REQUIRED:')) {
-      const oneTimeToken = rawMessage.split('WISE_SCA_REQUIRED:')[1]?.trim() || undefined;
-      logger.warn('Wise SCA required for direct debit funding', {
-        txId,
-        userId: req.user?.id,
-        hasOneTimeToken: Boolean(oneTimeToken)
-      });
-      return res.status(403).json({
-        error: 'WISE_SCA_REQUIRED',
-        message: 'Wise requires strong customer authentication for this payment. Complete SCA and retry with x-2fa-approval if supported by your integration.',
-        ...(oneTimeToken ? { oneTimeToken } : {})
-      });
-    }
-    if (rawMessage.includes('WISE_TOKEN_INVALID:')) {
-      logger.warn('Wise token invalid during direct debit', {
-        txId,
-        userId: req.user?.id
-      });
-      return res.status(503).json({
-        error: 'WISE_TOKEN_INVALID',
-        message: 'Wise access token is invalid, expired, revoked, or replaced. Rotate/reissue token and retry.'
-      });
-    }
-    if (rawMessage.includes('DIRECT_DEBIT_UNAVAILABLE')) {
-      logger.warn('Direct debit unavailable for current Wise profile/bank setup', {
-        txId,
-        userId: req.user?.id
-      });
-      return res.status(422).json({
-        error: 'DIRECT_DEBIT_UNAVAILABLE',
-        message: 'Direct debit is not enabled for the current Wise business profile or bank account setup'
-      });
-    }
-
-    const correlationId = crypto.randomUUID();
-    logger.error('Direct debit processing failed', {
-      txId,
-      userId: req.user?.id,
-      error: sanitizeError(err, correlationId).message
-    });
-
-    return res.status(500).json({
-      error: 'PROCESSING_ERROR',
-      message: sanitizeError(err, correlationId).message
-    });
-  }
+withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'WISE_PAYOUT_ADAPTER_NOT_READY',
+    message: 'No Wise debit or transfer was initiated. Durable source-balance reservation, provider quote, verified recipient mapping, and settlement reconciliation are not yet configured.'
+  });
 });
 
 /**
