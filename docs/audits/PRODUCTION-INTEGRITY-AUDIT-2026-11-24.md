@@ -412,3 +412,15 @@ Applied to `api/withdrawal.ts`:
 
 **Operational impact:** Interac inbound auto-deposit credits are intentionally unavailable until provider-authenticated webhook verification, recipient-to-account mapping, unique provider-reference enforcement, and external settlement reconciliation are implemented. This is a safety disablement, not a claim that Interac is connected.
 **Verification status:** source and regression assertion committed; test execution and CI remain unverified. No ledger balances were changed by this code-editing work.
+
+
+## Critical remediation commits 141d909, 84d411b, 94ab530, edd90f0 — fabricated settlement acknowledgements and receipt privacy
+
+- Audit found the receiving-party confirmation engine contained code that generated synthetic Lynx PCRNs, SWIFT UETRs, Manulife confirmation IDs, and a hash string labeled as an Ed25519 signature. It also wrote a local audit record and sent an email claiming a wire had cleared, despite no external bank proof. The route was publicly callable.
+- Replaced the engine with a typed fail-closed adapter; no synthetic IDs, signatures, audit confirmations, or settlement emails are generated.
+- Disabled the acknowledgement endpoint with HTTP 503 and explicit no-ledger-change/no-external-verification fields.
+- Protected receipt lookup with authentication and exact ownership of the referenced ledger transaction. A local audit row is now labeled `LOCAL_AUDIT_RECORD_ONLY` and `externalSettlementVerified: false`; it is not represented as bank confirmation.
+- Added integration assertions for the disabled acknowledgement endpoint and unauthenticated receipt access.
+
+**Operational impact:** receiving-party acknowledgement is intentionally unavailable until actual authenticated bank/provider confirmation is implemented. Existing historic audit rows, if any, are not upgraded to external proof.
+**Verification status:** source and tests committed; no CI execution or external bank verification claimed.
