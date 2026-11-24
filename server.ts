@@ -10801,6 +10801,29 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   const targetCurrency = normalizedSide === 'BUY' ? cleanSymbol : 'USD';
   const reservedAmount = normalizedSide === 'BUY' ? fiatNum : amountNum;
   const transactionId = `coinbase_trade_${idempotencyKey}`;
+  const providerAccounts = await coinbaseRequest<{ accounts?: any[] }>({
+    method: 'GET',
+    path: '/api/v3/brokerage/accounts'
+  });
+  if (!providerAccounts.ok || !Array.isArray(providerAccounts.data?.accounts)) {
+    return res.status(502).json({
+      error: 'COINBASE_ACCOUNT_PREFLIGHT_FAILED',
+      message: providerAccounts.error || 'Coinbase did not return an authenticated account balance snapshot. No local balance was reserved and no order was submitted.'
+    });
+  }
+  const providerSourceBalance = providerAccounts.data.accounts
+    .filter((account: any) => String(account.currency || '').toUpperCase() === sourceCurrency)
+    .reduce((sum: number, account: any) => sum + Number(account.available_balance?.value || 0), 0);
+  if (!Number.isFinite(providerSourceBalance) || providerSourceBalance < reservedAmount) {
+    return res.status(409).json({
+      error: 'COINBASE_INSUFFICIENT_PROVIDER_BALANCE',
+      currency: sourceCurrency,
+      available: Number.isFinite(providerSourceBalance) ? providerSourceBalance : null,
+      required: reservedAmount,
+      message: 'Coinbase provider-side available balance is insufficient. No local reservation or order was created.'
+    });
+  }
+
   let sourceWalletId = '';
   let targetWalletId = '';
 
