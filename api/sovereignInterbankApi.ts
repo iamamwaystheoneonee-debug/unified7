@@ -98,24 +98,44 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
  * ISO 20022 pacs.008 XML Message Generator Endpoint
  */
 sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
-  const { amountCad, txId, lynxPcrn, swiftUetr } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const id = String(txId || `swd_manulife_${Date.now()}`);
+  const body = req.body || {};
+  const { amountCad, txId, lynxPcrn, swiftUetr } = body;
+  const amount = Number(amountCad);
+  const id = String(txId || '').trim();
+  const requiredFields = [
+    'debtorName', 'debtorEmail', 'creditorName', 'creditorAccount',
+    'creditorTransit', 'creditorInstitution', 'intermediarySwift', 'intermediaryBankId'
+  ];
+  const missingFields = requiredFields.filter((field) => !String(body[field] || '').trim());
+
+  if (!Number.isFinite(amount) || amount <= 0 || !id || !String(lynxPcrn || '').trim() || !String(swiftUetr || '').trim() || missingFields.length) {
+    return res.status(400).json({
+      success: false,
+      error: 'PACs008_REQUIRED_FIELDS_MISSING',
+      missingFields: ['txId', 'amountCad', 'lynxPcrn', 'swiftUetr', ...missingFields].filter((field) => {
+        if (field === 'txId') return !id;
+        if (field === 'amountCad') return !Number.isFinite(amount) || amount <= 0;
+        if (field === 'lynxPcrn') return !String(lynxPcrn || '').trim();
+        if (field === 'swiftUetr') return !String(swiftUetr || '').trim();
+        return missingFields.includes(field);
+      })
+    });
+  }
 
   const xml = generateIso20022Pacs008Xml({
     msgId: id,
     timestamp: new Date().toISOString(),
     amountCad: amount,
-    debtorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    debtorEmail: 'mlaframboisemm@gmail.com',
-    creditorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    creditorAccount: '1815740',
-    creditorTransit: '05012',
-    creditorInstitution: '540',
-    intermediarySwift: 'ROYCCAT2',
-    intermediaryBankId: '00300002',
-    uetr: swiftUetr || 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-    pcrn: lynxPcrn || 'CA20261014LYNX9920182701'
+    debtorName: String(body.debtorName).trim(),
+    debtorEmail: String(body.debtorEmail).trim(),
+    creditorName: String(body.creditorName).trim(),
+    creditorAccount: String(body.creditorAccount).trim(),
+    creditorTransit: String(body.creditorTransit).trim(),
+    creditorInstitution: String(body.creditorInstitution).trim(),
+    intermediarySwift: String(body.intermediarySwift).trim(),
+    intermediaryBankId: String(body.intermediaryBankId).trim(),
+    uetr: String(swiftUetr).trim(),
+    pcrn: String(lynxPcrn).trim()
   });
 
   return res.json({
@@ -123,6 +143,8 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
     txId: id,
     amountCad: amount,
     iso20022Schema: 'pacs.008.001.08',
+    status: 'GENERATED_NOT_SUBMITTED',
+    externalSubmission: false,
     xml
   });
 });
