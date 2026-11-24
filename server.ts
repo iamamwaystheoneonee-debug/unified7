@@ -2628,33 +2628,34 @@ app.get('/api/shakepay/status', async (req: any, res: any) => {
   }
 });
 
-app.get('/api/render/status', (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
-  const deployHookKey = process.env.RENDER_DEPLOY_HOOK_KEY || '';
-  const baseDeployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
-  
-  res.json({
-    success: true,
+app.get('/api/render/status', requireAuth, (_req: any, res: any) => {
+  const serviceId = process.env.RENDER_SERVICE_ID || '';
+  if (!serviceId) {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_VERIFIED',
+      error: 'RENDER_SERVICE_NOT_CONFIGURED',
+      message: 'Render deployment state must be verified through the connected Render service, not inferred from a hardcoded service identifier.'
+    });
+  }
+  return res.status(503).json({
+    success: false,
+    status: 'EXTERNAL_STATUS_NOT_QUERIED',
     serviceId,
-    serviceName: 'sovereigns-pay-direct',
-    deployHookUrl: deployHookKey ? `${baseDeployUrl}?key=••••••••` : baseDeployUrl,
-    hasDeployHookKey: !!deployHookKey,
-    autoDeployEnabled: true,
-    status: 'LIVE_PRODUCTION',
-    buildPlan: 'starter',
-    environment: 'node',
-    diskMounted: '/data (ledger-db-volume)',
-    timestamp: new Date().toISOString()
+    error: 'RENDER_STATUS_ADAPTER_NOT_CONNECTED',
+    message: 'This application endpoint does not query the Render control plane. Check deployment state through the connected Render integration.'
   });
 });
 
-app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
-  const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
-  let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
+app.post('/api/render/deploy', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'DEPLOYMENT_GATED_PENDING_VERIFICATION',
+    message: 'No deployment was triggered. The current feature branch must pass build, security and acceptance tests before a production deploy is allowed.'
+  });
+});
 
-// Interactive Wire Verification Endpoint
-// A local ledger row or locally generated HMAC is not proof of bank settlement.
+// Local wire records are not bank settlement evidence.
 app.get('/verify-wire/:ref', (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
@@ -2664,6 +2665,7 @@ app.get('/verify-wire/:ref', (_req: any, res: any) => {
     message: 'No independently authenticated bank/Lynx settlement confirmation is available for this reference. A local ledger entry, generated receipt, or HMAC seal alone does not prove funds were received.'
   });
 });
+
 
 // Coinbase balances are exposed only by the authenticated provider route below.
 
