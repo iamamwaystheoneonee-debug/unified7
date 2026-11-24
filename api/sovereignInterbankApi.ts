@@ -101,7 +101,7 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
   const id = String(txId || '').trim();
   const requiredFields = [
     'debtorName', 'debtorEmail', 'creditorName', 'creditorAccount',
-    'creditorTransit', 'creditorInstitution', 'intermediarySwift', 'intermediaryBankId'
+    'creditorTransit', 'creditorInstitution', 'intermediarySwift', 'intermediaryBankId', 'intermediaryBankName'
   ];
   const missingFields = requiredFields.filter((field) => !String(body[field] || '').trim());
 
@@ -131,6 +131,7 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
     creditorInstitution: String(body.creditorInstitution).trim(),
     intermediarySwift: String(body.intermediarySwift).trim(),
     intermediaryBankId: String(body.intermediaryBankId).trim(),
+    intermediaryBankName: String(body.intermediaryBankName).trim(),
     uetr: String(swiftUetr).trim(),
     pcrn: String(lynxPcrn).trim()
   });
