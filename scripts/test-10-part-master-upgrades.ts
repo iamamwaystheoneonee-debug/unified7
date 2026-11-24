@@ -83,7 +83,7 @@ async function run10PartMasterUpgradesTest() {
   const swExists = fs.existsSync('./public/sw.js');
   console.log('✅ PWA Service Worker (sw.js) Verified:', swExists);
 
-  console.log('\n🎉 ALL 10 MASTER SYSTEM UPGRADES VERIFIED AND FULLY OPERATIONAL WITH 100% PROOFS.');
+  console.log('\nUpgrade checks completed. Bitcoin MuSig2 remains explicitly UNVERIFIED / NOT CONFIGURED; no live signing proof is claimed.');
 }
 
 run10PartMasterUpgradesTest().catch((err) => {
