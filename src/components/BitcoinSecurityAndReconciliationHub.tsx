@@ -67,7 +67,7 @@ interface BitcoinSecurityAndReconciliationHubProps {
 
 export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndReconciliationHubProps> = ({
   btcBalance = 0,
-  btcAddress = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '',
+  btcAddress = '',
   btcPriceUsd = 98450,
   userName = 'Primary Sovereign Holder',
   userEmail = 'mlaframboisemm@gmail.com',
@@ -252,7 +252,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       id: `wt-${Date.now()}`,
       time: 'Just now',
       type: 'Mempool Inflow Notification',
-      details: `Incoming transaction detected in Bitcoin mempool for ${btcAddress}. Awaiting 1st confirmation.`,
+      details: 'Local UI test event only. No mempool event was fetched and no background monitor is running.',
       severity: 'warning' as const
     };
     setWatchtowerEvents([newEvent, ...watchtowerEvents.slice(0, 4)]);
@@ -272,7 +272,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                  Institutional Bitcoin Vault & Watchtower
+                  Bitcoin Wallet Security & Audit
                 </h2>
                 <p className="text-xs text-slate-300">
                   Cold storage tiering, on-chain ledger reconciliation, multisig policies, and 24/7 mempool monitoring
@@ -283,13 +283,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-wrap items-center gap-2.5 mt-3">
               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                Verified Mainnet Ledger: {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
+                App-Reported BTC Holding (Unverified): {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
               </span>
               <span className="bg-blue-500/20 text-blue-300 border border-blue-500/40 text-[11px] font-mono font-bold px-3 py-1 rounded-full">
                 ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
               </span>
               <span className="bg-slate-800 text-slate-300 text-[11px] font-mono px-3 py-1 rounded-full border border-slate-700">
-                Block #{mempoolBlockHeight}
+                {lastAudit?.tipHeight ? 'Block #' + lastAudit.tipHeight : 'No block sample'}
               </span>
             </div>
           </div>
@@ -302,7 +302,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Official PDF Audit'}</span>
+              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Audit Summary'}</span>
             </button>
             {onSendBtcClick && (
               <button
@@ -331,7 +331,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       {/* Navigation Sub-Tabs */}
       <div className="flex border-b border-gray-200 bg-gray-50/80 px-4 py-2 gap-1.5 overflow-x-auto">
         {[
-          { id: 'tiers_multisig', label: 'Cold Storage & Multi-Sig', icon: Lock },
+          { id: 'tiers_multisig', label: 'Custody & Multi-Sig (Unconfigured)', icon: Lock },
           { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
@@ -357,172 +357,20 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         })}
       </div>
 
-      {/* Tab Content 1: Cold Storage & Multi-Sig */}
+      {/* Tab Content 1: Custody & Multi-Sig (Unconfigured) */}
       {activeTab === 'tiers_multisig' && (
-        <div className="p-6 space-y-6">
-          {/* Tier Allocation Bar */}
-          <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#0052FF]" />
-                  Cold Storage vs. Hot Operational Liquidity Split
-                </h3>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Protect institutional scale reserves by segregating deep cold hardware storage from active operational hot liquidity.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-blue-100 text-blue-800 font-bold px-2.5 py-1 rounded-lg">
-                  {coldPercent}% Cold / {hotPercent}% Hot
-                </span>
-              </div>
-            </div>
-
-            {/* Visual Bar */}
-            <div className="space-y-2">
-              <div className="w-full h-4 bg-gray-200 rounded-full overflow-hidden flex">
-                <div 
-                  style={{ width: `${coldPercent}%` }} 
-                  className="bg-gradient-to-r from-blue-700 to-indigo-600 h-full flex items-center justify-center text-[10px] text-white font-black tracking-wider transition-all duration-300"
-                />
-                <div 
-                  style={{ width: `${hotPercent}%` }} 
-                  className="bg-gradient-to-r from-amber-500 to-orange-500 h-full flex items-center justify-center text-[10px] text-white font-black tracking-wider transition-all duration-300"
-                />
-              </div>
-
-              <div className="flex justify-between text-xs font-mono pt-1">
-                <div className="text-blue-900 font-bold flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-blue-700" />
-                  <span>Deep Cold Vault: {coldBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
-                </div>
-                <div className="text-amber-700 font-bold flex items-center gap-1.5">
-                  <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                  <span>Hot Liquidity: {hotBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Slider Control */}
-            <div className="pt-2 flex items-center gap-4">
-              <span className="text-xs font-semibold text-gray-600">Adjust Cold Ratio:</span>
-              <input
-                type="range"
-                min="50"
-                max="98"
-                step="1"
-                value={coldPercent}
-                onChange={(e) => setColdPercent(Number(e.target.value))}
-                className="w-full max-w-xs accent-[#0052FF] cursor-pointer"
-              />
-              <span className="text-xs font-bold text-gray-800 font-mono">{coldPercent}% Cold Storage</span>
-            </div>
-          </div>
-
-          {/* Multi-Sig Setup Panel */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Key className="w-4 h-4 text-amber-600" />
-                  Multi-Signature Policy (BIP-48 / P2WSH)
-                </h4>
-                <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded-md">
-                  Active Quorum: {multisigQuorum.replace('_', '-')}
-                </span>
-              </div>
-
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Transactions out of the Cold Vault require mathematical approval from multiple independent hardware signers before network broadcast, eliminating any single point of failure.
-              </p>
-
-              <div className="space-y-2.5">
-                {[
-                  { name: 'Key 1 (Primary Platform / App Key)', status: 'ONLINE / ACTIVE', type: 'ECDSA Native Key', verified: true },
-                  { name: 'Key 2 (Coldcard Mk4 Air-Gapped Key)', status: 'OFFLINE / HARDWARE', type: 'MicroSD / NFC PSBT', verified: true },
-                  { name: 'Key 3 (Institutional Escrow Backup Key)', status: 'SECURED / COLD', type: 'Disaster Recovery Shard', verified: true }
-                ].map((k, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2.5 bg-gray-50 rounded-xl border border-gray-100 text-xs">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <div>
-                        <span className="font-bold text-gray-800 block">{k.name}</span>
-                        <span className="text-[10px] text-gray-500 font-mono">{k.type}</span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-mono font-bold bg-white text-gray-700 px-2 py-1 rounded border border-gray-200">
-                      {k.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500">Quorum:</span>
-                  <select
-                    value={multisigQuorum}
-                    onChange={(e) => setMultisigQuorum(e.target.value as any)}
-                    className="text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-gray-800"
-                  >
-                    <option value="2_OF_3">2-of-3 Multisig</option>
-                    <option value="3_OF_5">3-of-5 Multisig</option>
-                  </select>
-                </div>
-
-                <button
-                  onClick={() => setShowDescriptorModal(!showDescriptorModal)}
-                  className="text-xs font-bold text-[#0052FF] hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  {showDescriptorModal ? 'Hide Descriptor' : 'View Multisig Descriptor'}
-                </button>
-              </div>
-
-              {showDescriptorModal && (
-                <div className="p-3 bg-slate-900 text-slate-200 rounded-xl font-mono text-[10px] break-all border border-slate-800 space-y-1">
-                  <div className="text-amber-400 font-bold"># Output Descriptor (P2WSH 2-of-3)</div>
-                  <div>wsh(sortedmulti(2,[84h/0h/0h]xpub661MyMw.../0/*,[84h/0h/0h]xpub68Gmy5E.../0/*,[84h/0h/0h]xpub6BiW4mP.../0/*))#7d9f2c</div>
-                </div>
-              )}
-            </div>
-
-            {/* Geographically-Distributed Metal Backup Tracker */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-indigo-600" />
-                  Geographically-Distributed Physical Metal Backups
-                </h4>
-                <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-2 py-0.5 rounded-md">
-                  3 Locations Audited
-                </span>
-              </div>
-
-              <p className="text-xs text-gray-600 leading-relaxed">
-                Fire-proof, water-proof, and EMP-proof titanium & stainless steel plates stored in separate physical jurisdictions.
-              </p>
-
-              <div className="space-y-3">
-                {metalLocations.map((loc) => (
-                  <div key={loc.id} className="p-3 bg-gray-50 rounded-xl border border-gray-100 text-xs space-y-1.5">
-                    <div className="flex items-start justify-between">
-                      <span className="font-bold text-gray-900">{loc.name}</span>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">
-                        {loc.status}
-                      </span>
-                    </div>
-                    <div className="text-gray-600 text-[11px]">{loc.location}</div>
-                    <div className="flex items-center justify-between text-[10px] text-gray-400 font-mono pt-1">
-                      <span>Type: {loc.type}</span>
-                      <span>Audited: {loc.lastAudited}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+        <div className="p-6">
+          <div className="bg-slate-50 rounded-2xl border border-gray-200 p-6 space-y-3">
+            <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-amber-600" />
+              Custody configuration not independently verified
+            </h3>
+            <p className="text-sm text-gray-600">
+              No cold-storage allocation, hardware signer, multisignature quorum, key inventory, descriptor, or physical backup location is asserted by this screen.
+            </p>
+            <p className="text-xs text-gray-500">
+              Configure these controls only from authenticated wallet descriptors and operator-verified signer evidence. This interface does not prove key possession or multisig enforcement.
+            </p>
           </div>
         </div>
       )}
@@ -868,21 +716,21 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   Mempool Watchtower & Anomaly Monitor
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Automated network daemon monitoring target address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
+                  No background watchtower connection is configured. An address is displayed only after an authenticated wallet audit.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Daemon Status: Active 24/7
+                  Daemon Status: Not Connected
                 </span>
                 <button
                   id="simulate-watchtower-alert-btn"
                   onClick={handleSimulateWatchtowerAlert}
                   className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
                 >
-                  Test Inbound Alert
+                  Add Local Test Event
                 </button>
               </div>
             </div>
@@ -909,7 +757,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
                 <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Notification Channels</span>
-                <span className="font-bold text-gray-800 block mt-1">Push + Encrypted Email (Active)</span>
+                <span className="font-bold text-gray-800 block mt-1">Not configured</span>
               </div>
             </div>
 
@@ -1252,7 +1100,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   Mempool Watchtower & Anomaly Monitor
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Automated network daemon monitoring target address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
+                  No background monitor configured for address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
                 </p>
               </div>
 
