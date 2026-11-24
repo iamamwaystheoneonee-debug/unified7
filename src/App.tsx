@@ -3287,7 +3287,7 @@ export default function App() {
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account profile'}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
                 onVerificationSuccess={(newLevel) => {
