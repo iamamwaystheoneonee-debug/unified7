@@ -12,6 +12,29 @@ describe('integration adapters and webhook ingress', () => {
     expect(inventory.every((item) => item.state === 'configured' || item.state === 'unconfigured')).toBe(true);
   });
 
+  it('rejects generic HMAC ingress for providers requiring native signature verification', async () => {
+    const app = express();
+    app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
+    app.use('/', integrationsWebhookRouter);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      for (const provider of ['wise', 'stripe']) {
+        const response = await fetch(`http://127.0.0.1:${address.port}/${provider}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: `evt_${provider}`, type: 'test.event' })
+        });
+        expect(response.status).toBe(409);
+        expect((await response.json()).error).toBe('PROVIDER_NATIVE_WEBHOOK_REQUIRED');
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
   it('rejects an unsigned webhook before touching durable storage', async () => {
     const app = express();
     app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
@@ -21,7 +44,7 @@ describe('integration adapters and webhook ingress', () => {
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
     try {
-      const response = await fetch(`http://127.0.0.1:${address.port}/wise`, {
+      const response = await fetch(`http://127.0.0.1:${address.port}/acme-test`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: 'evt_unsigned', type: 'balance.updated' })
@@ -34,7 +57,7 @@ describe('integration adapters and webhook ingress', () => {
   });
 
   it('rejects an invalid HMAC signature', async () => {
-    process.env.WISE_WEBHOOK_SECRET = 'test-only-secret';
+    process.env.ACME_TEST_WEBHOOK_SECRET = 'test-only-secret';
     const app = express();
     app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
     app.use('/', integrationsWebhookRouter);
@@ -52,7 +75,7 @@ describe('integration adapters and webhook ingress', () => {
       });
       expect(response.status).toBe(401);
     } finally {
-      delete process.env.WISE_WEBHOOK_SECRET;
+      delete process.env.ACME_TEST_WEBHOOK_SECRET;
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   });
