@@ -5,6 +5,7 @@ import {
   ShieldAlert, ExternalLink
 } from 'lucide-react';
 import { ethers } from 'ethers';
+import * as bitcoin from 'bitcoinjs-lib';
 import { Coin, Holding } from '../types';
 import { deriveMarshallAddress } from '../lib/marshall-config';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
@@ -102,9 +103,7 @@ export default function AddressHub({
       address = randomWallet.address;
       privateKey = randomWallet.privateKey;
     } else if (symbol === 'BTC') {
-      // Basic mock for non-EVM derivation in browser
-      address = `bc1q${ethers.sha256(ethers.toUtf8Bytes(mnemonic)).slice(2, 34)}h792ka`;
-      privateKey = ethers.sha256(ethers.toUtf8Bytes(`BTC_KEY:${mnemonic}`));
+      throw new Error('Bitcoin address generation is disabled until a standards-compliant BIP-84 wallet derivation and recovery flow is implemented.');
     } else {
       address = `cb_${symbol.toLowerCase()}_${ethers.sha256(ethers.toUtf8Bytes(mnemonic)).slice(2, 22)}`;
       privateKey = ethers.sha256(ethers.toUtf8Bytes(`${symbol}_KEY:${mnemonic}`));
@@ -115,6 +114,10 @@ export default function AddressHub({
 
   // Create brand new address
   const handleCreateAddress = () => {
+    if (selectedCoin === 'BTC') {
+      showToast('Bitcoin address generation is unavailable until a verified BIP-84 wallet derivation is implemented.', 'error');
+      return;
+    }
     const { address, privateKey, mnemonic } = generateNewWalletKeys(selectedCoin);
 
     const newAddrObj: CryptoAddress = {
@@ -158,7 +161,12 @@ export default function AddressHub({
       case 'USDC':
         return /^0x[a-fA-F0-9]{40}$/.test(addr);
       case 'BTC':
-        return /^(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,39}$/.test(addr);
+        try {
+          bitcoin.address.toOutputScript(addr, bitcoin.networks.bitcoin);
+          return true;
+        } catch {
+          return false;
+        }
       case 'SOL':
         return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr);
       case 'XRP':
