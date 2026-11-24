@@ -2096,30 +2096,15 @@ app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
   res.json({ success: true, banks: INTERAC_BANKS });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
-    const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
-
-    // ATOMIC LIQUIDATION LOGIC
-    const amountUsd = amountCad / 1.38;
-    const selectedAsset = amountUsd < 5000 ? 'USDF' : 'ETH';
-
-    console.log(`[INTERAC HUB] Atomic e-Transfer to ${bank.name}: CA$${amountCad}`);
-    const txId = `interac_hub_${crypto.randomBytes(12).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      transactionId: txId,
-      amountCad,
-      bankName: bank.name,
-      liquidatedAsset: selectedAsset,
-      status: 'SENT_INSTANT',
-      message: `CA$${amountCad} successfully moved to ${bank.name} account ${bank.account} via Interac Hub.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'INTERAC_HUB_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_OUTBOUND_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    ledgerChanged: false,
+    externalSubmission: false,
+    message: 'No authenticated Interac outbound payment adapter is configured. No asset was liquidated and no e-Transfer was sent.'
+  });
 });
 
 // ============================================================================
@@ -2136,15 +2121,14 @@ app.get('/api/sovereign/security/quantum-status', requireAuth, (req: any, res: a
   });
 });
 
-app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, async (req: any, res: any) => {
-  const { inactivityPeriodDays, backupVaultAddress } = req.body;
-  // This records the "Dead Man's Switch" logic in the encrypted ledger
-  console.log(`[SOVEREIGN HEIR] Inheritance protocol set to ${inactivityPeriodDays} days. Backup: ${backupVaultAddress}`);
-  return res.json({
-    success: true,
-    protocol: 'SOVEREIGN_HEIR_PROTOCOL_V1',
-    status: 'ARMED',
-    message: `Inheritance protocol ARMED. Authority will automatically transfer to ${backupVaultAddress} after ${inactivityPeriodDays} days of Principal inactivity.`
+app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INHERITANCE_EXECUTOR_NOT_CONFIGURED',
+    status: 'NOT_ARMED',
+    persistentScheduleCreated: false,
+    custodyAuthorityChanged: false,
+    message: 'No durable inactivity monitor, beneficiary authorization workflow or custody-transfer executor is configured.'
   });
 });
 
