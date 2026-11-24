@@ -118,7 +118,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         }
 
         if (manual && showToast) {
-          showToast(`Mempool & Ledger synchronized • Height #${data.activeSyncState?.networkHeight || 894215}`, 'info');
+          showToast(`Mempool & Ledger synchronized • Height #${data.activeSyncState?.networkHeight ?? 'unknown'}`, 'info');
         }
       }
     } catch {
