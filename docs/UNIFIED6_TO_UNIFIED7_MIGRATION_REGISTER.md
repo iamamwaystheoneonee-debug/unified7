@@ -42,6 +42,18 @@ The following literal source values are retained here as provenance. This table 
 | User-supplied prior UTXO audit | `1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ` | Public explorer snapshots report 0.03557311 BTC, 301 confirmed UTXOs, 0 pending; last reported balance change 2026-10-24. WalletExplorer groups it under cluster label `edd42843b3`, which is not a verified real-world identity. These are public chain facts, not proof of the user's key control. | Keep separate from the named U6 wallet and the 1,280.05 / 1,280.50 BTC claims. Do not label the cluster as the user's wallet. |
 | Separately reported vault claim | 1,280.05 BTC | Not located in the U6 address registry or source files searched so far. | Remains unresolved and distinct from the 1,280.50 BTC claim and the 1P5Z address. Continue source and database inventory; do not fabricate a destination address. |
 
+### Read-only two-provider address inventory runner
+
+Run from a trusted development environment with network access:
+
+```bash
+npm run audit:bitcoin-address-inventory
+```
+
+The runner validates Bitcoin mainnet addresses with `bitcoinjs-lib`, then queries the two independent Esplora APIs (mempool.space and Blockstream) for the checksum-valid U6 named personal-wallet claim and the separately user-supplied 1P5Z audit address. It records provider tip height/hash, confirmed and unconfirmed UTXO counts, confirmed UTXO sums, confirmed address-statistics balances, and outpoint-set comparison.
+
+Invalid historical address strings and the law-enforcement-attributed scam address are retained in a quarantined list and are not queried. The script is read-only: it does not load keys, sign, reserve UTXOs, broadcast transactions, or mutate the ledger. Its output is public blockchain evidence only; it does not prove who controls an address and does not compare against the authenticated internal ledger. The command has been added but has not yet been executed from this review environment.
+
 ## Required integration workstreams
 
 1. **Wise multi-currency account**
