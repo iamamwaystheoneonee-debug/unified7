@@ -469,10 +469,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div>
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[#0052FF]" />
-                Direct P2P On-Chain Bitcoin Withdrawal
+                Bitcoin Withdrawal — Unavailable
               </h3>
               <p className="text-xs text-gray-500 mt-1">
-                Construct and broadcast signed Bitcoin transactions directly to any Native SegWit (Bech32), Taproot, or Legacy address with live fee rate estimation.
+                Bitcoin signing and broadcast are disabled. This panel is informational only; no PSBT is constructed, no key is accessed, and no transaction can be sent.
               </p>
             </div>
 
@@ -497,7 +497,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 </label>
                 <input
                   type="text"
-                  placeholder="bc1q... or 1... or 3..."
+                  disabled={true}
+                  placeholder="Bitcoin withdrawals are disabled"
                   value={withdrawAddress}
                   onChange={(e) => setWithdrawAddress(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
@@ -508,12 +509,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <div className="flex justify-between items-center mb-1">
                   <label className="text-xs font-bold text-gray-700">Amount (BTC)</label>
                   <span className="text-[11px] text-gray-500 font-mono">
-                    Available Hot Liquidity: <span className="font-bold text-gray-900">{hotBtc.toFixed(4)} BTC</span>
+                    Unverified display estimate (not spendable): <span className="font-bold text-gray-900">{hotBtc.toFixed(4)} BTC</span>
                   </span>
                 </div>
                 <div className="relative">
                   <input
                     type="number"
+                    disabled={true}
                     step="0.0001"
                     placeholder="0.0000"
                     value={withdrawAmount}
@@ -521,6 +523,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                     className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
                   />
                   <button
+                    type="button"
+                    disabled={true}
                     onClick={() => setWithdrawAmount(hotBtc.toFixed(4))}
                     className="absolute right-2 top-2 text-[10px] font-bold bg-blue-50 text-[#0052FF] px-2 py-1 rounded-md hover:bg-blue-100"
                   >
@@ -546,6 +550,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                     <button
                       key={f.id}
                       type="button"
+                      disabled={true}
                       onClick={() => setFeeSpeed(f.id as any)}
                       className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                         feeSpeed === f.id
@@ -564,18 +569,18 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <button
                 id="execute-withdraw-p2p-btn"
                 onClick={handleExecuteWithdrawal}
-                disabled={isBuildingTx}
+                disabled={true}
                 className="w-full py-3 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl font-bold text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isBuildingTx ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    Signing PSBT & Preparing Relay Broadcast...
+                    Bitcoin withdrawals are disabled
                   </>
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    Authorize & Broadcast On-Chain Withdrawal
+                    Withdrawals disabled — no signing or broadcast
                   </>
                 )}
               </button>
