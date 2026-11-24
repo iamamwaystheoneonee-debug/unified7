@@ -7599,8 +7599,14 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
     try {
       const content = fs.readFileSync(ledgerPath, 'utf-8');
       ledger = decryptLedgerData(content);
-    } catch (e) {
-      console.warn('Failed to parse ledger on record, resetting.');
+    } catch (error) {
+      // Never replace an unreadable encrypted ledger with an empty journal.
+      // Preserve the existing file and fail the financial operation so the
+      // caller can retry after storage/key integrity is restored.
+      throw Object.assign(
+        new Error('Encrypted audit ledger could not be read; refusing to reset or overwrite existing financial history.'),
+        { code: 'AUDIT_LEDGER_READ_FAILED', cause: error }
+      );
     }
   }
   
