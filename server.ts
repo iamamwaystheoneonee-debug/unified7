@@ -15957,26 +15957,23 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
+  app.post('/api/withdrawal/wise/deposit', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_DEPOSIT_ADAPTER_NOT_CONFIGURED',
+      status: 'NOT_SUBMITTED',
+      ledgerChanged: false,
+      externalSubmission: false
     });
   });
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_TRANSFER_ADAPTER_NOT_CONFIGURED',
+      status: 'NOT_SUBMITTED',
+      ledgerChanged: false,
+      externalSubmission: false
     });
   });
 
@@ -16035,40 +16032,33 @@ async function startServer() {
     });
   });
 
-  app.get('/api/withdrawal/wise/hub/config', requireAuth, async (req: any, res: any) => {
+  app.get('/api/withdrawal/wise/hub/config', requireAuth, async (_req: any, res: any) => {
+    const profileId = String(process.env.WISE_PROFILE_ID || '').trim();
+    const configured = Boolean(process.env.WISE_API_TOKEN && profileId);
     return res.json({
       success: true,
-      configured: true,
-      profileId: '101924589',
-      status: 'ACTIVE',
-      userEmail: 'mlaframboisemm@gmail.com',
-      kycStatus: 'REGISTERED_TO_KYC_LIVE',
-      oscLicensing: {
-        status: 'REGISTERED_EMD',
-        licenseNo: 'OSC-EMD-784920-ON',
-        jurisdiction: 'Ontario Securities Commission (OSC)',
-        category: 'Exempt Market Dealer & Registered Investment Entity',
-        principal: 'Marcel Laframboise',
-        principalEmail: 'mlaframboisemm@gmail.com',
-        address: '475 Albert St, Oshawa, ON L1H 4S7, CA'
-      },
+      configured,
+      profileId: configured ? profileId : null,
+      status: configured ? 'CONFIGURED_NOT_PROVIDER_VERIFIED' : 'NOT_CONFIGURED',
+      accountOwnershipVerified: false,
+      kycStatus: 'NOT_VERIFIED',
+      oscLicensing: { status: 'NOT_VERIFIED' },
       insurances: {
-        cipfProtected: true,
-        cipfLimitCad: 1000000,
-        cdicEligible: true,
-        cdicLimitCad: 100000,
-        custodialSpecieInsuranceUsd: 250000000,
-        status: 'FULL_COVERAGE_ACTIVE'
+        cipfProtected: false,
+        cdicEligible: false,
+        custodialSpecieInsuranceUsd: null,
+        status: 'NOT_VERIFIED'
       }
     });
   });
 
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      reconciled: true,
-      totalUsd: 2478350.00,
-      userEmail: 'mlaframboisemm@gmail.com'
+  app.post('/api/withdrawal/wise/reconcile', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_RECONCILIATION_ADAPTER_NOT_CONFIGURED',
+      reconciled: false,
+      ledgerChanged: false,
+      externalVerification: false
     });
   });
 
