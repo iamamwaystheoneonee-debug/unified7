@@ -2696,7 +2696,7 @@ export default function SovereignIntelligenceView({
                     className="px-3.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Re-Run Wise Reconciliation
+                    Refresh Wise / provider snapshot
                   </button>
                 </div>
 
@@ -2726,7 +2726,7 @@ export default function SovereignIntelligenceView({
                   </div>
                 </div>
 
-                {/* CRYPTOGRAPHIC MERKLE & PROOF DETAILS */}
+                {/* SNAPSHOT EVIDENCE PROVENANCE */}
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800 font-mono text-xs space-y-2">
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
                     <span>Local provider snapshot — not a certificate</span>
