@@ -7937,7 +7937,7 @@ app.post('/api/integrations/ownership/verify', requireAuth, requireMfa, async (r
         return res.status(502).json({ success: false, error: 'COINBASE_ACCOUNT_REFERENCE_MISSING' });
       }
       externalAccountRef = accountRefs.slice().sort().join(',').slice(0, 900);
-      metadata = { accountCount: accountRefs.length, currencies: Array.from(new Set(accounts.data.accounts.map((account: any) => String(account.currency || '').toUpperCase()).filter(Boolean)) };
+      metadata = { accountCount: accountRefs.length, currencies: Array.from(new Set(accounts.data.accounts.map((account: any) => String(account.currency || '').toUpperCase()).filter(Boolean))) };
     } else if (provider === 'wise') {
       const { getWiseProfiles, getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const profiles = await getWiseProfiles();
