@@ -929,7 +929,7 @@ export default function SovereignIntelligenceView({
                     onChange={(e) => setRwaInstrument(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg py-1.5 px-3 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                   >
-                    <option value="BlackRock BUIDL">BlackRock BUIDL (4.8% APY)</option>
+                    <option value="BlackRock BUIDL">BlackRock BUIDL (illustrative rate only; not verified)</option>
                     <option value="Ondo USDY">Ondo US Treasuries (4.9% APY)</option>
                   </select>
                 </div>
