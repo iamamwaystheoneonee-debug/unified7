@@ -10830,7 +10830,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   // Reserve the exact source amount before submitting the provider order.
   // Durable transaction ID + provider client_order_id make retries idempotent.
   try {
-    db.begin();
+    db.beginTransaction();
     const existing = db.execute(
       'SELECT * FROM transactions WHERE id = ? OR hash = ?',
       [transactionId, idempotencyKey]
@@ -10931,7 +10931,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
     const message = String(providerError?.message || 'COINBASE_ORDER_ERROR');
     const knownRejected = /Coinbase API error \((400|401|403|404|422|429)\)/.test(message);
     try {
-      db.begin();
+      db.beginTransaction();
       if (knownRejected) {
         const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[])
           .filter((row: any) => String(row.id) === sourceWalletId &&
@@ -11046,7 +11046,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
 
   const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
   try {
-    db.begin();
+    db.beginTransaction();
     const userWalletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
     const sourceWallets = userWalletRows.filter((row: any) => String(row.id) === sourceWalletId &&
       String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === sourceCurrency);
@@ -11202,7 +11202,7 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
         });
       }
       if (!details.reservationReleased) {
-        db.begin();
+        db.beginTransaction();
         try {
           const sourceWallets = (db.execute(
             'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
@@ -11276,7 +11276,7 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     }
 
     const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
-    db.begin();
+    db.beginTransaction();
     try {
       const userWalletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
       const sourceWallets = userWalletRows.filter((row: any) => String(row.id) === sourceWalletId &&
@@ -15466,7 +15466,7 @@ async function startServer() {
     // record before contacting Wise. A retry returns the same operation rather
     // than creating a second transfer.
     try {
-      db.begin();
+      db.beginTransaction();
       const existing = db.execute(
         'SELECT * FROM transactions WHERE id = ? OR hash = ?',
         [transactionId, idempotencyKey]
@@ -15553,7 +15553,7 @@ async function startServer() {
     if (!result?.success || !result?.transferId) {
       const lifecycle = knownNotSubmitted ? 'FAILED_REFUNDED' : 'SUBMISSION_UNKNOWN';
       try {
-        db.begin();
+        db.beginTransaction();
         const rows = (db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sourceCurrency]) as any[])
           .filter((row: any) => String(row.id) === String(wallet.id));
         if (knownNotSubmitted && rows.length === 1) {
@@ -15590,7 +15590,7 @@ async function startServer() {
 
     const lifecycle = result.fundingStatus === 'FUNDING_PENDING' ? 'WISE_TRANSFER_CREATED_FUNDING_PENDING' : 'WISE_TRANSFER_CREATED_PENDING_SETTLEMENT';
     try {
-      db.begin();
+      db.beginTransaction();
       db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
         'pending',
         JSON.stringify({
@@ -15758,7 +15758,7 @@ async function startServer() {
       try { details = typeof owned.details === 'string' ? JSON.parse(owned.details) : (owned.details || {}); } catch {}
 
       if (terminalFailure) {
-        db.begin();
+        db.beginTransaction();
         try {
           const freshRows = db.execute('SELECT * FROM transactions WHERE id = ? AND user_id = ?', [owned.id, userId]) as any[];
           const fresh = freshRows[0];
