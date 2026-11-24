@@ -56,6 +56,22 @@ interface EsploraAddress {
   };
 }
 
+/**
+ * Convert a persisted BTC decimal balance to satoshis without rounding.
+ * Values with more than eight decimal places or outside the safe integer
+ * range are rejected rather than silently adjusted.
+ */
+export function btcBalanceToSats(value: unknown): number | null {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER / 100_000_000) {
+    return null;
+  }
+  const fixed = amount.toFixed(8);
+  if (Number(fixed) !== amount) return null;
+  const sats = BigInt(fixed.replace('.', ''));
+  return sats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sats) : null;
+}
+
 function safeSats(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(`Invalid ${label}: expected a non-negative safe integer in satoshis.`);
