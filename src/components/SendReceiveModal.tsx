@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import * as bitcoin from 'bitcoinjs-lib';
 import { X, ArrowUpRight, ArrowDownLeft, CheckCircle2, Copy, RefreshCw, Smartphone, QrCode, Mail, Wallet, Plus, ShieldCheck, ExternalLink, Check, Fuel, Zap, Globe, Gauge, Camera } from 'lucide-react';
 import { Coin, Holding } from '../types';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
@@ -149,32 +150,39 @@ export default function SendReceiveModal({
     gasTier
   );
 
-  // Render a wallet address based on the selected receive coin
+  // Resolve a configured receive address. Bitcoin addresses must pass full
+  // mainnet checksum/network decoding; an invalid localStorage value is ignored.
   const getWalletAddress = (symbol: string) => {
     const token = resolveTokenInfo(symbol);
+    let savedAddress = '';
 
-    // Check Address Hub / LocalStorage first for user-owned addresses
     try {
       const savedAddrs = localStorage.getItem('cb_addresses');
       if (savedAddrs) {
         const parsed = JSON.parse(savedAddrs);
-        const match = parsed.find((a: any) => a.coinSymbol === symbol || (symbol === 'BTC' && a.coinSymbol === 'BTC'));
-        if (match && match.address) return match.address;
+        const match = parsed.find((a: any) => a.coinSymbol === symbol);
+        if (match && match.address) savedAddress = String(match.address).trim();
       }
-    } catch (e) {}
+    } catch {}
 
-    // Fallback to Environment Variables
     if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
+      const candidate = savedAddress || String((import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '').trim();
+      if (!candidate) return '';
+      try {
+        bitcoin.address.toOutputScript(candidate, bitcoin.networks.bitcoin);
+        return candidate;
+      } catch {
+        return '';
+      }
     }
+
+    if (savedAddress) return savedAddress;
 
     if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
     }
-
-    if (token.network.includes('Solana')) return '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
-
+    if (token.network.includes('Solana')) return '';
+    if (token.network.includes('XRP')) return '';
     return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
   };
 
