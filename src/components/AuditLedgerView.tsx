@@ -49,23 +49,10 @@ export default function AuditLedgerView({ showToast }: AuditLedgerViewProps) {
         setBalanceSheet(d.data);
       }
     } catch {
-      // Fallback data
-      setProof({
-        timestamp: Date.now(),
-        merkleRoot: '0x7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069',
-        totalCustomerLiabilitiesUSD: 121900000,
-        totalVaultReservesUSD: 124800000,
-        reserveRatioPercent: 102.38,
-        auditorFirm: 'Deloitte & Touche LLP / Armanino Assurance',
-        lastAuditDate: 'Today',
-        verifiedStatus: 'VERIFIED',
-        assetBreakdown: [
-          { symbol: 'BTC', vaultHolding: 809.55, customerLiabilities: 792.1, ratioPercent: 102.2, onChainProofAddress: 'bc1q9rny26szrgl26u64mdg0cuhvpt2p77jwh792ka' },
-          { symbol: 'ETH', vaultHolding: 11014.2, customerLiabilities: 10740, ratioPercent: 102.55, onChainProofAddress: '0x71C7656EC7ab88b098defB751B7401B5f6d1476B' },
-          { symbol: 'SOL', vaultHolding: 91400, customerLiabilities: 89500, ratioPercent: 102.12, onChainProofAddress: '5tzFkiKscMRHK5ZXWBZ2M58oyDXUoxCF5NdRcxTz5W2r' },
-          { symbol: 'USD / USDC', vaultHolding: 34800000, customerLiabilities: 34000000, ratioPercent: 102.35, onChainProofAddress: '0x39a1D8B4eC6294D290F571bF8C28b173Fdb920a6' }
-        ]
-      });
+      // Fail closed: unavailable API data must never be replaced with invented reserves or proofs.
+      setProof(null);
+      setJournal([]);
+      setBalanceSheet(null);
     }
   };
 
@@ -89,13 +76,12 @@ export default function AuditLedgerView({ showToast }: AuditLedgerViewProps) {
       }
     } catch {
       setUserMerkleResult({
-        found: true,
-        accountHash: '0x49a02b189df012acbe491028ba4910ef',
-        merkleRoot: proof?.merkleRoot || '0x7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069',
-        proofPath: ['0x11a...33b', '0x44c...99d', '0x77e...88f'],
-        isVerified: true
+        found: false,
+        merkleRoot: '',
+        proofPath: [],
+        isVerified: false
       });
-      showToast('Verified in Merkle Tree Proof of Reserves.', 'success');
+      showToast('Verification unavailable. No Merkle proof was received from the server.', 'error');
     } finally {
       setIsVerifying(false);
     }
@@ -113,7 +99,7 @@ export default function AuditLedgerView({ showToast }: AuditLedgerViewProps) {
             <h2 className="text-xl font-black text-gray-900 tracking-tight">Institutional Proof of Reserves & Audit Ledger</h2>
           </div>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl">
-            Coinbase guarantees 1:1+ full asset backing on all custodial holdings. Review real-time cryptographic Merkle proofs, double-entry balance sheets, and regulatory SOC 2 Type II compliance certificates.
+            Review proof-of-reserves and ledger evidence returned by configured services. Nothing is treated as verified unless the server supplies current, independently checkable evidence.
           </p>
         </div>
 
