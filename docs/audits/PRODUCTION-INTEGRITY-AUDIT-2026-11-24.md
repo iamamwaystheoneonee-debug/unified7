@@ -293,3 +293,15 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - A generic balance update must not mark a withdrawal completed. Require the provider's documented final-credit event and verify all immutable transaction attributes before terminal completion.
 
 **Verification status:** static source findings only. No production webhook, money movement, database, or secret was touched.
+
+
+## Remediation commit 53c8955 — partial webhook/idempotency hardening
+
+Applied to `api/withdrawal.ts` on the hardening branch:
+- Idempotency cache entries now include a SHA-256 fingerprint of the request body. Reusing the same user/route/key with a different body returns HTTP 409 `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` instead of replaying a cached response for a different operation.
+- Wise webhook replay keys are now recorded only after successful processing (or successful test-notification handling). A thrown reconciliation error no longer poisons the process-local replay cache and block a provider retry.
+- Generic `balances#update` events no longer flow through the final-credit reconciliation handler. Only the explicitly handled `swift-in#credit` event can use that credit path.
+
+**Limitations remain:** both replay and idempotency state are still process-local Maps; they are not durable or cross-instance safe. The Wise event processing path still needs a documented finality policy and transaction-level atomicity. These changes are partial risk reductions, not production approval.
+
+**CI status:** no workflow run was returned for commit `53c8955acf53af98eaa506c08e83e7456882e16e` at the time of this note. Build and test success are not claimed.
