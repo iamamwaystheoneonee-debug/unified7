@@ -1881,8 +1881,8 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
-app.use('/api/integrations/webhooks', integrationsWebhookRouter);
-app.use('/api/integrations/worker', integrationsWorkerRouter);
+app.use('/api/integrations/webhooks', strictLimiter, integrationsWebhookRouter);
+app.use('/api/integrations/worker', strictLimiter, integrationsWorkerRouter);
 app.use('/api/integrations', requireAuth, requireMfa, integrationsApiRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
