@@ -1276,24 +1276,21 @@ async function sendSystemAlert(level: 'INFO' | 'WARNING' | 'CRITICAL', title: st
 function encryptLedgerData(data: any): string {
   const encryptionKey = process.env.SOVEREIGN_ENCRYPTION_KEY;
   if (!encryptionKey || encryptionKey.length < 32) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption key too short, storing unencrypted', severity: 'warn' });
-    return JSON.stringify(data);
+    throw new Error('LEDGER_ENCRYPTION_KEY_NOT_CONFIGURED');
   }
-  
+
   try {
     const iv = crypto.randomBytes(16);
-    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32 
+    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32
       ? Buffer.from(encryptionKey.slice(0, 32), 'hex')
       : crypto.pbkdf2Sync(encryptionKey, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-    
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     let encrypted = cipher.update(JSON.stringify(data), 'utf-8', 'hex');
     encrypted += cipher.final('hex');
-    
     return iv.toString('hex') + ':' + encrypted;
   } catch (err) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption failed, storing unencrypted', error: err, severity: 'error' });
-    return JSON.stringify(data);
+    logDatabaseEvent('WRITE', 'ledger', { message: 'Ledger encryption failed; refusing plaintext fallback', error: err, severity: 'error' });
+    throw new Error('LEDGER_ENCRYPTION_FAILED');
   }
 }
 
@@ -1301,72 +1298,75 @@ function decryptLedgerData(encrypted: string): any {
   if (!encrypted || typeof encrypted !== 'string') {
     return { entries: [] };
   }
-  
-  if (encrypted.startsWith('{') || !encrypted.includes(':')) {
+
+  // Preserve compatibility with legacy plaintext JSON files, but never turn
+  // malformed or undecryptable financial data into an empty ledger.
+  if (encrypted.trimStart().startsWith('{') || encrypted.trimStart().startsWith('[')) {
     try {
       return JSON.parse(encrypted);
     } catch {
-      return { entries: [] };
+      throw new Error('LEDGER_PLAINTEXT_JSON_INVALID');
     }
   }
 
   const candidateKeys = [
     process.env.SOVEREIGN_ENCRYPTION_KEY,
     process.env.ENCRYPTION_KEY,
+    // Read-only compatibility for legacy records. These values are never used
+    // for new writes; migrate any matching data to the configured secret.
     'default-sovereign-master-key-32chars',
     '0123456789abcdef0123456789abcdef'
-  ].filter((k): k is string => Boolean(k && k.length >= 8));
+  ].filter((key): key is string => Boolean(key && key.length >= 32));
 
-  const [ivHex, cipherHex] = encrypted.split(':');
-  if (ivHex && cipherHex) {
+  if (candidateKeys.length === 0) {
+    throw new Error('LEDGER_DECRYPTION_KEY_NOT_CONFIGURED');
+  }
+
+  const [ivHex, cipherHex, ...extra] = encrypted.split(':');
+  if (extra.length > 0 || !/^[0-9a-fA-F]{32}$/.test(ivHex || '') ||
+      !cipherHex || !/^(?:[0-9a-fA-F]{2})+$/.test(cipherHex)) {
+    throw new Error('LEDGER_ENCRYPTED_PAYLOAD_INVALID');
+  }
+
+  for (let index = 0; index < candidateKeys.length; index++) {
+    const keyCandidate = candidateKeys[index];
     try {
-      const iv = Buffer.from(ivHex, 'hex');
-      for (const keyCandidate of candidateKeys) {
-        try {
-          const key = Buffer.from(keyCandidate.slice(0, 32), 'hex').length === 32
-            ? Buffer.from(keyCandidate.slice(0, 32), 'hex')
-            : crypto.pbkdf2Sync(keyCandidate, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-
-          const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-          let decrypted = decipher.update(cipherHex, 'hex', 'utf-8');
-          decrypted += decipher.final('utf-8');
-          
-          return JSON.parse(decrypted);
-        } catch {
-          // Continue trying next candidate key
-        }
+      const key = Buffer.from(keyCandidate.slice(0, 32), 'hex').length === 32
+        ? Buffer.from(keyCandidate.slice(0, 32), 'hex')
+        : crypto.pbkdf2Sync(keyCandidate, 'sovereign_ledger_salt', 100000, 32, 'sha256');
+      const decipher = crypto.createDecipheriv('aes-256-cbc', key, Buffer.from(ivHex, 'hex'));
+      let decrypted = decipher.update(cipherHex, 'hex', 'utf-8');
+      decrypted += decipher.final('utf-8');
+      const parsed = JSON.parse(decrypted);
+      if (index >= 2) {
+        console.warn('[Ledger] Legacy encryption key used for read-only compatibility; schedule a controlled migration.');
       }
+      return parsed;
     } catch {
-      // Ignore buffer parsing error
+      // Try the next configured/legacy key without changing or resetting data.
     }
   }
 
-  // Fallback: try parsing as raw JSON
-  try {
-    return JSON.parse(encrypted);
-  } catch {
-    return { entries: [] };
-  }
+  throw new Error('LEDGER_DECRYPTION_FAILED');
 }
+
 
 function encryptLedgerDataWithKey(data: any, encryptionKey: string): string {
   if (!encryptionKey || encryptionKey.length < 32) {
-    return JSON.stringify(data);
+    throw new Error('LEDGER_ENCRYPTION_KEY_NOT_CONFIGURED');
   }
   try {
     const iv = crypto.randomBytes(16);
-    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32 
+    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32
       ? Buffer.from(encryptionKey.slice(0, 32), 'hex')
       : crypto.pbkdf2Sync(encryptionKey, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-    
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     let encrypted = cipher.update(JSON.stringify(data), 'utf-8', 'hex');
     encrypted += cipher.final('hex');
-    
     return iv.toString('hex') + ':' + encrypted;
   } catch (err) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Custom encryption failed', error: err, severity: 'error' });
-    return JSON.stringify(data);
+    logDatabaseEvent('WRITE', 'ledger', { message: 'Custom encryption failed; refusing plaintext fallback', error: err, severity: 'error' });
+    throw new Error('LEDGER_ENCRYPTION_FAILED');
   }
 }
 
@@ -12477,33 +12477,20 @@ bankAccountStream.on('transaction', async (event: { cardId: string; amount: numb
 });
 
 export async function secureRegisterCard(cardToken: string, nodeID: string, userId?: string) {
-  const masterKey = process.env.SOVEREIGN_ENCRYPTION_KEY || 'default-sovereign-master-key-32chars';
-  const resolvedUser = userId || 'guest_gateway';
-  
-  // 1. Encryption: Secure the raw identifier using AES-256
+  const masterKey = process.env.SOVEREIGN_ENCRYPTION_KEY;
+  const resolvedUser = String(userId || '').trim();
+  if (!masterKey || masterKey.length < 32) {
+    throw new Error('LEDGER_ENCRYPTION_KEY_NOT_CONFIGURED');
+  }
+  if (!resolvedUser) {
+    throw new Error('AUTHENTICATED_USER_REQUIRED');
+  }
+  if (!cardToken || !nodeID) {
+    throw new Error('CARD_TOKEN_AND_NODE_ID_REQUIRED');
+  }
+
   const encryptedToken = encryptLedgerDataWithKey({ cardToken }, masterKey);
-
-  // 2. The Log: Create an immutable entry in the signed project ledger
-  await recordLedgerEntry({
-    type: "transfer",
-    status: "executed",
-    payload: {
-      action: "card.registration",
-      method: "vault",
-      nodeId: nodeID,
-      userId: resolvedUser,
-      referenceNotes: `Link established securely with encrypted token signature`,
-      clearinghouseHash: "0x" + crypto.randomBytes(32).toString("hex")
-    },
-    result: {
-      state: "reconciled",
-      recordedAt: new Date().toISOString(),
-      txHash: "0x" + crypto.randomBytes(32).toString("hex")
-    }
-  });
-
-  // 3. The Connection: Bind the identity to your Ledger Node in SQLite database
-  return new Promise<void>((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     interbankDb.run(
       'INSERT OR REPLACE INTO node_bindings (secure_ref, node_id, last_verified) VALUES (?, ?, ?)',
       [encryptedToken, nodeID, Date.now()],
@@ -12511,22 +12498,22 @@ export async function secureRegisterCard(cardToken: string, nodeID: string, user
         if (err) {
           console.error(`[VAULT] Failed to insert node binding for ${nodeID}:`, err.message);
           reject(err);
-          console.log(`[VAULT] Node ${nodeID} is now live and linked securely.`);
-          resolve();
+          return;
         }
+        resolve();
       }
     );
   });
 }
 
-app.post('/api/card/register', requireAuth, async (req: any, res: any) => {
+app.post('/api/card/register', requireAuth, requireMfa, async (req: any, res: any) => {
   const { cardToken, nodeID } = req.body || {};
   if (!cardToken || !nodeID) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', message: 'cardToken and nodeID are required.' });
   }
 
   try {
-    const userId = req.user && req.user.id ? String(req.user.id) : 'guest_gateway';
+    const userId = req.user?.id ? String(req.user.id) : '';
     await secureRegisterCard(cardToken, nodeID, userId);
     res.json({ success: true, message: `Node ${nodeID} is now live and linked.` });
   } catch (err: any) {
