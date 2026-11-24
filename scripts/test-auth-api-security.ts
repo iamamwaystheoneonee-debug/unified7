@@ -274,6 +274,13 @@ async function main() {
     });
     assert(sovereignConvertRes.status === 503, `Expected ledger-only conversion to fail closed with 503, got ${sovereignConvertRes.status}`);
 
+    const manulifeInteracRes = await fetch(`${base}/api/sovereign/manulife/interac-atomic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amountCad: 1000 })
+    });
+    assert(manulifeInteracRes.status === 503, `Expected unconfigured Manulife Interac route to fail closed with 503, got ${manulifeInteracRes.status}`);
+
     const fakeTicketClearRes = await fetch(`${base}/api/sovereign/manulife/ticket-cleared`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
