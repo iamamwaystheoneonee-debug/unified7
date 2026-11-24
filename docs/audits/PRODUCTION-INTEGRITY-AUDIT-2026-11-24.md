@@ -364,3 +364,13 @@ Applied to `api/withdrawal.ts`:
 - Added `test:stripe-crypto-validation` to test invalid inputs do not call the provider, valid response mapping, missing hash handling, and missing payout ID handling. Added the test to the branch CI workflow.
 
 **Verification status:** source, test script, npm script, and workflow wiring were checked in GitHub. The test has not yet been executed here; no passing CI result or live provider payout is claimed.
+
+
+## Remediation commits 72dd6f7 and 177db46 — Wise account-wide data isolation
+
+- The Wise hub and reconciliation endpoints returned account-wide provider balances to any authenticated account. Added a separate owner gate requiring the authenticated user ID to match `WISE_ACCOUNT_OWNER_USER_ID`.
+- If the owner ID is not configured, both endpoints fail closed with HTTP 503; non-owner authenticated users receive HTTP 404.
+- Extended the authentication API integration test to verify fail-closed behavior when the owner setting is absent. The test is part of the existing auth API test command in CI.
+
+**Deployment requirement:** set `WISE_ACCOUNT_OWNER_USER_ID` to the actual authorized owner account ID in the deployment's secret/environment configuration before these two account-wide endpoints are available. Do not guess this value or copy it from test fixtures.
+**Verification status:** source and test assertions committed; no CI run or runtime result observed.
