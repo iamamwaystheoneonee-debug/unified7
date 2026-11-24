@@ -3318,6 +3318,16 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       });
     } catch (error: any) {
       console.error('[BTC_SEND] Bitcoin transaction rejected:', error?.message || error);
+      if (String(error?.message || '').includes('BTC_NATIVE_BROADCAST_BLOCKED')) {
+        return res.status(503).json({
+          success: false,
+          error: 'BTC_NATIVE_BROADCAST_BLOCKED',
+          status: 'NOT_EXECUTED',
+          ledgerChanged: false,
+          externalExecution: false,
+          message: 'Bitcoin broadcast is disabled until required custody and spend controls are implemented.'
+        });
+      }
       const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
       return res.status(400).json(sanitized);
     }
