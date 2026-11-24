@@ -2833,7 +2833,7 @@ export default function SovereignIntelligenceView({
                   </p>
                 </div>
                 <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded border border-amber-500/20 font-bold self-start shrink-0">
-                  AUTONOMOUS EXECUTION ENGAGED
+                  NO AUTONOMOUS EXECUTION — ADAPTERS NOT CONFIGURED
                 </span>
               </div>
 
@@ -2860,9 +2860,9 @@ export default function SovereignIntelligenceView({
                   </div>
 
                   {sovIntelState.delegationPepeStatus === 'EXECUTED' ? (
-                    <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
+                    <div className="bg-amber-500/5 border border-amber-500/15 p-3 rounded-lg text-[10px] font-mono text-amber-300 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
+                        <AlertTriangle className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
                         No DEX transaction hash, provider receipt, or independently verified token-balance change is attached.
@@ -2900,9 +2900,9 @@ export default function SovereignIntelligenceView({
                   </div>
 
                   {sovIntelState.delegationBlockdaemonStatus === 'EXECUTED' ? (
-                    <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
+                    <div className="bg-amber-500/5 border border-amber-500/15 p-3 rounded-lg text-[10px] font-mono text-amber-300 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
+                        <AlertTriangle className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
                         No authenticated Blockdaemon response or independent node-health evidence is attached.
@@ -2940,7 +2940,7 @@ export default function SovereignIntelligenceView({
                   </div>
 
                   {sovIntelState.delegationMpcStatus === 'EXECUTED' ? (
-                    <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
+                    <div className="bg-amber-500/5 border border-amber-500/15 p-3 rounded-lg text-[10px] font-mono text-amber-300 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
                         <AlertTriangle className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
@@ -2959,7 +2959,7 @@ export default function SovereignIntelligenceView({
                       }}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE MPC UPGRADE
+                      <BrainCircuit className="w-3.5 h-3.5" /> MPC adapter unavailable
                     </button>
                   )}
                 </div>
@@ -2985,9 +2985,9 @@ export default function SovereignIntelligenceView({
                   </div>
 
                   {sovIntelState.delegationGoldStatus === 'EXECUTED' ? (
-                    <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
+                    <div className="bg-amber-500/5 border border-amber-500/15 p-3 rounded-lg text-[10px] font-mono text-amber-300 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
+                        <AlertTriangle className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
                         No on-chain swap transaction, live oracle evidence, or provider confirmation is attached.
