@@ -15413,215 +15413,251 @@ async function startServer() {
   // UNIFIED SYNCHRONIZATION TASK ROUTE (Coinbase + Wise + Plaid + Stripe)
   // ═══════════════════════════════════════════════════════════════════
   async function handleUnifiedSync(req: any, res: any) {
+    const userId = String(req.user?.id || '');
+    if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+
     try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
-      }
-
-      // 1. COINBASE BALANCES & CRYPTO HOLDINGS
-      const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
+      // Internal app wallets are shown separately. They are not Coinbase,
+      // Wise, Plaid, or Stripe balances and are never added to provider totals.
       const userWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      
+      const localWallets = userWallets.map((wallet: any) => ({
+        assetSymbol: String(wallet.asset_symbol || wallet.assetSymbol || '').toUpperCase(),
+        balance: Number(wallet.balance || 0),
+        source: 'LOCAL_APP_WALLET_RECORD',
+        externallyVerified: false
+      }));
+      const localUsdWallets = localWallets.filter(wallet => wallet.assetSymbol === 'USD');
+      const localUsdBalance = localUsdWallets.length === 1 && Number.isFinite(localUsdWallets[0].balance)
+        ? localUsdWallets[0].balance
+        : null;
+
+      // Coinbase: query the authenticated provider API only when the configured
+      // API key is explicitly mapped to this app user.
+      let coinbaseConnected = false;
+      let coinbaseUsd = 0;
       let coinbaseCryptoUsd = 0;
-      let coinbaseUsdWallet = 0;
-      const cryptoHoldings: any[] = [];
+      const coinbaseHoldings: any[] = [];
+      let coinbaseError: string | null = null;
+      if (String(process.env.COINBASE_OWNER_USER_ID || '') === userId) {
+        const accountsResult = await coinbaseRequest<{ accounts?: any[] }>({
+          method: 'GET',
+          path: '/api/v3/brokerage/accounts'
+        });
+        if (accountsResult.ok && Array.isArray(accountsResult.data?.accounts)) {
+          coinbaseConnected = true;
+          for (const account of accountsResult.data.accounts) {
+            const symbol = String(account.currency || '').toUpperCase();
+            const amount = Number(account.available_balance?.value ?? 0);
+            if (!/^[A-Z0-9]{2,12}$/.test(symbol) || !Number.isFinite(amount) || amount < 0 || amount === 0) continue;
+            if (symbol === 'USD') {
+              coinbaseUsd += amount;
+              continue;
+            }
 
-      userWallets.forEach((w: any) => {
-        const symbol = w.asset_symbol || w.assetSymbol;
-        const bal = Number(w.balance || 0);
-        if (symbol === 'USD') {
-          coinbaseUsdWallet = bal;
-        } else if (bal > 0) {
-          const price = PRICES[symbol] || 1;
-          const usdVal = bal * price;
-          coinbaseCryptoUsd += usdVal;
-          cryptoHoldings.push({ symbol, amount: bal, unitPriceUsd: price, totalUsd: usdVal });
-        }
-      });
-
-      // 2. WISE BALANCES
-      let wiseData: any = { cadBalance: 0, usdBalance: 0, totalUSD: 0, cadRate: 0.7097 };
-      let wiseConnected = false;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const liveWise = await getWiseTotalCashUSD();
-        if (liveWise && (liveWise.totalUSD > 0 || liveWise.cadBalance > 0 || liveWise.usdBalance > 0)) {
-          wiseData = liveWise;
-          wiseConnected = true;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[UNIFIED SYNC] Wise fetch warning:', wiseErr.message);
-      }
-
-      // 3. STRIPE BALANCES
-      let stripeUsd = 0;
-      let stripeConnected = false;
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (stripeKey) {
-        try {
-          const stripeRes = await fetch('https://api.stripe.com/v1/balance', {
-            headers: { Authorization: `Bearer ${stripeKey}` }
-          });
-          const stripeJson = await stripeRes.json();
-          if (stripeJson && stripeJson.available) {
-            const avail = stripeJson.available.find((b: any) => b.currency === 'usd')?.amount || 0;
-            const pend = stripeJson.pending?.find((b: any) => b.currency === 'usd')?.amount || 0;
-            stripeUsd = (avail + pend) / 100;
-            stripeConnected = true;
+            let unitPriceUsd: number | null = null;
+            let totalUsd: number | null = null;
+            const productId = `${symbol}-USD`;
+            const priceResult = await coinbaseRequest<any>({
+              method: 'GET',
+              path: `/api/v3/brokerage/products/${encodeURIComponent(productId)}`
+            });
+            const livePrice = Number(priceResult.data?.price);
+            if (priceResult.ok && Number.isFinite(livePrice) && livePrice > 0) {
+              unitPriceUsd = livePrice;
+              totalUsd = amount * livePrice;
+              coinbaseCryptoUsd += totalUsd;
+            }
+            coinbaseHoldings.push({
+              symbol,
+              amount,
+              unitPriceUsd,
+              totalUsd,
+              priceSource: unitPriceUsd === null ? 'UNAVAILABLE' : 'COINBASE_LIVE_PRODUCT',
+              evidenceClass: 'COINBASE_PROVIDER_ACCOUNT'
+            });
           }
-        } catch (stripeErr: any) {
-          console.warn('[UNIFIED SYNC] Stripe balance error:', stripeErr.message);
+        } else {
+          coinbaseError = accountsResult.error || 'COINBASE_ACCOUNTS_UNAVAILABLE';
         }
-      }
-
-      // 4. PLAID LINKED BANK BALANCES
-      let plaidUsd = 0;
-      let plaidConnected = false;
-      const bankAccounts = db.execute('SELECT * FROM bank_accounts WHERE user_id = ?', [userId]) as any[];
-      if (bankAccounts && bankAccounts.length > 0) {
-        plaidUsd = bankAccounts.reduce((sum: number, b: any) => sum + Number(b.balance || 0), 0);
-        plaidConnected = true;
-      }
-      // A configured Plaid client ID is not evidence of linked accounts or balances.
-      // Without authenticated account records, report zero retrieved balance and disconnected state.
-
-      // 5. TOTAL CENTRALIZED LEDGER CALCULATION & RECONCILIATION
-      const totalCashUsd = (wiseData.totalUSD || coinbaseUsdWallet) + stripeUsd + plaidUsd;
-      const totalUnifiedLedgerUsd = totalCashUsd + coinbaseCryptoUsd;
-
-      // Update central USD wallet in DB
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      if (usdWallets.length > 0) {
       } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', totalCashUsd, '', '', true, 'live', false, userEmail]);
+        coinbaseError = 'COINBASE_OWNER_MAPPING_REQUIRED';
       }
 
-      // Generate Cryptographic SHA-256 Audit Proof of Unified Ledger Sync
-      const proofRaw = `${userId}:${totalUnifiedLedgerUsd}:${Date.now()}:COINBASE_WISE_PLAID_STRIPE`;
+      // Wise: account-wide tokens are never exposed to an arbitrary app user.
+      let wiseConnected = false;
+      let wiseData: any = null;
+      let wiseError: string | null = null;
+      let wiseProfileIds: number[] = [];
+      if (String(process.env.WISE_OWNER_USER_ID || '') === userId) {
+        try {
+          const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+          const liveWise = await getWiseTotalCashUSD();
+          wiseProfileIds = Array.from(new Set(
+            (liveWise.balances || []).map((balance: any) => Number(balance.profileId))
+              .filter((profileId: number) => Number.isSafeInteger(profileId) && profileId > 0)
+          ));
+          if (wiseProfileIds.length === 1 && liveWise.isLive === true) {
+            wiseData = liveWise;
+            wiseConnected = true;
+          } else {
+            wiseError = 'WISE_PROFILE_SCOPE_NOT_UNAMBIGUOUS';
+          }
+        } catch (error: any) {
+          wiseError = error?.message || 'WISE_PROVIDER_UNAVAILABLE';
+        }
+      } else {
+        wiseError = 'WISE_OWNER_MAPPING_REQUIRED';
+      }
+
+      // Stripe: the platform balance is included only when the connected
+      // Stripe account is explicitly mapped to this user.
+      let stripeConnected = false;
+      let stripeUsdAvailable = 0;
+      let stripeUsdPending = 0;
+      let stripeError: string | null = null;
+      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
+      if (stripeKey && String(process.env.STRIPE_OWNER_USER_ID || '') === userId) {
+        try {
+          const stripeResponse = await fetch('https://api.stripe.com/v1/balance', {
+            headers: { Authorization: `Bearer ${stripeKey}` },
+            signal: AbortSignal.timeout(10000)
+          });
+          const stripeJson = await stripeResponse.json() as any;
+          if (!stripeResponse.ok || stripeJson?.error) {
+            stripeError = String(stripeJson?.error?.message || `STRIPE_HTTP_${stripeResponse.status}`);
+          } else {
+            stripeUsdAvailable = Number(stripeJson.available?.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
+            stripeUsdPending = Number(stripeJson.pending?.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
+            stripeConnected = Number.isFinite(stripeUsdAvailable) && Number.isFinite(stripeUsdPending);
+            if (!stripeConnected) stripeError = 'STRIPE_BALANCE_RESPONSE_INVALID';
+          }
+        } catch (error: any) {
+          stripeError = error?.message || 'STRIPE_PROVIDER_UNAVAILABLE';
+        }
+      } else {
+        stripeError = stripeKey ? 'STRIPE_OWNER_MAPPING_REQUIRED' : 'STRIPE_CREDENTIALS_NOT_CONFIGURED';
+      }
+
+      // Plaid balances cannot be inferred from locally stored bank-account
+      // metadata. No access token or authenticated Plaid balance response is
+      // present in this route, so show the record count but no provider amount.
+      const localBankAccounts = db.execute(
+        'SELECT * FROM bank_accounts WHERE user_id = ?',
+        [userId]
+      ) as any[];
+
+      const providerCashKnown =
+        (wiseConnected ? Number(wiseData.totalUSD || 0) : 0) +
+        (coinbaseConnected ? coinbaseUsd : 0) +
+        (stripeConnected ? stripeUsdAvailable + stripeUsdPending : 0);
+      const providerCashSources = [wiseConnected, coinbaseConnected, stripeConnected].filter(Boolean).length;
+      const allCashSourcesConnected = wiseConnected && coinbaseConnected && stripeConnected;
+      const providerCryptoKnown = coinbaseConnected ? coinbaseCryptoUsd : 0;
+      const totalKnownUsd = providerCashKnown + providerCryptoKnown;
+
+      // This digest binds only the snapshot returned below. It is not an
+      // external reconciliation proof and no app wallet/transaction is written.
+      const snapshotTimestamp = new Date().toISOString();
+      const proofRaw = JSON.stringify({
+        userId,
+        snapshotTimestamp,
+        coinbaseUsd,
+        coinbaseCryptoUsd,
+        wiseTotalUsd: wiseConnected ? wiseData.totalUSD : null,
+        stripeUsdAvailable: stripeConnected ? stripeUsdAvailable : null,
+        stripeUsdPending: stripeConnected ? stripeUsdPending : null,
+        localWallets
+      });
       const proofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
 
-      // Record Transaction / Audit Log Entry
-      const txId = `unified_sync_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'UNIFIED_SYNC', 'USD', totalUnifiedLedgerUsd, totalUnifiedLedgerUsd, Date.now(),
-         `Unified Centralized Ledger Sync: Coinbase ($${coinbaseCryptoUsd.toFixed(2)} crypto), Wise ($${wiseData.totalUSD.toFixed(2)}), Plaid ($${plaidUsd.toFixed(2)}), Stripe ($${stripeUsd.toFixed(2)})`,
-         proofHash, 'completed', 'central_ledger', 'USD']);
+      const dbTransactions = db.execute(
+        'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50',
+        [userId]
+      ) as any[];
+      const crossReferencedTransactions = dbTransactions.slice(0, 15).map((transaction: any, index: number) => ({
+        id: `local_tx_${transaction.id || index}`,
+        date: new Date(transaction.timestamp || Date.now()).toISOString(),
+        ledgerRef: `DB-TX-${String(transaction.id).slice(0, 8)}`,
+        description: transaction.details || `Local ledger entry (${transaction.type || 'TRANSFER'})`,
+        providerLabel: 'Unverified local record',
+        category: transaction.type || 'Ledger Movement',
+        internalAmount: Number(transaction.fiat_amount || transaction.amount || 0),
+        externalAmount: null,
+        currency: transaction.asset_symbol || 'USD',
+        externalTxId: null,
+        matchStatus: 'NOT_CROSS_REFERENCED',
+        confidenceScore: null,
+        evidenceClass: 'LOCAL_DATABASE_RECORD_ONLY',
+        discrepancyReason: 'No matching external provider transaction was independently retrieved.',
+        settlementChannel: null
+      }));
 
-      logSystemEvent('UNIFIED_LEDGER_SYNC', {
+      logSystemEvent('UNIFIED_PROVIDER_SNAPSHOT', {
         userId,
-        userEmail,
-        coinbaseCryptoUsd,
-        wiseTotalUSD: wiseData.totalUSD,
-        plaidUsd,
-        stripeUsd,
-        totalCashUsd,
-        totalUnifiedLedgerUsd,
+        coinbaseConnected,
+        wiseConnected,
+        stripeConnected,
+        plaidConnected: false,
+        localBankAccountCount: localBankAccounts.length,
+        providerCashSources,
+        totalKnownUsd,
         proofHash
       });
 
-      // 6. REAL-TIME TRANSACTION CROSS-REFERENCING ENGINE
-      // Cross-references internal accounting transactions with external banking feeds (Wise, Stripe, Plaid, Coinbase)
-      let dbTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]) as any[];
-      if (!dbTransactions || dbTransactions.length === 0) {
-        dbTransactions = db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 50') as any[];
-      }
-
-      let ledgerFileEntries: any[] = [];
-      try {
-        ledgerFileEntries = await getTransactionsFromLedger();
-      } catch (lErr) {
-        console.warn('[UNIFIED SYNC] Ledger file read warning:', lErr);
-      }
-
-      // Generate structured cross-referenced ledger records
-      const crossReferencedTransactions: any[] = [];
-      
-      // No sample provider transactions are injected; only persisted local records follow.
-
-      // Append transactions from SQLite database
-      dbTransactions.slice(0, 15).forEach((tx: any, idx: number) => {
-        const providerName = tx.type?.includes('WISE') ? 'Wise' : tx.type?.includes('STRIPE') ? 'Stripe' : tx.type?.includes('PLAID') ? 'Plaid' : 'Unclassified';
-        crossReferencedTransactions.push({
-          id: `local_tx_${tx.id || idx}`,
-          date: new Date(tx.timestamp || Date.now()).toISOString(),
-          ledgerRef: `DB-TX-${String(tx.id).slice(0, 8)}`,
-          description: tx.details || `Local ledger entry (${tx.type || 'TRANSFER'})`,
-          providerLabel: providerName,
-          category: tx.type || 'Ledger Movement',
-          internalAmount: Number(tx.fiat_amount || tx.amount || 0),
-          externalAmount: null,
-          currency: tx.asset_symbol || 'USD',
-          externalTxId: null,
-          matchStatus: 'NOT_CROSS_REFERENCED',
-          confidenceScore: null,
-          evidenceClass: 'LOCAL_DATABASE_RECORD_ONLY',
-          discrepancyReason: 'No matching external provider transaction was independently retrieved.',
-          settlementChannel: null
-        });
-      });
-
-      // Calculate real-time cross-referencing metrics
-      const totalCount = crossReferencedTransactions.length;
-      // Local records are not classified as matched/pending/discrepant without external evidence.
-      const matchedCount = 0;
-      const pendingCount = 0;
-      const discrepancyCount = 0;
-      const reconciliationRate = null;
-      const totalMatchedUsd = 0;
-
-      const reconciliationSummary = {
-        totalCount,
-        matchedCount,
-        pendingCount,
-        discrepancyCount,
-        reconciliationRate,
-        totalMatchedUsd,
-        lastCrossReferenceTime: new Date().toISOString(),
-        auditProofHash: proofHash
-      };
-
       return res.json({
         success: true,
-        timestamp: new Date().toISOString(),
+        timestamp: snapshotTimestamp,
         proofOfReconciliation: {
           proofHash,
           algorithm: 'SHA-256',
-          verifier: 'Local synchronization digest only',
+          verifier: 'Local snapshot digest only',
           verified: false,
           evidenceClass: 'LOCAL_COMPUTED_DIGEST_NOT_EXTERNAL_SETTLEMENT_PROOF'
         },
         balances: {
-          coinbaseUsd: coinbaseCryptoUsd + coinbaseUsdWallet,
+          coinbaseUsd,
           coinbaseCryptoUsd,
-          wiseUsd: wiseData.totalUSD,
-          wiseCad: wiseData.cadBalance,
-          plaidUsd,
-          stripeUsd,
-          totalCashUsd,
-          totalUnifiedLedgerUsd
+          wiseUsd: wiseConnected ? wiseData.totalUSD : null,
+          wiseCad: wiseConnected ? wiseData.cadBalance : null,
+          plaidUsd: null,
+          stripeUsdAvailable: stripeConnected ? stripeUsdAvailable : null,
+          stripeUsdPending: stripeConnected ? stripeUsdPending : null,
+          totalCashUsd: providerCashKnown,
+          totalUnifiedLedgerUsd: totalKnownUsd,
+          totalComplete: allCashSourcesConnected,
+          appLocalUsdBalance: localUsdBalance
         },
         providers: {
-          coinbase: { connected: true, cryptoUsd: coinbaseCryptoUsd, holdingsCount: cryptoHoldings.length },
-          wise: { connected: wiseConnected, totalUsd: wiseData.totalUSD, profileId: '101924589', account: '176576596814061' },
-          plaid: { connected: plaidConnected, linkedUsd: plaidUsd },
-          stripe: { connected: stripeConnected, balanceUsd: stripeUsd }
+          coinbase: { connected: coinbaseConnected, cryptoUsd: coinbaseConnected ? coinbaseCryptoUsd : null, holdingsCount: coinbaseHoldings.length, error: coinbaseError },
+          wise: { connected: wiseConnected, totalUsd: wiseConnected ? wiseData.totalUSD : null, profileIds: wiseProfileIds, error: wiseError },
+          plaid: { connected: false, linkedAccountRecordCount: localBankAccounts.length, linkedUsd: null, status: 'LIVE_PLAID_BALANCE_ADAPTER_NOT_CONFIGURED' },
+          stripe: { connected: stripeConnected, availableUsd: stripeConnected ? stripeUsdAvailable : null, pendingUsd: stripeConnected ? stripeUsdPending : null, error: stripeError }
         },
-        holdings: cryptoHoldings,
-        reconciliationSummary,
+        holdings: coinbaseHoldings,
+        localWallets,
+        reconciliationSummary: {
+          totalCount: crossReferencedTransactions.length,
+          matchedCount: 0,
+          pendingCount: 0,
+          discrepancyCount: 0,
+          reconciliationRate: null,
+          totalMatchedUsd: 0,
+          lastCrossReferenceTime: snapshotTimestamp,
+          auditProofHash: proofHash,
+          evidenceClass: 'LOCAL_RECORDS_ONLY_NO_EXTERNAL_MATCHING'
+        },
         crossReferencedTransactions,
-        message: `Unified ledger synchronized across Coinbase, Wise, Plaid, and Stripe ($${totalUnifiedLedgerUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} total).`
+        ledgerChanged: false,
+        walletChanged: false,
+        message: 'Provider snapshot completed. Only authenticated provider responses are included; local wallet records remain separate, and no wallet balance or transaction was modified.'
       });
-    } catch (e: any) {
-      console.error('[UNIFIED SYNC ERROR]', e);
-      return res.status(500).json({ error: 'UNIFIED_SYNC_ERROR', message: e.message });
+    } catch (error: any) {
+      console.error('[UNIFIED SYNC ERROR]', error);
+      return res.status(500).json({ error: 'UNIFIED_SYNC_ERROR', message: error?.message || String(error) });
     }
   }
 
-  app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
+    app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
   app.get('/api/sync/unified', requireAuth, handleUnifiedSync);
   app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
