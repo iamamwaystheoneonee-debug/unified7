@@ -328,10 +328,11 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <button
                 id="hub-send-btc-btn"
                 onClick={onSendBtcClick}
+                disabled={true}
                 className="px-4 py-2 rounded-xl bg-[#0052FF] hover:bg-blue-600 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                Send BTC
+                BTC send unavailable
               </button>
             )}
             {onReceiveBtcClick && (
@@ -722,7 +723,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <button
                 id="execute-withdraw-p2p-btn"
                 onClick={handleExecuteWithdrawal}
-                disabled={isBuildingTx}
+                disabled={true}
                 className="w-full py-3 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl font-bold text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isBuildingTx ? (
@@ -733,7 +734,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 ) : (
                   <>
                     <Send className="w-4 h-4" />
-                    Authorize & Broadcast On-Chain Withdrawal
+                    Withdrawals blocked — safety controls missing
                   </>
                 )}
               </button>
