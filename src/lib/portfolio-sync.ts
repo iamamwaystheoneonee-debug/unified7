@@ -41,6 +41,7 @@ export interface PortfolioState {
   activeAddresses: {
     connectedWallet?: string | null;
     selectedVault?: string | null;
+    bitcoin?: string | null;
     monitoredAddresses: string[];
   };
   balances: Record<string, AssetBalance>;
