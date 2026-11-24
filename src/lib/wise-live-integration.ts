@@ -425,12 +425,17 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
       }))
     )
   );
-  const successfulBalanceReads = settleResults.filter(
-    (result): result is PromiseFulfilledResult<{ profileId: number; profileType: string; endpoint: string; data: any }> =>
-      result.status === 'fulfilled' && Array.isArray(result.value.data)
-  ).length;
-  if (successfulBalanceReads === 0) {
-    throw new Error('Wise balance endpoints could not be verified; no live balance snapshot is available.');
+  const successfulStandardProfiles = new Set(
+    settleResults
+      .filter((result): result is PromiseFulfilledResult<{ profileId: number; profileType: string; endpoint: string; data: any }> =>
+        result.status === 'fulfilled' &&
+        Array.isArray(result.value.data) &&
+        result.value.endpoint.includes('types=STANDARD')
+      )
+      .map(result => result.value.profileId)
+  );
+  if (successfulStandardProfiles.size !== profilesToQuery.length) {
+    throw new Error('Wise STANDARD balance reads did not succeed for every accessible profile; refusing to publish a partial account snapshot.');
   }
 
   const seenKeys = new Set<string>();
