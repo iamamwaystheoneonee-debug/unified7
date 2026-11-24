@@ -280,6 +280,20 @@ async function main() {
     });
     assert(resetRes.status === 410, `Expected destructive reset endpoint to remain disabled with 410, got ${resetRes.status}`);
 
+    const pacs004ReturnRes = await fetch(`${base}/api/withdrawal/pacs004-payment-return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ originalTxId: 'unknown-tx', returnAmountCad: 25 })
+    });
+    assert(pacs004ReturnRes.status === 503, `Expected caller-asserted pacs.004 return to fail closed with 503, got ${pacs004ReturnRes.status}`);
+
+    const bankInitiateRes = await fetch(`${base}/api/withdrawal/initiate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ bankId: 'manulife', amountCad: 10 })
+    });
+    assert(bankInitiateRes.status === 503, `Expected bank authorization initiation to fail closed with 503, got ${bankInitiateRes.status}`);
+
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
