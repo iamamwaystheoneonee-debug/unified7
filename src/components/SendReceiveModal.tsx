@@ -232,7 +232,12 @@ export default function SendReceiveModal({
   };
 
   const handleCopyAddress = () => {
-    navigator.clipboard.writeText(getWalletAddress(receiveSymbol));
+    const address = getWalletAddress(receiveSymbol);
+    if (!address) {
+      showToast('No valid receive address is configured for this asset.', 'error');
+      return;
+    }
+    navigator.clipboard.writeText(address);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -587,11 +592,9 @@ export default function SendReceiveModal({
 
               {/* QR Code display */}
               <div className="bg-white p-4 border border-gray-100 rounded-2xl shadow-sm">
-                <div className="w-40 h-40 bg-gray-50 flex items-center justify-center rounded-xl border border-dashed border-gray-200 relative">
-                  <QrCode className="h-28 w-28 text-gray-900" />
-                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#0052FF] border-2 border-white flex items-center justify-center text-white text-[10px] font-bold shadow-sm">
-                    C
-                  </div>
+                <div className="w-40 h-40 bg-gray-50 flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 gap-2 p-3">
+                  <QrCode className="h-12 w-12 text-gray-400" />
+                  <span className="text-[10px] text-gray-500 text-center">Deposit QR unavailable until a valid receive address is configured</span>
                 </div>
               </div>
 
@@ -605,7 +608,7 @@ export default function SendReceiveModal({
                   <button
                     onClick={handleCopyAddress}
                     className="p-1.5 bg-white hover:bg-gray-100 rounded-lg text-gray-600 hover:text-gray-900 transition-all border border-gray-200 cursor-pointer shadow-2xs"
-                    title="Copy wallet address"
+                    title="Copy wallet address"\n                    disabled={!getWalletAddress(receiveSymbol)}
                   >
                     {copied ? <span className="text-[10px] text-emerald-600 font-bold px-1">Copied!</span> : <Copy className="h-4 w-4" />}
                   </button>
@@ -613,20 +616,26 @@ export default function SendReceiveModal({
               </div>
 
               <div className="w-full pt-4 border-t border-gray-100 mt-2 text-center">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Live Deposit Status</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Deposit tracking status (not connected)</span>
                 <p className="text-[11px] text-gray-500 leading-relaxed px-4">
-                  Incoming transfers are detected automatically on-chain. Send {receiveSymbol} to the address above and your balance will update after 3 block confirmations.
+                  No inbound deposit listener is connected to this view. A configured address is not proof of ownership or receipt. Verify confirmations independently; the application balance must be updated only from an authenticated provider event.
                 </p>
                 <div className="mt-3">
-                  <a
-                    href={receiveTokenInfo.explorerUrl || `https://etherscan.io/address/${getWalletAddress(receiveSymbol)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 hover:bg-gray-100 transition-all"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-[#0052FF]" />
-                    <span>Track Inbound via Explorer</span>
-                  </a>
+                  {getWalletAddress(receiveSymbol) ? (
+                    <a
+                      href={receiveSymbol === 'BTC'
+                        ? `https://mempool.space/address/${getWalletAddress(receiveSymbol)}`
+                        : receiveTokenInfo.explorerUrl || `https://etherscan.io/address/${getWalletAddress(receiveSymbol)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 hover:bg-gray-100 transition-all"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#0052FF]" />
+                      <span>Open address in explorer</span>
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-amber-700">Explorer link unavailable — no valid receive address</span>
+                  )}
                 </div>
               </div>
 
