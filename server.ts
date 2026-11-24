@@ -14754,7 +14754,9 @@ async function startServer() {
         totalUSD: result.totalUSD ?? null,
         cadToUsdRate: result.cadRate ?? null,
         balances: result.balances,
-        externalVerification: true,
+        providerResponseReceived: true,
+        accountOwnershipVerified: false,
+        bankSettlementVerification: false,
         fetchedAt: new Date().toISOString()
       });
     } catch (e: any) {
