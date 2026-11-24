@@ -1,0 +1,91 @@
+# UNIFIED7 Production Integrity Audit — 2026-11-24
+
+## Scope and evidence boundary
+
+Reviewed the GitHub `main` source at commit `9ab188dc0b1e1f2ca3637c68d1d262a2995e2a48`. This is a source-code review only. It does not establish bank balances, bank custody, a completed wire, external provider connectivity, or blockchain ownership. No production data, secrets, keys, balances, or transactions were changed during this review.
+
+## P0 — Do not trust internal settlement labels as bank proof
+
+### `api/settlementCallback.ts`
+- The callback accepts a request and constructs an HMAC locally using a fallback key; it does not verify a provider signature over authenticated raw request bytes.
+- Missing PCRN/UETR/confirmation fields are replaced with fixed example values.
+- A caller-provided status is persisted and a settlement-confirmation email is generated using the same values.
+- A locally computed HMAC proves only that this application computed a digest; it does not prove a bank originated or authenticated the event.
+
+**Required:** provider-specific signature verification over raw bytes, timestamp tolerance, replay/idempotency storage, strict schema validation, amount/currency/beneficiary/transaction matching, and only provider-authenticated state transitions. Missing provider references must remain missing. A signed internal receipt is not a bank receipt.
+
+### `api/sovereignInterbankApi.ts`
+- `POST /manulife/ticket-cleared` returns `FUNDS_POSTED_CLEARED` based on application-side input/state, not a demonstrated bank-originated confirmation.
+- `GET /lynx/pcrn-lookup/:pcrn` returns `DISPATCHED_CLEARED_RECONCILED` when no transaction is found. A lookup miss must be NOT_FOUND/UNKNOWN, never a success-like settlement status.
+- `POST /iso20022/generate-pacs008` can fill a missing PCRN with a fixed sample reference. Message generation is not payment submission or settlement.
+- `POST /audit/verify-hmac` computes a digest using a fallback key and defaulted fields; this is not external verification.
+- `GET /gateways/health` reports providers as CONNECTED/authenticated in static source. These are configuration labels, not live authenticated health checks.
+- The route handlers in this router have no route-level auth middleware in this file. Classify each route; require user auth/authorization for private account, ledger and administrative data; require provider authentication for callbacks. Keep only deliberately public, non-sensitive health endpoints public.
+
+### `api/directBankingApi.ts`
+- `GET /manulife/live-account` returns application-defined bank/account details.
+- `POST /direct-deposit` returns a dispatch/cleared-like status without demonstrating a live bank submission/credit.
+- `GET /linked-institutions` returns a static institution list.
+- These endpoints must not be represented as direct bank connections unless an actual supported bank API/OAuth connection and provider response are present. Protect private account details and all state-changing actions.
+
+## P0 — Financial route authentication
+
+### `server.ts`
+The server mounts:
+- `/api/sovereign` → `sovereignInterbankRouter`
+- `/api/sovereign/banking` → `directBankingRouter`
+- `/api/settlement` → `settlementCallbackRouter`
+
+The withdrawal mount explicitly comments out the authenticated/MFA-protected mount and instead mounts `withdrawalRouter` directly:
+```ts
+// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
+app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+```
+
+Some withdrawal handlers have their own `requireRouterAuth` and integrity guards, but others do not. Route-level inventory must be completed for every handler. Do not put end-user session auth in front of legitimate provider webhooks; verify those with provider-specific signatures. User-initiated transfers, account data, admin actions and ledger access require authenticated identity, ownership checks and step-up/MFA as appropriate.
+
+## P0 — Ledger encryption and persistence
+
+### `src/db/ledger.ts`
+- Load path uses a hardcoded fallback encryption key.
+- Save path writes encrypted data only when `SOVEREIGN_DB_ENCRYPTION_KEY` exists; otherwise it skips encrypted writing.
+- This must fail closed in production when key material is absent or invalid. Do not generate/rotate/replace a key during remediation. First identify the exact existing key source and verify recoverability and backups. Never print or commit key material.
+
+### `render.yaml`
+- The file has repeated `disk:` keys and declares a service name/plan that does not match the live UNIFIED7 Render service configuration observed during this audit.
+- Reconcile declarative config with the existing service carefully. Do not apply a Blueprint that recreates services, replaces volumes, or changes the live database path until the current service, mount path, data location and backup/restore plan are proven.
+
+## P0 — Test harness safety
+
+### `scripts/test-auth-api-security.ts`
+The test writes an empty JSON database to `src/db/database.json`, deletes `src/db/bootstrap.lock`, starts the server, and restores both files in a `finally` block. This is unsafe to run against any shared, production-mounted, or developer database path. A forced process termination or host failure before restoration can leave the database replaced.
+
+**Required:** use an isolated temporary directory/database path and test-only encryption/bootstrap credentials; assert the server is using that temporary path; never overwrite the repository's real database or lock file. Add tests that explicitly assert financial routes reject unauthenticated requests and settlement routes reject unsigned/forged/replayed callbacks.
+
+## P1 — Evidence and reporting rules
+
+Every displayed financial item must identify its evidence class:
+1. Application-generated/internal ledger record.
+2. Provider API response (provider, endpoint, retrieval timestamp, provider transaction ID).
+3. Bank-originated confirmation (bank channel, reference, amount, currency, beneficiary, timestamp).
+4. Public blockchain evidence (chain, tx hash, block, confirmations, asset contract/address, RPC/explorer).
+
+Do not infer that RBC currently holds a deducted wire merely because RBC appears as a planned intermediary in a diagram or transaction details. Trace the originating debit and obtain the sending bank's trace/UETR and intermediary/receiving-bank status. Keep lifecycle states separate: debit recorded, submitted, accepted, in transit, received by intermediary, received by beneficiary bank, credited, returned/rejected.
+
+## Acceptance checklist before production deployment
+
+- [ ] Provider-specific webhook verification uses raw request bytes and authenticated provider key/certificate.
+- [ ] Timestamp/replay defense and durable idempotency are implemented.
+- [ ] No synthetic references, default amounts, or caller-selected terminal settlement states.
+- [ ] Transaction exists and user/beneficiary/amount/currency all match before state change.
+- [ ] Auth/MFA/ownership is applied to every user-facing financial operation and sensitive read.
+- [ ] Provider callbacks use provider authentication, not a bypassed user-session check.
+- [ ] Production ledger encryption fails closed without altering existing key material.
+- [ ] Persistent disk, mount path, backups and restore are verified before config changes.
+- [ ] Security tests run only against isolated temporary test data.
+- [ ] Build, tests, deployment health and post-deploy read-only checks pass.
+- [ ] No live funds movement is used as a test.
+
+## Operational constraint
+
+Do not send funds, create/replace wallet keys, rotate secrets, reset or overwrite databases, change ledger balances, or claim external settlement without verified evidence. All remediation must be isolated in a review branch and deployed only after build/test review and an explicit production change plan.
