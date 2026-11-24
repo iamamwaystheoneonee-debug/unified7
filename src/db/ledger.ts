@@ -256,6 +256,7 @@ class RelationalLedgerDatabase {
   }
 
   public getState(): any {
+    this.reloadFromDiskIfNeeded();
     return this.transactionSnapshot || this.state;
   }
 
