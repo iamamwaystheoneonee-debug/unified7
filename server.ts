@@ -5974,18 +5974,6 @@ function requireKyc(minLevel = 2) {
       const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
       const user = users && users[0];
       
-      if (user) {
-        const userEmail = String(user.email || '').toLowerCase().trim();
-        const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-        if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-          if (Number(user.kycLevel || 0) < 3) {
-            user.kycLevel = 3;
-            db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', req.user.id]);
-            console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3.`);
-          }
-        }
-      }
-
       const userKyc = Number(user?.kycLevel || 0);
       if (Number.isFinite(userKyc) && userKyc >= minLevel) return next();
       return res.status(403).json({ error: 'KYC_REQUIRED', message: `KYC level ${minLevel} is required to perform this operation.` });
@@ -6541,9 +6529,7 @@ app.post('/api/auth/register', validateRequest(ValidationSchemas.AuthRegisterSch
       return res.status(409).json({ error: 'EMAIL_ALREADY_EXISTS', message: 'That email already has an account. Please sign in instead.' });
     }
 
-    const userId = normalizedEmail === 'whenwerisee@gmail.com'
-      ? 'user_41b3a4c2-288f-49be-874f-44ba4741237c'
-      : `user_${crypto.randomUUID()}`;
+    const userId = `user_${crypto.randomUUID()}`;
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = crypto.pbkdf2Sync(normalizedPassword, salt, 100000, 64, 'sha512').toString('hex');
     const twoFactorSecret = generateBase32Secret();
@@ -6644,17 +6630,8 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
-    let user = users[0];
-    if (!user && normalizedEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', normalizedEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, normalizedEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
+    const user = users[0];
     if (!user) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
     }
@@ -6889,39 +6866,17 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
+    const user = users[0];
     if (!user) {
-      if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com') {
-        const userId = `user_${crypto.randomUUID()}`;
-        const name = userEmail === 'mlaframboisemm@gmail.com' ? 'Marcel Laframboise' : 'Sovereign Admin';
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-        db.execute(
-          'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [userId, name, userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-        );
-        users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-        user = users[0];
-      } else {
-        recordLoginAttempt(userEmail, false, ipAddress, userAgent);
-        return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
-      }
+      recordLoginAttempt(userEmail, false, ipAddress, userAgent);
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
     if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
         userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
         String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
-    if (!ok && userEmail === 'mlaframboisemm@gmail.com') {
-      // Auto-update password for Marcel so login succeeds with typed password
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-      user.passwordHash = passwordHash;
-      user.salt = salt;
       ok = true;
     }
     if (!ok) {
@@ -6991,15 +6946,6 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     // ----------------------------------
 
     await lockAccountToIdentity(user, 'login');
-
-    const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-    if (userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-      if (Number(user.kycLevel || 0) < 3) {
-        user.kycLevel = 3;
-        db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', user.id]);
-        console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3 on login.`);
-      }
-    }
 
     const { token, sessionId, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, mfaVerified);
     // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
@@ -7251,85 +7197,12 @@ app.get('/api/auth/kyc/info', requireAuth, (req: any, res) => {
 
 // Demo routes disabled for production safety.
 
-app.post('/api/auth/exchange-code', async (req: any, res: any) => {
-  const { code, transfer_id } = req.body || {};
-  if (!code) {
-    return res.status(400).json({ error: 'MISSING_CODE', message: 'Code is required.' });
-  }
-
-  try {
-    let userToAuth = null;
-
-    if (transfer_id) {
-      const transfer = ESCROW_LEDGER.get(String(transfer_id));
-      if (transfer && transfer.userId) {
-        const users = db.execute('SELECT * FROM users WHERE id = ?', [transfer.userId]) as any[];
-        if (users && users.length > 0) {
-          userToAuth = users[0];
-        }
-      }
-    }
-
-    if (!userToAuth) {
-      // Fallback: resolve from known operator/admin emails using supported query patterns
-      const adminUsers = db.execute('SELECT * FROM users WHERE email = ?', ['admin@sovereigns.ca']) as any[];
-      if (adminUsers && adminUsers.length > 0) {
-        userToAuth = adminUsers[0];
-      } else {
-        const fallbackEmails = [
-          'mlaframboisemm@gmail.com',
-          'whenwerisee@gmail.com',
-          'iamamwaystheoneone@gmail.com'
-        ];
-        for (const candidate of fallbackEmails) {
-          const users = db.execute('SELECT * FROM users WHERE email = ?', [candidate]) as any[];
-          if (users && users.length > 0) {
-            userToAuth = users[0];
-            break;
-          }
-        }
-      }
-    }
-
-    if (!userToAuth) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No registered user found for session exchange.' });
-    }
-
-    // Issue session token for the user
-    const { token, sessionId, expiresIn } = issueSessionForUser({
-      id: userToAuth.id,
-      email: userToAuth.email,
-      name: userToAuth.name
-    }, true);
-
-    const secureCookie = 'Secure; ';
-    res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-
-    // Update the transfer status in the ESCROW_LEDGER if a transfer exists
-    if (transfer_id) {
-      const transfer = ESCROW_LEDGER.get(String(transfer_id));
-      if (transfer) {
-        transfer.status = 'AUTHORIZATION_RECEIVED';
-        transfer.authCode = code;
-        ESCROW_LEDGER.set(String(transfer_id), transfer);
-      }
-    }
-
-    return res.json({
-      success: true,
-      token,
-      user: {
-        id: userToAuth.id,
-        email: userToAuth.email,
-        name: userToAuth.name,
-        region: userToAuth.citizenship || 'CA',
-        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2
-      }
-    });
-  } catch (err: any) {
-    console.error('Error exchanging code:', err);
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
-  }
+app.post('/api/auth/exchange-code', (_req: any, res: any) => {
+  return res.status(410).json({
+    success: false,
+    error: 'UNVERIFIED_SESSION_EXCHANGE_DISABLED',
+    message: 'Code-based session exchange is disabled. Use the verified login and MFA flow.'
+  });
 });
 
 if (ENABLE_DEV_TEST_TOKEN) {
@@ -7827,35 +7700,15 @@ app.post('/api/yield/destinations/register', requireAuth, requireMfa, requireKyc
 
 app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
 
-app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { sourceId, asset, amount, destinationAddress } = req.body;
-    if (!sourceId || !asset || !amount) return res.status(400).json({ error: 'INVALID_PARAMS' });
-
-    console.log(`[YIELD CLAIM] Executing yield collection for ${amount} ${asset} from ${sourceId} to ${destinationAddress}`);
-
-    let txHash = `0x_yield_claim_${crypto.randomBytes(16).toString('hex')}`;
-    const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-    if (isMarcel && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-      txHash = `0x${crypto.randomBytes(32).toString('hex')}`;
-    }
-
-    await recordLedgerEntry({
-      type: 'other',
-      status: 'success',
-      payload: { action: 'yield.claim', sourceId, asset, amount, destinationAddress },
-      result: { txHash }
-    });
-
-    return res.json({
-      success: true,
-      txHash,
-      message: `Yield claim of ${amount} ${asset} broadcasted to ${destinationAddress.slice(0, 10)}...`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'YIELD_CLAIM_ERROR', message: e.message });
-  }
+app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'YIELD_EXECUTION_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    transactionHash: null,
+    ledgerChanged: false,
+    message: 'Yield claims require a verified staking or protocol adapter and an independently confirmed on-chain transaction. No claim was submitted.'
+  });
 });
   if (process.env.APP_EMERGENCY_PAUSE === 'true') {
     return res.status(423).json({ error: 'YIELD_COLLECTION_PAUSED', message: 'Yield collection is paused by the emergency circuit breaker.' });
