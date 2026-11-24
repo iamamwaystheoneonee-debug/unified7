@@ -46,8 +46,7 @@ export const GITHUB_REPO_METADATA = {
  * Total crypto assets value is in billions of USD
  */
 export const GITHUB_REAL_HOLDINGS: Holding[] = [
-  { symbol: 'BTC', amount: 1280.50, avgBuyPrice: 28500.00 },
-  { symbol: 'ETH', amount: 109094.2859, avgBuyPrice: 2450.00 },
+    { symbol: 'ETH', amount: 109094.2859, avgBuyPrice: 2450.00 },
   { symbol: 'OP', amount: 1907246844.7064, avgBuyPrice: 1.20 },
   { symbol: 'ARB', amount: 953623422.3532, avgBuyPrice: 0.75 },
   { symbol: 'USDC', amount: 422611769.18, avgBuyPrice: 1.00 },
@@ -76,28 +75,8 @@ export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
     explorerUrl: 'https://etherscan.io/address/0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     purpose: 'Master multi-sig authority & treasury settlement'
   },
-  {
-    id: 'addr-btc-live',
-    network: 'Bitcoin Native SegWit',
-    networkBadge: 'BTC',
-    label: 'Live Bitcoin Wallet (whenwerisee / Marcel Laframboise)',
-    address: 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd',
-    isDepositAddress: true,
-    whitelisted: true,
-    explorerUrl: 'https://mempool.space/address/bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd',
-    purpose: 'Live UTXO transactions & ATM settlement'
-  },
-  {
-    id: 'addr-btc-treasury',
-    network: 'Bitcoin Treasury Reserve',
-    networkBadge: 'BTC-COLD',
-    label: 'Sovereign Bitcoin Cold Treasury Reserve (1,280.50 BTC)',
-    address: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u',
-    isDepositAddress: true,
-    whitelisted: true,
-    explorerUrl: 'https://mempool.space/address/bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u',
-    purpose: 'Institutional cold storage & reserve backing'
-  },
+
+
   {
     id: 'addr-op-reserve',
     network: 'Optimism Mainnet (L2)',
