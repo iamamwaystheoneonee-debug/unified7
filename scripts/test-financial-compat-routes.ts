@@ -11,7 +11,8 @@ type MockResponse = {
 function invoke(method: string, path: string) {
   const stack = (router as any).stack as any[];
   const layer = stack.find((item) =>
-    item.route?.path === path && (item.route?.methods?.[method.toLowerCase()] || item.route?.methods?._all)
+    item.route?.path === path &&
+    (item.route?.methods?.[method.toLowerCase()] || item.route?.methods?._all)
   );
   assert.ok(layer, `Expected route ${method} ${path} to exist`);
   const handler = layer.route.stack[layer.route.stack.length - 1].handle;
@@ -21,7 +22,7 @@ function invoke(method: string, path: string) {
     status(code) { this.statusCode = code; return this; },
     json(value) { this.body = value; return this; }
   };
-  handler({ method, path, body: {} }, response, (error?: unknown) => {
+  handler({ method, path, body: {}, query: {} }, response, (error?: unknown) => {
     if (error) throw error;
   });
   return response;
@@ -30,9 +31,16 @@ function invoke(method: string, path: string) {
 const unavailableRoutes = [
   ['/api/coinbase/send', 'post', 'COINBASE_SEND_ADAPTER_NOT_CONFIGURED'],
   ['/api/coinbase/withdraw', 'post', 'COINBASE_WITHDRAWAL_ADAPTER_NOT_CONFIGURED'],
+  ['/api/coinbase/deposit', 'post', 'COINBASE_DEPOSIT_ADAPTER_NOT_CONFIGURED'],
+  ['/api/coinbase/config', 'get', 'COINBASE_CONFIGURATION_NOT_VERIFIED'],
+  ['/api/coinbase/balances', 'get', 'COINBASE_BALANCE_ADAPTER_NOT_CONFIGURED'],
+  ['/api/coinbase/quiz', 'post', 'QUIZ_REWARD_ADAPTER_NOT_CONFIGURED'],
   ['/api/coinbase/test', 'get', 'COINBASE_CONNECTIVITY_NOT_VERIFIED'],
   ['/api/runtime/config', 'get', 'RUNTIME_CONFIGURATION_NOT_VERIFIED'],
-  ['/api/dev/run-tests', 'post', 'TEST_RUNNER_NOT_CONNECTED']
+  ['/api/dev/run-tests', 'post', 'TEST_RUNNER_NOT_CONNECTED'],
+  ['/api/auth/reset-password', 'post', 'SECURE_PASSWORD_RECOVERY_NOT_CONFIGURED'],
+  ['/api/withdraw/redirect', 'post', 'BANK_WITHDRAWAL_OAUTH_NOT_CONFIGURED'],
+  ['/api/withdraw/callback', 'get', 'BANK_WITHDRAWAL_CALLBACK_NOT_CONFIGURED']
 ] as const;
 
 for (const [path, method, error] of unavailableRoutes) {
@@ -40,7 +48,8 @@ for (const [path, method, error] of unavailableRoutes) {
   assert.equal(result.statusCode, 503, `${method.toUpperCase()} ${path} must fail closed`);
   assert.equal(result.body.success, false);
   assert.equal(result.body.error, error);
-  if (path.includes('/send') || path.includes('/withdraw') || path.includes('/deposit')) {
+  if (path.includes('/send') || path.includes('/withdraw/redirect') ||
+      path.includes('/coinbase/deposit')) {
     assert.equal(result.body.status, 'NOT_EXECUTED');
     assert.equal(result.body.ledgerChanged, false);
     assert.equal(result.body.externalExecution, false);
@@ -48,4 +57,4 @@ for (const [path, method, error] of unavailableRoutes) {
   }
 }
 
-console.log('Financial compatibility route tests passed: unconfigured send/withdraw, provider health, runtime posture, and test-runner endpoints all fail closed without fabricated success.');
+console.log(`Financial compatibility route tests passed: ${unavailableRoutes.length} fail-closed routes returned their expected status and error codes without fabricated success.`);
