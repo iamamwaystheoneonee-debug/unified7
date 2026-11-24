@@ -287,6 +287,33 @@ async function main() {
     const unconfiguredWiseOwnerReconcileRes = await fetch(`${base}/api/withdrawal/wise/reconcile`, { headers: { cookie } });
     assert(unconfiguredWiseOwnerReconcileRes.status === 503, `Expected Wise reconciliation view to fail closed without configured owner, got ${unconfiguredWiseOwnerReconcileRes.status}`);
 
+
+    const passwordStateBeforeAttack = readTestLedgerState();
+    const protectedAdminBeforeAttack = (passwordStateBeforeAttack.users || []).find((user: any) => user.email === 'admin@secure.local');
+    assert(Boolean(protectedAdminBeforeAttack?.passwordHash), 'Expected test admin password hash to exist before recovery attack tests.');
+
+    const unverifiedPasswordResetRes = await fetch(`${base}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@secure.local', password: 'AttackerChosenPassword!42' })
+    });
+    assert(unverifiedPasswordResetRes.status === 410, `Expected unverified password reset to be disabled with 410, got ${unverifiedPasswordResetRes.status}`);
+
+    const wrongPasswordLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@secure.local', password: 'WrongPassword!42' })
+    });
+    assert(wrongPasswordLoginRes.status === 401, `Expected wrong password to be rejected with 401, got ${wrongPasswordLoginRes.status}`);
+
+    const passwordStateAfterAttack = readTestLedgerState();
+    const protectedAdminAfterAttack = (passwordStateAfterAttack.users || []).find((user: any) => user.id === protectedAdminBeforeAttack.id);
+    assert(
+      protectedAdminAfterAttack?.passwordHash === protectedAdminBeforeAttack.passwordHash &&
+      protectedAdminAfterAttack?.salt === protectedAdminBeforeAttack.salt,
+      'Failed login and unverified reset attempts must not change the existing account password hash or salt.'
+    );
+
     const beforeDisabledMoneyOps = readTestLedgerState();
 
     const disabledYieldClaimRes = await fetch(`${base}/api/yield/claim`, {
