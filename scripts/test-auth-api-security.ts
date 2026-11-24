@@ -130,6 +130,34 @@ async function main() {
 
     const base = `http://localhost:${testPort}`;
 
+    const unverifiedExchangeCodeRes = await fetch(`${base}/api/auth/exchange-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: '123456', transfer_id: 'missing-transfer' })
+    });
+    assert(unverifiedExchangeCodeRes.status === 410, `Expected legacy code exchange to be disabled with 410, got ${unverifiedExchangeCodeRes.status}`);
+
+    const legacyPrivilegedEmail = 'mlaframboisemm@gmail.com';
+    const legacyAutoProvisionLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: legacyPrivilegedEmail, password: 'AttackerChosenPassword!42' })
+    });
+    assert(legacyAutoProvisionLoginRes.status === 401, `Expected login not to auto-provision a privileged account, got ${legacyAutoProvisionLoginRes.status}`);
+
+    const legacyAutoProvisionResendRes = await fetch(`${base}/api/auth/resend-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: legacyPrivilegedEmail })
+    });
+    assert(legacyAutoProvisionResendRes.status === 404, `Expected resend-verification not to create an account, got ${legacyAutoProvisionResendRes.status}`);
+
+    const usersAfterLegacyRecoveryAttempts = readTestLedgerState().users || [];
+    assert(
+      !usersAfterLegacyRecoveryAttempts.some((user: any) => String(user.email || '').toLowerCase() === legacyPrivilegedEmail),
+      'Legacy login/recovery attempts must not create a privileged account.'
+    );
+
     // A caller-supplied identity header must never authenticate a withdrawal request.
     const forgedIdentityRes = await fetch(`${base}/api/withdrawal/wise/hub`, {
       headers: { 'X-User-ID': 'user_mlaframboisemm' }
@@ -260,6 +288,22 @@ async function main() {
     assert(unconfiguredWiseOwnerReconcileRes.status === 503, `Expected Wise reconciliation view to fail closed without configured owner, got ${unconfiguredWiseOwnerReconcileRes.status}`);
 
     const beforeDisabledMoneyOps = readTestLedgerState();
+
+    const disabledYieldClaimRes = await fetch(`${base}/api/yield/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ sourceId: 'test-source', asset: 'USDC', amount: 1, destinationAddress: '0x0000000000000000000000000000000000000001' })
+    });
+    assert(disabledYieldClaimRes.status === 503, `Expected synthetic yield claim route to fail closed with 503, got ${disabledYieldClaimRes.status}`);
+    const disabledYieldClaimBody = await disabledYieldClaimRes.json();
+    assert(disabledYieldClaimBody.ledgerChanged === false, 'Disabled yield claim must explicitly confirm no ledger mutation.');
+    const afterDisabledYieldClaim = readTestLedgerState();
+    assert(
+      JSON.stringify(beforeDisabledMoneyOps.wallets) === JSON.stringify(afterDisabledYieldClaim.wallets) &&
+      JSON.stringify(beforeDisabledMoneyOps.transactions) === JSON.stringify(afterDisabledYieldClaim.transactions) &&
+      JSON.stringify(beforeDisabledMoneyOps.auditLogs) === JSON.stringify(afterDisabledYieldClaim.auditLogs),
+      'Disabled yield claim must not change wallet, transaction, or audit ledger state.'
+    );
 
     for (const [name, route, method] of [
       ['treasury analytics', '/api/sovereign/analytics/yield-projections', 'GET'],
