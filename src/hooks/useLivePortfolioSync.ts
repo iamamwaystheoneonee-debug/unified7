@@ -26,6 +26,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncChainBalances = usePortfolioStore((state) => state.syncChainBalances);
   const syncWiseBalances = usePortfolioStore((state) => state.syncWiseBalances);
   const syncCoinbaseBalances = usePortfolioStore((state) => state.syncCoinbaseBalances);
+  const syncBitcoinBalances = usePortfolioStore((state) => state.syncBitcoinBalances);
   const setActiveAddresses = usePortfolioStore((state) => state.setActiveAddresses);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -108,6 +109,39 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
           );
         } catch (error: any) {
           syncChainBalances({}, [], 'unavailable', error?.message || 'Blockchain portfolio sync failed.');
+        }
+      })();
+
+      const bitcoinPromise = (async () => {
+        try {
+          const response = await fetch('/api/sovereign/blockchain/bitcoin-summary', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: authHeaders,
+            signal: AbortSignal.timeout(18000)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data?.success !== true || data?.status !== 'LIVE') {
+            syncBitcoinBalances({}, 'unavailable', null, String(data?.message || data?.error || `Bitcoin address read failed (${response.status})`));
+            return;
+          }
+
+          const pricesData = await pricesPromise;
+          const price = Number(pricesData?.BTC?.USD);
+          const holding: ProviderHolding = {
+            amount: String(data.amount),
+            depositAddress: String(data.address),
+            ticker: 'BTC',
+            name: 'Bitcoin',
+            decimals: 8,
+            network: 'Bitcoin Mainnet',
+            verifiedAt: String(data.fetchedAt || new Date().toISOString()),
+            stale: false,
+            ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
+          };
+          syncBitcoinBalances({ BITCOIN_BTC: holding }, 'live', String(data.address));
+        } catch (error: any) {
+          syncBitcoinBalances({}, 'unavailable', null, error?.message || 'Bitcoin address sync failed.');
         }
       })();
 
@@ -206,11 +240,11 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         }
       })();
 
-      await Promise.all([chainPromise, wisePromise, coinbasePromise]);
+      await Promise.all([chainPromise, wisePromise, coinbasePromise, bitcoinPromise]);
     } finally {
       setSyncing(false);
     }
-  }, [setActiveAddresses, setSyncing, syncChainBalances, syncWiseBalances, syncCoinbaseBalances]);
+  }, [setActiveAddresses, setSyncing, syncChainBalances, syncWiseBalances, syncCoinbaseBalances, syncBitcoinBalances]);
 
   useEffect(() => {
     void fetchLiveBalances();
