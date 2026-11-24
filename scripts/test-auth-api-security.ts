@@ -294,6 +294,14 @@ async function main() {
     });
     assert(bankInitiateRes.status === 503, `Expected bank authorization initiation to fail closed with 503, got ${bankInitiateRes.status}`);
 
+    const wiseCardDetailsRes = await fetch(`${base}/api/withdrawal/wise/card/details`, { headers: { cookie } });
+    assert(wiseCardDetailsRes.status === 503, `Expected unverified Wise card details to return 503, got ${wiseCardDetailsRes.status}`);
+
+    const settlementPollRes = await fetch(`${base}/api/withdrawal/settlements/poll`, { headers: { cookie } });
+    const settlementPollBody = await settlementPollRes.json();
+    assert(settlementPollRes.status === 200, `Expected authenticated settlement poll 200, got ${settlementPollRes.status}`);
+    assert(settlementPollBody?.source === 'LOCAL_LEDGER_ONLY' && settlementPollBody?.externalBankConfirmation === false, 'Expected settlement poll to identify local-only evidence.');
+
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
