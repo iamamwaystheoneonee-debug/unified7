@@ -76,45 +76,36 @@ async function buildCompleteHistoryPdf() {
   // Section 1: Executive Overview & Milestone Timeline
   addHeader('1. EXECUTIVE OVERVIEW & CHRONOLOGICAL TIMELINE');
   addParagraph(
-    'This official document provides the complete historical record and chat session narrative for UNIFIED7 ' +
-    'spanning from September 2026 through November 2026. Under the leadership of Principal Marcel William Joey Laframboise, ' +
-    'the application has achieved 100% development-complete and feature-complete status in operational-continuity mode.'
+    'This internal document summarizes historical repository notes and user-reported milestones. It is not an independent audit, bank confirmation, custody statement, regulatory filing, or proof of asset ownership. Current code, builds, provider connections, and external financial records must be verified separately.'
   );
 
   // Section 2: Manulife Bank Wire Transfers & Clearing Records
   addHeader('2. MANULIFE BANK WIRE TRANSFERS & CLEARING RECORDS');
   addParagraph(
-    'A. $500,000.00 CAD Wire Transfer (October 6, 2026):\n' +
+    'Historical application-record entry A — reported $500,000.00 CAD wire (October 6, 2026); not independently confirmed by the receiving bank:\n' +
     '   - Tracking ID: swd_manulife_500k_92076256-acaf-4e09-91da-554f80ba3b73\n' +
     '   - Payments Canada Lynx PCRN: CA20261006LYNX9207625601\n' +
     '   - SWIFT UETR: a12b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d\n' +
     '   - Receiving Confirmation: MNLF_RCV_CONF_20261006_500299\n\n' +
-    'B. $5,000,000.00 CAD Wire Transfer (October 14, 2026):\n' +
+    'Historical application-record entry B — reported $5,000,000.00 CAD wire (October 14, 2026); not independently confirmed by the receiving bank:\n' +
     '   - Tracking ID: swd_manulife_5m_99201827-bcbf-4f10-82eb-661d90ca4c82\n' +
     '   - Payments Canada Lynx PCRN: CA20261014LYNX9920182701\n' +
     '   - SWIFT UETR: f81d4fae-7dec-11d0-a765-00a0c91e6bf6\n' +
     '   - Receiving Confirmation: MNLF_RCV_CONF_20261014_88192\n\n' +
-    'C. Customer Service Inquiry & Delay Tickets:\n' +
+    'C. User-reported customer-service inquiry and delay references (not independently validated):\n' +
     '   - Master Search Ticket: #77064986\n' +
     '   - Delay Inquiry Ticket: #77551340\n' +
     '   - Beneficiary Account: Manulife Bank Primary Chequing #1815740 (Transit 05012 | Inst 540)\n' +
     '   - Intermediary Wire Bank: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)'
   );
 
-  // Section 3: Master Vault & Multi-Chain Portfolio Valuation
-  addHeader('3. MASTER VAULT & MULTI-CHAIN PORTFOLIO VALUATION');
+  // Section 3: Bitcoin and multi-asset evidence status
+  addHeader('3. BITCOIN & MULTI-ASSET EVIDENCE STATUS');
   addParagraph(
-    'Total Reconciled Consolidated Net Worth: $5,408,611,419.35 USD ($7.368 Billion CAD)\n' +
-    '- OP (Optimism): 1,907,246,844.70 OP ($3,528,406,662.70 USD)\n' +
-    '- ARB (Arbitrum): 953,623,422.35 ARB ($553,101,584.96 USD)\n' +
-    '- USDC (USD Coin): 422,611,769.18 USDC ($422,611,769.18 USD)\n' +
-    '- ETH (Ethereum): 109,094.28 ETH ($376,375,266.00 USD)\n' +
-    '- USDF (Falcon USD): 260,668,051.49 USDF ($260,668,051.49 USD)\n' +
-    '- BTC (Bitcoin SegWit): 1,280.50 BTC ($126,065,225.00 USD)\n' +
-    '- XAUT (Tether Gold): 31,045.29 XAUT ($82,270,018.50 USD)\n' +
-    '- LEO (UNUS SED LEO): 8,981,561.45 LEO ($52,542,134.48 USD)\n' +
-    '- Wise Cash: $4,118,400.00 USD equivalent across multi-currency treasury\n' +
-    '- POL (Polygon): 4,715,975.07 POL ($2,452,307.04 USD)'
+    'No current multi-asset net worth or Bitcoin balance is asserted by this report. ' +
+    'Historical repository figures, including 1,280.50 BTC and related USD valuations, are unverified claims and are excluded from current holdings. ' +
+    'A public Bitcoin address lookup does not prove wallet ownership. Current balance requires independent live UTXO data from more than one provider; ownership requires separate cryptographic control evidence; application-ledger reconciliation is a separate check. ' +
+    'No live provider response or signed ownership challenge is embedded in this generated document.'
   );
 
   // Section 4: Repository Git Commit History & Hardening Milestones
@@ -129,11 +120,11 @@ async function buildCompleteHistoryPdf() {
   // Section 5: Verification & Security Test Results
   addHeader('5. VERIFICATION & SECURITY TEST RESULTS');
   addParagraph(
-    '- TypeScript Linter (`npm run lint`): PASSED (0 errors across 3,239+ modules)\n' +
-    '- Production Build (`npm run build`): PASSED (Vite client & Esbuild server bundle compiled)\n' +
-    '- Security Test Suites (`npm test`): PASSED (5/5 automated test suites passed successfully)\n' +
-    '- Encrypted Ledger Backup: Verified and stored in backups/ledger_db_backup_*.json\n' +
-    '- Operational Baseline: Commit b921666 / ffc3829 (Operational Continuity Mode)'
+    '- Build and lint status: NOT RE-RUN FOR THIS GENERATED REPORT\n' +
+    '- Security test status: NOT RE-RUN FOR THIS GENERATED REPORT\n' +
+    '- External Bitcoin balance and ownership: NOT VERIFIED\n' +
+    '- Bank settlement and custody records: REQUIRE PROVIDER-ORIGINATED CONFIRMATION\n' +
+    '- Current production release decision: NOT ESTABLISHED BY THIS DOCUMENT'
   );
 
   // Save PDF in Documents directory & project root
