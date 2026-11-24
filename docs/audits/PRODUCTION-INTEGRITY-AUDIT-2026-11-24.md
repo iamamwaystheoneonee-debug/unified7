@@ -374,3 +374,6 @@ Applied to `api/withdrawal.ts`:
 
 **Deployment requirement:** set `WISE_ACCOUNT_OWNER_USER_ID` to the actual authorized owner account ID in the deployment's secret/environment configuration before these two account-wide endpoints are available. Do not guess this value or copy it from test fixtures.
 **Verification status:** source and test assertions committed; no CI run or runtime result observed.
+
+
+- Stripe USDC crypto payouts now require a stable transaction-derived idempotency key sent to Stripe, and the validation test asserts it is present. CAD payout initiation likewise sends a stable transaction-derived Stripe idempotency key. This complements the application's local idempotency guard; it does not replace durable provider-event reconciliation.
