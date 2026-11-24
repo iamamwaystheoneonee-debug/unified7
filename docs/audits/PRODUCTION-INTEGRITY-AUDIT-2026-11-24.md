@@ -223,3 +223,14 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - The Interac atomic-send route was a simulation that returned `SENT_INSTANT` without contacting Interac or debiting a verified source. It now fails closed with HTTP 503 and reports no asset liquidation or ledger change. Its bank directory no longer publishes fabricated account/routing suffixes and labels all institutions not connected.
 - The inheritance setup endpoint previously logged a request and returned `ARMED` without persisting a schedule or configuring a custody-transfer executor. It now fails closed and explicitly reports that no schedule or custody authority change occurred.
 - Auth integration tests assert that both simulated execution paths return HTTP 503.
+
+
+## Sovereign money movement and payment-token safeguards
+
+- Sovereign send previously debited the internal wallet before attempting an on-chain transfer, allowed an account-specific insufficient-balance override, and could record a local ledger-only send as completed. It now fails closed until an atomic chain adapter can reconcile the signed transaction and receipt before ledger posting.
+- Sovereign bank withdrawal previously debited USD and marked a withdrawal completed without submitting a bank payment. It now fails closed with no ledger mutation until an authenticated bank payout adapter exists.
+- Sovereign trade and conversion routes previously changed internal balances without an exchange execution. Both now fail closed until real execution and settlement reconciliation are configured.
+- Google Pay processing previously credited/debited the local ledger even when no payment token or Stripe confirmation existed, and ignored the PaymentIntent's actual status. It now fails closed with no ledger posting until a verified payment confirmation adapter exists. Google Pay configuration is authenticated and has no hardcoded merchant/account fallbacks.
+- Wallet pass generation now requires the authenticated user; it no longer accepts an email query or invents a user ID. Wise balances are displayed separately and are never used to create/credit the local USD ledger wallet.
+- Account-hub synchronization no longer invents user identities or creates local USD wallets from Wise balances. Wise connectivity no longer implies KYC approval, card activation, licensing or insurance coverage. Stored KYC level is reported as a local profile record, not as independent external verification. Static portfolio prices are labelled estimates, not live quotes.
+- The auth API integration test checks the disabled sovereign send, withdrawal, trade, conversion, Interac, OTC, direct deposit and Google Pay paths and compares the encrypted test ledger before/after to ensure wallet records, transactions and audit logs are unchanged.
