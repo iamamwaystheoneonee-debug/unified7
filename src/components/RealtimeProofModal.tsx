@@ -590,7 +590,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <ShieldAlert className="h-3.5 w-3.5" />
                     <span>NOT VERIFIED</span>
                   </div>
                 </div>
@@ -615,8 +615,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  <div className="flex items-center space-x-1.5 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                    <ShieldAlert className="h-3.5 w-3.5" />
                     <span>NOT VERIFIED</span>
                   </div>
                 </div>
