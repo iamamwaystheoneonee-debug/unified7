@@ -135,6 +135,9 @@ integrationsWebhookRouter.post('/:provider', async (req: Request, res: Response)
   if (!/^[a-z0-9][a-z0-9_-]{1,63}$/.test(provider)) {
     return res.status(400).json({ error: 'INVALID_PROVIDER' });
   }
+  if (provider === 'wise' || provider === 'stripe') {
+    return res.status(409).json({ error: 'PROVIDER_NATIVE_WEBHOOK_REQUIRED', message: provider === 'wise' ? 'Use the existing RSA-verified Wise receiver at /api/withdrawal/wise/webhooks. It is not yet wired into the durable inbox.' : 'Stripe must use Stripe SDK signature verification; generic HMAC ingress is disabled for Stripe.' });
+  }
   if (!verifyWebhookSignature(req, provider)) {
     return res.status(401).json({ error: 'INVALID_WEBHOOK_SIGNATURE' });
   }
