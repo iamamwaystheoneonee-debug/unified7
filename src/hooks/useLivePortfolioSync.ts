@@ -25,6 +25,7 @@ type ProviderHolding = {
 export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncChainBalances = usePortfolioStore((state) => state.syncChainBalances);
   const syncWiseBalances = usePortfolioStore((state) => state.syncWiseBalances);
+  const syncCoinbaseBalances = usePortfolioStore((state) => state.syncCoinbaseBalances);
   const setActiveAddresses = usePortfolioStore((state) => state.setActiveAddresses);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -110,6 +111,58 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         }
       })();
 
+      const coinbasePromise = (async () => {
+        try {
+          const response = await fetch('/api/coinbase/balances', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: authHeaders,
+            signal: AbortSignal.timeout(20000)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data?.success !== true || data?.source !== 'coinbase_live' || !Array.isArray(data.holdings)) {
+            syncCoinbaseBalances({}, 'unavailable', String(data?.message || data?.error || `Coinbase provider read failed (${response.status})`));
+            return;
+          }
+
+          const pricesData = await pricesPromise;
+          const holdings: Record<string, ProviderHolding> = {};
+          for (const item of data.holdings) {
+            const symbol = String(item?.symbol || '').toUpperCase();
+            const amount = String(item?.amount ?? '');
+            if (!/^[A-Z0-9]{2,12}$/.test(symbol) || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(amount)) continue;
+            const price = Number(pricesData?.[symbol]?.USD);
+            holdings[`COINBASE_${symbol}`] = {
+              amount,
+              ticker: symbol,
+              name: String(item?.name || symbol),
+              decimals: Number.isInteger(Number(item?.decimals)) ? Number(item.decimals) : 18,
+              network: 'Coinbase',
+              verifiedAt: String(data.fetchedAt || new Date().toISOString()),
+              stale: false,
+              ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
+            };
+          }
+
+          const usdBalance = Number(data.usdBalance);
+          if (Number.isFinite(usdBalance) && usdBalance >= 0) {
+            holdings.COINBASE_USD = {
+              amount: usdBalance.toFixed(2),
+              ticker: 'USD',
+              name: 'Coinbase USD available balance',
+              decimals: 2,
+              network: 'Coinbase',
+              verifiedAt: String(data.fetchedAt || new Date().toISOString()),
+              stale: false,
+              priceUsd: 1
+            };
+          }
+          syncCoinbaseBalances(holdings, 'live');
+        } catch (error: any) {
+          syncCoinbaseBalances({}, 'unavailable', error?.message || 'Coinbase balance sync failed.');
+        }
+      })();
+
       const wisePromise = (async () => {
         try {
           const response = await fetch('/api/wise/balances', {
@@ -153,11 +206,11 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         }
       })();
 
-      await Promise.all([chainPromise, wisePromise]);
+      await Promise.all([chainPromise, wisePromise, coinbasePromise]);
     } finally {
       setSyncing(false);
     }
-  }, [setActiveAddresses, setSyncing, syncChainBalances, syncWiseBalances]);
+  }, [setActiveAddresses, setSyncing, syncChainBalances, syncWiseBalances, syncCoinbaseBalances]);
 
   useEffect(() => {
     void fetchLiveBalances();
