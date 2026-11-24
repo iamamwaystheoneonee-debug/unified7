@@ -14472,103 +14472,41 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // POST /api/sovereign/googlepay/process — Process a Google Pay token against sovereign ledger
-  app.post('/api/sovereign/googlepay/process', requireAuth, async (req: any, res: any) => {
-    try {
-      const { paymentToken, amount, currency = 'CAD', label, paymentData, isTopUp = false } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be positive.' });
-      const userId = req.user.id;
-
-      // Convert CAD to USD for ledger
-      const amtUsd = currency === 'CAD' ? amt / 1.40895 : amt;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Determine top-up vs debit
-      const isDeposit = Boolean(isTopUp || (label && label.toLowerCase().includes('top-up')) || (label && label.toLowerCase().includes('deposit')));
-
-      if (!isDeposit && currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance. Have: $${currentBal.toFixed(2)} USD, Need: $${amtUsd.toFixed(2)} USD` });
-      }
-
-      // Process via Stripe if key available
-      let stripePaymentIntentId = '';
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (paymentToken && stripeKey) {
-        try {
-          const amtCents = Math.round(amt * 100);
-          const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${stripeKey}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              amount: String(amtCents),
-              currency: currency.toLowerCase(),
-              'payment_method_data[type]': 'card',
-              'payment_method_data[card][token]': paymentToken,
-              confirm: 'true',
-              description: `Sovereign PayDirect Google Pay: ${label || 'Payment'}`,
-              'metadata[source]': 'google_pay',
-              'metadata[user]': req.user.email,
-              'metadata[ledger_user_id]': userId
-            }).toString()
-          });
-          const pi = await piResponse.json();
-          if (pi.id) stripePaymentIntentId = pi.id;
-        } catch (stripeErr: any) {
-          console.warn('[GOOGLEPAY] Stripe processing note:', stripeErr.message);
-        }
-      }
-
-      // Update sovereign ledger
-      const newBal = isDeposit ? (currentBal + amtUsd) : (currentBal - amtUsd);
-      if (usdWallets.length > 0) {
-      } else if (isDeposit) {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record transaction
-      const txType = isDeposit ? 'GOOGLE_PAY_TOPUP' : 'GOOGLE_PAY';
-      const txId = `gpay_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, txType, 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Pay ${isDeposit ? 'Deposit' : 'Payment'}: ${currency} ${amt.toFixed(2)} — ${label || 'PayDirect'}${stripePaymentIntentId ? ` (Stripe: ${stripePaymentIntentId})` : ''}`,
-         stripePaymentIntentId || txId, 'completed', isDeposit ? 'google_pay' : 'USD', isDeposit ? 'USD' : 'merchant']);
-
-      await recordLedgerEntry({ type: isDeposit ? 'deposit' : 'payment', status: 'executed',
-        payload: { action: 'google_pay', userId, amount: amtUsd, currency, label, isDeposit, stripePaymentIntentId },
-        result: { success: true, txId } });
-
-      logTransactionEvent(txType, { userId, amount: amtUsd, currency, txId, stripePaymentIntentId });
-
-      return res.json({
-        success: true,
-        txId,
-        amount: amt,
-        currency,
-        amtUsd,
-        stripePaymentIntentId,
-        newLedgerBalance: newBal,
-        message: `Google Pay ${isDeposit ? 'top-up' : 'payment'} of ${currency} $${amt.toFixed(2)} processed successfully. Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLEPAY_ERROR', message: e.message });
-    }
+  app.post('/api/sovereign/googlepay/process', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_PAY_PROCESSOR_NOT_CONFIGURED',
+      status: 'NOT_PROCESSED',
+      ledgerChanged: false,
+      paymentCaptured: false,
+      message: 'No verified Google Pay/Stripe payment confirmation adapter is configured. No wallet credit or debit was recorded.'
+    });
   });
 
   // GET /api/sovereign/googlepay/config — Return Google Pay config for frontend
-  app.get('/api/sovereign/googlepay/config', (req: any, res: any) => {
+  app.get('/api/sovereign/googlepay/config', requireAuth, (req: any, res: any) => {
+    const merchantId = String(process.env.GOOGLE_PAY_MERCHANT_ID || '').trim();
+    const publishableKey = String(process.env.VITE_STRIPE_PUBLISHABLE_KEY || '').trim();
+    const stripeAccountId = String(process.env.STRIPE_ACCOUNT_ID || '').trim();
+    if (!merchantId || !publishableKey || !stripeAccountId) {
+      return res.status(503).json({
+        success: false,
+        error: 'GOOGLE_PAY_CONFIGURATION_INCOMPLETE',
+        status: 'NOT_CONFIGURED'
+      });
+    }
     return res.json({
-      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'PRODUCTION',
-      merchantId: process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE',
-      merchantName: 'Aegis Sovereign Protocol',
-      stripePublishableKey: process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
+      success: true,
+      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'UNVERIFIED',
+      merchantId,
+      merchantName: 'Configured Merchant',
+      stripePublishableKey: publishableKey,
       gateway: 'stripe',
-      gatewayMerchantId: process.env.STRIPE_ACCOUNT_ID || 'acct_1TYDUPI8MQ7TKrX3',
-      supportedNetworks: ['MASTERCARD', 'VISA', 'INTERAC'],
+      gatewayMerchantId: stripeAccountId,
+      supportedNetworks: ['MASTERCARD', 'VISA'],
       countryCode: 'CA',
-      currencyCode: 'CAD'
+      currencyCode: 'CAD',
+      providerConnectionVerified: false
     });
   });
 
