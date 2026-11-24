@@ -6179,6 +6179,30 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
 });
 
 // GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
+// Transaction tracking writes and settlement acceleration are disabled until
+// provider-originated transaction identities and finality are independently verified.
+app.use('/api/transactions', requireAuth, (req: any, res: any, next: any) => {
+  const route = String(req.path || '');
+  if (route === '/status') {
+    return res.status(503).json({
+      success: false,
+      error: 'USER_SCOPED_TRANSACTION_STATUS_NOT_CONFIGURED',
+      message: 'Transaction status is unavailable until every lookup is scoped to the authenticated owner's ledger records.'
+    });
+  }
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || '').toUpperCase())) {
+    if (route === '/track' || route === '/speed-up') {
+      return res.status(503).json({
+        success: false,
+        error: 'TRANSACTION_FINALITY_ADAPTER_NOT_CONFIGURED',
+        message: 'Client-submitted tracking records and caller-triggered settlement acceleration are disabled. No transaction status or ledger state was changed.'
+      });
+    }
+    return requireMfa(req, res, next);
+  }
+  return next();
+});
+
 app.get('/api/transactions/status', async (req: any, res: any) => {
   try {
     const requestedId = req.query.id as string | undefined;
@@ -6292,29 +6316,7 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
   }
 });
 
-// Transaction tracking writes and settlement acceleration are disabled until
-// provider-originated transaction identities and finality are independently verified.
-app.use('/api/transactions', requireAuth, (req: any, res: any, next: any) => {
-  const route = String(req.path || '');
-  if (route === '/status') {
-    return res.status(503).json({
-      success: false,
-      error: 'USER_SCOPED_TRANSACTION_STATUS_NOT_CONFIGURED',
-      message: 'Transaction status is unavailable until every lookup is scoped to the authenticated owner's ledger records.'
-    });
-  }
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || '').toUpperCase())) {
-    if (route === '/track' || route === '/speed-up') {
-      return res.status(503).json({
-        success: false,
-        error: 'TRANSACTION_FINALITY_ADAPTER_NOT_CONFIGURED',
-        message: 'Client-submitted tracking records and caller-triggered settlement acceleration are disabled. No transaction status or ledger state was changed.'
-      });
-    }
-    return requireMfa(req, res, next);
-  }
-  return next();
-});
+
 
 // POST /api/transactions/track — Explicitly register a transaction for real-time tracking
 app.post('/api/transactions/track', async (req: any, res: any) => {
