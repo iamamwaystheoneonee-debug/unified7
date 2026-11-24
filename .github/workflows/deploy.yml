@@ -1,38 +1,57 @@
-name: Production Deployment Pipeline
+name: Production Validation Pipeline
+
+# Render's verified UNIFIED7 service auto-deploys from main.
+# This workflow validates changes only; it never invokes a deployment hook.
 
 on:
+  pull_request:
+    branches:
+      - main
+      - hardening/p0-settlement-auth-2026-11-24
   push:
     branches:
       - main
 
-jobs:
-  test-and-deploy:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+concurrency:
+  group: unified7-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Checkout Source Code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js Environment
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
 
-      - name: Install Project Dependencies
+      - name: Install dependencies
         run: npm ci
 
-      - name: Run Code Linter & Integrity Checks
+      - name: TypeScript validation
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
+      - name: Production build
+        run: npm run build
 
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Core security and ledger tests
+        env:
+          NODE_ENV: test
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
-        run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+      - name: Bitcoin UTXO audit tests
+        run: npm run test:bitcoin-utxo-audit
+
+      - name: Bitcoin RPC client tests
+        run: npm run test:bitcoin-rpc-client
+
+      - name: Financial compatibility route tests
+        run: npm run test:financial-compat-routes
