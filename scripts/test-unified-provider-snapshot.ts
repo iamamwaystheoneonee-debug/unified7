@@ -9,6 +9,19 @@ assert.notEqual(start, -1, 'Unified provider snapshot handler must exist');
 assert.ok(end > start, 'Unified provider snapshot route registrations must exist');
 const handler = source.slice(start, end);
 
+const reconciliationRouteStart = source.indexOf("app.post('/api/sync/resolve-discrepancy'");
+const reconciliationRouteEnd = source.indexOf("  // ═", reconciliationRouteStart);
+assert.notEqual(reconciliationRouteStart, -1, 'Discrepancy route must exist');
+assert.ok(reconciliationRouteEnd > reconciliationRouteStart, 'Discrepancy route boundary must exist');
+const reconciliationRoute = source.slice(reconciliationRouteStart, reconciliationRouteEnd);
+assert.ok(reconciliationRoute.includes("EXTERNAL_RECONCILIATION_NOT_CONFIGURED"));
+assert.ok(reconciliationRoute.includes("matchStatus: 'NOT_CROSS_REFERENCED'"));
+assert.ok(reconciliationRoute.includes('ledgerChanged: false'));
+assert.ok(reconciliationRoute.includes('externalExecution: false'));
+assert.ok(!reconciliationRoute.includes('FORCE_MATCH'));
+assert.ok(!reconciliationRoute.includes('confidenceScore: 100'));
+assert.ok(!reconciliationRoute.includes('DISCREPANCY_RESOLVED'));
+
 assert.ok(handler.includes("String(req.user?.id || '')"));
 assert.ok(handler.includes("if (!userId) return res.status(401)"));
 assert.ok(!handler.includes('user@secure.local'));
