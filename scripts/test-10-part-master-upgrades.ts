@@ -17,7 +17,7 @@ import { evaluateTreasuryAutopilotRules } from '../src/lib/treasury-autopilot.js
 import { processIncomingInteracAutodeposit } from '../src/lib/interac-webhook-engine.js';
 import { generateAppleWalletPassStructure } from '../src/lib/apple-wallet-pass.js';
 import { getMevProtectionStatus, routeTransactionThroughPrivateRelay } from '../src/lib/mev-protection.js';
-import { getSovereignTaprootMusig2KeySet, signTaprootMusig2Transaction } from '../src/lib/taproot-musig2.js';
+import { getSovereignTaprootMusig2KeySet } from '../src/lib/taproot-musig2.js';
 import fs from 'fs';
 
 async function run10PartMasterUpgradesTest() {
