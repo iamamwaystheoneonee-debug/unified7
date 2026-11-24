@@ -6412,13 +6412,8 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
 
     const hasWalletKey = Boolean(process.env.MARSHALL_WALLET_PRIVATE_KEY);
     const canUseWalletSend = hasWalletKey && isAdminRequest(req);
-    const hasBitcoinCustodyConfig = Boolean(
-      process.env.BTC_ENABLE_BROADCAST === 'true' &&
-      process.env.BTC_RPC_URL &&
-      process.env.BTC_SIGNING_WIF &&
-      process.env.BTC_SOURCE_ADDRESS
-    );
-    const canUseBitcoinNativeSend = hasBitcoinCustodyConfig && isAdminRequest(req);
+    // Native BTC send is hard-disabled until secure multisig signing and spend controls are implemented.
+    const canUseBitcoinNativeSend = false;
     const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
     const hasKraken = Boolean(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET);
     const hasExchange = hasCoinbase || hasKraken;
@@ -6444,11 +6439,7 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
       },
       bitcoinNativeSend: {
         spendable: canUseBitcoinNativeSend,
-        reason: canUseBitcoinNativeSend
-          ? 'Bitcoin RPC, signing key, source address, and explicit broadcast enablement are configured.'
-          : !hasBitcoinCustodyConfig
-            ? 'BTC_ENABLE_BROADCAST, BTC_RPC_URL, BTC_SIGNING_WIF, and BTC_SOURCE_ADDRESS are required.'
-            : 'This account is not authorized for Bitcoin wallet send operations.'
+        reason: 'Bitcoin native broadcast is blocked in this build until multisig signing, independent prevout verification, atomic UTXO reservation, durable idempotency, and confirmation tracking are implemented.'
       },
       exchangeTradeAndSwap: {
         spendable: hasExchange,
