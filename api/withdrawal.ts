@@ -777,6 +777,32 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
       outcome
     });
 
+    const retryableReasons = new Set([
+      'missing_transfer_id',
+      'transfer_not_found',
+      'transfer_match_not_unique',
+      'transaction_not_in_reconcilable_state',
+      'provider_amount_mismatch',
+      'provider_currency_mismatch',
+      'state_not_mapped',
+      'credit_event_missing_exact_match_fields',
+      'credit_match_not_found',
+      'credit_match_not_unique'
+    ]);
+    if (retryableReasons.has(String((outcome as any)?.reason || ''))) {
+      writeAuditLog('WISE_WEBHOOK_RECONCILIATION_PENDING', 'failure', {
+        deliveryId: deliveryId || null,
+        eventType,
+        outcome,
+        replayKeys
+      });
+      return res.status(503).json({
+        status: 'retry',
+        error: 'WISE_WEBHOOK_RECONCILIATION_PENDING',
+        reason: String((outcome as any)?.reason || '')
+      });
+    }
+
     writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
       deliveryId: deliveryId || null,
       eventType,
