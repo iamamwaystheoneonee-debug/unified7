@@ -14221,12 +14221,14 @@ async function startServer() {
       const walletEmail = String(wallet.lockedToEmail || '').trim().toLowerCase();
 
       if (!address || !Number.isFinite(walletBalance) || walletBalance < 0 ||
-          !walletIdentityLocked || !walletLive || !walletLinked || walletEmail !== userEmail) {
+          !walletIdentityLocked || !walletLive || !walletLinked || walletEmail !== userEmail ||
+          wallet.identityLockExplicit !== true || wallet.productionModeExplicit !== true ||
+          wallet.blockchainLinkExplicit !== true || wallet.lockedToEmailExplicit !== true) {
         return res.status(409).json({
           success: false,
           status: 'UNVERIFIED',
           error: 'BTC_WALLET_RECORD_NOT_ELIGIBLE',
-          message: 'The registered BTC wallet lacks the required address, valid balance, live/locked/link flags, or matching locked account email. No audit comparison was performed.'
+          message: 'The registered BTC wallet lacks an address, valid balance, explicitly persisted live/locked/link controls, or a matching explicitly persisted locked account email. Normalizer defaults do not count as evidence. No audit comparison was performed.'
         });
       }
 
