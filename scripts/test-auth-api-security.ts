@@ -121,6 +121,18 @@ async function main() {
     await waitForServerReady(serverProc);
 
     const base = `http://localhost:${testPort}`;
+
+    // A caller-supplied identity header must never authenticate a withdrawal request.
+    const forgedIdentityRes = await fetch(`${base}/api/withdrawal/wise/hub`, {
+      headers: { 'X-User-ID': 'user_mlaframboisemm' }
+    });
+    assert(forgedIdentityRes.status === 401, `Expected forged X-User-ID to be rejected with 401, got ${forgedIdentityRes.status}`);
+
+    const invalidBearerRes = await fetch(`${base}/api/withdrawal/wise/hub`, {
+      headers: { authorization: 'Bearer definitely-not-a-valid-jwt' }
+    });
+    assert(invalidBearerRes.status === 401, `Expected invalid bearer token to be rejected with 401, got ${invalidBearerRes.status}`);
+
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
