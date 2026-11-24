@@ -73,7 +73,7 @@ export const AtmOrderRecoveryModal: React.FC<AtmOrderRecoveryModalProps> = ({
   // Pick transaction
   const selectedTx = transactions.find((t) => t.id === selectedTxId) || transactions.find((t) => t.assetSymbol === 'BTC');
 
-  const effectiveAddress = customAddress || selectedTx?.toAddress || 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd';
+  const effectiveAddress = customAddress || selectedTx?.toAddress || '';
   const effectiveAmount = customAmount || selectedTx?.amount?.toString() || '0.01039642';
   const effectiveHash = selectedTx?.hash || '';
   const effectiveDate = selectedTx?.timestamp ? new Date(selectedTx.timestamp).toLocaleString() : new Date().toLocaleString();
