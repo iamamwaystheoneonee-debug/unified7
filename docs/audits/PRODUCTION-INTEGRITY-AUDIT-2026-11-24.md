@@ -424,3 +424,18 @@ Applied to `api/withdrawal.ts`:
 
 **Operational impact:** receiving-party acknowledgement is intentionally unavailable until actual authenticated bank/provider confirmation is implemented. Existing historic audit rows, if any, are not upgraded to external proof.
 **Verification status:** source and tests committed; no CI execution or external bank verification claimed.
+
+
+## Critical remediation commits 28d2344, c2541fd, 75a07ae, 17701b7, 6205665, 5a0e11a, 1dd81a5 — Stripe deposit posting and audit preservation
+
+- The Checkout finalizer previously calculated an updated balance for an existing USD wallet but never persisted it. When no wallet existed, it created a new wallet with a random-looking pair of public addresses and an initial credited balance.
+- The PaymentIntent finalizer accepted `processing` as final, could invent a fallback USD amount, and recorded a completed transaction without persisting the existing wallet balance.
+- Reworked both finalizers to require Stripe-confirmed final states (`complete` + `paid` for Checkout; `succeeded` for PaymentIntent), CAD currency, actual Stripe `amount_total` / `amount_received`, matching positive server-created amount metadata, and authenticated/metadata owner matching.
+- Both paths now require exactly one already-provisioned USD wallet. They update that wallet and insert the provider-reference transaction in one ledger DB transaction. They do not create wallets or fabricate addresses. Existing provider IDs are checked for owner/asset/amount conflicts; retries are idempotent within the current database process.
+- Verified PaymentIntent webhooks now use the same reconciler instead of merely marking any matching transaction completed. Webhook processing errors return HTTP 500 so Stripe can retry rather than receiving a false acknowledgement.
+- Audit journal appends are deduplicated by provider reference and method to permit retry after a relational posting whose supplementary journal append failed.
+- Found and fixed a separate destructive failure mode: `recordLedgerEntry` previously caught any encrypted-ledger read/decryption error, substituted an empty journal, and then overwrote the existing history. It now throws `AUDIT_LEDGER_READ_FAILED` and preserves the unreadable file.
+- Added `test:stripe-deposit-finality` structural regression assertions and wired them into production-hardening CI.
+
+**Important remaining limits:** the ledger is still file-backed and its transaction coordination is process-local. The Stripe provider-reference guard is not yet a cross-process unique constraint; horizontally scaled concurrent webhook/finalizer calls remain a blocker until a durable shared database uniqueness/locking design is implemented. The relational wallet/transaction commit and separate encrypted audit journal are not one atomic cross-store transaction. Stripe payment success is not proof that a beneficiary bank account was credited; records explicitly retain `externalBankCreditVerified: false`.
+**Verification status:** code, test, package script, workflow, and audit documentation committed. No test execution or passing CI run is claimed. No production deploy, live payment, or asset movement was performed.
