@@ -3400,11 +3400,11 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       });
     }
 
-    const signerOwners = db.execute(
-      'SELECT user_id FROM wallets WHERE asset_symbol = ? AND lower(public_address_ethereum) = lower(?)',
-      ['ETH', wallet.address]
-    ) as any[];
-    if (signerOwners.length !== 1 || String(signerOwners[0].user_id || '') !== String(req.user.id)) {
+    const allEthWallets = db.execute('SELECT * FROM wallets WHERE asset_symbol = ?', ['ETH']) as any[];
+    const signerOwners = allEthWallets.filter((record: any) =>
+      String(record.publicAddressEthereum || record.public_address_ethereum || '').toLowerCase() === wallet.address.toLowerCase()
+    );
+    if (signerOwners.length !== 1 || String(signerOwners[0].userId || signerOwners[0].user_id || '') !== String(req.user.id)) {
       return res.status(409).json({
         error: 'ETH_SIGNER_NOT_EXCLUSIVELY_OWNED',
         message: 'The signing address must map to exactly one registered user. No transaction was signed.'
@@ -10933,7 +10933,9 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
     try {
       db.begin();
       if (knownRejected) {
-        const wallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [sourceWalletId, userId]) as any[];
+        const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[])
+          .filter((row: any) => String(row.id) === sourceWalletId &&
+            String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === sourceCurrency);
         if (wallets.length === 1) {
           const current = Number(wallets[0].balance || 0);
           db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [
@@ -11045,8 +11047,11 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
   try {
     db.begin();
-    const sourceWallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [sourceWalletId, userId]) as any[];
-    const targetWallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [targetWalletId, userId]) as any[];
+    const userWalletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
+    const sourceWallets = userWalletRows.filter((row: any) => String(row.id) === sourceWalletId &&
+      String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === sourceCurrency);
+    const targetWallets = userWalletRows.filter((row: any) => String(row.id) === targetWalletId &&
+      String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === targetCurrency);
     if (sourceWallets.length !== 1 || targetWallets.length !== 1) {
       throw new Error('Source or destination wallet changed during provider execution.');
     }
@@ -11068,8 +11073,8 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       providerSettlementConfirmed: true, providerEvidence: proof?.rawResponse
     };
     db.execute(
-      'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ?, ledger_debit = ?, ledger_credit = ? WHERE id = ? AND user_id = ?',
-      [filledSize, filledValue, JSON.stringify(finalDetails), providerOrderId, 'completed', sourceCurrency, targetCurrency, transactionId, userId]
+      'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
+      ['completed', JSON.stringify({ ...finalDetails, providerOrderId, filledSize, filledValue }), transactionId]
     );
     db.commit();
   } catch (settlementError: any) {
@@ -11199,10 +11204,10 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       if (!details.reservationReleased) {
         db.begin();
         try {
-          const sourceWallets = db.execute(
-            'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
-            [sourceWalletId, userId]
-          ) as any[];
+          const sourceWallets = (db.execute(
+            'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+            [userId, sourceCurrency]
+          ) as any[]).filter((row: any) => String(row.id) === sourceWalletId);
           if (sourceWallets.length !== 1) throw new Error('Reserved source wallet is not uniquely owned.');
           const currentSource = Number(sourceWallets[0].balance || 0);
           if (!Number.isFinite(currentSource)) throw new Error('Reserved source wallet balance is invalid.');
@@ -11273,14 +11278,11 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
     db.begin();
     try {
-      const sourceWallets = db.execute(
-        'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
-        [sourceWalletId, userId]
-      ) as any[];
-      const targetWallets = db.execute(
-        'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
-        [targetWalletId, userId]
-      ) as any[];
+      const userWalletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
+      const sourceWallets = userWalletRows.filter((row: any) => String(row.id) === sourceWalletId &&
+        String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === sourceCurrency);
+      const targetWallets = userWalletRows.filter((row: any) => String(row.id) === targetWalletId &&
+        String(row.assetSymbol || row.asset_symbol || '').toUpperCase() === String(details.targetCurrency || (side === 'BUY' ? symbol : 'USD')).toUpperCase());
       if (sourceWallets.length !== 1 || targetWallets.length !== 1) {
         throw new Error('Coinbase source or destination wallet is not uniquely owned by this user.');
       }
@@ -11306,8 +11308,8 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       details.providerEvidence = proof?.rawResponse;
       details.lastProviderCheckAt = new Date().toISOString();
       db.execute(
-        'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ? WHERE id = ? AND user_id = ?',
-        [filledSize, filledValue, JSON.stringify(details), providerOrderId, 'completed', transaction.id, userId]
+        'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
+        ['completed', JSON.stringify({ ...details, providerOrderId, filledSize, filledValue }), transaction.id]
       );
       db.commit();
     } catch (settlementError: any) {
@@ -15551,7 +15553,8 @@ async function startServer() {
       const lifecycle = knownNotSubmitted ? 'FAILED_REFUNDED' : 'SUBMISSION_UNKNOWN';
       try {
         db.begin();
-        const rows = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [wallet.id, userId]) as any[];
+        const rows = (db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sourceCurrency]) as any[])
+          .filter((row: any) => String(row.id) === String(wallet.id));
         if (knownNotSubmitted && rows.length === 1) {
           const current = Number(rows[0].balance || 0);
           db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [Number((current + amount).toFixed(2)), wallet.id]);
@@ -15759,10 +15762,10 @@ async function startServer() {
           let freshDetails: any = {};
           try { freshDetails = typeof fresh?.details === 'string' ? JSON.parse(fresh.details) : (fresh?.details || {}); } catch {}
           if (fresh && !freshDetails.reservationReleased) {
-            const wallets = db.execute(
+            const wallets = (db.execute(
               'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
               [userId, String(fresh.asset_symbol || 'USD').toUpperCase()]
-            ) as any[];
+            ) as any[]).filter((row: any) => String(row.id) === String(details.sourceWalletId || ''));
             if (wallets.length !== 1) throw new Error('Cannot release payout reservation: source wallet is not unambiguous.');
             const current = Number(wallets[0].balance || 0);
             const refundAmount = Number(fresh.amount);
