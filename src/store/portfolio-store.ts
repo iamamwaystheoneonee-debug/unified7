@@ -4,7 +4,8 @@ import {
   PortfolioState, 
   computeUnifiedPortfolioState, 
   DEFAULT_ORACLE_PRICES,
-  OracleMeta
+  OracleMeta,
+  RawAssetHolding
 } from '../lib/portfolio-sync';
 
 export interface InFlightBridgeTx {
@@ -20,7 +21,10 @@ export interface InFlightBridgeTx {
 export interface OptimizedStore extends PortfolioState {
   isSyncing: boolean;
   isFetchingInBackground: boolean;
-  rawHoldings: Record<string, { amount: number | string; depositAddress?: string }>;
+  rawHoldings: Record<string, RawAssetHolding>;
+  chainSyncStatus: 'never' | 'live' | 'partial' | 'unavailable';
+  chainSyncAt: number | null;
+  chainSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -45,8 +49,14 @@ export interface OptimizedStore extends PortfolioState {
     monitoredAddresses?: string[];
   }) => void;
   syncBalances: (
-    newHoldings?: Record<string, { amount: number | string; depositAddress?: string }>, 
+    newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncChainBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    successfulChainIds: number[],
+    status: 'live' | 'partial' | 'unavailable',
+    error?: string | null
   ) => void;
   setSyncing: (isSyncing: boolean) => void;
   trackBridgeTransaction: (tx: InFlightBridgeTx) => void;
@@ -55,7 +65,7 @@ export interface OptimizedStore extends PortfolioState {
 }
 
 // Production starts with no assumed holdings. Authoritative providers populate this map.
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {};
+const INITIAL_HOLDINGS: Record<string, RawAssetHolding> = {};
 
 const initialPrices: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
@@ -93,6 +103,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     ...initialUnified,
     isSyncing: false,
     isFetchingInBackground: false,
+    chainSyncStatus: 'never',
+    chainSyncAt: null,
+    chainSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -261,6 +274,32 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncChainBalances: (newHoldings, successfulChainIds, status, error = null) => {
+      set((state) => {
+        const successful = new Set(successfulChainIds);
+        const retained = Object.fromEntries(
+          Object.entries(state.rawHoldings).filter(([key]) => {
+            if (!key.startsWith('CHAIN:')) return true;
+            const chainId = Number(key.split(':')[1]);
+            return !successful.has(chainId);
+          })
+        );
+        const mergedHoldings = { ...retained, ...newHoldings };
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          chainSyncStatus: status,
+          chainSyncAt: successfulChainIds.length > 0 ? Date.now() : state.chainSyncAt,
+          chainSyncError: error
         };
       });
     },
