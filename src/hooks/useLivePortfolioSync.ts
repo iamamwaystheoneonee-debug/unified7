@@ -135,6 +135,10 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
             name: 'Bitcoin',
             decimals: 8,
             network: 'Bitcoin Mainnet',
+            pendingAmount: String(data.pendingAmount || '0.00000000'),
+            source: String(data.source || 'unknown'),
+            confirmedTxCount: Number(data.confirmedTxCount || 0),
+            pendingTxCount: Number(data.pendingTxCount || 0),
             verifiedAt: String(data.fetchedAt || new Date().toISOString()),
             stale: false,
             ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
