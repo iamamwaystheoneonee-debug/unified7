@@ -258,3 +258,12 @@ These changes deliberately make some UI/API paths report unavailable until genui
 
 - Removed remaining synthetic provider surfaces: Wise deposits/transfers/reconciliation, Stripe Canada wire details/notifications, Plaid token exchange, legacy Coinbase55 balance/KYC/transaction responses, Google Drive fake file listing/sync, and the no-op "auto-sync all" success response. These now require real provider adapters and fail closed.
 - `/api/reset` is explicitly disabled (HTTP 410), with authentication, MFA and admin checks; it does not reset or mutate any data.
+
+
+## Withdrawal-router settlement and card corrections
+
+- The withdrawal router's `pacs004-payment-return` handler previously accepted caller-supplied return details, changed the original transaction status and credited a hardcoded owner account without a bank-originated signature. It now fails closed with HTTP 503 and makes no ledger change.
+- The bank `/initiate` endpoint previously minted a synthetic authorization token and claimed a live bank authorization session. It now fails closed; no authorization token is issued.
+- Wise card details and card transaction endpoints previously returned a hardcoded active card, fabricated balances and sample purchases. They now return HTTP 503 until an authenticated card adapter exists; card control endpoints also fail closed.
+- Settlement polling is now restricted to the authenticated user's transactions and explicitly labels results as local-ledger-only, not external bank confirmation.
+- Stripe crypto payout dispatch no longer marks a transaction `settled` immediately after initiation. It records `pending_confirmation` and returns HTTP 202 with `settled: false`; an authenticated external confirmation is still required before settlement.
