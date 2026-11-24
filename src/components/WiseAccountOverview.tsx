@@ -74,7 +74,6 @@ export default function WiseAccountOverview({
 }: WiseAccountOverviewProps) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [copiedField, setCopiedField] = useState<string | null>(null);
 
 
   const [overviewData, setOverviewData] = useState<{
@@ -112,112 +111,6 @@ export default function WiseAccountOverview({
   const [newCurrency, setNewCurrency] = useState<string>('EUR');
   const [newType, setNewType] = useState<string>('STANDARD');
   const [isCreating, setIsCreating] = useState<boolean>(false);
-
-  // Intra-Wise Currency Conversion Tool State
-  const [sourceCurrency, setSourceCurrency] = useState<string>('USD');
-  const [targetCurrency, setTargetCurrency] = useState<string>('CAD');
-  const [convertAmount, setConvertAmount] = useState<string>('5000');
-  const [isExecutingConversion, setIsExecutingConversion] = useState<boolean>(false);
-  const [lastConversionReceipt, setLastConversionReceipt] = useState<any | null>(null);
-
-  // FX Rates relative to USD
-  const USD_EXCHANGE_RATES: Record<string, number> = {
-    USD: 1.0,
-    CAD: 1.3514,
-    EUR: 0.9216,
-    GBP: 0.7843,
-    AUD: 1.5267,
-    JPY: 154.20,
-    CHF: 0.8850,
-    SGD: 1.3410
-  };
-
-  const currentSourceAccount = overviewData.balances.find(b => b.currency === sourceCurrency);
-  const sourceBal = currentSourceAccount ? currentSourceAccount.amount : 0;
-  const fromRateUSD = USD_EXCHANGE_RATES[sourceCurrency] || 1.0;
-  const toRateUSD = USD_EXCHANGE_RATES[targetCurrency] || 1.0;
-  const calculatedFxRate = (1 / fromRateUSD) * toRateUSD;
-
-  const parsedAmount = parseFloat(convertAmount) || 0;
-  const grossTarget = parsedAmount * calculatedFxRate;
-  const wiseFeeAmount = grossTarget * 0.0035; // 0.35%
-  const netReceiveAmount = Math.max(0, grossTarget - wiseFeeAmount);
-
-  const handleSwapCurrencies = () => {
-    const temp = sourceCurrency;
-    setSourceCurrency(targetCurrency);
-    setTargetCurrency(temp);
-  };
-
-  const handleSetPercentAmount = (pct: number) => {
-    const val = (sourceBal * pct).toFixed(2);
-    setConvertAmount(val);
-  };
-
-  const handleExecuteIntraWiseConversion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (parsedAmount <= 0) {
-      showToast?.('Please enter a valid amount to convert', 'error');
-      return;
-    }
-    if (parsedAmount > sourceBal) {
-      showToast?.(`Insufficient ${sourceCurrency} balance! Available: $${sourceBal.toLocaleString()} ${sourceCurrency}`, 'error');
-      return;
-    }
-    if (sourceCurrency === targetCurrency) {
-      showToast?.('Source and Target currencies must be different', 'error');
-      return;
-    }
-
-    setIsExecutingConversion(true);
-    try {
-      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-      const res = await fetch('/api/wise/convert', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          sourceCurrency,
-          targetCurrency,
-          amount: parsedAmount
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setLastConversionReceipt(data);
-        showToast?.(`Converted ${parsedAmount.toLocaleString()} ${sourceCurrency} -> ${data.netReceived.toLocaleString()} ${targetCurrency} instantly!`, 'success');
-
-        if (onAddTransaction && data.transaction) {
-          onAddTransaction(data.transaction);
-        }
-
-        // Optimistically update local balances
-        setOverviewData(prev => {
-          const updatedBalances = prev.balances.map(b => {
-            if (b.currency === sourceCurrency) {
-              return { ...b, amount: Math.max(0, b.amount - parsedAmount) };
-            }
-            if (b.currency === targetCurrency) {
-              return { ...b, amount: b.amount + data.netReceived };
-            }
-            return b;
-          });
-          return {
-            ...prev,
-            balances: updatedBalances
-          };
-        });
-      } else {
-        showToast?.(data.message || 'Conversion failed', 'error');
-      }
-    } catch (err: any) {
-      showToast?.('Conversion error: ' + err.message, 'error');
-    } finally {
-      setIsExecutingConversion(false);
-    }
-  };
 
   const fetchLiveBalances = useCallback(async (isManual = false) => {
     if (isManual) setIsRefreshing(true);
@@ -274,12 +167,6 @@ export default function WiseAccountOverview({
   }, [fetchLiveBalances]);
 
 
-  const handleCopy = (val: string, label: string) => {
-    navigator.clipboard.writeText(val);
-    setCopiedField(label);
-    showToast?.(`Copied ${label} to clipboard!`, 'info');
-    setTimeout(() => setCopiedField(null), 2500);
-  };
 
   const handleCreateCurrencyBalance = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -408,14 +295,7 @@ export default function WiseAccountOverview({
           </span>
           <div className="text-sm font-extrabold font-mono text-slate-900 mt-1 flex items-center gap-1">
             <span>#{overviewData.accountNumber || 'Not returned by Wise'}</span>
-            <button
-              type="button"
-              onClick={() => handleCopy(overviewData.accountNumber, 'USD Account Number')}
-              className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors cursor-pointer"
-              title="Copy Account Number"
-            >
-              {copiedField === 'USD Account Number' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-            </button>
+
           </div>
           <div className="text-[11px] text-slate-500 font-medium mt-1">
             Routing: <span className="font-mono font-bold text-slate-700">{overviewData.routingNumber || 'Not returned by Wise'}</span> (Wise US Inc)
@@ -440,185 +320,8 @@ export default function WiseAccountOverview({
         <span className="text-[10px] text-slate-400 font-mono">Last provider response: {overviewData.fetchedAt ? new Date(overviewData.fetchedAt).toLocaleString() : 'Not verified'}</span>
       </div>
 
-      {/* Intra-Wise Currency Conversion Simulator & Rate Preview */}
-      <div className="bg-slate-50 border border-indigo-100 rounded-3xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/80">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-100 text-indigo-700 rounded-xl">
-              <ArrowRightLeft className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-black text-slate-900 tracking-tight flex items-center gap-2">
-                Intra-Wise Currency Conversion Tool
-                <span className="text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full border border-indigo-200">
-                  Live Mid-Market Rates
-                </span>
-              </h3>
-              <p className="text-xs text-slate-500 font-medium">
-                Simulate and swap instant liquidity between your held Wise balance nodes.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold text-slate-500 bg-white px-2.5 py-1 rounded-xl border border-slate-200">
-            <TrendingUp className="h-3 w-3 text-emerald-600" />
-            <span>0.35% Wise Transparent Fee</span>
-          </div>
-        </div>
-
-        <form onSubmit={handleExecuteIntraWiseConversion} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
-            {/* From Currency Selector */}
-            <div className="md:col-span-5 bg-white p-3.5 rounded-2xl border border-slate-200 space-y-1.5 shadow-2xs">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>Convert From</span>
-                <span className="font-mono text-[10px] text-slate-600">
-                  Avail: <strong className="text-slate-900">${sourceBal.toLocaleString()} {sourceCurrency}</strong>
-                </span>
-              </div>
-              <select
-                value={sourceCurrency}
-                onChange={e => setSourceCurrency(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-extrabold font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              >
-                {Array.from(new Map(overviewData.balances.map(b => [b.currency, b])).values()).map((b, idx) => (
-                  <option key={`from_${b.currency}_${idx}`} value={b.currency}>
-                    {b.currency} — Available (${b.amount.toLocaleString()} {b.currency})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Swap Button */}
-            <div className="md:col-span-1 flex items-center justify-center">
-              <button
-                type="button"
-                onClick={handleSwapCurrencies}
-                className="p-2.5 bg-white hover:bg-indigo-50 text-indigo-600 rounded-2xl border border-slate-200 hover:border-indigo-200 transition-all shadow-2xs cursor-pointer active:scale-95"
-                title="Swap Source and Target Currencies"
-              >
-                <Repeat className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* To Currency Selector */}
-            <div className="md:col-span-5 bg-white p-3.5 rounded-2xl border border-slate-200 space-y-1.5 shadow-2xs">
-              <div className="flex items-center justify-between text-xs font-bold text-slate-500">
-                <span>Convert To</span>
-                <span className="font-mono text-[10px] text-indigo-600 font-bold">
-                  Target Balance Node
-                </span>
-              </div>
-              <select
-                value={targetCurrency}
-                onChange={e => setTargetCurrency(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-extrabold font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-              >
-                {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'SGD'].map(curr => (
-                  <option key={`to_${curr}`} value={curr}>
-                    {curr} — {CURRENCY_FLAGS[curr]?.countryName || `${curr} Account`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Amount Input & Presets */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-3 shadow-2xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label className="text-xs font-bold text-slate-700">
-                Amount to Convert ({sourceCurrency})
-              </label>
-
-              <div className="flex items-center gap-1.5">
-                {[0.25, 0.50, 0.75, 1.0].map(pct => (
-                  <button
-                    key={`pct_${pct}`}
-                    type="button"
-                    onClick={() => handleSetPercentAmount(pct)}
-                    className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-600 text-[10px] font-mono font-bold rounded-lg border border-slate-200 transition-colors cursor-pointer"
-                  >
-                    {pct === 1.0 ? 'MAX' : `${pct * 100}%`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative">
-              <span className="absolute left-3.5 top-2.5 text-sm font-black font-mono text-slate-400">
-                {sourceCurrency}
-              </span>
-              <input
-                type="number"
-                step="any"
-                min="1"
-                value={convertAmount}
-                onChange={e => setConvertAmount(e.target.value)}
-                placeholder="Enter amount..."
-                className="w-full pl-16 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-base font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
-
-          {/* Real-time FX Rate Breakdown Card */}
-          <div className="bg-slate-900 text-white p-4 rounded-2xl border border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400 font-medium">Mid-Market Rate:</span>
-              <span className="font-mono font-extrabold text-emerald-400">
-                1 {sourceCurrency} = {calculatedFxRate.toFixed(4)} {targetCurrency}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-400 font-medium">Wise FX Fee (0.35%):</span>
-              <span className="font-mono text-slate-300">
-                -${wiseFeeAmount.toFixed(2)} {targetCurrency}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-800">
-              <span className="text-slate-200 font-bold">Estimated Received Amount:</span>
-              <span className="font-mono text-lg font-black text-emerald-300">
-                ${netReceiveAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {targetCurrency}
-              </span>
-            </div>
-          </div>
-
-          {/* Execution Button */}
-          <button
-            type="submit"
-            disabled={isExecutingConversion || parsedAmount <= 0}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-          >
-            {isExecutingConversion ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            <span>
-              {isExecutingConversion
-                ? 'Executing Intra-Wise Conversion...'
-                : `Execute FX Swap (${sourceCurrency} -> ${targetCurrency})`}
-            </span>
-          </button>
-        </form>
-
-        {/* Last Conversion Receipt Banner */}
-        {lastConversionReceipt && (
-          <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 space-y-1 animate-fadeIn">
-            <div className="flex items-center justify-between font-bold">
-              <span className="flex items-center gap-1.5 text-emerald-800">
-                <Check className="h-4 w-4 text-emerald-600" />
-                Intra-Wise Conversion Executed Successfully!
-              </span>
-              <span className="font-mono text-[10px] text-emerald-700">
-                ID: {lastConversionReceipt.conversionId}
-              </span>
-            </div>
-            <p className="text-[11px] text-emerald-700 font-medium">
-              Swapped <strong>${lastConversionReceipt.sourceAmount.toLocaleString()} {lastConversionReceipt.sourceCurrency}</strong> into <strong>${lastConversionReceipt.netReceived.toLocaleString()} {lastConversionReceipt.targetCurrency}</strong> at locked rate {lastConversionReceipt.exchangeRate}.
-            </p>
-          </div>
-        )}
+      <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-900">
+        <strong>Wise currency conversion is not enabled.</strong> The authenticated live quote and execution adapter is not connected. No estimated exchange rate, fee, transfer, or converted balance is presented as executable.
       </div>
 
       {/* Live Balances Grid */}
@@ -665,11 +368,7 @@ export default function WiseAccountOverview({
                         }`}>
                           {b.type || 'Business'}
                         </span>
-                        {isUsd && (
-                          <span className="text-[9px] font-bold bg-emerald-400/20 text-emerald-300 px-1.5 py-0.2 rounded">
-                            Primary Card Source
-                          </span>
-                        )}
+
                       </div>
                       <span className={`text-[10px] font-medium block truncate ${isUsd ? 'text-slate-300' : 'text-slate-500'}`}>
                         {flagMeta.countryName}
@@ -687,78 +386,8 @@ export default function WiseAccountOverview({
                   </div>
                 </div>
 
-                {/* Account details footer inside card */}
-                <div className={`mt-3 pt-2.5 border-t text-[11px] flex flex-wrap items-center justify-between gap-1 ${
-                  isUsd ? 'border-slate-800 text-slate-300' : 'border-slate-200/80 text-slate-600'
-                }`}>
-                  {isUsd && (
-                    <div className="flex items-center gap-2 font-mono text-[10px]">
-                      <span>Acct: <strong>{b.account || overviewData.accountNumber}</strong></span>
-                      <span>Routing: <strong>{b.routing || overviewData.routingNumber}</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(`${b.routing || overviewData.routingNumber}:${b.account || overviewData.accountNumber}`, 'USD Routing & Account')}
-                        className="p-1 hover:bg-slate-800 rounded text-emerald-400 transition-colors cursor-pointer"
-                        title="Copy Details"
-                      >
-                        <Copy className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-
-                  {isCad && (
-                    <div className="flex items-center gap-2 font-mono text-[10px]">
-                      <span>Stripe CA Acc: <strong>4011811072</strong></span>
-                      <span>SWIFT: <strong>CHASCATT</strong></span>
-                      <span>Ref: <strong className="text-amber-600">HW7L-RDP-4G7B</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy('Stripe Payments Canada Ltd | JPMorgan Chase Bank, N.A. Toronto | SWIFT: CHASCATT | Acc: 4011811072 | Inst: 270 | Transit: 00012 | Ref: HW7L-RDP-4G7B', 'CAD Stripe Wire Coordinates')}
-                        className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors cursor-pointer"
-                        title="Copy Details"
-                      >
-                        <Copy className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-
-                  {isEur && (
-                    <div className="flex items-center gap-2 font-mono text-[10px]">
-                      <span>IBAN: <strong>{b.iban || 'BE89 3704 0011 2200 8C14'}</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(b.iban || 'BE89 3704 0011 2200 8C14', 'EUR IBAN')}
-                        className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors cursor-pointer"
-                        title="Copy Details"
-                      >
-                        <Copy className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-
-                  {isGbp && (
-                    <div className="flex items-center gap-2 font-mono text-[10px]">
-                      <span>Sort Code: <strong>{b.sortCode || '23-14-70'}</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(b.sortCode || '23-14-70', 'GBP Sort Code')}
-                        className="p-1 hover:bg-slate-200 rounded text-slate-500 transition-colors cursor-pointer"
-                        title="Copy Details"
-                      >
-                        <Copy className="h-3 w-3" />
-                      </button>
-                    </div>
-                  )}
-
-                  {!isUsd && !isCad && !isEur && !isGbp && (
-                    <div className="font-mono text-[10px] text-slate-500">
-                      Standard Multi-Currency Balance Node
-                    </div>
-                  )}
-
-                  <span className={`text-[10px] font-mono ${isUsd ? 'text-slate-400' : 'text-slate-400'}`}>
-                    Wise API Direct
-                  </span>
+                <div className={`mt-3 pt-2.5 border-t text-[11px] ${isUsd ? 'border-slate-800 text-slate-400' : 'border-slate-200/80 text-slate-500'}`}>
+                  Wise account coordinates are not returned by the authenticated balance endpoint.
                 </div>
               </div>
             );
