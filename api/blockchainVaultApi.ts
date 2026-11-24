@@ -10,7 +10,8 @@ const EVM_NETWORKS = [
   { name: 'Arbitrum One', chainId: 42161, nativeSymbol: 'ETH', nativeName: 'Ether', rpcs: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.llamarpc.com'] },
   { name: 'Base', chainId: 8453, nativeSymbol: 'ETH', nativeName: 'Ether', rpcs: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com', 'https://base.llamarpc.com'] },
   { name: 'Polygon PoS', chainId: 137, nativeSymbol: 'POL', nativeName: 'Polygon Ecosystem Token', rpcs: ['https://polygon-rpc.com', 'https://polygon-bor-rpc.publicnode.com', 'https://polygon.llamarpc.com'] },
-  { name: 'BNB Smart Chain', chainId: 56, nativeSymbol: 'BNB', nativeName: 'BNB', rpcs: ['https://bsc-dataseed.binance.org', 'https://bsc-rpc.publicnode.com', 'https://binance.llamarpc.com'] }
+  { name: 'BNB Smart Chain', chainId: 56, nativeSymbol: 'BNB', nativeName: 'BNB', rpcs: ['https://bsc-dataseed.binance.org', 'https://bsc-rpc.publicnode.com', 'https://binance.llamarpc.com'] },
+  { name: 'Avalanche C-Chain', chainId: 43114, nativeSymbol: 'AVAX', nativeName: 'Avalanche', rpcs: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche-c-chain-rpc.publicnode.com'] }
 ] as const;
 
 // Token addresses are chain-specific. Every result is checked against deployed
@@ -25,15 +26,28 @@ const ERC20_CANDIDATES: Record<number, Array<{ symbol: string; name: string; add
     { symbol: 'WBTC', name: 'Wrapped Bitcoin', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599' },
     { symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA' },
     { symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F' },
-    // This address is retained as an app-registry candidate only. It is accepted
-    // as USDF only if the live contract returns symbol() === "USDF".
+    
 
   ],
   10: [
-    { symbol: 'OP', name: 'Optimism', address: '0x4200000000000000000000000000000000000042' }
+    { symbol: 'OP', name: 'Optimism', address: '0x4200000000000000000000000000000000000042' },
+    { symbol: 'USDC', name: 'USD Coin (Circle native)', address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85' }
   ],
   42161: [
-    { symbol: 'ARB', name: 'Arbitrum', address: '0x912CE59144191C1204E64559FE8253a0e49E6548' }
+    { symbol: 'ARB', name: 'Arbitrum', address: '0x912CE59144191C1204E64559FE8253a0e49E6548' },
+    { symbol: 'USDC', name: 'USD Coin (Circle native)', address: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831' }
+  ],
+  8453: [
+    { symbol: 'USDC', name: 'USD Coin (Circle native)', address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913' }
+  ],
+  137: [
+    { symbol: 'USDC', name: 'USD Coin (Circle native)', address: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359' }
+  ],
+  43114: [
+    { symbol: 'USDC', name: 'USD Coin (Circle native)', address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E' }
+  ],
+  56: [
+    { symbol: 'USDC', name: 'Binance-Peg USD Coin (not Circle-native)', address: '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d' }
   ]
 };
 
