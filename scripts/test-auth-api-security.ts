@@ -144,6 +144,15 @@ async function main() {
       headers: { cookie: `cb_session=${orphanedSessionToken}` }
     });
     assert(orphanedSessionRes.status === 401, `Expected signed token without active server session to be rejected with 401, got ${orphanedSessionRes.status}`);
+    const orphanedTransactionRes = await fetch(`${base}/api/wallet/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        cookie: `cb_session=${orphanedSessionToken}`
+      },
+      body: JSON.stringify({})
+    });
+    assert(orphanedTransactionRes.status === 401, `Expected signed token without active server session to be rejected on transaction route with 401, got ${orphanedTransactionRes.status}`);
 
     // The transaction middleware must reject unauthenticated calls before reaching handlers.
     const unauthenticatedSendRes = await fetch(`${base}/api/wallet/send`, {
