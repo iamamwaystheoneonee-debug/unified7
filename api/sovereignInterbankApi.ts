@@ -118,6 +118,9 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
       })
     });
   }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(swiftUetr).trim())) {
+    return res.status(400).json({ success: false, error: 'INVALID_UETR' });
+  }
 
   const xml = generateIso20022Pacs008Xml({
     msgId: id,
