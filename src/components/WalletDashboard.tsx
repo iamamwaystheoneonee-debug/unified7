@@ -33,7 +33,7 @@ export const WalletDashboard: React.FC = () => {
       </div>
 
       {/* Live Market Table */}
-      <LiveMarketPortfolioTable />
+      <LiveMarketPortfolioTable refetchNow={refetchNow} />
 
       {/* Interactive Transfer & Interoperability Panels */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
