@@ -722,7 +722,20 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
 
   const payload = normalizeWiseWebhookPayload(req);
   const eventType = String(payload?.event_type || 'unknown').trim();
+  const sentAtValue = String(payload?.sent_at || payload?.data?.occurred_at || payload?.data?.resource?.occurred_at || '').trim();
+  const sentAt = sentAtValue ? Date.parse(sentAtValue) : NaN;
+  if (!Number.isFinite(sentAt)) {
+    return res.status(400).json({ status: 'rejected', error: 'WISE_WEBHOOK_TIMESTAMP_REQUIRED' });
+  }
+  const now = Date.now();
+  if (sentAt > now + 5 * 60 * 1000 || sentAt < now - 24 * 60 * 60 * 1000) {
+    return res.status(401).json({ status: 'rejected', error: 'WISE_WEBHOOK_TIMESTAMP_OUT_OF_WINDOW' });
+  }
+
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
+  if (!deliveryId && replayKeys.length === 0) {
+    return res.status(400).json({ status: 'rejected', error: 'WISE_WEBHOOK_IDEMPOTENCY_KEY_REQUIRED' });
+  }
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
   const persistedDuplicate = wasWiseWebhookProcessed(replayKeys, deliveryId);
 
