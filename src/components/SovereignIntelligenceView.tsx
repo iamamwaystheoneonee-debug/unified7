@@ -1803,9 +1803,9 @@ export default function SovereignIntelligenceView({
                         return (
                           <tr key={tx.id} className="hover:bg-slate-900/50 transition">
                             <td className="py-3.5 px-4 text-slate-400 text-[11px] whitespace-nowrap">
-                              {new Date(tx.date).toLocaleDateString()}
+                              {tx.date ? new Date(tx.date).toLocaleDateString() : 'Date not recorded'}
                               <span className="block text-[9px] text-slate-500">
-                                {new Date(tx.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                {tx.date ? new Date(tx.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                               </span>
                             </td>
 
@@ -1835,12 +1835,12 @@ export default function SovereignIntelligenceView({
 
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               <span className="text-white font-bold text-xs block">
-                                ${Number(tx.internalAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} {tx.currency}
+                                {tx.internalAmount != null ? `${Number(tx.internalAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })} ${tx.currency}` : 'Amount not recorded'}
                               </span>
                               <span className={`text-[10px] block ${
-                                tx.internalAmount === tx.externalAmount ? 'text-emerald-400' : 'text-rose-400'
+                                tx.externalAmount == null ? 'text-slate-400' : Number(tx.internalAmount) === Number(tx.externalAmount) ? 'text-emerald-400' : 'text-rose-400'
                               }`}>
-                                Bank: ${Number(tx.externalAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                External: {tx.externalAmount != null ? `${Number(tx.externalAmount).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not retrieved'}
                               </span>
                             </td>
 
