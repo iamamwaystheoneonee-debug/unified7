@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import * as bitcoin from 'bitcoinjs-lib';
 import {
   Landmark,
   QrCode,
@@ -118,7 +119,13 @@ export default function BitcoinAtmHub({
       return;
     }
 
-    const isBitcoinAddress = /^(bc1|[13])[a-zA-Z0-9]{20,90}$/.test(data.address);
+    let isBitcoinAddress = false;
+    try {
+      bitcoin.address.toOutputScript(data.address, bitcoin.networks.bitcoin);
+      isBitcoinAddress = true;
+    } catch {
+      isBitcoinAddress = false;
+    }
     if (!isBitcoinAddress || !data.amount || !Number.isFinite(data.amount) || data.amount <= 0) {
       showToast('The scanned Localcoin request is missing a valid Bitcoin address or amount.', 'error');
       return;
