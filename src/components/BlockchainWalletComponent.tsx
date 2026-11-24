@@ -372,7 +372,7 @@ export default function BlockchainWalletComponent({
     if (typeof window === 'undefined') return;
     const win = window as any;
     if (!win.ethereum) {
-      alert('No Web3 browser wallet detected. Please install MetaMask, Coinbase Wallet, or Rabby, or use your direct private key below.');
+      alert('No injected Web3 wallet detected. Connect MetaMask, Coinbase Wallet, or Rabby. Private-key entry and browser storage are disabled.');
       return;
     }
 
@@ -396,52 +396,7 @@ export default function BlockchainWalletComponent({
 
   // Generate a brand new local Web3 Wallet Key pair
   const handleGenerateNewKeypair = () => {
-    try {
-      const randomWallet = ethers.Wallet.createRandom();
-      setClientPrivateKey(randomWallet.privateKey);
-      setWalletAddress(randomWallet.address);
-      if (onAddressChange) onAddressChange(randomWallet.address);
-      localStorage.setItem('web3_active_private_key', randomWallet.privateKey);
-      setShowPrivateKeyInput(true);
-      setIsKeyRevealed(true);
-
-      // Persist newly generated address into Address Hub repository permanently
-      try {
-        const savedAddrs = localStorage.getItem('cb_addresses');
-        let parsedAddrs: any[] = [];
-        if (savedAddrs) {
-          try { parsedAddrs = JSON.parse(savedAddrs); } catch {}
-        }
-        if (!parsedAddrs.some((a: any) => a.address?.toLowerCase() === randomWallet.address.toLowerCase())) {
-          parsedAddrs.push({
-            id: `addr-${Date.now()}`,
-            coinSymbol: selectedNetwork.symbol || 'ETH',
-            address: randomWallet.address,
-            label: 'Web3 Self-Custody Account',
-            createdAt: Date.now(),
-            isGenerated: true,
-            balance: 0
-          });
-          localStorage.setItem('cb_addresses', JSON.stringify(parsedAddrs));
-        }
-      } catch (e) {
-        console.warn('Address persistence notice:', e);
-      }
-
-      // Setup backup wizard
-      setBackupWalletData({
-        id: `wallet_${Date.now()}`,
-        coinSymbol: selectedNetwork.symbol,
-        address: randomWallet.address,
-        label: 'Generated Web3 Self-Custody Account',
-        privateKey: randomWallet.privateKey,
-        seedPhrase: randomWallet.mnemonic?.phrase,
-        createdAt: Date.now()
-      });
-      setIsBackupWizardOpen(true);
-    } catch (err: any) {
-      alert('Error generating keypair: ' + err.message);
-    }
+    alert('Wallet generation is disabled until encrypted key custody, backup, and recovery are implemented. Connect an existing external wallet instead.');
   };
 
   // Fetch On-Chain Balances
@@ -584,62 +539,53 @@ export default function BlockchainWalletComponent({
     }
   };
 
-  // Handle Send Transaction
+  // Send only through an explicitly connected browser wallet. No local private key fallback.
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientAddress || !sendAmount) return;
+    if (!isBrowserWalletConnected || !browserWalletAccount || !(window as any).ethereum) {
+      setTxError('Connect an external wallet and approve the transaction there. Private-key signing is disabled.');
+      return;
+    }
 
     setIsSending(true);
     setTxError(null);
     setTxSuccessHash(null);
 
     try {
-      const { provider } = await getResilientProvider(activeRpc);
-      let signer;
-
-      if (isBrowserWalletConnected && browserWalletAccount) {
-        try {
-          const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
-          signer = await browserProvider.getSigner();
-        } catch {
-          const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-          if (!keyToUse && (import.meta as any).env?.PROD) {
-            throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-          }
-          signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
-        }
-      } else {
-        const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-        if (!keyToUse && (import.meta as any).env?.PROD) {
-          throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-        }
-        signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+      const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
+      const network = await browserProvider.getNetwork();
+      if (Number(network.chainId) !== Number(selectedNetwork.chainId)) {
+        throw new Error(`Switch your wallet to ${selectedNetwork.name} (chain ${selectedNetwork.chainId}) before sending.`);
+      }
+      const signer = await browserProvider.getSigner();
+      const signerAddress = await signer.getAddress();
+      if (signerAddress.toLowerCase() !== browserWalletAccount.toLowerCase()) {
+        throw new Error('Connected wallet account changed. Reconnect and review the recipient and amount.');
       }
 
-      let txHash = '';
-
-      if (selectedToken === 'ETH') {
-        const tx = await signer.sendTransaction({
+      let tx: any;
+      if (selectedToken === selectedNetwork.symbol) {
+        tx = await signer.sendTransaction({
           to: recipientAddress,
           value: ethers.parseEther(sendAmount)
         });
-        txHash = tx.hash;
-        await tx.wait();
       } else {
-        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t => t.symbol === selectedToken);
-        if (!token) throw new Error('Token configuration not found');
+        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t =>
+          t.symbol === selectedToken &&
+          Number((t as any).chainId || selectedNetwork.chainId) === Number(selectedNetwork.chainId)
+        );
+        if (!token) throw new Error('Token contract is not verified for the selected network.');
         const contract = new ethers.Contract(token.address, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
-        const tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
-        txHash = tx.hash;
-        await tx.wait();
+        tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
       }
 
-      setTxSuccessHash(txHash);
-      if (onTransactionSuccess) onTransactionSuccess(txHash);
-      if (onAddTransaction) {
-        onAddTransaction('SEND', selectedToken, parseFloat(sendAmount), parseFloat(sendAmount) * getTokenUnitPrice(selectedToken), `Sent to ${recipientAddress}`);
-      }
-      fetchBlockchainBalances();
+      const receipt = await tx.wait();
+      if (!receipt || Number(receipt.status) !== 1) throw new Error('Transaction receipt did not confirm successful execution.');
+      setTxSuccessHash(tx.hash);
+      if (onTransactionSuccess) onTransactionSuccess(tx.hash);
+      // The hash is displayed as wallet/provider evidence; no local ledger credit is created here.
+      void fetchBlockchainBalances();
     } catch (err: any) {
       setTxError(err.message || 'Transaction failed');
     } finally {
@@ -660,7 +606,7 @@ export default function BlockchainWalletComponent({
               <h2 className="text-lg font-bold text-white tracking-tight">On-Chain Web3 Self-Custody Wallet</h2>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Key Authority Active
+                External Wallet Required
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -711,7 +657,7 @@ export default function BlockchainWalletComponent({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
           <div>
             <span className="text-xs font-medium text-slate-400 uppercase tracking-wider block mb-1">
-              Active Ethereum Web3 Wallet Address
+              Address queried on selected network
             </span>
             <div className="flex items-center gap-2 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 px-3">
               <span className="font-mono text-xs text-blue-300 font-semibold truncate select-all">
