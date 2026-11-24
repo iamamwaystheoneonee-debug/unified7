@@ -162,6 +162,9 @@ async function main() {
     });
     assert(unauthenticatedSendRes.status === 401, `Expected unauthenticated wallet send to be rejected with 401, got ${unauthenticatedSendRes.status}`);
 
+    const unauthenticatedBankStatusRes = await fetch(`${base}/api/sovereign/manulife/account-status`);
+    assert(unauthenticatedBankStatusRes.status === 401, `Expected unauthenticated bank account status to be rejected with 401, got ${unauthenticatedBankStatusRes.status}`);
+
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
@@ -178,6 +181,22 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+
+    const fakeTicketClearRes = await fetch(`${base}/api/sovereign/manulife/ticket-cleared`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amountCad: 5500000 })
+    });
+    assert(fakeTicketClearRes.status === 503, `Expected unconfigured Manulife clearing callback to fail closed with 503, got ${fakeTicketClearRes.status}`);
+
+    const directDepositRes = await fetch(`${base}/api/sovereign/banking/direct-deposit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amountCad: 5, destinationBank: 'Test Bank' })
+    });
+    const directDepositBody = await directDepositRes.json();
+    assert(directDepositRes.status === 503, `Expected direct deposit to fail closed with 503, got ${directDepositRes.status}`);
+    assert(directDepositBody?.ledgerChanged === false, 'Expected disabled direct deposit to leave the ledger unchanged.');
 
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
