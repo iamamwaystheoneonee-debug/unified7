@@ -89,3 +89,16 @@ Do not infer that RBC currently holds a deducted wire merely because RBC appears
 ## Operational constraint
 
 Do not send funds, create/replace wallet keys, rotate secrets, reset or overwrite databases, change ledger balances, or claim external settlement without verified evidence. All remediation must be isolated in a review branch and deployed only after build/test review and an explicit production change plan.
+
+
+## Additional P0 — Withdrawal authentication helper is fail-open
+
+### `api/withdrawal.ts` — `requireRouterAuth`
+The route helper:
+- Accepts a JWT using a hardcoded fallback signing secret when `JWT_SECRET` is missing.
+- If there is no valid session/JWT, it accepts `X-User-ID`; if that is absent, it assigns a fixed default user identity and continues.
+- Therefore, attaching this helper to a route does **not** currently establish an authenticated identity. The helper itself is an authentication bypass and user-impersonation risk.
+
+**Required:** remove all default-user and request-header identity fallbacks. Require a verified session/JWT signed with a configured production secret; fail closed if the secret is absent. Ensure `req.user` is created only by trusted authentication middleware. Add tests for no credentials, forged `X-User-ID`, invalid JWT, missing JWT secret, expired JWT, and valid authenticated user. Do not break provider webhook routes; those must use their own provider signature validation.
+
+This finding supersedes any assumption that a route is protected merely because `requireRouterAuth` appears in its handler declaration.
