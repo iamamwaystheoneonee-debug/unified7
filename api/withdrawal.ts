@@ -881,7 +881,8 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
       amountUsd: Number(txn.amount),
       destinationAddress,
       network,
-      userId
+      userId,
+      idempotencyKey: `crypto-payout:${txId}`
     });
 
     db.execute(
