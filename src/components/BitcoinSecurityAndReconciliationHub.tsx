@@ -30,7 +30,6 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { generateBitcoinVaultAuditPdf } from '../lib/pdfReportGenerator';
 
 interface MetalBackupLocation {
   id: string;
@@ -75,7 +74,6 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
 }) => {
   const [activeTab, setActiveTab] = useState<'tiers_multisig' | 'reconciliation' | 'p2p_withdraw' | 'tax_costbasis' | 'watchtower'>('tiers_multisig');
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   // Cold Storage Tiering state
   const [coldPercent, setColdPercent] = useState<number>(90);
@@ -258,31 +256,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     document.body.removeChild(link);
   };
 
-  // Export Professional PDF Audit Statement
+  // No official audit PDF can be issued until verified source records are connected.
   const handleExportProfessionalPdf = () => {
-    setIsGeneratingPdf(true);
-    try {
-      const doc = generateBitcoinVaultAuditPdf({
-        userName,
-        userEmail,
-        btcBalance,
-        btcPriceUsd,
-        btcAddress,
-        coldPercent,
-        multisigQuorum,
-        mempoolBlockHeight,
-        metalLocations,
-        acquisitionLots,
-        taxReservePercent,
-        estimatedTaxReserveUsd
-      });
-      const fileName = `bitcoin_institutional_vault_audit_${new Date().toISOString().split('T')[0]}.pdf`;
-      doc.save(fileName);
-    } catch (err) {
-      console.error('Failed to generate Bitcoin Vault PDF:', err);
-    } finally {
-      setIsGeneratingPdf(false);
-    }
+    setWithdrawError('Official audit PDF unavailable: verified on-chain, ownership, ledger, signer and custody evidence is not connected.');
   };
 
   // Trigger Watchtower Health Check
@@ -337,11 +313,11 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <button
               id="export-pdf-audit-btn"
               onClick={handleExportProfessionalPdf}
-              disabled={isGeneratingPdf}
+              disabled={true}
               className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Official PDF Audit'}</span>
+              <span>PDF audit unavailable — evidence incomplete</span>
             </button>
             {onSendBtcClick && (
               <button
@@ -374,7 +350,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
-          { id: 'watchtower', label: '24/7 Watchtower Monitor', icon: BellRing }
+          { id: 'watchtower', label: 'Watchtower (not connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -607,7 +583,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Audit Log Box */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="font-mono font-bold text-slate-300">Live Cryptographic Audit Trail</span>
+                <span className="font-mono font-bold text-slate-300">Provider comparison log (not proof of reserves)</span>
                 <span>Last updated: {lastReconciledTime}</span>
               </div>
               <div className="bg-black/60 rounded-xl p-4 font-mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800">
@@ -624,14 +600,14 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-slate-400 border-t border-slate-800">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Audited Address: <span className="font-mono text-slate-200">{btcAddress}</span></span>
+                <span>Address queried: <span className="font-mono text-slate-200">{btcAddress}</span></span>
               </div>
               <button
                 onClick={() => handleCopy(reconciliationLogs.join('\n'), 'audit-log')}
                 className="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
               >
                 {copiedText === 'audit-log' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedText === 'audit-log' ? 'Copied Audit Certificate' : 'Copy Proof of Reserves Certificate'}
+                {copiedText === 'audit-log' ? 'Copied Audit Certificate' : 'Copy provider comparison log'}
               </button>
             </div>
           </div>
@@ -887,24 +863,24 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div>
                 <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
                   <BellRing className="w-4 h-4 text-amber-600" />
-                  Mempool Watchtower & Anomaly Monitor
+                  Watchtower integration status
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Automated network daemon monitoring target address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
+                  No background daemon is connected. Address <span className="font-mono text-gray-800">{btcAddress || 'not configured'}</span> is not being monitored.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Daemon Status: Active 24/7
+                  Daemon Status: Not connected
                 </span>
                 <button
                   id="simulate-watchtower-alert-btn"
-                  onClick={handleSimulateWatchtowerAlert}
+                  onClick={handleSimulateWatchtowerAlert}\n                  disabled={true}
                   className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
                 >
-                  Test Inbound Alert
+                  Alert test unavailable
                 </button>
               </div>
             </div>
