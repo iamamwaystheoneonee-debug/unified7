@@ -566,14 +566,15 @@ export async function executeWisePayout(params: {
     return { success: false, error: 'A UUID X-Idempotency-Key is required for Wise transfer creation.' };
   }
 
+  let stage: 'QUOTE' | 'TRANSFER_SUBMISSION' | 'FUNDING' = 'QUOTE';
   try {
     // Step 1: Create quote
     const { quoteId, targetAmount, fee, rate } = await createWiseQuote(
       profileId, sourceCurrency, targetCurrency, sourceAmount
     );
 
-    // Step 2: Create transfer
-    // Wise requires a valid UUID for customerTransactionId
+    // Step 2: Create transfer with a stable provider idempotency identity.
+    stage = 'TRANSFER_SUBMISSION';
     const transfer = await wisePost('/v1/transfers', {
       targetAccount: recipientId,
       quoteUuid: quoteId,
@@ -594,6 +595,7 @@ export async function executeWisePayout(params: {
     // funding call fails remains an externally-created pending transfer.
     let fundingStatus = 'FUNDED';
     let fundingError: string | undefined;
+    stage = 'FUNDING';
     try {
       await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
         type: 'BALANCE'
@@ -610,6 +612,7 @@ export async function executeWisePayout(params: {
       status: transfer.status || 'processing',
       fundingStatus,
       ...(fundingError ? { fundingError } : {}),
+      stage,
       sourceAmount,
       targetAmount,
       sourceCurrency,
@@ -622,6 +625,7 @@ export async function executeWisePayout(params: {
   } catch (e: any) {
     return {
       success: false,
+      stage,
       error: e.message || 'Wise transfer failed'
     };
   }
