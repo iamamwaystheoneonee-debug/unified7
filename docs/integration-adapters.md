@@ -6,7 +6,7 @@
 - `POST /api/integrations/webhooks/:provider` — public HMAC-SHA256 callback ingress for providers whose documented signature scheme is HMAC-SHA256. Wise and Stripe are deliberately rejected here and must use their provider-native verification paths.
 - Wise currently has a separate RSA-verified receiver at `POST /api/withdrawal/wise/webhooks`; it is not yet connected to the durable PostgreSQL inbox.
 - Stripe uses the SDK-backed signature verifier at `POST /api/sovereign/universal/stripe-webhook-verify`; it verifies the signature only and does not yet enqueue or settle the event. The generic HMAC route will not accept Stripe events.
-- `POST /api/integrations/internal-events` — authenticated + MFA; dispatches only to an explicitly registered internal event handler.
+- `POST /api/integrations/internal-events` — authenticated + MFA; dispatches only to an explicitly registered internal event handler. The built-in `internal-audit` handler stores deduplicated audit events in PostgreSQL; no financial ledger mutation is performed.
 - `POST /api/integrations/worker/process` — worker endpoint protected by `Authorization: Bearer <INTEGRATION_WORKER_TOKEN>`; processes durable inbox events only when a provider-specific handler has been registered.
 
 ## Required runtime configuration
