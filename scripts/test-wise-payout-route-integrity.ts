@@ -19,6 +19,8 @@ const payout = section(
   "const buildWiseReconciliationSnapshot"
 );
 assert.ok(payout.includes('requireAuth, requireMfa'));
+assert.ok(payout.includes('WISE_OWNER_USER_ID'));
+assert.ok(payout.includes('WISE_PROFILE_OWNERSHIP_NOT_MAPPED'));
 assert.ok(payout.includes('X-Idempotency-Key'));
 assert.ok(payout.includes('uuidPattern.test(idempotencyKey)'));
 assert.ok(payout.includes('db.begin()'));
@@ -57,6 +59,7 @@ assert.ok(transferStatus.includes('reservationReleased'));
 assert.ok(transferStatus.includes("['cancelled', 'bounced_back', 'funds_refunded', 'charged_back']"));
 assert.ok(transferStatus.includes('beneficiaryCreditVerified: false'));
 
+assert.ok(helper.includes('WISE_PROFILE_INSUFFICIENT_BALANCE'));
 assert.ok(helper.includes("customerTransactionId: idempotencyKey"));
 assert.ok(helper.includes("'X-Idempotency-UUID': idempotencyKey"));
 assert.ok(helper.includes("fundingStatus = 'FUNDING_PENDING'"));
