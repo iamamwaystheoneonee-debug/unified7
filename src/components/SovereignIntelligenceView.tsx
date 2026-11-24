@@ -1226,7 +1226,6 @@ export default function SovereignIntelligenceView({
 
               <button 
                 onClick={executeGoldRebalance}
-                disabled={isActionExecuting}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-3 rounded-lg text-[10px] font-mono uppercase tracking-wider flex items-center justify-center gap-1 transition cursor-pointer"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1237,7 +1236,6 @@ export default function SovereignIntelligenceView({
 
           <button 
             onClick={executeVaultAudit}
-            disabled={isActionExecuting}
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -1312,7 +1310,6 @@ export default function SovereignIntelligenceView({
 
           <button 
             onClick={executeKeyRotation}
-            disabled={isActionExecuting}
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer mt-2"
           >
             <RefreshCw className="w-4 h-4 text-amber-500 animate-spin-slow" />
