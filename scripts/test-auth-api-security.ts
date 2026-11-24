@@ -273,6 +273,13 @@ async function main() {
     });
     assert(autoSyncRes.status === 503, `Expected unconfigured ledger sync to fail closed with 503, got ${autoSyncRes.status}`);
 
+    const resetRes = await fetch(`${base}/api/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({})
+    });
+    assert(resetRes.status === 410, `Expected destructive reset endpoint to remain disabled with 410, got ${resetRes.status}`);
+
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
