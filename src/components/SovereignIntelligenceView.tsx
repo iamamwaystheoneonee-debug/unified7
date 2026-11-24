@@ -1710,7 +1710,7 @@ export default function SovereignIntelligenceView({
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800 col-span-2 md:col-span-1">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Reconciled Fiat Volume</span>
                   <span className="text-lg font-black text-amber-300 truncate block">
-                    ${(unifiedSyncData?.reconciliationSummary?.totalMatchedUsd ?? 134800.75).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {unifiedSyncData?.reconciliationSummary?.totalMatchedUsd != null ? `${unifiedSyncData.reconciliationSummary.totalMatchedUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
                   </span>
                   <span className="text-[9px] text-slate-500 block">USD Equivalent</span>
                 </div>
