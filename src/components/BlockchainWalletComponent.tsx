@@ -210,6 +210,7 @@ export default function BlockchainWalletComponent({
   const [ethUsdValue, setEthUsdValue] = useState<number>(0);
   const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
   const [totalPortfolioUsd, setTotalPortfolioUsd] = useState<number>(0);
+  const [valuationStatus, setValuationStatus] = useState<'unavailable' | 'partial' | 'complete'>('unavailable');
   const [discoveredCount, setDiscoveredCount] = useState<number>(0);
 
   // Custom Imported Tokens
@@ -425,6 +426,10 @@ export default function BlockchainWalletComponent({
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
       setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * nativePrice));
+      const unpricedTokens = results.filter(balance => !(balance.unitPriceUsd > 0)).length;
+      const nativeBalanceIsZero = Number(nativeBalanceFormatted) === 0;
+      const hasAnyLivePrice = nativePrice > 0 || results.some(balance => balance.unitPriceUsd > 0);
+      setValuationStatus(!hasAnyLivePrice ? 'unavailable' : (unpricedTokens === 0 && (nativePrice > 0 || nativeBalanceIsZero) ? 'complete' : 'partial'));
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
@@ -644,8 +649,8 @@ export default function BlockchainWalletComponent({
               Combined On-Chain Balance ({selectedNetwork?.name || 'Active Network'})
             </span>
             <div className="text-2xl font-black text-white tracking-tight">
-              ${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <span className="text-xs font-normal text-slate-400 ml-2">USD</span>
+              {valuationStatus === 'unavailable' ? 'Valuation unavailable' : `${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              <span className="text-xs font-normal text-slate-400 ml-2">{valuationStatus === 'complete' ? 'USD' : valuationStatus === 'partial' ? 'USD · PARTIAL' : ''}</span>
             </div>
             {lastRefreshedAt && (
               <span className="text-[11px] text-slate-400">
@@ -744,7 +749,7 @@ export default function BlockchainWalletComponent({
               <div className="text-right">
                 <div className="font-mono font-bold text-white text-sm">{ethBalance} {selectedNetwork.symbol}</div>
                 <div className="text-xs text-emerald-400 font-semibold">
-                  ${ethUsdValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  {ethPriceUsd > 0 ? `${ethUsdValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'USD quote unavailable'}
                 </div>
               </div>
               <button
@@ -817,7 +822,7 @@ export default function BlockchainWalletComponent({
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-xs font-bold text-white font-mono">{token.balanceFormatted}</div>
-                        <div className="text-[10px] text-emerald-400 font-bold">${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                        <div className="text-[10px] text-emerald-400 font-bold">{token.unitPriceUsd > 0 ? `${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'USD quote unavailable'}</div>
                       </div>
                       <button
                         onClick={() => { setActiveTab('send'); setSelectedToken(token.symbol); }}
