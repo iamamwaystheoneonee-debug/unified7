@@ -1705,6 +1705,7 @@ export default function App() {
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
     return holdings.reduce((sum, hold) => {
+      if (hold.dataStatus === 'STALE') return sum;
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
       const coinPrice = Number(hold.avgBuyPrice) > 0
@@ -1816,7 +1817,7 @@ export default function App() {
       
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
       const coinPrice = hold.priceUsd > 0 ? hold.priceUsd : ((coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0);
-      const assetVal = assetAmount * coinPrice;
+      const assetVal = hold.dataStatus === 'STALE' ? 0 : assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
         id: `crypto-${hold.symbol}`,
@@ -1861,8 +1862,10 @@ export default function App() {
   const previousNetWorth = useMemo(() => {
     // Computes previous value based on 24h change ratios for portfolio items
     return holdings.reduce((sum, hold) => {
+      if (hold.dataStatus === 'STALE') return sum;
       const coin = coins.find((c) => c && c.symbol === hold.symbol);
-      const coinPrevPrice = coin ? coin.price / (1 + coin.change24h / 100) : 0;
+      const currentPrice = Number(hold.avgBuyPrice) > 0 ? Number(hold.avgBuyPrice) : Number(coin?.price || 0);
+      const coinPrevPrice = coin && coin.price > 0 ? coin.price / (1 + coin.change24h / 100) : currentPrice;
       return sum + (hold.amount * coinPrevPrice);
     }, 0) + liveCashBalance + wiseKnownValue;
   }, [holdings, coins, liveCashBalance, wiseKnownValue]);
