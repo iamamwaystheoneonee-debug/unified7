@@ -6292,6 +6292,23 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
   }
 });
 
+// Transaction tracking writes and settlement acceleration are disabled until
+// provider-originated transaction identities and finality are independently verified.
+app.use('/api/transactions', requireAuth, (req: any, res: any, next: any) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || '').toUpperCase())) {
+    const route = String(req.path || '');
+    if (route === '/track' || route === '/speed-up') {
+      return res.status(503).json({
+        success: false,
+        error: 'TRANSACTION_FINALITY_ADAPTER_NOT_CONFIGURED',
+        message: 'Client-submitted tracking records and caller-triggered settlement acceleration are disabled. No transaction status or ledger state was changed.'
+      });
+    }
+    return requireMfa(req, res, next);
+  }
+  return next();
+});
+
 // POST /api/transactions/track — Explicitly register a transaction for real-time tracking
 app.post('/api/transactions/track', async (req: any, res: any) => {
   try {
@@ -9369,6 +9386,9 @@ app.get('/api/wallets/google-pay/config', async (req: any, res) => {
   });
 });
 
+// Wallet-pass provisioning requires an authenticated, MFA-verified owner.
+app.use('/api/wallets', requireAuth, requireMfa);
+
 // 2. Google Wallet & Generic Passes Creation API
 app.post('/api/wallets/google-wallet/create-pass', async (req: any, res) => {
   const { cardId, passType = 'payment_card', holderName = 'MAXIME LAFRAMBOISE' } = req.body || {};
@@ -9512,6 +9532,16 @@ app.get('/api/wallets/apple-pay/config', async (req: any, res) => {
 });
 
 // 5. Virtual Cards CRUD & Issuance Engine
+// The legacy virtual-card implementation is an in-memory demonstration and
+// contains no issuer-backed PAN, authorization, funding, or settlement adapter.
+app.use('/api/virtual-cards', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'CARD_ISSUER_ADAPTER_NOT_CONFIGURED',
+    message: 'No verified card issuer processor is connected. Card issuance, PAN reveal, funding, authorization, wallet provisioning, and card controls are disabled.'
+  });
+});
+
 app.get('/api/virtual-cards', async (req: any, res) => {
   res.json({
     success: true,
@@ -12427,6 +12457,10 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
   }
 }
 
+// Plaid account-linking operations must run only in an authenticated,
+// MFA-verified user session. Provider account ownership must be checked separately.
+app.use('/api/plaid', requireAuth, requireMfa);
+
 // Plaid Link & Stripe Integration Endpoints
 app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
   const plaidClientId = process.env.PLAID_CLIENT_ID;
@@ -12546,6 +12580,19 @@ app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
     totalConnected: PLAID_STRIPE_CONNECTED_BANKS.length,
     stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
     plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET)
+  });
+});
+
+// The legacy ACH route can fall back to fabricated successful PaymentIntent
+// values and select a default connected bank. Keep it disabled until account
+// ownership, Stripe idempotency, and provider settlement reconciliation exist.
+app.use('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_ACH_PAYMENT_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    ledgerChanged: false,
+    message: 'No verified bank-account ownership and ACH settlement adapter is configured. No payment was submitted.'
   });
 });
 
