@@ -199,6 +199,20 @@ async function main() {
     });
     assert(simulatedOtcTradeRes.status === 503, `Expected simulated OTC execution to fail closed with 503, got ${simulatedOtcTradeRes.status}`);
 
+    const interacSendRes = await fetch(`${base}/api/sovereign/interac/atomic-send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amountCad: 100, bankId: 'rbc' })
+    });
+    assert(interacSendRes.status === 503, `Expected unconfigured Interac outbound transfer to fail closed with 503, got ${interacSendRes.status}`);
+
+    const inheritanceSetupRes = await fetch(`${base}/api/sovereign/security/inheritance-setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ inactivityPeriodDays: 30, backupVaultAddress: '0x0000000000000000000000000000000000000000' })
+    });
+    assert(inheritanceSetupRes.status === 503, `Expected unconfigured inheritance setup to fail closed with 503, got ${inheritanceSetupRes.status}`);
+
     const fakeTicketClearRes = await fetch(`${base}/api/sovereign/manulife/ticket-cleared`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
