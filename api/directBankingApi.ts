@@ -39,21 +39,16 @@ directBankingRouter.post('/direct-deposit', (_req, res) => {
 directBankingRouter.get('/linked-institutions', (_req, res) => {
   return res.json({
     success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
+    source: 'STATIC_DIRECTORY_NOT_PROVIDER_LINKED',
     primaryInstitution: {
       id: 'inst_manulife',
       name: 'Manulife Bank of Canada',
-      transit: '05012',
-      institutionNumber: '540',
-      accountNumber: '1815740',
-      type: 'Primary Chequing',
-      autoDepositActive: false,
       status: 'CONFIGURATION_ONLY_NOT_VERIFIED'
     },
     linkedBanks: [
-      { id: 'bank_rbc', name: 'Royal Bank of Canada (RBC)', transit: '00302', inst: '003', status: 'UNVERIFIED_NOT_CONFIRMED' },
-      { id: 'bank_td', name: 'TD Canada Trust', transit: '00001', inst: '004', status: 'NOT_CONNECTED' },
-      { id: 'bank_bmo', name: 'Bank of Montreal (BMO)', transit: '00002', inst: '001', status: 'LINKED_STANDBY' }
+      { id: 'bank_rbc', name: 'Royal Bank of Canada (RBC)', status: 'UNVERIFIED_NOT_CONFIRMED' },
+      { id: 'bank_td', name: 'TD Canada Trust', status: 'NOT_CONNECTED' },
+      { id: 'bank_bmo', name: 'Bank of Montreal (BMO)', status: 'NOT_CONNECTED' }
     ]
   });
 });
