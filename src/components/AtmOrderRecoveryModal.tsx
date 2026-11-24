@@ -74,9 +74,9 @@ export const AtmOrderRecoveryModal: React.FC<AtmOrderRecoveryModalProps> = ({
   const selectedTx = transactions.find((t) => t.id === selectedTxId) || transactions.find((t) => t.assetSymbol === 'BTC');
 
   const effectiveAddress = customAddress || selectedTx?.toAddress || '';
-  const effectiveAmount = customAmount || selectedTx?.amount?.toString() || '0.01039642';
+  const effectiveAmount = customAmount || selectedTx?.amount?.toString() || '';
   const effectiveHash = selectedTx?.hash || '';
-  const effectiveDate = selectedTx?.timestamp ? new Date(selectedTx.timestamp).toLocaleString() : new Date().toLocaleString();
+  const effectiveDate = selectedTx?.timestamp ? new Date(selectedTx.timestamp).toLocaleString() : 'NOT RECORDED';
 
   // Mempool explorer URLs
   const mempoolTxUrl = effectiveHash ? `https://mempool.space/tx/${effectiveHash}` : '';
@@ -114,18 +114,16 @@ export const AtmOrderRecoveryModal: React.FC<AtmOrderRecoveryModalProps> = ({
   
   const formattedSupportMessage = `Hello Localcoin Support Team,
 
-I recently completed a Bitcoin transfer for an ATM / Cash-Out order that received an "Order Expired" notification due to blockchain confirmation timing.
-
-The transaction has been successfully broadcasted on the Bitcoin network to the Localcoin deposit address.
+I am requesting verification of an ATM / Cash-Out order that may have expired. Please do not assume that a Bitcoin transfer was broadcast or confirmed unless the transaction ID below resolves to a confirmed transaction on the public Bitcoin blockchain.
 
 === TRANSACTION VERIFICATION DETAILS ===
 • Customer Phone: ${phoneNumber || '[Enter Your Phone Number]'}
 • Customer Email: ${emailAddress || '[Enter Your Email]'}
 • Order Reference / PIN: ${orderRefNumber || 'ATM Screen Order'}
-• Crypto Amount: ${effectiveAmount} BTC
+• Crypto Amount (from selected record / user entry): ${effectiveAmount || 'NOT RECORDED'} BTC
 • Localcoin Target Address: ${effectiveAddress}
 • Transaction Hash (TxID): ${effectiveHash}
-• Broadcast Timestamp: ${effectiveDate}
+• Recorded Timestamp: ${effectiveDate}
 • Mempool Explorer Verification: ${mempoolAddressUrl}
 
 Please match this confirmed on-chain deposit to my phone number or registered email address and release the Cash-Out voucher PIN, complete the Interac e-Transfer, or credit my account.
@@ -290,21 +288,22 @@ ${phoneNumber || emailAddress || 'Localcoin Customer'}`;
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                2. Live Blockchain Proof Links
+                2. Public Explorer Links (not proof of ownership or payment)
               </span>
               <button
                 onClick={() => {
-                  setIsVerifyingBlockchain(true);
-                  setTimeout(() => {
-                    setIsVerifyingBlockchain(false);
-                    showToast('Live explorer state verified: Broadcasted on Bitcoin Mainnet', 'success');
-                  }, 800);
+                  const target = mempoolTxUrl || mempoolAddressUrl;
+                  if (!target) {
+                    showToast('Enter a transaction ID or Bitcoin address before opening an explorer.', 'error');
+                    return;
+                  }
+                  window.open(target, '_blank', 'noopener,noreferrer');
                 }}
                 disabled={isVerifyingBlockchain}
                 className="text-[11px] text-slate-300 hover:text-white bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700 flex items-center gap-1"
               >
                 <RefreshCw className={`w-3 h-3 ${isVerifyingBlockchain ? 'animate-spin text-amber-400' : ''}`} />
-                <span>Verify Live</span>
+                <span>Open Explorer</span>
               </button>
             </div>
 
