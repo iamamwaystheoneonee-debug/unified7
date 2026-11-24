@@ -355,7 +355,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           { id: 'tiers_multisig', label: 'Cold Storage & Multi-Sig', icon: Lock },
           { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
-          { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
+          { id: 'tax_costbasis', label: 'Tax & Cost Basis (unverified)', icon: Receipt },
           { id: 'watchtower', label: 'Watchtower (not connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
@@ -788,7 +788,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No verified acquisition lots are loaded; this view cannot produce a tax filing statement.</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -805,11 +805,11 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <button
                   id="export-tax-pdf-btn"
                   onClick={handleExportProfessionalPdf}
-                  disabled={isGeneratingPdf}
+                  disabled={true}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>PDF statement unavailable — evidence incomplete</span>
                 </button>
 
                 <button
