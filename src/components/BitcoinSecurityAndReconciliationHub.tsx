@@ -31,7 +31,6 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { generateBitcoinVaultAuditPdf } from '../lib/pdfReportGenerator';
-import { auditBitcoinAddressUtxos } from '../lib/bitcoin-utxo-audit';
 
 interface MetalBackupLocation {
   id: string;
@@ -135,43 +134,46 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     setTimeout(() => setCopiedText(null), 2500);
   };
 
-  // Read-only address audit. The prop is an app-reported holding, not an authoritative ledger.
+  // Server-side audit binds address and comparison amount to the authenticated user's DB wallet record.
   const handleRunReconciliation = async () => {
     setIsReconciling(true);
     setReconciliationStatus('UNVERIFIED');
+    setLastAudit(null);
     try {
-      if (!btcAddress.trim()) {
-        setReconciliationLogs(['UNVERIFIED: no Bitcoin address is configured for this account.']);
-        return;
-      }
-      const expectedLedgerSats = Math.round(btcBalance * 100_000_000);
-      const audit = await auditBitcoinAddressUtxos({
-        address: btcAddress.trim(),
-        expectedLedgerSats,
-        network: 'mainnet'
+      const response = await fetch('/api/sovereign/bitcoin/audit', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' }
       });
+      const payload = await response.json();
+      if (!response.ok || !payload?.audit) {
+        throw new Error(String(payload?.message || payload?.error || 'Authenticated Bitcoin wallet audit is unavailable.'));
+      }
+
+      const audit = payload.audit as Awaited<ReturnType<typeof auditBitcoinAddressUtxos>>;
       setLastAudit(audit);
       if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
       setReconciliationStatus(audit.status);
       setLastReconciledTime(audit.checkedAt);
       setReconciliationLogs([
-        `Read-only Esplora audit at ${audit.checkedAt}`,
+        `Authenticated read-only Esplora audit at ${audit.checkedAt}`,
+        `Comparison source: ${payload.comparisonSource}; ledger authority: ${payload.ledgerAuthority}`,
         `Network: ${audit.network}; tip height: ${audit.tipHeight ?? 'unavailable'}; tip hash: ${audit.tipHash ?? 'unavailable'}`,
-        `Address: ${audit.address}`,
+        `Registered wallet address: ${audit.address}`,
         `Confirmed UTXOs: ${audit.confirmedUtxoCount}; unconfirmed UTXOs: ${audit.unconfirmedUtxoCount}`,
         `Confirmed UTXO sum: ${audit.confirmedBalanceSats === null ? 'unavailable' : (audit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'}`,
         `Esplora confirmed address-statistics balance: ${audit.chainStatsBalanceSats === null ? 'unavailable' : (audit.chainStatsBalanceSats / 100_000_000).toFixed(8) + ' BTC'}`,
-        `App-reported holding supplied for comparison (not independently authenticated ledger data): ${(audit.expectedLedgerSats / 100_000_000).toFixed(8)} BTC`,
-        `Variance against app-reported holding: ${audit.varianceSats === null ? 'unavailable' : (audit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}`,
+        `Authenticated wallet-record balance: ${(audit.expectedLedgerSats / 100_000_000).toFixed(8)} BTC (not an independently verified double-entry ledger)`,
+        `Variance against wallet record: ${audit.varianceSats === null ? 'unavailable' : (audit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}`,
         ...audit.errors.map(error => `Audit finding: ${error}`),
-        audit.status === 'MATCHED'
-          ? 'Address UTXO sum, provider address statistics, and app-reported holding agree. Wallet ownership and authoritative ledger reconciliation remain unverified.'
-          : `Audit status: ${audit.status}. No proof-of-reserves or ledger-match claim is made.`
+        payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED'
+          ? 'The registered address UTXO sum and provider address statistics agree with the authenticated wallet record. Address control and independent ledger authority are not established.'
+          : `Audit status: ${payload.status || audit.status}. No proof-of-reserves claim is made.`
       ]);
     } catch (error) {
       setReconciliationStatus('UNVERIFIED');
       setLastReconciledTime(new Date().toISOString());
-      setReconciliationLogs([error instanceof Error ? error.message : 'Bitcoin address audit failed.']);
+      setReconciliationLogs([error instanceof Error ? error.message : 'Authenticated Bitcoin address audit failed.']);
     } finally {
       setIsReconciling(false);
     }
@@ -549,7 +551,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Reconciliation Comparison Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">App-Reported Holding (Not Ledger-Verified)</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Authenticated Wallet Record (Not Double-Entry Verified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
                   {btcBalance.toFixed(8)} BTC
                 </span>
@@ -569,12 +571,12 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance vs App-Reported Holding</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance vs Authenticated Wallet Record</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
                   {lastAudit?.varianceSats === null || !lastAudit ? 'Not available' : (lastAudit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-300 font-bold mt-1 flex items-center gap-1">
-                  {lastAudit?.status ?? 'UNVERIFIED'} — not an authoritative ledger reconciliation
+                  {lastAudit?.status ?? 'UNVERIFIED'} — not an independent ledger reconciliation
                 </span>
               </div>
             </div>
@@ -599,7 +601,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-slate-400 border-t border-slate-800">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Audited Address: <span className="font-mono text-slate-200">{btcAddress}</span></span>
+                <span>Registered Wallet Address: <span className="font-mono text-slate-200">{lastAudit?.address || 'Not yet retrieved from authenticated wallet record'}</span></span>
               </div>
               <button
                 onClick={() => handleCopy(reconciliationLogs.join('\n'), 'audit-log')}
