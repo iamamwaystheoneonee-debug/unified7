@@ -202,19 +202,19 @@ export default function FintracAttestationModal({
                   C
                 </div>
                 <div>
-                  <h1 className="text-xl font-black uppercase tracking-tight text-gray-900">COINBASE CANADA INC.</h1>
-                  <p className="text-[11px] font-bold text-gray-500 tracking-wider">INSTITUTIONAL TREASURY SERVICES</p>
+                  <h1 className="text-xl font-black uppercase tracking-tight text-gray-900">UNIFIED7 — INTERNAL AUDIT DRAFT</h1>
+                  <p className="text-[11px] font-bold text-gray-500 tracking-wider">INTERNAL RECORD REVIEW — NOT A THIRD-PARTY ATTESTATION</p>
                 </div>
               </div>
               <p className="text-xs text-gray-500 mt-2">
                 Bay Adelaide Centre, East Tower &bull; 22 Adelaide St W, Toronto, ON M5H 4E3<br />
-                Financial Transactions and Reports Analysis Centre of Canada (FINTRAC) MSB Reg: <strong>#M20938472</strong>
+                FINTRAC filing / MSB registration: <strong>Not supplied or independently verified</strong>
               </p>
             </div>
 
             <div className="text-right sm:text-right font-mono text-xs text-gray-600">
               <div className="inline-block bg-emerald-50 border border-emerald-300 px-3 py-1 rounded-lg text-emerald-800 font-bold mb-1">
-                STATUTORY COMPLIANCE: VERIFIED
+                DRAFT ONLY — NOT SUBMITTED OR VERIFIED
               </div>
               <div>Date: <strong>{certDate}</strong></div>
               <div>Doc Ref: <span className="font-bold">FINTRAC-CA-2026-0922-92147</span></div>
@@ -224,7 +224,7 @@ export default function FintracAttestationModal({
           {/* Certificate Title */}
           <div className="text-center space-y-1.5 py-2">
             <h2 className="text-2xl font-black text-gray-900 tracking-tight">
-              OFFICIAL ATTESTATION OF LARGE-VALUE FINANCIAL SETTLEMENT
+              INTERNAL SUMMARY OF REPORTED FINANCIAL ACTIVITY
             </h2>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest">
               Pursuant to the Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)
@@ -234,10 +234,10 @@ export default function FintracAttestationModal({
           {/* Core Attestation Statement */}
           <div className="bg-gray-50 rounded-2xl p-6 border border-gray-200 text-xs leading-relaxed text-gray-700 space-y-3">
             <p>
-              This document certifies that Coinbase Canada Inc. has processed and statutorily recorded the institutional transactions detailed herein in full accordance with FINTRAC regulations, Bank of Canada central clearing guidelines, and Payments Canada Rule L1.
+              This internal draft summarizes claims and records entered into the UNIFIED7 application. It is not issued by Coinbase, FINTRAC, the Bank of Canada, Payments Canada, or a bank. It does not certify that any transaction was processed, settled, filed, or accepted by a regulator or clearing system.
             </p>
             <p>
-              All customer liabilities are verified 1:1+ backed by segregated cold vault assets and cash reserves, mathematically bound to the active Merkle Tree Solvency Root published on the institutional ledger.
+              No independently verified proof-of-reserves, custody statement, regulator filing, or externally published Merkle solvency root is established by this document. Treat all reported balances and transaction references as unverified until corroborated by the relevant institution and public ledger.
             </p>
           </div>
 
@@ -359,7 +359,7 @@ export default function FintracAttestationModal({
             <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-8 font-sans">
               <div className="border-t border-gray-400 pt-3">
                 <p className="font-bold text-sm text-gray-900">Chief Compliance Officer</p>
-                <p className="text-xs text-gray-500">Coinbase Canada Inc. &bull; AML & FINTRAC Reporting Division</p>
+                <p className="text-xs text-gray-500">UNIFIED7 internal draft • Not a regulatory filing or third-party attestation</p>
                 <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Attested on Central Repository</p>
               </div>
 
