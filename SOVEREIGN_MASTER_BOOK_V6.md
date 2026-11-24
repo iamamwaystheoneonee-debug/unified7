@@ -1,4 +1,7 @@
 # 📖 SOVEREIGN MASTER BOOK V6
+
+> **Evidence-status correction (2026-11-24):** This is a historical repository document. Any stated Bitcoin balance (including 1,280.50 BTC), USD valuation, custody attribution, UTXO reconciliation, multisig status, Merkle proof, or production-readiness conclusion is a historical application/report claim, not independently verified current evidence. Do not use it as proof of present holdings or ownership. Current status must be established from a checksum-valid canonical address, independent live chain data, and separate wallet-control evidence.
+
 ## The Definitive Institutional Record for the Unified Sovereign Finance Hub
 
 **Project:** UNIFIED 6 (Sovereign Wealth Hub)  
