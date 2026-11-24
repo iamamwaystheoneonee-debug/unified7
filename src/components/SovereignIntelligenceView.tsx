@@ -1511,7 +1511,7 @@ export default function SovereignIntelligenceView({
 
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Coinbase Crypto Holdings</span>
+                    <span>Coinbase API crypto valuation</span>
                     <Coins className="w-3.5 h-3.5 text-amber-400" />
                   </div>
                   <div className="text-xl font-bold text-white tracking-tight">
@@ -1541,7 +1541,7 @@ export default function SovereignIntelligenceView({
                   </span>
                 </div>
                 <div className="font-mono pt-2 border-t border-slate-900">
-                  <span className="text-[10px] text-slate-400 block">Total Asset Value</span>
+                  <span className="text-[10px] text-slate-400 block">API-reported account value</span>
                   <span className="text-lg font-black text-white">
                     {unifiedSyncData?.providers?.coinbase?.connected && unifiedSyncData?.balances?.coinbaseUsd != null ? `${Number(unifiedSyncData.balances.coinbaseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}
                   </span>
