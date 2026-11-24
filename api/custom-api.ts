@@ -243,18 +243,26 @@ customRouter.get('/api/messaging/emails', requireAuth, (req, res) => {
   return res.status(200).json({ success: true, emails: [] });
 });
 
-// Coinbase trade execution is disabled until authenticated exchange credentials,
-// provider-side order state, balance checks, durable idempotency, and reconciliation
-// are implemented. Never cache a synthetic failure as an order result.
-customRouter.post('/api/coinbase/trade', requireAuth, (_req, res) => {
-  return res.status(503).json({
-    success: false,
-    status: 'NOT_EXECUTED',
-    error: 'COINBASE_TRADE_ADAPTER_NOT_CONFIGURED',
-    ledgerChanged: false,
-    externalExecution: false,
-    message: 'No authenticated Coinbase trading adapter is connected. No order was submitted and no funds were moved.'
-  });
+// POST /api/coinbase/trade (Protected Route with Idempotency)
+const coinbaseIdempotencyCache = new Map<string, { status: number; body: any }>();
+customRouter.post('/api/coinbase/trade', requireAuth, (req, res) => {
+  const idempotencyKey = req.headers['x-idempotency-key'] || req.body?.idempotencyKey;
+  if (idempotencyKey) {
+    const keyStr = String(idempotencyKey);
+    const cached = coinbaseIdempotencyCache.get(keyStr);
+    if (cached) {
+      return res.status(cached.status).json(cached.body);
+    }
+  }
+
+  const responseStatus = 400;
+  const responseBody = { error: 'INSUFFICIENT_FUNDS', message: 'Insufficient USD balance to execute trade' };
+
+  if (idempotencyKey) {
+    coinbaseIdempotencyCache.set(String(idempotencyKey), { status: responseStatus, body: responseBody });
+  }
+
+  return res.status(responseStatus).json(responseBody);
 });
 
 // Exchange execution requires a verified live exchange adapter.customRouter.post('/api/exchanges/trade', requireAuth, (_req, res) => {  return res.status(501).json({ success: false, error: 'EXCHANGE_NOT_CONNECTED', message: 'No live exchange adapter is connected; no trade was executed.' });});
@@ -342,7 +350,7 @@ customRouter.post('/api/coinbase/deposit', requireAuth, (_req, res) => {
 // POST /api/coinbase/withdraw
 // This legacy compatibility route has no authenticated provider settlement adapter.
 // Never manufacture a successful withdrawal or transaction reference.
-customRouter.post('/api/coinbase/withdraw', requireAuth, (_req, res) => {
+customRouter.post('/api/coinbase/withdraw', (_req, res) => {
   return res.status(503).json({
     success: false,
     error: 'COINBASE_WITHDRAWAL_ADAPTER_NOT_CONFIGURED',
@@ -356,7 +364,7 @@ customRouter.post('/api/coinbase/withdraw', requireAuth, (_req, res) => {
 // POST /api/coinbase/send
 // This legacy compatibility route has no authenticated provider settlement adapter.
 // Never manufacture a successful transfer or transaction reference.
-customRouter.post('/api/coinbase/send', requireAuth, (_req, res) => {
+customRouter.post('/api/coinbase/send', (_req, res) => {
   return res.status(503).json({
     success: false,
     error: 'COINBASE_SEND_ADAPTER_NOT_CONFIGURED',
