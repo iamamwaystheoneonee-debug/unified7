@@ -234,11 +234,21 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
+  if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+    throw new Error('WISE_PERSONAL_PROFILE_ID must be explicitly configured for personal-profile operations.');
+  }
+  return profileId;
 }
 
-function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+function getBusinessProfileId(): number | null {
+  const raw = String(process.env.WISE_BUSINESS_PROFILE_ID || '').trim();
+  if (!raw) return null;
+  const profileId = Number(raw);
+  if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+    throw new Error('WISE_BUSINESS_PROFILE_ID must be a positive integer when configured.');
+  }
+  return profileId;
 }
 
 /**
@@ -355,31 +365,46 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
  */
 export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const token = getToken();
-  if (!token) return [];
+  if (!token) {
+    throw new Error('WISE_API_TOKEN is not configured; live Wise balances are unavailable.');
+  }
 
-  const personalId = getPersonalProfileId();
-  const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
+  const configuredPersonalId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
+  const configuredBusinessId = Number(process.env.WISE_BUSINESS_PROFILE_ID || 0);
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
-
-  // Try dynamic profile discovery via Wise API
+  // Discover only profiles returned by the authenticated Wise account. Explicit
+  // configured profile IDs are accepted as additional known profiles; no
+  // guessed profile IDs or cross-customer fallback identities are introduced.
   try {
     const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
-      for (const p of liveProfiles) {
-        const pId = Number(p.id);
-        const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
-          profilesToQuery.push({ id: pId, type: pType });
+    if (Array.isArray(liveProfiles)) {
+      for (const profile of liveProfiles) {
+        const profileId = Number(profile.id);
+        const profileType = String(profile.type || 'personal').toLowerCase();
+        if (Number.isSafeInteger(profileId) && profileId > 0 &&
+            !profilesToQuery.some(existing => existing.id === profileId)) {
+          profilesToQuery.push({ id: profileId, type: profileType });
         }
       }
     }
-  } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+  } catch (error: any) {
+    // Explicit profile configuration may still permit a scoped read below.
+  }
+
+  for (const [profileId, profileType] of [
+    [configuredPersonalId, 'personal'],
+    [configuredBusinessId, 'business']
+  ] as Array<[number, string]>) {
+    if (Number.isSafeInteger(profileId) && profileId > 0 &&
+        !profilesToQuery.some(existing => existing.id === profileId)) {
+      profilesToQuery.push({ id: profileId, type: profileType });
+    }
+  }
+
+  if (profilesToQuery.length === 0) {
+    throw new Error('Wise returned no accessible profiles and no explicit WISE_*_PROFILE_ID is configured.');
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -397,6 +422,13 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
       }))
     )
   );
+  const successfulBalanceReads = settleResults.filter(
+    (result): result is PromiseFulfilledResult<{ profileId: number; profileType: string; endpoint: string; data: any }> =>
+      result.status === 'fulfilled' && Array.isArray(result.value.data)
+  ).length;
+  if (successfulBalanceReads === 0) {
+    throw new Error('Wise balance endpoints could not be verified; no live balance snapshot is available.');
+  }
 
   const seenKeys = new Set<string>();
 
@@ -452,17 +484,8 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
-
+  // An empty result after successful authenticated reads is a real zero-balance
+  // snapshot, not permission to substitute synthetic enclave balances.
   return results;
 }
 
@@ -695,14 +718,6 @@ export async function getWiseTotalCashUSD(): Promise<{
         totalUSD += b.amount * rate;
       }
     }
-  }
-
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
   }
 
   return {
