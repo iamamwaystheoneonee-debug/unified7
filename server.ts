@@ -11111,6 +11111,173 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   });
 });
 
+app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res: any) => {
+  const userId = String(req.user?.id || '');
+  const providerOrderId = String(req.params.id || '').trim();
+  if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+  if (!providerOrderId || providerOrderId.length > 128) {
+    return res.status(400).json({ error: 'INVALID_COINBASE_ORDER_ID' });
+  }
+
+  try {
+    const rows = db.execute(
+      "SELECT * FROM transactions WHERE user_id = ? AND type IN ('BUY', 'SELL') ORDER BY timestamp DESC LIMIT 250",
+      [userId]
+    ) as any[];
+    const transaction = rows.find((row: any) => {
+      try {
+        const details = typeof row.details === 'string' ? JSON.parse(row.details) : (row.details || {});
+        return String(details.provider || '').toLowerCase() === 'coinbase' &&
+          String(details.providerOrderId || '') === providerOrderId;
+      } catch {
+        return false;
+      }
+    });
+    if (!transaction) {
+      return res.status(404).json({ error: 'COINBASE_ORDER_NOT_FOUND', message: 'No order with this provider ID is associated with the authenticated user.' });
+    }
+
+    let details: any = {};
+    try { details = typeof transaction.details === 'string' ? JSON.parse(transaction.details) : (transaction.details || {}); } catch {}
+    if (String(transaction.status || '').toLowerCase() === 'completed' &&
+        details.lifecycle === 'FULL_FILL_VERIFIED') {
+      return res.json({
+        success: true, status: 'FILLED', transactionId: transaction.id,
+        orderId: providerOrderId, filledSize: details.filledSize, filledValue: details.filledValue,
+        alreadyReconciled: true, beneficiaryCreditVerified: false
+      });
+    }
+
+    const side = String(details.side || transaction.type || '').toUpperCase();
+    const symbol = String(details.symbol || transaction.asset_symbol || '').toUpperCase();
+    if (!['BUY', 'SELL'].includes(side) || !symbol) {
+      return res.status(409).json({ error: 'COINBASE_ORDER_METADATA_INCOMPLETE' });
+    }
+
+    const verification = await createEnforcer('exchange').executeExchangeTrade(
+      'coinbase',
+      providerOrderId,
+      symbol,
+      String(details.requestedAmount || transaction.amount),
+      side.toLowerCase() as 'buy' | 'sell',
+      userId
+    );
+    const proof = verification.externalProof;
+    const filledSize = Number(proof?.rawResponse?.filledSize ?? proof?.rawResponse?.order?.filled_size ?? 0);
+    const filledValue = Number(proof?.rawResponse?.filledValue ?? proof?.rawResponse?.order?.filled_value ?? 0);
+
+    if (!isFinancialOperationVerified(verification) ||
+        !Number.isFinite(filledSize) || filledSize <= 0 ||
+        !Number.isFinite(filledValue) || filledValue <= 0) {
+      details.providerStatus = proof?.rawResponse?.orderStatus || proof?.status || 'unknown';
+      details.filledSize = Number.isFinite(filledSize) ? filledSize : null;
+      details.filledValue = Number.isFinite(filledValue) ? filledValue : null;
+      details.lastProviderCheckAt = new Date().toISOString();
+      db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+        'pending', JSON.stringify(details), transaction.id, userId
+      ]);
+      return res.status(202).json({
+        success: true, status: 'PENDING_PROVIDER_FILL',
+        transactionId: transaction.id, orderId: providerOrderId,
+        providerStatus: details.providerStatus,
+        filledSize: details.filledSize, filledValue: details.filledValue,
+        sourceAmountReserved: details.reservedAmount,
+        message: 'Coinbase has not provided full-fill evidence. The existing source reservation remains; no destination credit was applied.'
+      });
+    }
+
+    const sourceWalletId = String(details.sourceWalletId || '');
+    const targetWalletId = String(details.targetWalletId || '');
+    const reservedAmount = Number(details.reservedAmount);
+    const sourceCurrency = String(details.reservedCurrency || '').toUpperCase();
+    const actualSourceSpend = side === 'BUY' ? filledValue : filledSize;
+    if (!sourceWalletId || !targetWalletId || !Number.isFinite(reservedAmount) ||
+        reservedAmount <= 0 || actualSourceSpend > reservedAmount + 1e-8) {
+      details.lifecycle = 'FILLED_REQUIRES_MANUAL_RECONCILIATION';
+      details.providerStatus = 'FILLED';
+      details.filledSize = filledSize;
+      details.filledValue = filledValue;
+      details.lastProviderCheckAt = new Date().toISOString();
+      db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+        'pending', JSON.stringify(details), transaction.id, userId
+      ]);
+      return res.status(202).json({
+        success: true, status: 'FILLED_REQUIRES_MANUAL_RECONCILIATION',
+        transactionId: transaction.id, orderId: providerOrderId,
+        message: 'Coinbase confirms a fill, but the reservation metadata or amount is inconsistent. No local credit was posted.'
+      });
+    }
+
+    const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
+    db.begin();
+    try {
+      const sourceWallets = db.execute(
+        'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
+        [sourceWalletId, userId]
+      ) as any[];
+      const targetWallets = db.execute(
+        'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
+        [targetWalletId, userId]
+      ) as any[];
+      if (sourceWallets.length !== 1 || targetWallets.length !== 1) {
+        throw new Error('Coinbase source or destination wallet is not uniquely owned by this user.');
+      }
+      const currentSource = Number(sourceWallets[0].balance || 0);
+      const currentTarget = Number(targetWallets[0].balance || 0);
+      if (!Number.isFinite(currentSource) || !Number.isFinite(currentTarget)) {
+        throw new Error('Coinbase wallet balance is invalid.');
+      }
+      const targetCurrency = String(details.targetCurrency || (side === 'BUY' ? symbol : 'USD')).toUpperCase();
+      const creditedAmount = side === 'BUY' ? filledSize : filledValue;
+      const nextSource = Number((currentSource + releaseAmount).toFixed(sourceCurrency === 'USD' ? 2 : 12));
+      const nextTarget = Number((currentTarget + creditedAmount).toFixed(targetCurrency === 'USD' ? 2 : 12));
+      db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextSource, sourceWalletId]);
+      db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextTarget, targetWalletId]);
+      details.lifecycle = 'FULL_FILL_VERIFIED';
+      details.providerStatus = 'FILLED';
+      details.filledSize = filledSize;
+      details.filledValue = filledValue;
+      details.releasedReservation = releaseAmount;
+      details.providerSettlementConfirmed = true;
+      details.beneficiaryCreditVerified = false;
+      details.providerEvidence = proof?.rawResponse;
+      details.lastProviderCheckAt = new Date().toISOString();
+      db.execute(
+        'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ?, WHERE id = ? AND user_id = ?',
+        [filledSize, filledValue, JSON.stringify(details), providerOrderId, 'completed', transaction.id, userId]
+      );
+      db.commit();
+    } catch (settlementError: any) {
+      try { db.rollback(); } catch {}
+      console.error('[COINBASE_ORDER_STATUS] Local fill reconciliation failed:', settlementError?.message || settlementError);
+      return res.status(202).json({
+        success: true, status: 'PROVIDER_FILLED_LOCAL_RECONCILIATION_REQUIRED',
+        transactionId: transaction.id, orderId: providerOrderId,
+        message: 'Coinbase confirms the full fill, but the local wallet transaction did not commit. The source reservation remains.'
+      });
+    }
+
+    try {
+      await recordLedgerEntry({
+        type: 'exchange_trade',
+        status: 'executed',
+        payload: { userId, provider: 'coinbase', side, symbol, filledSize, filledValue, orderId: providerOrderId },
+        result: { success: true, verified: true, status: 'FILLED', referenceId: providerOrderId }
+      });
+    } catch (auditError: any) {
+      console.error('[COINBASE_ORDER_STATUS] Audit journal append failed:', auditError?.message || auditError);
+    }
+
+    return res.json({
+      success: true, status: 'FILLED', transactionId: transaction.id,
+      orderId: providerOrderId, filledSize, filledValue,
+      localWalletsUpdated: true, beneficiaryCreditVerified: false
+    });
+  } catch (error: any) {
+    return res.status(502).json({ error: 'COINBASE_ORDER_STATUS_ERROR', message: error?.message || String(error) });
+  }
+});
+
 app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
