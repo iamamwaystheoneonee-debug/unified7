@@ -12607,10 +12607,10 @@ app.post('/api/stripe/plaid-ach-payment', async (req: any, res: any) => {
 });
 
 app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, res) => {
-  const { amount, fxRate, origin } = req.body || {};
-  const amountCad = parseFloat(amount);
-  if (isNaN(amountCad) || amountCad <= 0) {
-    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
+  const { amount } = req.body || {};
+  const amountCad = Number(amount);
+  if (!Number.isFinite(amountCad) || amountCad <= 0 || Math.round(amountCad * 100) !== amountCad * 100) {
+    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Enter a positive CAD amount with no more than two decimal places.' });
   }
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -12619,8 +12619,13 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
   }
 
   try {
-    const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
+    const activeRate = DEFAULT_USD_CAD_RATE;
     const amountUsd = convertCadToUsd(amountCad, activeRate);
+    const checkoutBaseUrl = String(process.env.PUBLIC_APP_URL || 'https://www.pay.sovereigns.ca').trim();
+    const checkoutOrigin = new URL(checkoutBaseUrl);
+    if (checkoutOrigin.protocol !== 'https:') {
+      return res.status(503).json({ error: 'STRIPE_CHECKOUT_ORIGIN_INVALID' });
+    }
 
     const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
@@ -12630,8 +12635,8 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
         'stripe-version': '2026-02-25.preview'
       },
       body: new URLSearchParams({
-        'success_url': `${origin || 'https://www.pay.sovereigns.ca'}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
-        'cancel_url': `${origin || 'https://www.pay.sovereigns.ca'}/`,
+        'success_url': `${checkoutOrigin.origin}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
+        'cancel_url': `${checkoutOrigin.origin}/`,
         'mode': 'payment',
         'managed_payments[enabled]': 'true',
         'customer_email': req.user.email,
@@ -12714,14 +12719,17 @@ app.get('/api/stripe/config', async (req, res) => {
 
 // Stripe Payment Element Intent Creation (elements.create('payment', options))
 app.post('/api/stripe/create-payment-intent', requireAuth, async (req: any, res) => {
-  const { amount, currency = 'cad', fxRate, description } = req.body || {};
-  const amountCad = parseFloat(amount);
-  if (isNaN(amountCad) || amountCad <= 0) {
-    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
+  const { amount, currency = 'cad', description } = req.body || {};
+  const amountCad = Number(amount);
+  if (!Number.isFinite(amountCad) || amountCad <= 0 || Math.round(amountCad * 100) !== amountCad * 100) {
+    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Enter a positive CAD amount with no more than two decimal places.' });
+  }
+  if (String(currency).toLowerCase() !== 'cad') {
+    return res.status(400).json({ error: 'UNSUPPORTED_DEPOSIT_CURRENCY', message: 'Only CAD deposits are supported by this route.' });
   }
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
-  const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
+  const activeRate = DEFAULT_USD_CAD_RATE;
   const amountUsd = convertCadToUsd(amountCad, activeRate);
   const amountCents = Math.round(amountCad * 100);
   const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY;
