@@ -66,7 +66,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     latencyMs: 0
   });
 
-  const defaultChallengeText = `Wallet-control challenge for address ${primaryAddress || 'not specified'}. A valid signature proves control of the signing address only; it does not certify balances, bank accounts, custody, or reserves. Timestamp: ${new Date().toISOString()}`;
+  const defaultChallengeText = `Wallet-control challenge for address ${primaryAddress || 'not specified'}. An EVM wallet signature proves control of the signing address only; it does not prove control of a Bitcoin address or certify balances, bank accounts, custody, or reserves. Timestamp: ${new Date().toISOString()}`;
 
   const [challengeText, setChallengeText] = useState(defaultChallengeText);
   const [signatureResult, setSignatureResult] = useState<{
@@ -202,7 +202,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
       recoveredAddress: signatureResult.recoveredAddress,
       signatureMatchesConfiguredAddress: signatureResult.isRecoveredValid,
       signedAt: signatureResult.timestamp,
-      bitcoinBalance: 'NOT_PROVIDED',
+      bitcoinBalance: 'NOT_PROVIDED',\n      bitcoinOwnershipProof: 'NOT_PROVIDED',
       bankBalances: 'NOT_PROVIDED',
       custodyEvidence: 'NOT_PROVIDED',
       ledgerReconciliation: 'NOT_PERFORMED',
@@ -286,7 +286,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                An external wallet signature can demonstrate control of the signing address only. It does not verify balances, bank accounts, custody, or reserves.
+                An EVM wallet signature can demonstrate control of the signing address only. It does not prove Bitcoin key control or verify balances, bank accounts, custody, or reserves.
               </p>
             </div>
           </div>
@@ -331,7 +331,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
             }`}
           >
             <Activity className="h-3.5 w-3.5" />
-            <span>Live APIs & Node</span>
+            <span>Provider status</span>
           </button>
           <button
             onClick={() => setActiveTab('merkle')}
@@ -342,7 +342,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
             }`}
           >
             <Cpu className="h-3.5 w-3.5" />
-            <span>Ledger Merkle Tree</span>
+            <span>Ledger integrity status</span>
           </button>
         </div>
 
@@ -391,7 +391,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 {/* Challenge text editor */}
                 <div className="space-y-1.5 pt-1">
                   <label className="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">
-                    Ownership Challenge Statement
+                    Wallet-control challenge
                   </label>
                   <textarea
                     value={challengeText}
@@ -536,7 +536,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                   <RefreshCw
                     className={`h-3 w-3 mr-1 ${isVerifyingApis ? 'animate-spin' : ''}`}
                   />
-                  Run Audit Ping
+                  Show unverified status
                 </button>
               </div>
 
@@ -563,7 +563,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <ShieldAlert className="h-3.5 w-3.5" />
                     <span>NOT VERIFIED</span>
                   </div>
                 </div>
@@ -588,7 +588,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                  <div className="flex items-center space-x-1.5 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>NOT VERIFIED</span>
                   </div>
@@ -690,7 +690,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-slate-100 shrink-0">
           <button
             type="button"
-            onClick={handleCopyShareableUrl}
+            onClick={handleCopyShareableUrl}\n            disabled={!signatureResult}
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-2"
           >
             <Share2 className="h-4 w-4 text-slate-600" />
@@ -698,19 +698,19 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleCopyProof}
+            onClick={handleCopyProof}\n            disabled={!signatureResult}
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-2"
           >
             <Copy className="h-4 w-4 text-slate-600" />
-            <span>Copy Cryptographic JSON</span>
+            <span>Copy signature-only JSON</span>
           </button>
           <button
             type="button"
-            onClick={handleDownloadAttestation}
+            onClick={handleDownloadAttestation}\n            disabled={!signatureResult}
             className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-emerald-600/20 cursor-pointer flex items-center justify-center space-x-2"
           >
             <Download className="h-4 w-4" />
-            <span>Download Certificate (.json)</span>
+            <span>Download signature-only JSON</span>
           </button>
         </div>
       </div>
