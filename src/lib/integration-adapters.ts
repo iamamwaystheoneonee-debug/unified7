@@ -182,6 +182,7 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
   await initializeIntegrationInfrastructure();
   const db = getPool();
   let processed = 0, failed = 0, skipped = 0;
+  await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', last_error = 'Recovered stale processing lease.' WHERE state = 'processing' AND received_at < NOW() - INTERVAL '5 minutes'`);
   const registeredProviders = [...webhookHandlers.keys()];
   const seenIds: string[] = [];
   if (registeredProviders.length === 0) return { processed, failed, skipped };
