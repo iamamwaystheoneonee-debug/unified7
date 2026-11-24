@@ -2702,84 +2702,86 @@ export default function SovereignIntelligenceView({
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Reconciled Account Holder</span>
-                    <span className="text-white font-bold text-xs mt-0.5 block">Marcel laframboise</span>
-                    <span className="text-[9px] text-cyan-400 block mt-1">Wise Acc: 176576596814061</span>
+                    <span className="text-[10px] text-slate-500 block uppercase">Application user</span>
+                    <span className="text-white font-bold text-xs mt-0.5 block">{user?.name || 'Not supplied by authenticated session'}</span>
+                    <span className="text-[9px] text-cyan-400 block mt-1">Wise provider: {unifiedSyncData?.providers?.wise?.connected ? 'Connected response' : 'Not verified'}</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Reconciled USD Equivalent</span>
-                    <span className="text-emerald-400 font-bold text-sm mt-0.5 block">$2,478,350.00 USD</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Ledger Wallet + Wise Accounts</span>
+                    <span className="text-[10px] text-slate-500 block uppercase">Wise balance (provider response)</span>
+                    <span className="text-emerald-400 font-bold text-sm mt-0.5 block">{unifiedSyncData?.balances?.wiseUsd != null ? `${Number(unifiedSyncData.balances.wiseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })} USD` : 'Not returned'}</span>
+                    <span className="text-[9px] text-slate-400 block mt-1">Authenticated Wise API response only</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Real Ledger Wallet ID</span>
-                    <span className="text-cyan-400 font-bold text-[10px] mt-0.5 block truncate">wallet-user_032fbb1c...</span>
-                    <span className="text-[9px] text-emerald-400 block mt-1">Balance: $1,791,100.00 USD</span>
+                    <span className="text-[10px] text-slate-500 block uppercase">Local wallet records</span>
+                    <span className="text-cyan-400 font-bold text-[10px] mt-0.5 block truncate">{unifiedSyncData?.localWallets?.length ?? 0} local records</span>
+                    <span className="text-[9px] text-slate-400 block mt-1">Not independently reconciled</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Cryptographic Audit Status</span>
-                    <span className="text-emerald-400 font-bold text-xs mt-0.5 block">100% SYNCHRONIZED</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Discrepancy Drift: $0.00</span>
+                    <span className="text-[10px] text-slate-500 block uppercase">Reconciliation status</span>
+                    <span className="text-amber-300 font-bold text-xs mt-0.5 block">Not independently reconciled</span>
+                    <span className="text-[9px] text-slate-400 block mt-1">External comparison not available</span>
                   </div>
                 </div>
 
                 {/* CRYPTOGRAPHIC MERKLE & PROOF DETAILS */}
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800 font-mono text-xs space-y-2">
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Cryptographic Audit Proof Certificate</span>
-                    <span className="text-emerald-400 font-bold">SHA-256 Verified</span>
+                    <span>Local provider snapshot — not a certificate</span>
+                    <span className="text-amber-300 font-bold">External proof not supplied</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">SHA-256 Proof Hash</span>
-                      <span className="text-cyan-400 font-bold block truncate">{marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + Date.now().toString())) : '0x...'}</span>
+                      <span className="text-[9px] text-slate-500 block">Local snapshot digest</span>
+                      <span className="text-cyan-400 font-bold block truncate">{unifiedSyncData?.proofOfReconciliation?.proofHash || 'Not available'}</span>
                     </div>
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">Merkle Root Signature</span>
-                      <span className="text-amber-400 font-bold block truncate">{marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle')) : '0x...'}</span>
+                      <span className="text-[9px] text-slate-500 block">External Merkle proof</span>
+                      <span className="text-amber-400 font-bold block truncate">Not supplied</span>
                     </div>
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">Audit Verification Engine</span>
-                      <span className="text-emerald-400 font-bold block truncate">Wise API Engine v2.4 + Ledger DB</span>
+                      <span className="text-[9px] text-slate-500 block">Evidence source</span>
+                      <span className="text-slate-300 font-bold block truncate">{unifiedSyncData?.proofOfReconciliation?.verifier || 'No provider snapshot loaded'}</span>
                     </div>
                   </div>
 
                   <div className="flex justify-end pt-2">
                     <button
                       onClick={() => {
-                        const proofObj = {
-                          accountHolder: 'Marcel laframboise',
-                          accountNumber: '176576596814061',
-                          routingNumber: '084009519',
-                          swiftBic: 'TRWIUS35XXX',
-                          bankAddress: 'Wise US Inc, 108 W 13th St, Wilmington, DE, 19801, United States',
-                          ledgerAccountId: 'acc_sovereign_hub_cash',
-                          walletId: 'wallet-user_032fbb1c-6da2-4d5b-816f-0546c1825286-usd',
-                          userId: 'user_032fbb1c-6da2-4d5b-816f-0546c1825286',
-                          lockedToEmail: 'tg-redirect-1784674331773@example.com',
-                          walletBalanceUsd: 0,
-                          status: '100% RECONCILED & SYNCHRONIZED',
-                          driftAmount: 0.00,
-                          totalReconciledUsdValue: 2478350.00,
-                          proofHash: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'proof')) : '0x...',
-                          merkleRoot: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle')) : '0x...',
-                          verifiedAt: new Date().toISOString()
+                        if (!unifiedSyncData) {
+                          triggerNotification('No provider snapshot is loaded. No certificate or proof can be exported.', 'error');
+                          return;
+                        }
+                        const localSnapshot = {
+                          recordType: 'UNIFIED7_LOCAL_PROVIDER_SNAPSHOT',
+                          evidenceClass: unifiedSyncData.proofOfReconciliation?.evidenceClass || 'LOCAL_RECORD_ONLY',
+                          generatedAt: new Date().toISOString(),
+                          sourceTimestamp: unifiedSyncData.timestamp || null,
+                          verifier: unifiedSyncData.proofOfReconciliation?.verifier || null,
+                          localSnapshotDigest: unifiedSyncData.proofOfReconciliation?.proofHash || null,
+                          providers: unifiedSyncData.providers || null,
+                          balances: unifiedSyncData.balances || null,
+                          localWallets: unifiedSyncData.localWallets || [],
+                          localTransactions: unifiedSyncData.crossReferencedTransactions || [],
+                          externalSettlementProof: false,
+                          ledgerChanged: false,
+                          walletChanged: false
                         };
-                        const blob = new Blob([JSON.stringify(proofObj, null, 2)], { type: 'application/json' });
+                        const blob = new Blob([JSON.stringify(localSnapshot, null, 2)], { type: 'application/json' });
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
-                        a.download = `wise-reconciliation-proof-marcel-${Date.now()}.json`;
+                        a.download = `unified7-local-provider-snapshot-${Date.now()}.json`;
                         a.click();
-                        triggerNotification('Downloaded Cryptographic Wise Reconciliation Proof Certificate (JSON)', 'success');
+                        URL.revokeObjectURL(url);
+                        triggerNotification('Downloaded local snapshot. This is not external settlement or custody proof.', 'info');
                       }}
                       className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-sans text-xs font-semibold rounded-lg transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <Key className="w-3.5 h-3.5 text-emerald-400" />
-                      Export Wise Proof Certificate (JSON)
+                      Export Local Snapshot (JSON)
                     </button>
                   </div>
                 </div>
