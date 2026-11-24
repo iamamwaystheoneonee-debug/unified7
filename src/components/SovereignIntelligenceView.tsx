@@ -860,7 +860,7 @@ export default function SovereignIntelligenceView({
 
               <button 
                 onClick={executeStakingDeployment}
-                disabled={isActionExecuting || !stakeAmount}
+                disabled={!stakeAmount}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
               >
                 <Cpu className="w-4 h-4" />
@@ -937,7 +937,7 @@ export default function SovereignIntelligenceView({
 
               <button 
                 onClick={executeRwaAllocation}
-                disabled={isActionExecuting || !rwaAmount}
+                disabled={!rwaAmount}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
               >
                 <Database className="w-4 h-4" />
@@ -1355,7 +1355,7 @@ export default function SovereignIntelligenceView({
 
           <button 
             onClick={handleTimelockChange}
-            disabled={isActionExecuting || timelockVal === sovIntelState.timelockDelay}
+            disabled={timelockVal === sovIntelState.timelockDelay}
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer disabled:opacity-50 mt-4"
           >
             <Sliders className="w-4 h-4 text-amber-500" />
