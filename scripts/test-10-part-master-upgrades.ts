@@ -73,9 +73,10 @@ async function run10PartMasterUpgradesTest() {
   // Upgrade 6: Taproot MuSig2 2-of-3 Multi-Sig Bitcoin Vault
   console.log('\n--- Upgrade 6: Taproot MuSig2 Schnorr Bitcoin Vault ---');
   const musig2KeySet = getSovereignTaprootMusig2KeySet();
-  const musig2Sign = signTaprootMusig2Transaction(1000000, 'bc1q9057184275marcel001');
-  console.log('✅ Taproot MuSig2 Address:', musig2KeySet.aggregatedTaprootAddress);
-  console.log('✅ Schnorr Signature Produced:', musig2Sign);
+  if (musig2KeySet.status !== 'UNVERIFIED' || musig2KeySet.aggregatedTaprootAddress !== null) {
+    throw new Error('Bitcoin MuSig2 must remain unavailable until real vault signer and descriptor evidence is configured.');
+  }
+  console.log('⚠️ Taproot MuSig2: UNVERIFIED / NOT CONFIGURED — no signature or transaction generated.');
 
   // Upgrade 7: PWA Service Worker Exists
   console.log('\n--- Upgrade 7: PWA Service Worker File Check ---');
