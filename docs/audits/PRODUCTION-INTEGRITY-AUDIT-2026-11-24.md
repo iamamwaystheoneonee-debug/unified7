@@ -157,3 +157,16 @@ These are intentionally fail-closed changes. Real bank callbacks remain unavaila
 - The active Render service previously inspected had no persistent disk attached. A local JSON database on an ephemeral filesystem is not durable across instance replacement/redeploy. Confirm current storage and backup/restore before relying on it for financial records.
 - File permissions, backup encryption, restore drills, multi-instance write consistency and key recovery are still unverified.
 - The current auth API integration test sets a test encryption key and uses a temporary database path; it has not yet been run successfully in CI.
+
+
+## Bootstrap credential and dormant synthetic-record safeguards
+
+- `maybeBootstrapAdminUser()` now returns immediately when any user already exists. Normal startup can no longer reset an existing administrator's password hash, salt, or MFA secret from bootstrap environment variables.
+- Initial provisioning now saves the encrypted database before atomically creating the bootstrap lock file. A failed ledger save therefore cannot leave a lock that blocks retry while the account record was never persisted.
+- The unused `maybeBootstrapUserMlaframboise()` method was removed. It contained a hardcoded owner identity, synthetic wallet creation and a hardcoded Manulife account with a CAD balance and RBC intermediary details. Its removal prevents future accidental invocation; previously persisted records are not deleted or rewritten.
+- Bootstrap security tests now decrypt test database files with an isolated test key and include a regression assertion that an existing administrator's password hash, salt and MFA secret remain byte-for-byte unchanged during startup.
+- The dedicated CI workflow now includes the bootstrap credential preservation test.
+
+## CI execution note
+
+The latest GitHub Actions run associated with the hardening branch again ended in `startup_failure` and GitHub returned an empty jobs list. Since no runner job or step was created, this is not evidence of a code/test failure and does not identify a source-level cause. CI remains unverified; inspect repository Actions settings/service-level startup diagnostics before merge.
