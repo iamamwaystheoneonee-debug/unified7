@@ -2713,30 +2713,14 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 </html>`);
 });
 
-// Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
-  try {
-    const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
-  }
-});
-
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
+// Coinbase account balances remain unavailable until a verified OAuth/API
+// adapter is connected. Never return report figures as provider balances.
+app.get('/api/coinbase/balances', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    message: 'No authenticated Coinbase balance adapter is connected. No account balance was inferred.'
+  });
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
@@ -15143,35 +15127,33 @@ async function startServer() {
   // WISE LIVE INTEGRATION ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
+  // GET /api/wise/balances — provider-only balances across every authorized profile.
+  app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const result = await getWiseTotalCashUSD();
+      const balances = Array.isArray(result.balances) ? result.balances : [];
+      const profileIds = [...new Set(balances.map((balance: any) => Number(balance.profileId)).filter((id: number) => Number.isSafeInteger(id) && id > 0))];
       return res.json({
         success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
+        source: 'wise_live',
+        valuationStatus: result.valuationStatus,
+        cadBalance: result.cadBalance,
+        usdBalance: result.usdBalance,
+        eurBalance: result.eurBalance,
+        gbpBalance: result.gbpBalance,
+        totalUSD: result.totalUSD,
+        cadToUsdRate: result.cadRate || null,
+        balances,
+        profileIds,
         fetchedAt: new Date().toISOString()
       });
     } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
+      return res.status(502).json({
+        success: false,
+        source: 'unavailable',
+        error: 'WISE_LIVE_READ_FAILED',
+        message: 'Wise did not provide an authoritative balance response.',
         fetchedAt: new Date().toISOString()
       });
     }
