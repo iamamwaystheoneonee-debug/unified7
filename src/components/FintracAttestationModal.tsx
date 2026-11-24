@@ -70,7 +70,7 @@ export default function FintracAttestationModal({
         "largeValueSchedules": [
           {
             "schedule": "Schedule 1 - Large Value Electronic Funds Transfer (EFTR)",
-            "traceId": "TRACE-CA-540-05012-1815740-1M",
+            "traceId": "TRACE-CA-540-05012-REDACTED-1M",
             "lynxMessageId": "LYNX20260922MNLF0092147",
             "iso20022Standard": "pacs.002.001.10 / pacs.008.001.08",
             "clearingNetwork": "Payments Canada Lynx RTGS / CAAPC",
@@ -275,7 +275,7 @@ export default function FintracAttestationModal({
                 </div>
                 <div>
                   <div className="text-gray-900">Transit: <strong>05012</strong></div>
-                  <div className="text-gray-900">Account: <strong>1815740</strong></div>
+                  <div className="text-gray-900">Account: <strong>Not included in this draft</strong></div>
                   <div className="text-[10px] text-gray-500">Rule L1 Priority Queue</div>
                 </div>
                 <div className="text-right">
