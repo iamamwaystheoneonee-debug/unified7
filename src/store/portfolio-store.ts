@@ -117,11 +117,11 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           const getReq = tx.objectStore('state_history').get('latest_portfolio');
           getReq.onsuccess = () => {
             if (getReq.result) {
-              // Instant display layer mounting from disk cache in <15ms
+              // Preserve the IndexedDB snapshot but do not load cached balances as live.
+              // A cached BTC figure may be synthetic or stale; only provider-verified sync
+              // may repopulate current portfolio balances.
               const cached = getReq.result as PortfolioState;
               set({
-                balances: cached.balances || get().balances,
-                totalNetWorthFiat: cached.totalNetWorthFiat ?? get().totalNetWorthFiat,
                 lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
                 activeAddresses: cached.activeAddresses || get().activeAddresses
               });
@@ -147,7 +147,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
         }
         if (payloads.wise?.usdBalance !== undefined) {
           const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
+          // Ignore zero/unavailable provider snapshots unless a real configured account is present
           if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
             nextHoldings.WISE_USD = { amount: wiseUsdAmt };
           }
