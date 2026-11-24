@@ -357,7 +357,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                           {tx.assetSymbol === 'BTC' ? (
                             <>
                               <a
-                                href={`https://mempool.space/address/${tx.toAddress || 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd'}`}
+                                href={`https://mempool.space/address/${tx.toAddress || ''}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white rounded text-[10px] font-bold flex items-center gap-1 border border-slate-700 transition-colors"
@@ -366,7 +366,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                                 <ExternalLink className="w-2.5 h-2.5" />
                               </a>
                               <a
-                                href={`https://blockstream.info/address/${tx.toAddress || 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd'}`}
+                                href={`https://blockstream.info/address/${tx.toAddress || ''}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-blue-300 hover:text-white rounded text-[10px] font-bold flex items-center gap-1 border border-slate-700 transition-colors"
