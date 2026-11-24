@@ -359,15 +359,15 @@ export default function FintracAttestationModal({
             {/* Signature Blocks */}
             <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-8 font-sans">
               <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Chief Compliance Officer</p>
-                <p className="text-xs text-gray-500">Coinbase Canada Inc. &bull; AML & FINTRAC Reporting Division</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Attested on Central Repository</p>
+                <p className="font-bold text-sm text-gray-900">Internal reviewer (not a signing officer)</p>
+                <p className="text-xs text-gray-500">No external compliance officer is connected or attesting.</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: NOT ATTESTED</p>
               </div>
 
               <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Lead Independent Auditor</p>
-                <p className="text-xs text-gray-500">Deloitte & Touche LLP &bull; SOC 2 Type II Practice Group</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit Protocol: AICPA Trust Services Criteria</p>
+                <p className="font-bold text-sm text-gray-900">Independent auditor evidence</p>
+                <p className="text-xs text-gray-500">No independent audit firm attestation is attached.</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit protocol: NOT PROVIDED</p>
               </div>
             </div>
           </div>
@@ -378,7 +378,7 @@ export default function FintracAttestationModal({
         <div className="print:hidden bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
           <span className="text-xs text-gray-500 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Statutorily compliant under PCMLTFA Part 1 and FINTRAC guidelines.</span>
+            <span>No statutory compliance certification is made by this internal draft.</span>
           </span>
 
           <div className="flex items-center space-x-2">
