@@ -701,7 +701,6 @@ export default function SovereignIntelligenceView({
       }, index * delay);
     });
   };
-  const LIVE_EXECUTION_ENABLED = false;
 
   const executeStakingDeployment = async () => {
     triggerNotification('Live staking provider is not connected. Connect an official provider to enable real-time staking.', 'error');
@@ -2847,93 +2846,35 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-wider">Mandate #1</span>
                       <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${
                         sovIntelState.delegationPepeStatus === 'EXECUTED'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                          ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
                           : 'text-amber-500 bg-amber-500/10 border-amber-500/20 animate-pulse'
                       }`}>
-                        {sovIntelState.delegationPepeStatus === 'EXECUTED' ? 'COMPLETED / ACTIVE TWAP' : 'PENDING DELEGATION'}
+                        {sovIntelState.delegationPepeStatus === 'EXECUTED' ? 'LOCAL STATUS FLAG — NOT VERIFIED' : 'NOT CONFIGURED — NO DEX ADAPTER'}
                       </span>
                     </div>
                     <h5 className="text-xs font-bold text-white font-mono uppercase">Systematic PEPE De-risking</h5>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
-                      Programmatically convert 30% of the PEPE allocation into USDC and Ondo USDY to secure capital preservation.
-                      <strong className="block text-slate-300 mt-1">Estimated Reallocation: $414,864,000.00 USD</strong>
+                      This is a strategy proposal only. No PEPE balance, DEX quote, liquidity route, or external authorization is verified.
+                      <strong className="block text-slate-300 mt-1">No verified reallocation amount</strong>
                     </p>
                   </div>
 
                   {sovIntelState.delegationPepeStatus === 'EXECUTED' ? (
                     <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Approved & Delegated
+                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
-                        DEX execution actively routing via 180-day TWAP micro-tranches. Balance Sheet successfully updated with +$207.43M USDC and +$207.43M Ondo USDY.
+                        No DEX transaction hash, provider receipt, or independently verified token-balance change is attached.
                       </p>
                     </div>
                   ) : (
                     <button
                       id="delegate-pepe-btn"
-                      onClick={async () => {
-                        if (!LIVE_EXECUTION_ENABLED) {
-                          triggerNotification("Live DEX transaction endpoint is not connected. Trade execution requires an active DEX adapter.", "error");
-                          return;
-                        }
-                        await requestSovereignAuthorization(
-                          'Authorize PEPE TWAP Liquidation Protocol',
-                          'Delegate the programmatic 30% divestment of Pepe holdings ($414,864,000.00 equivalent) into USDC and Ondo USDY real-world assets.',
-                          async () => {
-                            setIsActionExecuting(true);
-                            setConsoleTitle('SOVEREIGN AI DELEGATION INTERACTION');
-                            setIsConsoleActive(true);
-                            appendLogs([
-                              `Initializing Systematic PEPE De-risking sequence...`,
-                              `Acquiring 4-of-7 multi-signature quorum for signature verification: APPROVED`,
-                              `Establishing direct smart contract connections to 1inch & Kyber Swap aggregators...`,
-                              `Querying global on-chain PEPE liquidity pools on Uniswap v3 & Sushiswap...`,
-                              `Calculating low-impact TWAP parameter: 180-day window, daily micro-tranches...`,
-                              `Executing Tranche 1: Swapping 34,572,000,000,000 PEPE...`,
-                              `Allocating proceeds: +$207,432,000.00 to USDC reserves...`,
-                              `Allocating proceeds: +$207,432,000.00 to Ondo USDY (Yielding 5.0% APY)...`,
-                              `Writing updated state footprint to Firestore ledger database...`,
-                              `SUCCESS: Systematic PEPE De-risking TWAP protocol is now fully engaged!`
-                            ], 300);
-
-                            setTimeout(async () => {
-                              try {
-                                // 1. Save updated RWA and pepe status
-                                const newRWA = (sovIntelState.rwaAllocated || 100116998.23) + 207432000;
-                                await onSaveIntel({
-                                  ...sovIntelState,
-                                  rwaAllocated: newRWA,
-                                  delegationPepeStatus: 'EXECUTED'
-                                });
-
-                                // 2. Update token balances in sovereignTokens
-                                const updatedTokens = sovereignTokens.map(t => {
-                                  if (t.symbol === 'PEPE') {
-                                    return { ...t, balance: t.balance * 0.70 };
-                                  } else if (t.symbol === 'USDC') {
-                                    return { ...t, balance: t.balance + 207432000 };
-                                  }
-                                  return t;
-                                });
-                                if (onUpdateTokens) {
-                                  await onUpdateTokens(updatedTokens);
-                                }
-
-                                triggerNotification('PEPE TWAP Divestment successfully delegated and balances updated!', 'success');
-                                await saveAuditLog(user.uid, 'DELEGATION_PEPE', 'Delegated systematic 30% PEPE de-risking TWAP strategy to AI Sovereign Wealth Agent');
-                              } catch (err) {
-                                console.error(err);
-                              } finally {
-                                setIsActionExecuting(false);
-                              }
-                            }, 3200);
-                          }
-                        );
-                      }}
+                      onClick={() => triggerNotification('DEX execution adapter is not configured. No swap, authorization, or balance change occurred.', 'error')}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE PEPE DELEGATION
+                      <BrainCircuit className="w-3.5 h-3.5" /> DEX adapter unavailable
                     </button>
                   )}
                 </div>
@@ -2945,77 +2886,35 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-wider">Mandate #2</span>
                       <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${
                         sovIntelState.delegationBlockdaemonStatus === 'EXECUTED'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                          ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
                           : 'text-amber-500 bg-amber-500/10 border-amber-500/20 animate-pulse'
                       }`}>
-                        {sovIntelState.delegationBlockdaemonStatus === 'EXECUTED' ? 'ENFORCED' : 'PENDING DELEGATION'}
+                        {sovIntelState.delegationBlockdaemonStatus === 'EXECUTED' ? 'LOCAL STATUS FLAG — NOT VERIFIED' : 'NOT CONFIGURED — NO NODE ADAPTER'}
                       </span>
                     </div>
                     <h5 className="text-xs font-bold text-white font-mono uppercase">Enforce Client Diversity</h5>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
-                      Instruct Blockdaemon engineers to enforce multi-client validator node distribution across the active 3,356 bare-metal nodes.
-                      <strong className="block text-slate-300 mt-1">Target Split: Lighthouse (33%) / Teku (33%) / Prysm (34%)</strong>
+                      This is a proposed configuration only. No authenticated Blockdaemon account, node inventory, or client-distribution telemetry is attached.
+                      <strong className="block text-slate-300 mt-1">Target split proposal only — not measured</strong>
                     </p>
                   </div>
 
                   {sovIntelState.delegationBlockdaemonStatus === 'EXECUTED' ? (
                     <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Active & Monitored
+                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
-                        Blockdaemon integration verified. 3,356 nodes actively distributed: 1,107 Lighthouse, 1,107 Teku, and 1,142 Prysm nodes online.
+                        No authenticated Blockdaemon response or independent node-health evidence is attached.
                       </p>
                     </div>
                   ) : (
                     <button
                       id="delegate-blockdaemon-btn"
-                      onClick={async () => {
-                        if (!LIVE_EXECUTION_ENABLED) {
-                          triggerNotification("Live validator transaction endpoint is not connected. Validator actions require an active connection.", "error");
-                          return;
-                        }
-                        await requestSovereignAuthorization(
-                          'Authorize Client Diversity Protocol',
-                          'Delegate AI to enforce multi-client distribution (Lighthouse/Teku/Prysm) on Blockdaemon nodes to shield staked validator assets from client bugs.',
-                          async () => {
-                            setIsActionExecuting(true);
-                            setConsoleTitle('SOVEREIGN AI DELEGATION INTERACTION');
-                            setIsConsoleActive(true);
-                            appendLogs([
-                              `Connecting to Blockdaemon Management Cluster APIs...`,
-                              `Verifying secure administrative cryptographic certificate...`,
-                              `Querying active consensus client status across 3,356 validator instances...`,
-                              `Detected client-concentration skew: 100% Prysm clients currently online.`,
-                              `Formulating safe roll-out strategy for rolling validation restarts...`,
-                              `Enforcing Lighthouse client on Validator Nodes CH-0001 to CH-1107...`,
-                              `Enforcing Teku client on Validator Nodes CH-1108 to CH-2214...`,
-                              `Maintaining Prysm client on remaining 1,142 Validator Nodes...`,
-                              `Initiating safe non-blocking zero-slashing rolling restarts...`,
-                              `SUCCESS: Validator Client Diversity perfectly balanced: 33% Lighthouse / 33% Teku / 34% Prysm!`
-                            ], 300);
-
-                            setTimeout(async () => {
-                              try {
-                                await onSaveIntel({
-                                  ...sovIntelState,
-                                  delegationBlockdaemonStatus: 'EXECUTED',
-                                  clientDiversityRatio: 'Lighthouse (33%) / Teku (33%) / Prysm (34%)'
-                                });
-                                triggerNotification('Client diversity successfully enforced and distributed!', 'success');
-                                await saveAuditLog(user.uid, 'DELEGATION_BLOCKDAEMON', 'Delegated Blockdaemon client diversity rebalancing strategy to AI Sovereign Wealth Agent');
-                              } catch (err) {
-                                console.error(err);
-                              } finally {
-                                setIsActionExecuting(false);
-                              }
-                            }, 3200);
-                          }
-                        );
-                      }}
+                      onClick={() => triggerNotification('Blockdaemon management adapter is not configured. No node settings or validator clients were changed.', 'error')}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE CLIENT DIVERSITY
+                      <BrainCircuit className="w-3.5 h-3.5" /> Blockdaemon adapter unavailable
                     </button>
                   )}
                 </div>
@@ -3072,74 +2971,35 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-wider">Mandate #4</span>
                       <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${
                         sovIntelState.delegationGoldStatus === 'EXECUTED'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                          ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
                           : 'text-amber-500 bg-amber-500/10 border-amber-500/20 animate-pulse'
                       }`}>
-                        {sovIntelState.delegationGoldStatus === 'EXECUTED' ? 'REBALANCED / ACTIVE' : 'PENDING DELEGATION'}
+                        {sovIntelState.delegationGoldStatus === 'EXECUTED' ? 'LOCAL STATUS FLAG — NOT VERIFIED' : 'NOT CONFIGURED — NO GOLD / DEX ADAPTER'}
                       </span>
                     </div>
                     <h5 className="text-xs font-bold text-white font-mono uppercase">Fine-Grain Gold Rebalancing</h5>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
-                      Perform periodic atomic swaps to maintain the target 70/30 balanced ratio of Swiss-vaulted Tether Gold (XAUT) and Pax Gold (PAXG).
-                      <strong className="block text-slate-300 mt-1">Current Divergence: ~0.84% Drift</strong>
+                      This is a proposed 70/30 allocation target only. No gold custody, live price quote, DEX liquidity route, or external swap confirmation is attached.
+                      <strong className="block text-slate-300 mt-1">Verified drift metric: not available</strong>
                     </p>
                   </div>
 
                   {sovIntelState.delegationGoldStatus === 'EXECUTED' ? (
                     <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Balanced
+                        <Check className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
-                        Gold holdings balanced at perfect 70/30 target ratio. Live oracles are monitoring price fluctuations to prevent further drift.
+                        No on-chain swap transaction, live oracle evidence, or provider confirmation is attached.
                       </p>
                     </div>
                   ) : (
                     <button
                       id="delegate-gold-btn"
-                      onClick={async () => {
-                        if (!LIVE_EXECUTION_ENABLED) {
-                          triggerNotification("Live gold transaction endpoint is not connected. Gold transfers require a verified custody provider.", "error");
-                          return;
-                        }
-                        await requestSovereignAuthorization(
-                          'Authorize Gold Portfolio Rebalancing',
-                          'Delegate dynamic rebalancing swap to adjust Tether Gold (XAUT) and Pax Gold (PAXG) allocations to perfect 70% and 30% targets based on Chainlink Gold feeds.',
-                          async () => {
-                            setIsActionExecuting(true);
-                            setConsoleTitle('SOVEREIGN AI DELEGATION INTERACTION');
-                            setIsConsoleActive(true);
-                            appendLogs([
-                              `Initializing Fine-Grain Gold Rebalancing sequence...`,
-                              `Fetching Chainlink XAUT/USD and PAXG/USD real-time oracle price feeds...`,
-                              `Current asset values: XAUT ($51,069,502.05), PAXG ($21,886,929.45)...`,
-                              `Holdings distribution is 69.99% XAUT / 30.01% PAXG (Drift detected)...`,
-                              `Executing atomic smart contract rebalancing swap on Kyber Network...`,
-                              `Swapping surplus asset units to fulfill perfect 70.00% / 30.00% target ratio...`,
-                              `Logging updated custody weights in Switzerland & New York...`,
-                              `SUCCESS: Gold portfolio drift corrected! Target allocations secured.`
-                            ], 300);
-
-                            setTimeout(async () => {
-                              try {
-                                await onSaveIntel({
-                                  ...sovIntelState,
-                                  delegationGoldStatus: 'EXECUTED'
-                                });
-                                triggerNotification('Gold portfolio successfully rebalanced to perfect 70/30 target!', 'success');
-                                await saveAuditLog(user.uid, 'DELEGATION_GOLD', 'Delegated gold asset rebalancing strategy to AI Sovereign Wealth Agent');
-                              } catch (err) {
-                                console.error(err);
-                              } finally {
-                                setIsActionExecuting(false);
-                              }
-                            }, 3200);
-                          }
-                        );
-                      }}
+                      onClick={() => triggerNotification('Gold issuer and DEX adapters are not configured. No gold trade or allocation change occurred.', 'error')}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
-                      <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE GOLD REBALANCING
+                      <BrainCircuit className="w-3.5 h-3.5" /> Gold / DEX adapter unavailable
                     </button>
                   )}
                 </div>
