@@ -14815,8 +14815,9 @@ async function startServer() {
     });
   });
 
-  // Read-only Bitcoin UTXO audit bound to the authenticated user's registered wallet record.
-  // The DB wallet balance is an app-recorded amount, not an independently verified double-entry ledger.
+  // Read-only Bitcoin UTXO audit across every explicitly registered BTC wallet row.
+  // Each row's recorded balance is compared only with the address stored on that same row.
+  // This is an app-wallet-record reconciliation, not proof of private-key control or physical custody.
   app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) => {
     try {
       const userId = String(req.user?.id || '').trim();
@@ -14830,71 +14831,147 @@ async function startServer() {
         [userId, 'BTC']
       ) as any[];
 
-      if (!Array.isArray(btcWallets) || btcWallets.length !== 1) {
+      if (!Array.isArray(btcWallets) || btcWallets.length === 0) {
         return res.status(409).json({
           success: false,
           status: 'UNVERIFIED',
-          error: 'BTC_WALLET_NOT_UNAMBIGUOUS',
-          message: 'Exactly one registered BTC wallet record is required. No balance or address was selected.'
+          error: 'BTC_WALLET_NOT_REGISTERED',
+          message: 'No BTC wallet records are registered to this authenticated account. No address or balance was inferred.'
         });
       }
 
-      const wallet = btcWallets[0];
-      const address = String(wallet.publicAddressBitcoin || '').trim();
-      const walletBalance = Number(wallet.balance);
-      const walletIdentityLocked = wallet.identityLocked === true;
-      const walletLive = wallet.productionMode === 'live';
-      const walletLinked = wallet.blockchainLinked === true;
-      const walletEmail = String(wallet.lockedToEmail || '').trim().toLowerCase();
+      const seenAddresses = new Set<string>();
+      const walletEntries: Array<{ walletId: string; address: string; expectedLedgerSats: number }> = [];
+      for (const wallet of btcWallets) {
+        const walletId = String(wallet?.id || '').trim();
+        const address = String(wallet?.publicAddressBitcoin || '').trim();
+        const walletBalance = Number(wallet?.balance);
+        const walletEmail = String(wallet?.lockedToEmail || '').trim().toLowerCase();
+        const eligible =
+          Boolean(walletId && address) &&
+          Number.isFinite(walletBalance) && walletBalance >= 0 &&
+          wallet.identityLocked === true &&
+          wallet.productionMode === 'live' &&
+          wallet.blockchainLinked === true &&
+          walletEmail === userEmail &&
+          wallet.identityLockExplicit === true &&
+          wallet.productionModeExplicit === true &&
+          wallet.blockchainLinkExplicit === true &&
+          wallet.lockedToEmailExplicit === true;
 
-      if (!address || !Number.isFinite(walletBalance) || walletBalance < 0 ||
-          !walletIdentityLocked || !walletLive || !walletLinked || walletEmail !== userEmail ||
-          wallet.identityLockExplicit !== true || wallet.productionModeExplicit !== true ||
-          wallet.blockchainLinkExplicit !== true || wallet.lockedToEmailExplicit !== true) {
-        return res.status(409).json({
-          success: false,
-          status: 'UNVERIFIED',
-          error: 'BTC_WALLET_RECORD_NOT_ELIGIBLE',
-          message: 'The registered BTC wallet lacks an address, valid balance, explicitly persisted live/locked/link controls, or a matching explicitly persisted locked account email. Normalizer defaults do not count as evidence. No audit comparison was performed.'
-        });
+        if (!eligible) {
+          return res.status(409).json({
+            success: false,
+            status: 'UNVERIFIED',
+            error: 'BTC_WALLET_RECORD_NOT_ELIGIBLE',
+            walletId: walletId || null,
+            message: 'At least one registered BTC wallet lacks an address, valid balance, explicitly persisted live/locked/link controls, or matching explicitly persisted account email. No partial reserve total was reported.'
+          });
+        }
+
+        const addressKey = address.toLowerCase();
+        if (seenAddresses.has(addressKey)) {
+          return res.status(409).json({
+            success: false,
+            status: 'UNVERIFIED',
+            error: 'DUPLICATE_BTC_WALLET_ADDRESS',
+            message: 'Multiple BTC wallet rows reference the same address. Resolve the duplicate ledger records before aggregation; no double-counted total was produced.'
+          });
+        }
+        seenAddresses.add(addressKey);
+
+        const expectedLedgerSats = Math.round(walletBalance * 100_000_000);
+        if (!Number.isSafeInteger(expectedLedgerSats)) {
+          return res.status(409).json({
+            success: false,
+            status: 'UNVERIFIED',
+            error: 'BTC_WALLET_BALANCE_OUT_OF_RANGE',
+            walletId,
+            message: 'A recorded BTC balance cannot be represented safely in satoshis.'
+          });
+        }
+        walletEntries.push({ walletId, address, expectedLedgerSats });
       }
 
-      const expectedLedgerSats = Math.round(walletBalance * 100_000_000);
-      if (!Number.isSafeInteger(expectedLedgerSats)) {
-        return res.status(409).json({
-          success: false,
-          status: 'UNVERIFIED',
-          error: 'BTC_WALLET_BALANCE_OUT_OF_RANGE',
-          message: 'The recorded BTC balance cannot be represented safely in satoshis.'
-        });
-      }
+      const perWalletAudits = await Promise.all(walletEntries.map(async (entry) => ({
+        walletId: entry.walletId,
+        address: entry.address,
+        expectedLedgerSats: entry.expectedLedgerSats,
+        audit: await auditBitcoinAddressUtxos({
+          address: entry.address,
+          expectedLedgerSats: entry.expectedLedgerSats,
+          network: 'mainnet'
+        })
+      })));
 
-      const audit = await auditBitcoinAddressUtxos({
-        address,
+      const sumSafe = (values: number[]) => {
+        const total = values.reduce((sum, value) => sum + value, 0);
+        return Number.isSafeInteger(total) ? total : null;
+      };
+      const expectedLedgerSats = sumSafe(walletEntries.map((entry) => entry.expectedLedgerSats));
+      const confirmedBalanceSats = perWalletAudits.every((entry) => entry.audit.confirmedBalanceSats !== null)
+        ? sumSafe(perWalletAudits.map((entry) => entry.audit.confirmedBalanceSats as number))
+        : null;
+      const chainStatsBalanceSats = perWalletAudits.every((entry) => entry.audit.chainStatsBalanceSats !== null)
+        ? sumSafe(perWalletAudits.map((entry) => entry.audit.chainStatsBalanceSats as number))
+        : null;
+      const allTips = new Set(perWalletAudits.map((entry) => entry.audit.tipHeight));
+      const allTipHashes = new Set(perWalletAudits.map((entry) => entry.audit.tipHash));
+      const errors = perWalletAudits.flatMap((entry) =>
+        entry.audit.errors.map((message) => entry.walletId + ': ' + message)
+      );
+      const status = expectedLedgerSats === null || confirmedBalanceSats === null || chainStatsBalanceSats === null
+        ? 'UNVERIFIED'
+        : perWalletAudits.some((entry) => entry.audit.status === 'UNVERIFIED')
+          ? 'UNVERIFIED'
+          : perWalletAudits.some((entry) => entry.audit.status === 'DISCREPANCY')
+            ? 'DISCREPANCY'
+            : confirmedBalanceSats === expectedLedgerSats && chainStatsBalanceSats === confirmedBalanceSats
+              ? 'MATCHED'
+              : 'DISCREPANCY';
+
+      const audit = {
+        status,
+        network: 'mainnet',
+        address: walletEntries.length === 1 ? walletEntries[0].address : walletEntries.length + ' registered BTC wallet addresses',
+        provider: 'mempool.space Esplora',
+        checkedAt: new Date().toISOString(),
+        tipHeight: allTips.size === 1 ? perWalletAudits[0].audit.tipHeight : null,
+        tipHash: allTipHashes.size === 1 ? perWalletAudits[0].audit.tipHash : null,
+        confirmedUtxoCount: perWalletAudits.reduce((sum, entry) => sum + entry.audit.confirmedUtxoCount, 0),
+        unconfirmedUtxoCount: perWalletAudits.reduce((sum, entry) => sum + entry.audit.unconfirmedUtxoCount, 0),
+        confirmedBalanceSats,
         expectedLedgerSats,
-        network: 'mainnet'
-      });
+        varianceSats: confirmedBalanceSats !== null && expectedLedgerSats !== null
+          ? confirmedBalanceSats - expectedLedgerSats
+          : null,
+        chainStatsBalanceSats,
+        utxos: perWalletAudits.flatMap((entry) => entry.audit.utxos),
+        errors,
+        perWalletAudits
+      };
 
-      return res.status(audit.status === 'UNVERIFIED' ? 502 : 200).json({
-        success: audit.status !== 'UNVERIFIED',
-        status: audit.status === 'MATCHED' ? 'ADDRESS_AND_WALLET_RECORD_MATCHED' : audit.status,
-        comparisonSource: 'authenticated_user_wallet_record',
-        ledgerAuthority: 'app_wallet_record_not_independently_verified_double_entry_ledger',
-        walletRecord: {
-          walletId: String(wallet.id || ''),
+      return res.status(status === 'UNVERIFIED' ? 502 : 200).json({
+        success: status !== 'UNVERIFIED',
+        status: status === 'MATCHED' ? 'ADDRESS_AND_WALLET_RECORDS_MATCHED' : status,
+        comparisonSource: 'authenticated_user_wallet_records',
+        ledgerAuthority: 'app_wallet_records_not_independently_verified_double_entry_ledger',
+        walletCount: walletEntries.length,
+        walletRecords: walletEntries.map((entry) => ({
+          walletId: entry.walletId,
           assetSymbol: 'BTC',
-          recordedBalanceSats: expectedLedgerSats,
-          address
-        },
+          recordedBalanceSats: entry.expectedLedgerSats,
+          address: entry.address
+        })),
         audit
       });
     } catch (error: any) {
-      console.error('[BITCOIN_AUDIT] Authenticated address audit failed:', error?.message || 'unknown error');
+      console.error('[BITCOIN_AUDIT] Authenticated vault address audit failed:', error?.message || 'unknown error');
       return res.status(502).json({
         success: false,
         status: 'UNVERIFIED',
         error: 'BITCOIN_AUDIT_FAILED',
-        message: 'The authenticated Bitcoin address audit could not be completed.'
+        message: 'The authenticated Bitcoin vault address audit could not be completed.'
       });
     }
   });
