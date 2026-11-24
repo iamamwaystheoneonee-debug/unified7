@@ -753,7 +753,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalPortfolioValue / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">{btcBalance.toFixed(2)} BTC @ ${btcPriceUsd.toLocaleString()}</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">{btcBalance.toFixed(8)} BTC · ${btcPriceUsd > 0 ? btcPriceUsd.toLocaleString() : 'price unavailable'} · app-reported only</span>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
