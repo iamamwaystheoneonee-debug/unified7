@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express, { Request, Response, Router } from 'express';
 import { Pool } from 'pg';
+import { checkCoinbaseHealth } from './coinbase-service.js';
 
 export type IntegrationKind = 'internal' | 'external';
 export type IntegrationState = 'configured' | 'unconfigured' | 'degraded';
@@ -222,14 +223,18 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
 export const integrationsWorkerRouter = Router();\n\nintegrationsWorkerRouter.post('/process', async (req: Request, res: Response) => {\n  const configured = String(process.env.INTEGRATION_WORKER_TOKEN || '');\n  const supplied = String(req.header('authorization') || '').replace(/^Bearer\\s+/i, '');\n  const expectedBuffer = Buffer.from(configured);\n  const suppliedBuffer = Buffer.from(supplied);\n  const authorized = configured.length >= 32 && expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);\n  if (!authorized) return res.status(401).json({ error: 'WORKER_UNAUTHORIZED' });\n  try {\n    const result = await processWebhookInboxBatch(Number(req.body?.limit || 20));\n    return res.json({ success: true, ...result, timestamp: new Date().toISOString() });\n  } catch {\n    return res.status(503).json({ error: 'WEBHOOK_WORKER_UNAVAILABLE' });\n  }\n});\nexport const integrationsApiRouter = Router();
 
 integrationsApiRouter.get('/status', async (_req: Request, res: Response) => {
-  const inventory = getIntegrationInventory();
+  const inventory = await Promise.all([...adapters.values()].map(async (adapter) => {
+    if (!adapter.healthCheck) return { ...adapter, kind: adapter.kind, capabilities: adapter.capabilities, configured: adapter.isConfigured(), connectivity: 'not_checked' };
+    if (!adapter.isConfigured()) return { id: adapter.id, kind: adapter.kind, capabilities: adapter.capabilities, configured: false, connectivity: 'unconfigured' };
+    try {
+      const check = await adapter.healthCheck();
+      return { id: adapter.id, kind: adapter.kind, capabilities: adapter.capabilities, configured: true, connectivity: check.ok ? 'connected' : 'degraded', latencyMs: check.latencyMs, detail: check.detail };
+    } catch {
+      return { id: adapter.id, kind: adapter.kind, capabilities: adapter.capabilities, configured: true, connectivity: 'degraded' };
+    }
+  }));
   const storageConfigured = Boolean(process.env.DATABASE_URL);
-  res.json({
-    success: true,
-    timestamp: new Date().toISOString(),
-    storage: { connectionConfigured: storageConfigured, schemaReady, durableWebhookInbox: storageConfigured && schemaReady },
-    adapters: inventory
-  });
+  res.json({ success: true, timestamp: new Date().toISOString(), storage: { connectionConfigured: storageConfigured, schemaReady, durableWebhookInbox: storageConfigured && schemaReady }, adapters: inventory });
 });
 
 integrationsApiRouter.post('/internal-events', async (req: Request, res: Response) => {
@@ -249,8 +254,7 @@ integrationsApiRouter.post('/internal-events', async (req: Request, res: Respons
   }
 });
 
-// Provider definitions intentionally report configuration, not successful authentication.
-// A provider-specific healthCheck must make a real authenticated request before claiming healthy.
+// Provider configuration and authenticated connectivity checks. Checks are read-only.
 for (const [id, kind, keys, capabilities] of [
   ['wise', 'external', ['WISE_API_TOKEN'], ['profiles.read', 'balances.read', 'transfers.read', 'webhooks.receive']],
   ['stripe', 'external', ['STRIPE_SECRET_KEY'], ['balances.read', 'payouts.read', 'webhooks.receive']],
@@ -261,10 +265,46 @@ for (const [id, kind, keys, capabilities] of [
   ['internal-ledger', 'internal', ['SOVEREIGN_DB_ENCRYPTION_KEY'], ['ledger.read', 'ledger.write', 'reconciliation']],
   ['internal-audit', 'internal', ['JWT_SECRET'], ['audit.write', 'events.read']],
 ] as Array<[string, IntegrationKind, string[], string[]]>) {
-  registerIntegrationAdapter({
-    id,
-    kind,
-    capabilities,
+  const adapter: IntegrationAdapter = {
+    id, kind, capabilities,
     isConfigured: () => keys.every((key) => Boolean(String(process.env[key] || '').trim()))
-  });
+  };
+  if (id === 'wise') {
+    adapter.healthCheck = async () => {
+      const started = Date.now();
+      const response = await fetch('https://api.transferwise.com/v1/profiles', {
+        headers: { Authorization: `Bearer ${process.env.WISE_API_TOKEN}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000)
+      });
+      return { ok: response.ok, latencyMs: Date.now() - started, detail: response.ok ? 'Wise profiles endpoint authenticated.' : `Wise API returned HTTP ${response.status}.` };
+    };
+  } else if (id === 'stripe') {
+    adapter.healthCheck = async () => {
+      const started = Date.now();
+      const response = await fetch('https://api.stripe.com/v1/account', {
+        headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },
+        signal: AbortSignal.timeout(5000)
+      });
+      return { ok: response.ok, latencyMs: Date.now() - started, detail: response.ok ? 'Stripe account endpoint authenticated.' : `Stripe API returned HTTP ${response.status}.` };
+    };
+  } else if (id === 'coinbase') {
+    adapter.healthCheck = async () => {
+      const started = Date.now();
+      const result = await checkCoinbaseHealth();
+      return { ok: Boolean(result.isValid), latencyMs: Date.now() - started, detail: result.isValid ? 'Coinbase accounts endpoint authenticated.' : 'Coinbase authentication or account request failed.' };
+    };
+  } else if (id === 'evm-rpc') {
+    adapter.healthCheck = async () => {
+      const started = Date.now();
+      const response = await fetch(String(process.env.VITE_RPC_ETHEREUM), {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+        signal: AbortSignal.timeout(5000)
+      });
+      const data: any = await response.json().catch(() => ({}));
+      const ok = response.ok && typeof data.result === 'string' && /^0x[0-9a-f]+$/i.test(data.result);
+      return { ok, latencyMs: Date.now() - started, detail: ok ? `EVM RPC responded with chain ID ${data.result}.` : 'EVM RPC health request failed.' };
+    };
+  }
+  registerIntegrationAdapter(adapter);
 }
