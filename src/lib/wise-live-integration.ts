@@ -237,7 +237,7 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
+  const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
   if (!Number.isSafeInteger(profileId) || profileId <= 0) {
     throw new Error('WISE_PERSONAL_PROFILE_ID must be explicitly configured for personal-profile operations.');
   }
@@ -374,7 +374,7 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
 
   const results: WiseBalance[] = [];
   const profilesToQuery: Array<{ id: number; type: string }> = [];
-  const configuredPersonalId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
+  const configuredPersonalId = Number(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
   const configuredBusinessId = Number(process.env.WISE_BUSINESS_PROFILE_ID || 0);
 
   // Discover only profiles returned by the authenticated Wise account. Explicit
