@@ -1058,12 +1058,12 @@ export default function GooglePayAndPassHub({
                     </div>
 
                     <div className="space-y-2 bg-slate-900/90 rounded-2xl p-4 border border-slate-800 relative z-10">
-                      <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider block">Reconciled Cash Balance</span>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider block">Coinbase USD available balance</span>
                       <span className="text-2xl font-black text-emerald-400 font-mono block">
                         ${usdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                       </span>
                       <p className="text-[10px] text-slate-400 pt-1 font-mono">
-                        Wise Synced Account: 176576596814061
+                        Provider account identifiers are not exposed by the current balance API.
                       </p>
                     </div>
 
@@ -1175,9 +1175,9 @@ export default function GooglePayAndPassHub({
                       <div className="flex justify-between text-[10px] text-emerald-400/90 font-mono">
                         <span className="flex items-center gap-1 font-bold font-sans">
                           <Wifi className="h-3 w-3 text-emerald-400" />
-                          Contactless Terminal Ready
+                          NFC payment provisioning unavailable
                         </span>
-                        <span>ACCOUNT: 176576596814061</span>
+                        <span>NO VERIFIED CARD TOKEN</span>
                       </div>
                     </div>
                   </motion.div>
