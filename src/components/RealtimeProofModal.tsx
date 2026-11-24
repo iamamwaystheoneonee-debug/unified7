@@ -202,7 +202,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
       recoveredAddress: signatureResult.recoveredAddress,
       signatureMatchesConfiguredAddress: signatureResult.isRecoveredValid,
       signedAt: signatureResult.timestamp,
-      bitcoinBalance: 'NOT_PROVIDED',\n      bitcoinOwnershipProof: 'NOT_PROVIDED',
+      bitcoinBalance: 'NOT_PROVIDED',
+      bitcoinOwnershipProof: 'NOT_PROVIDED',
       bankBalances: 'NOT_PROVIDED',
       custodyEvidence: 'NOT_PROVIDED',
       ledgerReconciliation: 'NOT_PERFORMED',
@@ -690,7 +691,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-slate-100 shrink-0">
           <button
             type="button"
-            onClick={handleCopyShareableUrl}\n            disabled={!signatureResult}
+            onClick={handleCopyShareableUrl}
+            disabled={!signatureResult}
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-2"
           >
             <Share2 className="h-4 w-4 text-slate-600" />
@@ -698,7 +700,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleCopyProof}\n            disabled={!signatureResult}
+            onClick={handleCopyProof}
+            disabled={!signatureResult}
             className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-2"
           >
             <Copy className="h-4 w-4 text-slate-600" />
@@ -706,7 +709,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={handleDownloadAttestation}\n            disabled={!signatureResult}
+            onClick={handleDownloadAttestation}
+            disabled={!signatureResult}
             className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-emerald-600/20 cursor-pointer flex items-center justify-center space-x-2"
           >
             <Download className="h-4 w-4" />
