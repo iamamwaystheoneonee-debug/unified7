@@ -14515,13 +14515,12 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // GET /api/sovereign/wallet-pass — Generate Add to Google Wallet JWT + pass page
-  app.get('/api/sovereign/wallet-pass', async (req: any, res: any) => {
+  app.get('/api/sovereign/wallet-pass', requireAuth, async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || (req.query?.email as string) || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      const userId = String(req.user?.id || '').trim();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_USER_REQUIRED' });
       }
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
       const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
@@ -14533,16 +14532,9 @@ async function startServer() {
         const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
         const wiseData = await getWiseTotalCashUSD();
         if (wiseData && (wiseData.totalUSD > 0 || wiseData.cadBalance > 0 || wiseData.usdBalance > 0)) {
+          // Display provider-returned Wise balances separately; never overwrite or
+          // create an internal USD ledger wallet from a third-party balance feed.
           wiseInfo = wiseData;
-          // Reconcile into local USD wallet if out of sync
-          if (usdBalance < wiseData.totalUSD) {
-            usdBalance = wiseData.totalUSD;
-            if (usdWallet) {
-            } else {
-              db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [`wallet-${userId}-usd`, userId, 'USD', usdBalance, '', '', true, 'live', false, userEmail]);
-            }
-          }
         }
       } catch (wiseErr: any) {
         console.warn('[WALLET-PASS] Wise live balance sync:', wiseErr.message);
@@ -14564,11 +14556,11 @@ async function startServer() {
         if (symbol === 'USD') return sum;
         return sum + Number(w.balance) * (PRICES[symbol] || 1);
       }, 0);
-      const totalPortfolioUsd = usdBalance + cryptoVal;
+      const totalPortfolioUsd = usdBalance + cryptoVal + Number(wiseInfo?.totalUSD || 0);
 
       const passData = {
         userId: String(userId),
-        userName: req.user?.name || req.user?.fullName || 'Marcel Laframboise',
+        userName: String(req.user?.name || ''),
         userEmail: userEmail,
         usdBalance,
         totalPortfolioUsd,
@@ -14597,8 +14589,9 @@ async function startServer() {
         passJWT: passJWT.substring(0, 50) + '...',
         qrDataUrl,
         passData,
-        merchantId: 'BCR2DN5T43O5JIZE',
-        merchantName: 'Aegis Sovereign Protocol'
+        merchantId: process.env.GOOGLE_WALLET_ISSUER_ID || null,
+        merchantName: process.env.GOOGLE_WALLET_ISSUER_NAME || null,
+        pricingSource: 'STATIC_ESTIMATES_NOT_LIVE'
       });
     } catch (e: any) {
       return res.status(500).json({ error: 'WALLET_PASS_ERROR', message: e.message });
