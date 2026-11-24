@@ -218,3 +218,8 @@ These changes deliberately make some UI/API paths report unavailable until genui
 
 
 - The sovereign OTC trade route was a local simulation that returned an executed trade and fabricated quote/price/settlement data. It now fails closed with HTTP 503 until an authenticated execution adapter exists, and the auth integration test asserts this behavior.
+
+
+- The Interac atomic-send route was a simulation that returned `SENT_INSTANT` without contacting Interac or debiting a verified source. It now fails closed with HTTP 503 and reports no asset liquidation or ledger change. Its bank directory no longer publishes fabricated account/routing suffixes and labels all institutions not connected.
+- The inheritance setup endpoint previously logged a request and returned `ARMED` without persisting a schedule or configuring a custody-transfer executor. It now fails closed and explicitly reports that no schedule or custody authority change occurred.
+- Auth integration tests assert that both simulated execution paths return HTTP 503.
