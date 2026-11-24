@@ -272,3 +272,24 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - The withdrawal router's generic `/disburse` endpoint no longer reports that a disbursement is "ready" when it has no executor; it returns HTTP 503.
 - Removed the dormant hardcoded Wise card object from source after the card endpoints were changed to fail closed.
 - CAD Stripe payout initiation now leaves the transaction in `pending_confirmation` rather than marking it `settled` immediately. Only a later authenticated provider confirmation may move it to a final settlement state.
+
+
+## Additional P0 — Withdrawal idempotency and Wise webhook retry correctness
+
+### `api/withdrawal.ts` — process-local money-movement idempotency
+- `withIdempotencyProtection` stores in-progress/completed keys and cached responses only in a process-local `Map`. A restart, redeploy, or second server instance loses that state; concurrent requests routed to different instances are not coordinated.
+- The cache key is scoped to user, route path and caller key, but does not bind the key to a canonical request-body fingerprint. Reusing a key with a different payload can replay the first response instead of detecting a conflict.
+- A handler that exits without calling `res.json` can leave an in-progress entry until TTL expiry. A crash can also lose the in-progress marker after an external provider accepted a request.
+- Required: a durable uniqueness constraint/transaction keyed by authenticated principal + operation + idempotency key, canonical request hash, reservation before dispatch, provider reference/result persistence, and reconciliation of uncertain outcomes before retrying side effects.
+
+### `api/withdrawal.ts` — Wise webhook replay cache marks events before processing
+- Replay keys are inserted into `wiseWebhookReplayCache` before database reconciliation is attempted.
+- If processing throws, the handler returns HTTP 500 but leaves the replay key marked. A provider retry can then receive HTTP 200 `duplicate: true` even though the original event never reconciled.
+- The replay cache is process-local and not shared across instances.
+- Required: durable webhook inbox with unique provider delivery/event keys and explicit received/processing/processed/retryable-failure states. Process idempotently; allow failed/unprocessed events to retry; commit event result and ledger transition atomically where supported.
+
+### Wise webhook credit event finality
+- Credit matching uses reference, amount and currency, but `balances#update` is routed through the same completion function as `swift-in#credit`.
+- A generic balance update must not mark a withdrawal completed. Require the provider's documented final-credit event and verify all immutable transaction attributes before terminal completion.
+
+**Verification status:** static source findings only. No production webhook, money movement, database, or secret was touched.
