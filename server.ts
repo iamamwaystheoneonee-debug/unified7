@@ -10900,6 +10900,8 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       requestedFiatAmount: fiatNum,
       reservedCurrency: sourceCurrency,
       reservedAmount,
+      sourceWalletId,
+      targetWalletId,
       idempotencyKey,
       lifecycle: 'SUBMISSION_PENDING',
       providerSettlementConfirmed: false
@@ -11006,7 +11008,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       JSON.stringify({
         provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
         requestedAmount: amountNum, requestedFiatAmount: fiatNum, idempotencyKey,
-        reservedCurrency: sourceCurrency, reservedAmount, providerOrderId,
+        reservedCurrency: sourceCurrency, reservedAmount, sourceWalletId, targetWalletId, providerOrderId,
         providerStatus: proof?.rawResponse?.orderStatus || proof?.status || 'unknown',
         filledSize: Number.isFinite(filledSize) ? filledSize : null,
         filledValue: Number.isFinite(filledValue) ? filledValue : null,
@@ -11059,7 +11061,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
       idempotencyKey, providerOrderId, lifecycle: 'FULL_FILL_VERIFIED',
       requestedAmount: amountNum, requestedFiatAmount: fiatNum,
-      filledSize, filledValue, reservedCurrency: sourceCurrency, reservedAmount,
+      filledSize, filledValue, reservedCurrency: sourceCurrency, reservedAmount, sourceWalletId, targetWalletId,
       releasedReservation: releaseAmount, providerStatus: 'FILLED',
       providerSettlementConfirmed: true, providerEvidence: proof?.rawResponse
     };
