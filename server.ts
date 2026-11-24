@@ -14124,7 +14124,7 @@ async function startServer() {
           db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
         } else {
           db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
+            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, '', true, 'live', true, req.user.email]);
         }
       }
 
