@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { callBitcoinRpc, getBitcoinRpcConfig } from '../server/bitcoin-rpc-client';
+import { SUPPORTED_NETWORKS } from '../config/networks';
 
 const envNames = [
   'BTC_RPC_URL', 'BTC_RPC_USER', 'BTC_RPC_PASSWORD',
@@ -14,6 +15,9 @@ function clearRpcEnv() {
 
 async function main() {
   try {
+    assert.equal(SUPPORTED_NETWORKS.bitcoin.rpcEndpoint, '', 'Bitcoin RPC endpoint must not have an unverified public default');
+    assert.equal(SUPPORTED_NETWORKS.bitcoin.hotVaultAddress, '', 'No Bitcoin hot vault address is registered without verified provenance');
+    assert.equal(SUPPORTED_NETWORKS.bitcoin.coldVaultAddress, '', 'No Bitcoin cold vault address is registered without verified provenance');
     clearRpcEnv();
     process.env.BTC_RPC_URL = 'http://127.0.0.1:18443';
     process.env.BTC_RPC_USER = 'test-user';
