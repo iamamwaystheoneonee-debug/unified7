@@ -829,7 +829,13 @@ class RelationalLedgerDatabase {
         productionMode: productionMode === 'sandbox' ? 'sandbox' : 'live',
         blockchainLinked: blockchainLinked !== false,
         lockedToEmail: String(lockedToEmail || '').toLowerCase(),
-        lockedAt: new Date().toISOString()
+        lockedAt: new Date().toISOString(),
+        // Preserve evidence of controls explicitly supplied by the INSERT caller.
+        // These flags are consumed by the authenticated Bitcoin audit endpoint.
+        identityLockExplicit: params.length >= 7 && typeof identityLocked === 'boolean',
+        productionModeExplicit: params.length >= 8 && (productionMode === 'live' || productionMode === 'sandbox'),
+        blockchainLinkExplicit: params.length >= 9 && typeof blockchainLinked === 'boolean',
+        lockedToEmailExplicit: params.length >= 10 && typeof lockedToEmail === 'string' && lockedToEmail.trim().length > 0
       };
       targetState.wallets.push(newWallet);
 
