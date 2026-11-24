@@ -14547,18 +14547,12 @@ async function startServer() {
   });
 
   // POST /api/wise/balances/create — Phase 2 Step 1: Instantiate multi-currency ledger account
-  app.post('/api/wise/balances/create', requireAuth, async (req: any, res: any) => {
-    try {
-      const { createWiseBalanceNode } = await import('./src/lib/wise-live-integration.js');
-      const { profileId, currency = 'USD', type = 'STANDARD' } = req.body || {};
-      if (!profileId) {
-        return res.status(400).json({ success: false, error: 'WISE_BALANCE_NODE_PROFILE_REQUIRED' });
-      }
-      const result = await createWiseBalanceNode(profileId, currency, type);
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_BALANCE_CREATE_ERROR', message: e.message });
-    }
+  app.post('/api/wise/balances/create', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(501).json({
+      success: false,
+      error: 'WISE_BALANCE_CREATION_GATED',
+      message: 'No Wise balance account was created. Existing authorized currency balances are read-only until account-creation requirements are explicitly approved.'
+    });
   });
 
   // POST /api/wise/convert — conversion requires a verified live Wise conversion adapter
