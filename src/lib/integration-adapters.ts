@@ -126,6 +126,12 @@ function signatureSecret(provider: string): string {
   return String(process.env[envName] || '').trim();
 }
 
+function isGenericHmacProviderEnabled(provider: string): boolean {
+  const enabled = String(process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS || '')
+    .split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
+  return enabled.includes(provider) && provider !== 'wise' && provider !== 'stripe';
+}
+
 function extractEventId(req: Request, payload: any): string {
   const fromHeader = req.header('x-webhook-id') || req.header('x-event-id');
   const fromBody = payload?.id || payload?.eventId || payload?.event_id;
@@ -154,6 +160,9 @@ integrationsWebhookRouter.post('/:provider', async (req: Request, res: Response)
   }
   if (provider === 'wise' || provider === 'stripe') {
     return res.status(409).json({ error: 'PROVIDER_NATIVE_WEBHOOK_REQUIRED', message: provider === 'wise' ? 'Use the existing RSA-verified Wise receiver at /api/withdrawal/wise/webhooks. It is not yet wired into the durable inbox.' : 'Stripe must use Stripe SDK signature verification; generic HMAC ingress is disabled for Stripe.' });
+  }
+  if (!isGenericHmacProviderEnabled(provider)) {
+    return res.status(404).json({ error: 'PROVIDER_WEBHOOK_NOT_ENABLED' });
   }
   if (!verifyWebhookSignature(req, provider)) {
     return res.status(401).json({ error: 'INVALID_WEBHOOK_SIGNATURE' });
