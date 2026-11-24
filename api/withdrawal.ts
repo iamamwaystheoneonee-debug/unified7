@@ -629,6 +629,7 @@ export function initializeWiseEngine() {
 }
 
 function requireRouterAuth(req: any, res: any, next: any) {
+  // req.user is trusted only when populated by the server's verified session middleware.
   if (req.user?.id) {
     trackSessionDurabilityContext(req);
     return next();
@@ -637,31 +638,40 @@ function requireRouterAuth(req: any, res: any, next: any) {
   const token = req.headers?.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.substring(7).trim()
     : (req.cookies?.cb_session || null);
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
 
-  if (token) {
-    try {
-      const jwtSecret = process.env.JWT_SECRET || 'sovereign-super-secret-jwt-key-change-in-production-2026';
-      const decoded = jwt.verify(token, jwtSecret) as any;
-      if (decoded && decoded.sub) {
-        req.user = {
-          id: decoded.sub,
-          email: decoded.email || 'mlaframboisemm@gmail.com',
-          name: decoded.name || 'Marcel Laframboise'
-        };
-        trackSessionDurabilityContext(req);
-        return next();
-      }
-    } catch (_) {}
+  if (!jwtSecret || jwtSecret.length < 32) {
+    logger.error('Withdrawal authentication unavailable: JWT_SECRET is missing or too short');
+    return res.status(503).json({ error: 'AUTHENTICATION_NOT_CONFIGURED' });
+  }
+  if (!token) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS' });
   }
 
-  const headerUserId = String(req.header('X-User-ID') || '').trim();
-  req.user = {
-    id: headerUserId || 'user_mlaframboisemm',
-    email: 'mlaframboisemm@gmail.com',
-    name: 'Marcel Laframboise'
-  };
-  trackSessionDurabilityContext(req);
-  return next();
+  try {
+    const decoded = jwt.verify(token, jwtSecret) as any;
+    const userId = String(decoded?.sub || '').trim();
+    if (!userId) {
+      return res.status(401).json({ error: 'INVALID_TOKEN' });
+    }
+
+    const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
+    if (!Array.isArray(users) || users.length !== 1) {
+      return res.status(401).json({ error: 'AUTHENTICATED_USER_NOT_FOUND' });
+    }
+
+    req.user = {
+      id: userId,
+      email: String(users[0].email || decoded.email || ''),
+      name: String(users[0].name || decoded.name || ''),
+      sid: decoded.sid,
+      mfa: decoded.mfa === true
+    };
+    trackSessionDurabilityContext(req);
+    return next();
+  } catch (_) {
+    return res.status(401).json({ error: 'INVALID_TOKEN' });
+  }
 }
 
 /**
