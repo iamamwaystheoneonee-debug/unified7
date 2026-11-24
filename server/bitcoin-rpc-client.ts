@@ -24,11 +24,13 @@ const READ_ONLY_METHODS = new Set([
   'listunspent'
 ]);
 
+// BTC_RPC_* matches config/bitcoin.config.json. BITCOIN_RPC_* remains a
+// compatibility alias for deployments that already use the older names.
 export function getBitcoinRpcConfig(): BitcoinRpcConfig {
   return {
-    url: String(process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:8332').trim(),
-    rpcUser: String(process.env.BITCOIN_RPC_USER || '').trim(),
-    rpcPassword: String(process.env.BITCOIN_RPC_PASSWORD || '')
+    url: String(process.env.BTC_RPC_URL || process.env.BITCOIN_RPC_URL || '').trim(),
+    rpcUser: String(process.env.BTC_RPC_USER || process.env.BITCOIN_RPC_USER || '').trim(),
+    rpcPassword: String(process.env.BTC_RPC_PASSWORD || process.env.BITCOIN_RPC_PASSWORD || '')
   };
 }
 
@@ -39,7 +41,7 @@ export async function callBitcoinRpc(method: string, params: any[] = []): Promis
 
   const config = getBitcoinRpcConfig();
   if (!config.url || !config.rpcUser || !config.rpcPassword) {
-    throw new Error('BITCOIN_RPC_URL, BITCOIN_RPC_USER, and BITCOIN_RPC_PASSWORD must be explicitly configured.');
+    throw new Error('BTC_RPC_URL, BTC_RPC_USER, and BTC_RPC_PASSWORD (or legacy BITCOIN_RPC_* aliases) must be explicitly configured.');
   }
 
   const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
