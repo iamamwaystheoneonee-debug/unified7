@@ -548,7 +548,7 @@ export default function BitcoinAtmHub({
       {/* MODE 2: CASHOUT (SELL BTC FOR PAPER CASH AT 2-WAY ATMS) */}
       {activeMode === 'cashout' && (
         <div className="space-y-6">
-          {/* Active Configured Standby Order RGVTQ6 Banner */}
+          {/* Historical order reference — not a live provider record */}
           <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-950 text-white rounded-3xl p-6 border border-amber-500/50 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
               <div className="flex items-center space-x-3">
@@ -557,13 +557,13 @@ export default function BitcoinAtmHub({
                 </div>
                 <div>
                   <div className="flex items-center space-x-2">
-                    <h4 className="text-sm font-black text-white">Active Order: RGVTQ6 (Localcoin Interac e-Transfer)</h4>
+                    <h4 className="text-sm font-black text-white">Reported Order: RGVTQ6 (Localcoin Interac e-Transfer)</h4>
                     <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold px-2 py-0.5 rounded border border-emerald-500/40">
-                      Payment Requested
+                      UNVERIFIED LOCAL RECORD
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Localcoin e-Transfer • Contact: {cashoutPhoneNumber || localcoinEmailAddress || 'Not provided'} • $995.00 CAD Payout Target
+                    Historical Localcoin order reference • Contact: {cashoutPhoneNumber || localcoinEmailAddress || 'Not provided'} • Reported payout: $995.00 CAD
                   </p>
                 </div>
               </div>
@@ -589,11 +589,11 @@ export default function BitcoinAtmHub({
                 <span className="font-mono font-bold text-white">RGVTQ6 (Localcoin)</span>
               </div>
               <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Cash Payout</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Reported Cash Payout</span>
                 <span className="font-mono font-bold text-emerald-400">$995.00 CAD</span>
               </div>
               <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Crypto Due</span>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Reported Crypto Amount</span>
                 <span className="font-mono font-bold text-amber-400">0.01039642 BTC</span>
               </div>
               <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
@@ -640,14 +640,12 @@ Bitcoin receiving address not configured or validated
                 </a>
                 <button
                   onClick={() => {
-                    if (onOpenSendReceive) {
-                      onOpenSendReceive('send');
-                    }
-                    showToast('Localcoin Order RGVTQ6 loaded in Send modal! Tap Confirm to broadcast 0.01039642 BTC.', 'success');
+                    setIsRecoveryModalOpen(true);
+                    showToast('Historical order reference opened for review. No payment was initiated.', 'info');
                   }}
                   className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-black text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center justify-center gap-1.5"
                 >
-                  <span>Open 1-Click Send (RGVTQ6)</span>
+                  <span>Review Order Record</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
