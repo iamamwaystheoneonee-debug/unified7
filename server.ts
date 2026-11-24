@@ -16075,17 +16075,23 @@ async function startServer() {
       let wiseProfileIds: number[] = [];
       if (isProviderMappedToUser('wise', userId)) {
         try {
+          const wiseConnection = db.getProviderConnection('wise');
+          const profileId = Number(
+            wiseConnection?.userId === userId
+              ? wiseConnection.externalAccountRef
+              : (process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0)
+          );
+          if (!Number.isSafeInteger(profileId) || profileId <= 0) {
+            throw new Error('WISE_PROFILE_SCOPE_REQUIRED');
+          }
           const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-          const liveWise = await getWiseTotalCashUSD();
-          wiseProfileIds = Array.from(new Set(
-            (liveWise.balances || []).map((balance: any) => Number(balance.profileId))
-              .filter((profileId: number) => Number.isSafeInteger(profileId) && profileId > 0)
-          ));
-          if (wiseProfileIds.length === 1 && liveWise.isLive === true) {
+          const liveWise = await getWiseTotalCashUSD(profileId);
+          wiseProfileIds = [profileId];
+          if (liveWise.isLive === true) {
             wiseData = liveWise;
             wiseConnected = true;
           } else {
-            wiseError = 'WISE_PROFILE_SCOPE_NOT_UNAMBIGUOUS';
+            wiseError = 'WISE_LIVE_BALANCE_SNAPSHOT_UNVERIFIED';
           }
         } catch (error: any) {
           wiseError = error?.message || 'WISE_PROVIDER_UNAVAILABLE';
