@@ -253,17 +253,20 @@ export async function sendBitcoinNative(request: BitcoinSendRequest, safetyStore
   try {
     txid = await broadcastRawTx(rawTransactionHex);
     if (txid.toLowerCase() !== expectedTxid.toLowerCase()) {
-      await safetyStore.markBroadcastUnknown(request.requestId, expectedTxid, 'RPC txid did not match locally computed txid.');
       throw new Error('Bitcoin Core returned a transaction ID that does not match the locally computed transaction.');
     }
     await safetyStore.markSubmitted(request.requestId, txid);
   } catch (error) {
     // A timeout can occur after node acceptance. Never retry automatically.
-    await safetyStore.markBroadcastUnknown(
-      request.requestId,
-      expectedTxid,
-      error instanceof Error ? error.message : String(error),
-    );
+    try {
+      await safetyStore.markBroadcastUnknown(
+        request.requestId,
+        expectedTxid,
+        error instanceof Error ? error.message : String(error),
+      );
+    } catch (stateError) {
+      throw new Error(`BITCOIN_BROADCAST_OUTCOME_UNKNOWN: expected txid ${expectedTxid}; failed to persist uncertainty state: ${stateError instanceof Error ? stateError.message : String(stateError)}`);
+    }
     throw error;
   }
 
