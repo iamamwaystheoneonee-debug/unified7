@@ -219,7 +219,23 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
   }
   return { processed, failed, skipped };
 }
-export const integrationsWorkerRouter = Router();\n\nintegrationsWorkerRouter.post('/process', async (req: Request, res: Response) => {\n  const configured = String(process.env.INTEGRATION_WORKER_TOKEN || '');\n  const supplied = String(req.header('authorization') || '').replace(/^Bearer\\s+/i, '');\n  const expectedBuffer = Buffer.from(configured);\n  const suppliedBuffer = Buffer.from(supplied);\n  const authorized = configured.length >= 32 && expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);\n  if (!authorized) return res.status(401).json({ error: 'WORKER_UNAUTHORIZED' });\n  try {\n    const result = await processWebhookInboxBatch(Number(req.body?.limit || 20));\n    return res.json({ success: true, ...result, timestamp: new Date().toISOString() });\n  } catch {\n    return res.status(503).json({ error: 'WEBHOOK_WORKER_UNAVAILABLE' });\n  }\n});\nexport const integrationsApiRouter = Router();
+export const integrationsWorkerRouter = Router();
+
+integrationsWorkerRouter.post('/process', async (req: Request, res: Response) => {
+  const configured = String(process.env.INTEGRATION_WORKER_TOKEN || '');
+  const supplied = String(req.header('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const expectedBuffer = Buffer.from(configured);
+  const suppliedBuffer = Buffer.from(supplied);
+  const authorized = configured.length >= 32 && expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);
+  if (!authorized) return res.status(401).json({ error: 'WORKER_UNAUTHORIZED' });
+  try {
+    const result = await processWebhookInboxBatch(Number(req.body?.limit || 20));
+    return res.json({ success: true, ...result, timestamp: new Date().toISOString() });
+  } catch {
+    return res.status(503).json({ error: 'WEBHOOK_WORKER_UNAVAILABLE' });
+  }
+});
+export const integrationsApiRouter = Router();
 
 integrationsApiRouter.get('/status', async (_req: Request, res: Response) => {
   const inventory = getIntegrationInventory();
