@@ -19,11 +19,12 @@ export const SUPPORTED_NETWORKS: Record<string, NetworkConfig> = {
     name: 'Bitcoin Mainnet',
     nativeAsset: 'BTC',
     chainId: 0,
-    rpcEndpoint: 'https://btc.coinbase.com/rpc/v1',
+    // Bitcoin RPC is server-side only and must be explicitly configured via BTC_RPC_URL.
+    rpcEndpoint: '',
     blockExplorer: 'https://mempool.space/tx/',
     avgBlockTimeSeconds: 600,
     confirmationsRequired: 3,
-    baseFeeGwei: 15,
+    baseFeeGwei: 0,
     testnet: false,
     hotVaultAddress: '',
     coldVaultAddress: ''
