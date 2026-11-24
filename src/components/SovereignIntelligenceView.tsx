@@ -362,7 +362,7 @@ export default function SovereignIntelligenceView({
       doc.setFontSize(8.5);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
       doc.text(`Application user: ${user?.name || 'Not supplied'}`, 15, 40);
-      doc.text(`Timestamp: ${new Date().toUTCString()} (UTC)`, 15, 45);
+      doc.text(`Report generated: ${new Date().toUTCString()} (UTC)`, 15, 45);
       doc.text(`Evidence source: local application state and returned provider snapshots`, 15, 50);
 
       // Decorative divider
@@ -551,7 +551,7 @@ export default function SovereignIntelligenceView({
       // Section A: Marshall Sovereign Configuration
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. MASTER TREASURY CONFIGURATION', 15, y);
+      doc.text('A. LOCAL WALLET CONFIGURATION', 15, y);
       y += 5;
 
       doc.setFont('Helvetica', 'normal');
@@ -559,13 +559,13 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(15, 23, 42);
 
       const addressVal = marshallConfig?.address || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
-      const balanceValStr = `$${(marshallConfig?.ledgerBalance || totalValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+      const balanceValStr = `${(marshallConfig?.ledgerBalance ?? totalValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
       const keyStatusStr = marshallConfig?.hasPrivateKey ? 'Private-key capability flag present locally; not independently verified' : 'No private-key control evidence supplied';
       const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : 'Not recorded';
 
       doc.text(`ΓÇó Master Vault Address: ${addressVal}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Ledger Asset Valuation: ${balanceValStr}`, 15, y);
+      doc.text(`ΓÇó Displayed local ledger valuation: ${balanceValStr}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Private Key Status: ${keyStatusStr}`, 15, y);
       y += 4.5;
@@ -581,7 +581,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. REGISTERED SELF-CUSTODIAL WALLETS', 15, y);
+      doc.text('B. STORED WALLET RECORDS (NOT OWNERSHIP PROOF)', 15, y);
       y += 5;
 
       // Header row for Wallets Table
@@ -593,7 +593,7 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(255, 255, 255);
       doc.text('Wallet Name / Label', 18, y + 4.5);
       doc.text('Chain/Type', 68, y + 4.5);
-      doc.text('Cryptographic Address / Public Key', 100, y + 4.5);
+      doc.text('Stored Address / Identifier', 100, y + 4.5);
       y += 7;
 
       doc.setFont('Helvetica', 'normal');
