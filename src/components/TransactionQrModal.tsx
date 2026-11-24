@@ -52,7 +52,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
   const safeAmount = typeof transaction.amount === 'number' && !isNaN(transaction.amount) ? transaction.amount : 0;
   const safeFiatAmount = typeof transaction.fiatAmount === 'number' && !isNaN(transaction.fiatAmount) ? transaction.fiatAmount : 0;
 
-  // Generate cryptographic checksum for verification integrity
+  // Generate a lightweight display checksum only; this is not a cryptographic signature or proof.
   const generateVerificationChecksum = (tx: Transaction) => {
     const raw = `${tx.id || 'tx'}-${tx.assetSymbol || 'ASSET'}-${safeAmount}-${safeTimestamp}-${tx.hash || 'unhashed'}`;
     let hash = 0;
@@ -77,7 +77,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
       fiat: safeFiatAmount.toString(),
       type: transaction.type || 'SEND',
       time: safeTimestamp.toString(),
-      status: transaction.status || 'completed',
+      status: transaction.status || 'unknown',
       hash: transaction.hash || '',
       checksum: checksum
     });
@@ -97,30 +97,30 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
     return `${symbol.toLowerCase()}:${addr}?amount=${safeAmount}`;
   })();
 
-  // Cryptographic JSON Envelope for enterprise auditors
+  // Local transaction-record summary. It is not signed, independently verified, or a compliance attestation.
   const auditJsonPayload = JSON.stringify(
     {
       version: '1.0.0',
-      standard: 'COINBASE55-AUDIT-INTEGRITY',
-      verificationSignature: `CB55-SIG-${checksum}`,
+      standard: 'UNIFIED7-LOCAL-TRANSACTION-RECORD',
+      recordChecksum: checksum,
+      verificationStatus: 'NOT_INDEPENDENTLY_VERIFIED',
       transactionId: transaction.id || 'TX',
       asset: transaction.assetSymbol || 'ETH',
       amount: safeAmount,
       fiatUsd: safeFiatAmount,
       type: transaction.type || 'SEND',
-      status: transaction.status || 'settled',
-      timestamp: new Date(safeTimestamp).toISOString(),
+      status: transaction.status || 'unknown',
+      timestamp: transaction.timestamp ? new Date(safeTimestamp).toISOString() : null,
       blockchain: {
-        hash: transaction.hash || `0x${checksum.repeat(5)}`.slice(0, 42),
-        blockHeight: transaction.blockHeight || 894215,
-        confirmations: transaction.confirmations || 3,
+        hash: transaction.hash || null,
+        blockHeight: transaction.blockHeight ?? null,
+        confirmations: transaction.confirmations ?? null,
         network: transaction.network || (transaction.assetSymbol === 'BTC' ? 'Bitcoin Mainnet' : 'Ethereum Mainnet')
       },
       doubleEntryJournal: {
-        debitAccount: transaction.ledgerDebit || `${transaction.assetSymbol || 'ETH'} Asset Inventory`,
-        creditAccount: transaction.ledgerCredit || 'Cash Operational Settlement Node'
+        debitAccount: transaction.ledgerDebit || null,
+        creditAccount: transaction.ledgerCredit || null
       },
-      complianceSeal: 'FINTRAC-REGULATED-VERIFIED'
     },
     null,
     2
@@ -177,7 +177,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
     if (!qrCodeDataUrl) return;
     const link = document.createElement('a');
     link.href = qrCodeDataUrl;
-    link.download = `Coinbase55_Verify_${transaction.assetSymbol}_${transaction.id}.png`;
+    link.download = `UNIFIED7_Transaction_Record_${transaction.assetSymbol}_${transaction.id}.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -190,8 +190,8 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Verify ${transaction.type} ${transaction.amount} ${transaction.assetSymbol} | Coinbase55`,
-          text: `Verify Transaction ID ${transaction.id} on Coinbase55 double-entry ledger`,
+          title: `Transaction record ${transaction.type} ${transaction.amount} ${transaction.assetSymbol} | UNIFIED7`,
+          text: `Inspect local transaction record ${transaction.id} in UNIFIED7`,
           url: verificationUrl
         });
         if (showToast) showToast('Shared successfully!', 'success');
@@ -262,7 +262,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
             <div className="text-right">
               <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {transaction.status === 'pending' ? 'Pending (2/3)' : 'Verified (3/3)'}
+                {transaction.status || 'Status unverified'}
               </span>
               <span className="block text-[10px] text-slate-400 font-mono mt-1">
                 ID: {transaction.id.slice(0, 10)}...
@@ -342,10 +342,10 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
                   ? 'Point secondary phone camera at this QR code to verify details'
                   : qrMode === 'crypto-uri'
                   ? `Standard ${transaction.assetSymbol} wallet protocol URI`
-                  : 'Signed JSON envelope containing double-entry & hash proof'}
+                   : 'Unsigned local record summary; no independent proof is included'}
               </p>
               <p className="text-[11px] text-slate-400 font-mono">
-                Checksum Seal: <span className="text-amber-400 font-bold">CB55-{checksum}</span> • Zero login required for inspection
+                Local display checksum (not a signature): <span className="text-amber-400 font-bold">{checksum}</span>
               </p>
             </div>
 
@@ -403,7 +403,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
                   <span className="text-xs font-bold text-white">Secondary Device Inspection Result</span>
                 </div>
                 <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Checksum Valid
+                  <CheckCircle2 className="w-3 h-3" /> Local fields previewed
                 </span>
               </div>
 
