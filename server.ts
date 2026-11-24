@@ -14840,16 +14840,25 @@ async function startServer() {
         });
       }
 
+      const btcBalanceToSats = (value: unknown): number | null => {
+        const amount = Number(value);
+        if (!Number.isFinite(amount) || amount < 0) return null;
+        const fixed = amount.toFixed(8);
+        if (Math.abs(amount - Number(fixed)) > 1e-12) return null;
+        const sats = BigInt(fixed.replace('.', ''));
+        return sats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sats) : null;
+      };
+
       const seenAddresses = new Set<string>();
       const walletEntries: Array<{ walletId: string; address: string; expectedLedgerSats: number }> = [];
       for (const wallet of btcWallets) {
         const walletId = String(wallet?.id || '').trim();
         const address = String(wallet?.publicAddressBitcoin || '').trim();
-        const walletBalance = Number(wallet?.balance);
+        const expectedLedgerSats = btcBalanceToSats(wallet?.balance);
         const walletEmail = String(wallet?.lockedToEmail || '').trim().toLowerCase();
         const eligible =
           Boolean(walletId && address) &&
-          Number.isFinite(walletBalance) && walletBalance >= 0 &&
+          expectedLedgerSats !== null &&
           wallet.identityLocked === true &&
           wallet.productionMode === 'live' &&
           wallet.blockchainLinked === true &&
@@ -14880,14 +14889,13 @@ async function startServer() {
         }
         seenAddresses.add(addressKey);
 
-        const expectedLedgerSats = Math.round(walletBalance * 100_000_000);
-        if (!Number.isSafeInteger(expectedLedgerSats)) {
+        if (expectedLedgerSats === null) {
           return res.status(409).json({
             success: false,
             status: 'UNVERIFIED',
-            error: 'BTC_WALLET_BALANCE_OUT_OF_RANGE',
+            error: 'BTC_WALLET_BALANCE_PRECISION_OR_RANGE_INVALID',
             walletId,
-            message: 'A recorded BTC balance cannot be represented safely in satoshis.'
+            message: 'A recorded BTC balance must be non-negative, representable to at most eight decimal places, and safely convertible to satoshis.'
           });
         }
         walletEntries.push({ walletId, address, expectedLedgerSats });
