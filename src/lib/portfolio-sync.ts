@@ -17,6 +17,10 @@ export interface RawAssetHolding {
   priceUsd?: number;
   verifiedAt?: string;
   stale?: boolean;
+  pendingAmount?: string;
+  source?: string;
+  confirmedTxCount?: number;
+  pendingTxCount?: number;
 }
 
 export interface AssetBalance {
@@ -35,6 +39,10 @@ export interface AssetBalance {
   network: string;
   depositAddress?: string;
   contractAddress?: string;
+  pendingAmount?: string;
+  source?: string;
+  confirmedTxCount?: number;
+  pendingTxCount?: number;
 }
 
 export interface PortfolioState {
@@ -161,7 +169,11 @@ export function computeUnifiedPortfolioState(
       change24h: Number.isFinite(meta.change24h) ? meta.change24h : 0,
       network: holding?.network || meta.network || 'EVM',
       depositAddress: holding?.depositAddress,
-      contractAddress: holding?.contractAddress
+      contractAddress: holding?.contractAddress,
+      pendingAmount: holding?.pendingAmount,
+      source: holding?.source,
+      confirmedTxCount: holding?.confirmedTxCount,
+      pendingTxCount: holding?.pendingTxCount
     };
   }
 
