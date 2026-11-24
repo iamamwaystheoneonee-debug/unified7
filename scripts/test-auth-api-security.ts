@@ -466,6 +466,42 @@ async function main() {
     assert(tradeAttempt2.status === 400, `Expected idempotent replay 400, got ${tradeAttempt2.status}`);
     assert(JSON.stringify(tradeBody1) === JSON.stringify(tradeBody2), 'Expected replayed idempotency response body to match original cached response.');
 
+    const payoutIdempotencyKey = `withdrawal-idem-${Date.now()}-security-test`;
+    const payoutUrl = `${base}/api/withdrawal/crypto-payout/nonexistent-security-test-transaction`;
+    const payoutHeaders = {
+      'Content-Type': 'application/json',
+      cookie: cookie2,
+      'x-idempotency-key': payoutIdempotencyKey
+    };
+    const payoutFirst = await fetch(payoutUrl, {
+      method: 'POST',
+      headers: payoutHeaders,
+      body: JSON.stringify({ destinationAddress: '0x0000000000000000000000000000000000000001', network: 'polygon' })
+    });
+    assert(payoutFirst.status === 404, `Expected missing test transaction to return 404 after idempotency claim, got ${payoutFirst.status}`);
+    const payoutReplay = await fetch(payoutUrl, {
+      method: 'POST',
+      headers: payoutHeaders,
+      body: JSON.stringify({ destinationAddress: '0x0000000000000000000000000000000000000001', network: 'polygon' })
+    });
+    assert(payoutReplay.status === 404, `Expected identical withdrawal replay to return cached 404, got ${payoutReplay.status}`);
+    const payoutReplayBody = await payoutReplay.json();
+    assert(payoutReplayBody.idempotencyReplay === true, 'Expected withdrawal replay to be marked as an idempotent replay.');
+
+    const payoutMismatch = await fetch(payoutUrl, {
+      method: 'POST',
+      headers: payoutHeaders,
+      body: JSON.stringify({ destinationAddress: '0x0000000000000000000000000000000000000002', network: 'polygon' })
+    });
+    assert(payoutMismatch.status === 409, `Expected changed payout payload with reused key to return 409, got ${payoutMismatch.status}`);
+
+    const invalidIdempotencyKey = await fetch(payoutUrl, {
+      method: 'POST',
+      headers: { ...payoutHeaders, 'x-idempotency-key': 'short' },
+      body: JSON.stringify({})
+    });
+    assert(invalidIdempotencyKey.status === 400, `Expected short withdrawal idempotency key to be rejected, got ${invalidIdempotencyKey.status}`);
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {
