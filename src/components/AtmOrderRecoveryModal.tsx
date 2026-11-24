@@ -16,8 +16,7 @@ import {
   QrCode,
   ArrowUpRight,
   Sparkles,
-  Search,
-  RefreshCw
+  Search
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Transaction } from '../types';
