@@ -401,3 +401,14 @@ Applied to `api/withdrawal.ts`:
 
 **Remaining limitation:** the idempotency and Wise webhook replay stores are still process-local Maps. These changes do not provide cross-instance or restart durability. Do not treat the current implementation as safe for horizontally scaled financial dispatch until a shared atomic store (e.g. PostgreSQL unique constraints/transactions or Redis SET NX plus ownership-safe completion) is implemented and exercised.
 **Verification status:** source and tests committed; no CI run or live payout is claimed.
+
+
+## Critical remediation commits bfa949a, 5639de4, 88f1579, e809491 — Interac webhook fail-closed
+
+- Audit found the inbound Interac handler credited a hard-coded user ID from any POST body, did not verify an Interac provider signature, and synthesized a CAD opening balance of `500000.00` when no CAD wallet existed. It also trusted the recipient email in the request body.
+- Disabled the public webhook route with HTTP 503 and explicit `ledgerChanged: false` / `externalSettlementVerified: false` fields. Removed the live handler import from the server route.
+- Replaced the engine with a fail-closed adapter that throws a typed `INTERAC_WEBHOOK_VERIFICATION_NOT_CONFIGURED` error and performs no ledger writes.
+- Added an auth API integration assertion proving a client-supplied large deposit cannot cause a ledger credit through this endpoint.
+
+**Operational impact:** Interac inbound auto-deposit credits are intentionally unavailable until provider-authenticated webhook verification, recipient-to-account mapping, unique provider-reference enforcement, and external settlement reconciliation are implemented. This is a safety disablement, not a claim that Interac is connected.
+**Verification status:** source and regression assertion committed; test execution and CI remain unverified. No ledger balances were changed by this code-editing work.
