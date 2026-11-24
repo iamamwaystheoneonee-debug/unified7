@@ -582,6 +582,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <span className="text-[11px] text-slate-400 font-bold mt-1 block">
                   {providerAgreement === 'MATCH' ? 'On-chain datasets agree; ownership and ledger parity not established.' : providerAgreement === 'MISMATCH' ? 'Provider disagreement requires investigation.' : 'Not yet checked.'}
                 </span>
+                <span className="text-[10px] text-slate-500 mt-1 block">Audit status: {reconciliationStatus}</span>
               </div>
             </div>
 
