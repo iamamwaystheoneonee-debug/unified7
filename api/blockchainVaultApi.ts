@@ -60,7 +60,7 @@ type LiveAsset = {
 async function readNetworkAssets(
   network: typeof EVM_NETWORKS[number],
   walletAddress: string
-): Promise<{ assets: LiveAsset[]; blockNumber: number; rpcUrl: string }> {
+): Promise<{ assets: LiveAsset[]; blockNumber: number; rpcUrl: string; complete: boolean }> {
   let lastError: unknown = null;
   for (const rpcUrl of network.rpcs) {
     const provider = new ethers.JsonRpcProvider(rpcUrl, network.chainId, { staticNetwork: true });
@@ -70,6 +70,7 @@ async function readNetworkAssets(
         provider.getBalance(walletAddress)
       ]);
       const assets: LiveAsset[] = [];
+      let complete = true;
       if (nativeBalance > 0n) {
         assets.push({
           id: `CHAIN:${network.chainId}:${network.nativeSymbol}`,
@@ -89,39 +90,44 @@ async function readNetworkAssets(
       for (const candidate of ERC20_CANDIDATES[network.chainId] || []) {
         const code = await provider.getCode(candidate.address);
         if (!code || code === '0x') continue;
-        const token = new ethers.Contract(candidate.address, ERC20_ABI, provider);
-        const [rawBalance, decimalsRaw, liveSymbol] = await Promise.all([
-          token.balanceOf(walletAddress),
-          token.decimals(),
-          token.symbol()
-        ]);
-        const decimals = Number(decimalsRaw);
-        if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
-          throw new Error(`TOKEN_DECIMALS_INVALID:${candidate.symbol}`);
-        }
-        if (String(liveSymbol).toUpperCase() !== candidate.symbol.toUpperCase()) {
-          // Do not label a token using a symbol supplied only by local metadata.
-          continue;
-        }
-        if (rawBalance > 0n) {
-          assets.push({
-            id: `CHAIN:${network.chainId}:${candidate.symbol}`,
-            symbol: candidate.symbol,
-            name: candidate.name,
-            amount: ethers.formatUnits(rawBalance, decimals),
-            balanceRaw: rawBalance.toString(),
-            decimals,
-            network: network.name,
-            chainId: network.chainId,
-            contractAddress: candidate.address,
-            walletAddress,
-            verifiedAt: new Date().toISOString()
-          });
+        try {
+          const token = new ethers.Contract(candidate.address, ERC20_ABI, provider);
+          const [rawBalance, decimalsRaw, liveSymbol] = await Promise.all([
+            token.balanceOf(walletAddress),
+            token.decimals(),
+            token.symbol()
+          ]);
+          const decimals = Number(decimalsRaw);
+          if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) {
+            complete = false;
+            continue;
+          }
+          if (String(liveSymbol).toUpperCase() !== candidate.symbol.toUpperCase()) {
+            // Do not label a token using a symbol supplied only by local metadata.
+            continue;
+          }
+          if (rawBalance > 0n) {
+            assets.push({
+              id: `CHAIN:${network.chainId}:${candidate.symbol}`,
+              symbol: candidate.symbol,
+              name: candidate.name,
+              amount: ethers.formatUnits(rawBalance, decimals),
+              balanceRaw: rawBalance.toString(),
+              decimals,
+              network: network.name,
+              chainId: network.chainId,
+              contractAddress: candidate.address,
+              walletAddress,
+              verifiedAt: new Date().toISOString()
+            });
+          }
+        } catch {
+          complete = false;
         }
       }
 
       await provider.destroy();
-      return { assets, blockNumber, rpcUrl };
+      return { assets, blockNumber, rpcUrl, complete };
     } catch (error) {
       lastError = error;
       try { await provider.destroy(); } catch {}
@@ -159,7 +165,7 @@ blockchainVaultRouter.get('/vault-summary', async (_req, res) => {
       return {
         network: network.name,
         chainId: network.chainId,
-        status: 'LIVE',
+        status: result.value.complete ? 'LIVE' : 'PARTIAL',
         blockNumber: result.value.blockNumber,
         rpcEndpoint: result.value.rpcUrl
       };
@@ -190,7 +196,7 @@ blockchainVaultRouter.get('/vault-summary', async (_req, res) => {
     });
   }
 
-  const status = successfulChainIds.length === EVM_NETWORKS.length ? 'LIVE' : 'PARTIAL';
+  const status = networkStatus.every(item => item.status === 'LIVE') ? 'LIVE' : 'PARTIAL';
   return res.json({
     success: true,
     status,
