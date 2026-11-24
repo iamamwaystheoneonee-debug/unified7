@@ -15332,12 +15332,104 @@ async function startServer() {
 
   // GET /api/wise/transfer/:id — Get status of a Wise transfer
   app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
+    const transferId = Number(req.params.id);
+    const userId = String(req.user?.id || '');
+    if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    if (!Number.isSafeInteger(transferId) || transferId <= 0) {
+      return res.status(400).json({ error: 'INVALID_WISE_TRANSFER_ID' });
+    }
+
     try {
+      const rows = db.execute(
+        "SELECT * FROM transactions WHERE user_id = ? AND type = 'WITHDRAWAL' ORDER BY timestamp DESC LIMIT 250",
+        [userId]
+      ) as any[];
+      const owned = rows.find((row: any) => {
+        try {
+          const details = typeof row.details === 'string' ? JSON.parse(row.details) : (row.details || {});
+          return String(details.provider || '').toLowerCase() === 'wise' &&
+            Number(details.wiseTransferId) === transferId;
+        } catch {
+          return false;
+        }
+      });
+      if (!owned) {
+        return res.status(404).json({ error: 'WISE_TRANSFER_NOT_FOUND', message: 'No transfer with this provider ID is associated with the authenticated user.' });
+      }
+
       const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTransferStatus(Number(req.params.id));
-      return res.json({ success: true, transfer: result });
+      const providerTransfer = await getWiseTransferStatus(transferId);
+      const providerStatus = String(providerTransfer?.status || '').toLowerCase();
+      if (!providerStatus) {
+        return res.status(502).json({ error: 'WISE_STATUS_UNVERIFIED', message: 'Wise did not return an authoritative transfer status.' });
+      }
+
+      const terminalFailure = ['cancelled', 'bounced_back', 'funds_refunded', 'charged_back'].includes(providerStatus);
+      const sentToRecipientBank = providerStatus === 'outgoing_payment_sent';
+      let details: any = {};
+      try { details = typeof owned.details === 'string' ? JSON.parse(owned.details) : (owned.details || {}); } catch {}
+
+      if (terminalFailure && !details.reservationReleased) {
+        db.begin();
+        try {
+          const freshRows = db.execute('SELECT * FROM transactions WHERE id = ? AND user_id = ?', [owned.id, userId]) as any[];
+          const fresh = freshRows[0];
+          let freshDetails: any = {};
+          try { freshDetails = typeof fresh?.details === 'string' ? JSON.parse(fresh.details) : (fresh?.details || {}); } catch {}
+          if (fresh && !freshDetails.reservationReleased) {
+            const wallets = db.execute(
+              'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+              [userId, String(fresh.asset_symbol || 'USD').toUpperCase()]
+            ) as any[];
+            if (wallets.length !== 1) throw new Error('Cannot release payout reservation: source wallet is not unambiguous.');
+            const current = Number(wallets[0].balance || 0);
+            const refundAmount = Number(fresh.amount);
+            if (!Number.isFinite(current) || !Number.isFinite(refundAmount) || refundAmount <= 0) {
+              throw new Error('Cannot release payout reservation: wallet or transaction amount is invalid.');
+            }
+            db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [Number((current + refundAmount).toFixed(2)), wallets[0].id]);
+            freshDetails.reservationReleased = true;
+            freshDetails.reservationReleasedAt = new Date().toISOString();
+          }
+          freshDetails.providerStatus = providerStatus;
+          freshDetails.providerStatusCheckedAt = new Date().toISOString();
+          freshDetails.providerSettlementConfirmed = false;
+          db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+            'refunded', JSON.stringify(freshDetails), owned.id, userId
+          ]);
+          db.commit();
+          details = freshDetails;
+        } catch (e) {
+          try { db.rollback(); } catch {}
+          throw e;
+        }
+      } else {
+        details.providerStatus = providerStatus;
+        details.providerStatusCheckedAt = new Date().toISOString();
+        details.evidenceClass = sentToRecipientBank ? 'WISE_PROVIDER_OUTGOING_PAYMENT_SENT' : 'WISE_PROVIDER_STATUS';
+        details.beneficiaryCreditVerified = false;
+        db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+          sentToRecipientBank ? 'completed' : 'pending',
+          JSON.stringify(details),
+          owned.id,
+          userId
+        ]);
+      }
+
+      return res.json({
+        success: true,
+        transfer: {
+          id: transferId,
+          status: providerStatus,
+          appTransactionId: owned.id,
+          localStatus: terminalFailure ? 'refunded' : (sentToRecipientBank ? 'provider_sent' : 'pending'),
+          reservationReleased: details.reservationReleased === true,
+          beneficiaryCreditVerified: false,
+          providerUpdatedAt: new Date().toISOString()
+        }
+      });
     } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_STATUS_ERROR', message: e.message });
+      return res.status(502).json({ error: 'WISE_STATUS_ERROR', message: e.message });
     }
   });
 
