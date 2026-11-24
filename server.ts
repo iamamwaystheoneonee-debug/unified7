@@ -2025,10 +2025,41 @@ app.use('/api/withdrawal', (req: any, res: any, nextMiddleware: any) => {
 }, withdrawalRouter);
 
 /**
- * Health check endpoint.
+ * Process liveness: intentionally independent of optional provider credentials,
+ * third-party APIs, and cold-start background initialization. Safe for platform
+ * liveness probes; it must not trigger a restart merely because a bank adapter
+ * or external provider is not configured.
  */
-app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', time: new Date().toISOString() });
+app.get(['/healthz', '/api/health'], (_req, res) => {
+  res.status(200).json({
+    status: 'alive',
+    phase: 'http-listening',
+    time: new Date().toISOString(),
+    uptimeSeconds: Math.floor(process.uptime())
+  });
+});
+
+/**
+ * Operational readiness: reports missing configuration separately from process
+ * liveness. This endpoint is diagnostic and should not be used as a platform
+ * liveness probe because optional financial providers may be intentionally off.
+ */
+app.get('/readyz', async (_req, res) => {
+  try {
+    const report = await buildRuntimeReadinessReport(process.env);
+    return res.status(report.isReady ? 200 : 503).json({
+      status: report.isReady ? 'ready' : 'degraded',
+      time: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      ...report
+    });
+  } catch (error: any) {
+    return res.status(503).json({
+      status: 'readiness-check-error',
+      time: new Date().toISOString(),
+      error: error?.message || 'Readiness evaluation failed'
+    });
+  }
 });
 
 // ============================================================================
