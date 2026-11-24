@@ -1911,7 +1911,7 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = normalizePortfolioHoldings(holdings);
+    const activeHoldings = normalizePortfolioHoldings(holdings).filter((hold) => hold.symbol !== 'BTC');
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
@@ -1958,7 +1958,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = normalizePortfolioHoldings(holdings);
+    const rawActiveHoldings = normalizePortfolioHoldings(holdings).filter((hold) => hold.symbol !== 'BTC');
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
