@@ -125,7 +125,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   // Watchtower state
   const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>(([]);
+  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([]);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
