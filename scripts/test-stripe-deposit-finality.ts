@@ -28,7 +28,7 @@ assert.match(checkout, /payment_status !== 'paid'/, 'Checkout must require a pai
 assert.match(checkout, /status !== 'complete'/, 'Checkout must require a complete session.');
 assert.match(checkout, /sessionJson\.amount_total/, 'Checkout amount must come from Stripe actual amount_total.');
 assert.match(checkoutCreate, /DEFAULT_USD_CAD_RATE/, 'Checkout FX must be server-controlled.');
-assert.doesNotMatch(checkoutCreate, /const \\{[^}]*fxRate[^}]*\\} = req\\.body/, 'Checkout must not accept a client-supplied FX rate.');
+assert.doesNotMatch(checkoutCreate, /const \{[^}]*fxRate[^}]*\} = req\.body/, 'Checkout must not accept a client-supplied FX rate.');
 assert.match(checkoutCreate, /PUBLIC_APP_URL/, 'Checkout redirect origin must come from server configuration.');
 assert.match(paymentIntentCreate, /UNSUPPORTED_DEPOSIT_CURRENCY/, 'PaymentIntent deposits must enforce CAD.');
 assert.match(paymentIntentCreate, /DEFAULT_USD_CAD_RATE/, 'PaymentIntent FX must be server-controlled.');
