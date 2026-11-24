@@ -13,14 +13,14 @@ function section(startMarker: string, endMarker: string): string {
 }
 
 const blockedRoutes = [
-  ["app.post('/api/wallet/send'", "/**\\n * Broadcasts and anchors", 'NATIVE_WALLET_SEND_CONTROLS_NOT_READY'],
-  ["app.post('/api/wallet/settle-broadcast'", "/**\\n * Proxy to fetch live cryptocurrency rates", 'PORTFOLIO_ANCHOR_POLICY_NOT_CONFIGURED'],
-  ["app.post('/api/exchanges/trade'", "/**\\n * Swapping assets directly on exchange platforms.", 'EXCHANGE_TRADE_RECONCILIATION_NOT_READY'],
-  ["app.post('/api/exchanges/swap'", "/**\\n * E-Transfers and Direct Bank Settlement", 'EXCHANGE_SWAP_ATOMICITY_NOT_READY'],
+  ["app.post('/api/wallet/send'", "/**\n * Broadcasts and anchors", 'NATIVE_WALLET_SEND_CONTROLS_NOT_READY'],
+  ["app.post('/api/wallet/settle-broadcast'", "/**\n * Proxy to fetch live cryptocurrency rates", 'PORTFOLIO_ANCHOR_POLICY_NOT_CONFIGURED'],
+  ["app.post('/api/exchanges/trade'", "/**\n * Swapping assets directly on exchange platforms.", 'EXCHANGE_TRADE_RECONCILIATION_NOT_READY'],
+  ["app.post('/api/exchanges/swap'", "/**\n * E-Transfers and Direct Bank Settlement", 'EXCHANGE_SWAP_ATOMICITY_NOT_READY'],
   ["app.post('/api/exchanges/sync'", "// INTERNAL ADMIN: Immediate exchange sync without strict rate limiter", 'EXCHANGE_ACCOUNT_OWNERSHIP_NOT_CONFIGURED'],
   ["app.post('/api/exchanges/etransfer/deposit-direct'", "// Check if an email has Auto-Deposit enabled", 'ETRANSFER_DEPOSIT_ADAPTER_NOT_CONFIGURED'],
   ["app.post('/api/exchanges/etransfer/claim'", "// Create and initiate an e-transfer (Flow A - Outbound)", 'ETRANSFER_CLAIM_VERIFICATION_NOT_CONFIGURED'],
-  ["app.post('/api/exchanges/etransfer'", "/**\\n * ATM Cashout Voucher endpoint.", 'ETRANSFER_OUTBOUND_ADAPTER_NOT_CONFIGURED'],
+  ["app.post('/api/exchanges/etransfer'", "/**\n * ATM Cashout Voucher endpoint.", 'ETRANSFER_OUTBOUND_ADAPTER_NOT_CONFIGURED'],
   ["app.post('/api/withdrawal/initiate'", "Bank callback endpoint is disabled", 'BANK_WITHDRAWAL_INITIATION_NOT_CONFIGURED'],
   ["app.post('/api/wise/payout'", "  // POST /api/wise/reconcile", 'WISE_PAYOUT_RECONCILIATION_NOT_READY'],
   ["app.post('/api/wise/reconcile'", "  // Balance verification previously", 'WISE_OWNERSHIP_RECONCILIATION_NOT_READY'],
