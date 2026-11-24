@@ -15590,6 +15590,20 @@ async function startServer() {
       return res.status(400).json({ error: 'INVALID_CURRENCY' });
     }
 
+    const wiseConnection = db.getProviderConnection('wise');
+    const wiseProfileId = Number(
+      wiseConnection?.userId === userId
+        ? wiseConnection.externalAccountRef
+        : (process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0)
+    );
+    if (!Number.isSafeInteger(wiseProfileId) || wiseProfileId <= 0) {
+      return res.status(503).json({
+        error: 'WISE_PROFILE_NOT_CONFIGURED',
+        status: 'NOT_SUBMITTED',
+        message: 'Verify and bind one live Wise profile to this app user before initiating a payout. No balance was reserved.'
+      });
+    }
+
     const recipientId = Number(process.env[`WISE_RECIPIENT_${targetCurrency}_ID`] || 0);
     if (!Number.isSafeInteger(recipientId) || recipientId <= 0) {
       return res.status(503).json({
@@ -15683,7 +15697,8 @@ async function startServer() {
         sourceAmount: amount,
         recipientId,
         reference: String(req.body?.reference || `Unified7 payout ${transactionId}`).slice(0, 140),
-        idempotencyKey
+        idempotencyKey,
+        profileId: wiseProfileId
       });
     } catch (providerError: any) {
       result = { success: false, stage: 'TRANSFER_SUBMISSION', error: providerError?.message || 'WISE_PROVIDER_ERROR' };
