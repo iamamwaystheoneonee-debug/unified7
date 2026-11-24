@@ -7704,6 +7704,16 @@ app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
   });
 });
 
+app.post('/api/coinbase/config', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    error: 'DEPLOYMENT_SECRET_MANAGER_REQUIRED',
+    persisted: false,
+    message: 'Runtime credential mutation and plaintext .env persistence are disabled. Configure Coinbase credentials through the deployment secret manager.'
+  });
+});
+
 app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
   const { apiKeyName, privateKey } = req.body || {};
 
@@ -7758,6 +7768,13 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
+app.use('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res: any, next: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+  return next();
+});
+
 app.get('/api/integrations/credentials', async (req: any, res) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
@@ -7786,6 +7803,18 @@ app.get('/api/integrations/credentials', async (req: any, res) => {
       environment: plaidEnv,
       status: (plaidClientId && plaidSecret) ? 'ACTIVE' : 'STANDBY'
     }
+  });
+});
+
+app.post('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+  return res.status(503).json({
+    success: false,
+    error: 'DEPLOYMENT_SECRET_MANAGER_REQUIRED',
+    persisted: false,
+    message: 'Credential mutation through HTTP and plaintext .env persistence are disabled. Configure provider credentials through the deployment secret manager.'
   });
 });
 
@@ -7839,7 +7868,8 @@ app.post('/api/integrations/credentials', async (req: any, res) => {
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
     ? req.body.wiseApiToken
     : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
@@ -7881,7 +7911,8 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
     ? req.body.plaidClientId
     : process.env.PLAID_CLIENT_ID;
