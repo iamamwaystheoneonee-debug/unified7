@@ -3289,16 +3289,16 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-6 h-6 text-emerald-400" />
-                    <h3 className="text-base font-extrabold text-white tracking-tight">On-Chain Proof of Reserves (PoR)</h3>
+                    <h3 className="text-base font-extrabold text-white tracking-tight">Proof-of-reserves evidence status</h3>
                   </div>
                   <p className="text-xs text-slate-400 max-w-2xl">
-                    Real-time cryptographic verification of your sovereign holdings. This report matches your registered enclave addresses against live blockchain state to prove 1:1 asset backing.
+                    No independently verified proof-of-reserves report or multi-provider UTXO reconciliation is attached. Application balances and wallet labels do not prove ownership, custody, or 1:1 backing.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    100% VERIFIED
+                    NOT VERIFIED — NO EXTERNAL PROOF
                   </span>
                 </div>
               </div>
@@ -3312,11 +3312,11 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-white uppercase tracking-wider">Primary Marshall Treasury</h4>
-                      <p className="text-[10px] font-mono text-slate-500 truncate max-w-[200px] sm:max-w-md">{marshallConfig?.address || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'}</p>
+                      <p className="text-[10px] font-mono text-slate-500 truncate max-w-[200px] sm:max-w-md">{marshallConfig?.address || 'No EVM address configured'}</p>
                     </div>
                   </div>
                   <button
-                    onClick={() => triggerNotification('Re-validating on-chain signature...', 'info')}
+                    onClick={() => triggerNotification('No live proof-of-reserves endpoint is configured. No blockchain verification was performed.', 'error')}
                     className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 transition"
                   >
                     <RefreshCw className="w-4 h-4" />
@@ -3334,9 +3334,9 @@ export default function SovereignIntelligenceView({
                     </div>
                   ))}
                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                    <span className="text-[9px] text-slate-500 uppercase font-bold">Audit Status</span>
+                    <span className="text-[9px] text-slate-500 uppercase font-bold">Evidence status</span>
                     <div className="flex items-center justify-between text-[10px] font-bold text-emerald-400">
-                      <span>SOLVENT</span>
+                      <span>NOT VERIFIED</span>
                       <ShieldCheck className="w-3 h-3" />
                     </div>
                   </div>
@@ -3352,10 +3352,10 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-white uppercase tracking-wider">Bitcoin Sovereign Vault</h4>
-                      <p className="text-[10px] font-mono text-slate-500">Address not validated — awaiting registered wallet evidence</p>
+                      <p className="text-[10px] font-mono text-slate-500">No authenticated Bitcoin address is registered for this audit; the named U6 address remains pending live UTXO verification</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-mono text-amber-400 uppercase font-black">Unverified — no valid address</span>
+                  <span className="text-[9px] font-mono text-amber-400 uppercase font-black">No registered address / no UTXO proof</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -3376,14 +3376,14 @@ export default function SovereignIntelligenceView({
 
               <div className="pt-4 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <p className="text-[10px] text-slate-500 font-mono italic">
-                  * All proofs are generated using a zk-SNARK-compatible Merkle tree, ensuring privacy while maintaining absolute mathematical certainty of solvency.
+                  * No zk-SNARK, Merkle proof, or independent solvency attestation is attached. This local display is not proof of reserves.
                 </p>
                 <button
                   onClick={generatePdfReport}
                   className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-emerald-600/20 transition cursor-pointer flex items-center gap-2 whitespace-nowrap"
                 >
                   <FileText className="w-4 h-4" />
-                  EXPORT PROOF CERTIFICATE
+                  EXPORT LOCAL SNAPSHOT
                 </button>
               </div>
             </div>
