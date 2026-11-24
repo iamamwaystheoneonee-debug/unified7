@@ -5,6 +5,7 @@
  */
 import express from 'express';
 import crypto from 'crypto';
+import Stripe from 'stripe';
 import { db } from '../src/db/ledger.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 
@@ -121,20 +122,28 @@ universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
  * Cryptographically Verified Stripe Webhook Endpoint (SEC-10 Recommendation)
  */
 universalGatewayRouter.post('/stripe-webhook-verify', express.raw({ type: 'application/json' }), (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_sovereign_test_secret';
+  const signature = String(req.headers['stripe-signature'] || '');
+  const webhookSecret = String(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+  const rawBody = Buffer.isBuffer((req as any).rawBody)
+    ? (req as any).rawBody as Buffer
+    : Buffer.isBuffer(req.body) ? req.body as Buffer : null;
+
+  if (!webhookSecret) return res.status(503).json({ error: 'STRIPE_WEBHOOK_SECRET_NOT_CONFIGURED' });
+  if (!signature || !rawBody) return res.status(400).json({ error: 'STRIPE_SIGNATURE_OR_RAW_BODY_MISSING' });
 
   try {
-    const bodyString = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
-    const computedHmac = crypto.createHmac('sha256', webhookSecret).update(bodyString).digest('hex');
-
-    return res.json({
+    // The API key is not used for network calls here; Stripe's SDK verifies the signed raw payload.
+    const verifier = new Stripe('sk_test_webhook_signature_verification_only');
+    const event = verifier.webhooks.constructEvent(rawBody, signature, webhookSecret);
+    return res.status(202).json({
       success: true,
       signatureVerified: true,
-      computedHmacSignature: computedHmac,
-      status: 'WEBHOOK_SIGNATURE_VALIDATED'
+      eventId: event.id,
+      eventType: event.type,
+      state: 'SIGNATURE_VERIFIED_ONLY',
+      message: 'Stripe signature verified. No balance, payout, or ledger state was changed by this endpoint.'
     });
-  } catch (err: any) {
-    return res.status(400).json({ error: 'SIGNATURE_VERIFICATION_FAILED', message: err?.message || 'Invalid Stripe signature' });
+  } catch {
+    return res.status(400).json({ error: 'STRIPE_SIGNATURE_VERIFICATION_FAILED' });
   }
 });
