@@ -236,8 +236,8 @@ function getToken(): string {
   return isUsableWiseToken(candidate) ? candidate : '';
 }
 
-function getPersonalProfileId(): number {
-  const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
+function getPersonalProfileId(profileIdOverride?: number): number {
+  const profileId = Number(profileIdOverride || process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
   if (!Number.isSafeInteger(profileId) || profileId <= 0) {
     throw new Error('WISE_PERSONAL_PROFILE_ID must be explicitly configured for personal-profile operations.');
   }
@@ -364,9 +364,23 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
 }
 
 /**
+ * Return the authenticated Wise profiles visible to the configured API token.
+ * Profile IDs are provider data, not locally guessed defaults.
+ */
+export async function getWiseProfiles(): Promise<Array<{ id: number; type: string }>> {
+  if (!getToken()) throw new Error('WISE_API_TOKEN is not configured.');
+  const profiles = await wiseGet('/v2/profiles');
+  if (!Array.isArray(profiles)) throw new Error('Wise profiles endpoint returned an invalid response.');
+  return profiles.map((profile: any) => ({
+    id: Number(profile.id),
+    type: String(profile.type || 'personal').toLowerCase()
+  })).filter(profile => Number.isSafeInteger(profile.id) && profile.id > 0);
+}
+
+/**
  * Fetch live CAD and USD balances from Wise account across all profiles
  */
-export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
+export async function fetchWiseLiveBalances(profileIdOverride?: number): Promise<WiseBalance[]> {
   const token = getToken();
   if (!token) {
     throw new Error('WISE_API_TOKEN is not configured; live Wise balances are unavailable.');
@@ -408,6 +422,15 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
 
   if (profilesToQuery.length === 0) {
     throw new Error('Wise returned no accessible profiles and no explicit WISE_*_PROFILE_ID is configured.');
+  }
+  if (profileIdOverride !== undefined) {
+    if (!Number.isSafeInteger(profileIdOverride) || profileIdOverride <= 0 ||
+        !profilesToQuery.some(profile => profile.id === profileIdOverride)) {
+      throw new Error('The requested Wise profile is not accessible to the configured API token.');
+    }
+    for (let index = profilesToQuery.length - 1; index >= 0; index--) {
+      if (profilesToQuery[index].id !== profileIdOverride) profilesToQuery.splice(index, 1);
+    }
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -559,6 +582,7 @@ export async function executeWisePayout(params: {
   recipientId: number;
   reference?: string;
   idempotencyKey: string;
+  profileId?: number;
 }): Promise<WiseTransferResult> {
   const token = getToken();
   if (!token) {
@@ -575,8 +599,8 @@ export async function executeWisePayout(params: {
 
   let stage: 'QUOTE' | 'TRANSFER_SUBMISSION' | 'FUNDING' = 'QUOTE';
   try {
-    const profileId = getPersonalProfileId();
-    const balances = await fetchWiseLiveBalances();
+    const profileId = getPersonalProfileId(params.profileId);
+    const balances = await fetchWiseLiveBalances(profileId);
     const availableSourceBalance = balances
       .filter(balance => balance.profileId === profileId && String(balance.currency).toUpperCase() === sourceCurrency.toUpperCase())
       .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
@@ -672,7 +696,7 @@ export async function getWiseTransferStatus(transferId: number): Promise<any> {
  * Reconcile: Get the total Wise cash balance (CAD + USD converted to USD)
  * This is what gets shown as the "live Wise cash" in the app
  */
-export async function getWiseTotalCashUSD(): Promise<{
+export async function getWiseTotalCashUSD(profileId?: number): Promise<{
   isLive: boolean;
   cadBalance: number;
   usdBalance: number;
@@ -695,7 +719,7 @@ export async function getWiseTotalCashUSD(): Promise<{
   businessName?: string;
   proofDocument?: any;
 }> {
-  const balances = await fetchWiseLiveBalances();
+  const balances = await fetchWiseLiveBalances(profileId);
   const totals = new Map<string, number>();
   for (const balance of balances) {
     const currency = String(balance.currency || '').toUpperCase();
