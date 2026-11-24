@@ -14894,6 +14894,9 @@ async function startServer() {
         gbpBalance: result.gbpBalance,
         totalUSD: result.totalUSD,
         cadToUsdRate: result.cadRate || null,
+        eurToUsdRate: result.eurRate || null,
+        gbpToUsdRate: result.gbpRate || null,
+        ratesToUSD: result.ratesToUSD || {},
         balances,
         profileIds,
         fetchedAt: new Date().toISOString()
