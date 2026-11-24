@@ -591,14 +591,14 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WITHDRAWAL_DISBURSE_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_DISPATCHED',
+    externalSubmission: false,
+    ledgerChanged: false
+  });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
@@ -2055,19 +2055,21 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerInteg
               rate: conversionQuote.rate
             }
           : null,
-        settledAt: new Date().toISOString()
+        initiatedAt: new Date().toISOString(),
+        externalSettlementConfirmed: false
       }
     };
 
     db.execute(
       'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
-      ['settled', JSON.stringify(nextDetails), txId]
+      ['pending_confirmation', JSON.stringify(nextDetails), txId]
     );
 
     return res.status(202).json({
       success: true,
       transactionId: txId,
-      status: 'settled',
+      status: 'pending_confirmation',
+      settled: false,
       sourceCurrency: normalizedSourceCurrency,
       ledgerAmount,
       payoutCadAmount,
@@ -2081,7 +2083,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerInteg
             rate: conversionQuote.rate
           }
         : null,
-      message: 'CAD settlement initiated through Stripe using ledger-authoritative amount'
+      message: 'CAD payout initiated through Stripe; external settlement is not yet confirmed.'
     });
   } catch (err: any) {
     const rawMessage = String(err?.message || '');
