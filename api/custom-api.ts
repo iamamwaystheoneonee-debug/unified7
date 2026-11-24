@@ -149,29 +149,6 @@ customRouter.post('/api/auth/reset-password', (req, res) => {
     message: 'Password recovery is disabled until a verified, single-use recovery-token flow is configured. No account password was changed.'
   });
 
-  /* Disabled legacy email-only password reset; do not restore without a verified recovery-token flow.
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and password are required' });
-  }
-
-  try {
-    const users = db.execute('SELECT * FROM users WHERE email = ?', [email]);
-    if (!users || users.length === 0) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'User not found' });
-    }
-
-    const user = users[0];
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-
-    return res.status(200).json({ success: true, message: 'Password successfully reset' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
-  }
-  */
 });
 
 // POST /api/auth/login
@@ -213,7 +190,7 @@ customRouter.post('/api/auth/login', (req, res) => {
 
     // Password-only login is not MFA. Do not mint an MFA-passed claim unless
     // an enabled TOTP factor was actually verified above.
-    const hasPassedMfa = user.twoFactorEnabled === true;
+    const hasPassedMfa = Boolean(user.twoFactorEnabled);
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
