@@ -25,8 +25,8 @@ export const SUPPORTED_NETWORKS: Record<string, NetworkConfig> = {
     confirmationsRequired: 3,
     baseFeeGwei: 15,
     testnet: false,
-    hotVaultAddress: 'bc1q9rny26szrgl26u64mdg0cuhvpt2p77jwh792ka',
-    coldVaultAddress: '34xp4vRoCGJym3xR7yCVPFHoCNxv4Twseo'
+    hotVaultAddress: '',
+    coldVaultAddress: ''
   },
   ethereum: {
     id: 'ethereum',
