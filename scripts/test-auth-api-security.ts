@@ -136,6 +136,13 @@ async function main() {
     });
     assert(forgedIdentityRes.status === 401, `Expected forged X-User-ID to be rejected with 401, got ${forgedIdentityRes.status}`);
 
+    const unsignedWiseWebhookRes = await fetch(`${base}/api/withdrawal/wise/webhooks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_type: 'transfers#state-change', sent_at: new Date().toISOString() })
+    });
+    assert(unsignedWiseWebhookRes.status === 401 || unsignedWiseWebhookRes.status === 503, `Expected unsigned Wise webhook to be rejected or adapter-unconfigured, got ${unsignedWiseWebhookRes.status}`);
+
     const unauthenticatedDisburseRes = await fetch(`${base}/api/withdrawal/disburse`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
