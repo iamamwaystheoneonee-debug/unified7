@@ -347,3 +347,7 @@ Applied to `api/withdrawal.ts`:
 - Transfer reconciliation now reads the Wise transfer ID from the stored transaction details as well as any top-level field, requires exactly one match, checks source amount/currency when supplied by Wise, and refuses to mutate transactions outside pending/processing states.
 - Transaction status updates now reject transitions away from terminal completed/failed/settled states. Unmatched, ambiguous, mismatched or unmapped provider events return retryable HTTP 503 and are not marked processed, so a provider retry can succeed after reconciliation data is corrected.
 - Remaining: durable unique event-key storage with atomic claim/complete semantics across instances, plus tests against real Wise signed webhook fixtures and retry concurrency.
+
+
+- Added the regression test to `.github/workflows/production-hardening.yml` so the branch validation job runs it after TypeScript validation.
+- The workflow is configured to run on pushes to the hardening branch and pull requests targeting `main`. The GitHub workflow-run lookup returned no run for the latest workflow commit at audit time; execution remains unverified.
