@@ -170,3 +170,13 @@ These are intentionally fail-closed changes. Real bank callbacks remain unavaila
 ## CI execution note
 
 The latest GitHub Actions run associated with the hardening branch again ended in `startup_failure` and GitHub returned an empty jobs list. Since no runner job or step was created, this is not evidence of a code/test failure and does not identify a source-level cause. CI remains unverified; inspect repository Actions settings/service-level startup diagnostics before merge.
+
+
+## Session revocation and resurrection hardening
+
+- Both the transaction-surface authentication middleware and the general `requireAuth` middleware now require a live, matching server-side session record. A correctly signed but absent session is no longer reconstructed from JWT claims after logout, process restart or session loss.
+- Both paths reject revoked session IDs, expired sessions, missing session IDs/subjects and session records whose user ID does not match the signed subject.
+- General authenticated routes now resolve the signed subject to exactly one existing database user and populate identity fields from that record rather than trusting email/name claims from the token.
+- MFA on transaction middleware is bound to both the signed token claim and the active server-side session flag.
+- Auth API integration coverage now includes a validly signed token with no active server-side session and expects HTTP 401.
+- Operational implication: because sessions remain in process memory, a service restart invalidates existing sessions and users must sign in again. Durable cross-instance session storage is still required before horizontal scaling.
