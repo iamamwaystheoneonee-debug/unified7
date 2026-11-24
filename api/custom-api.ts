@@ -434,37 +434,35 @@ customRouter.post('/api/coinbase/quiz', (req, res) => {
 });
 
 // GET & POST /api/coinbase/test
-customRouter.all('/api/coinbase/test', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'CONNECTED',
-    exchange: 'Coinbase Advanced Trade API',
-    latencyMs: 18,
-    timestamp: new Date().toISOString()
+// A local route response is not proof of an authenticated Coinbase connection.
+customRouter.all('/api/coinbase/test', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'COINBASE_CONNECTIVITY_NOT_VERIFIED',
+    message: 'No authenticated Coinbase provider health check is configured on this route.'
   });
 });
 
 // GET /api/runtime/config
-customRouter.get('/api/runtime/config', (req, res) => {
-  return res.json({
-    success: true,
-    environment: 'production',
-    productionMode: 'live',
-    mfaEnabled: false,
-    kycRequired: false,
-    version: '1.0.0-production'
+// Do not publish hardcoded claims about production mode, MFA, or KYC state.
+customRouter.get('/api/runtime/config', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'RUNTIME_CONFIGURATION_NOT_VERIFIED',
+    message: 'Runtime security posture must be obtained from the authenticated server configuration.'
   });
 });
 
 // POST /api/dev/run-tests
-customRouter.post('/api/dev/run-tests', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'PASSED',
-    passed: 18,
-    failed: 0,
-    total: 18,
-    details: 'All financial, authentication, ledger, Wise, and Coinbase balance sync tests passed.'
+// Test results must come from an actual test runner, never a static success response.
+customRouter.post('/api/dev/run-tests', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'TEST_RUNNER_NOT_CONNECTED',
+    message: 'No server-side test runner is connected to this endpoint. Use the repository CI workflow for test evidence.'
   });
 });
 
