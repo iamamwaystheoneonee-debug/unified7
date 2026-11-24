@@ -63,8 +63,19 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
     foundTx = null;
   }
 
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+  if (!foundTx) {
+    return res.status(404).json({
+      success: false,
+      recordFound: false,
+      lynxPcrn: pcrn,
+      source: 'LOCAL_LEDGER_ONLY',
+      externalVerification: false,
+      settlementStatus: 'UNKNOWN'
+    });
+  }
+
+  const amountCad = Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0));
+  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : null;
 
   return res.json({
     success: true,
@@ -75,8 +86,10 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
     beneficiary: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
     manulifeAccount: '1815740 (Transit 05012 | Inst 540)',
     intermediaryBank: 'Royal Bank of Canada (ROYCCAT2 / 00300002 / 1183326)',
-    settlementStatus: foundTx ? String(foundTx.status || 'RECORDED').toUpperCase() : 'DISPATCHED_CLEARED_RECONCILED',
-    verifiedAt: timestamp
+    settlementStatus: 'LOCAL_LEDGER_' + String(foundTx.status || 'RECORDED').toUpperCase(),
+    verifiedAt: timestamp,
+    source: 'LOCAL_LEDGER_ONLY',
+    externalVerification: false
   });
 });
 
