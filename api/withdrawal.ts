@@ -940,47 +940,25 @@ withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) =>
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = {
-  id: 'card_wise_mastercard_9924',
-  last4: '9924',
-  brand: 'Mastercard',
-  type: 'Virtual Business',
-  status: 'ACTIVE',
-  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-  expiry: '11/29',
-  limits: {
-    dailyTotal: { limit: 50000.00, spent: 213.00 },
-    dailyContactless: { limit: 10000.00, spent: 42.50 },
-    dailyAtm: { limit: 5000.00, spent: 0.00 },
-    monthlyTotal: { limit: 250000.00, spent: 213.00 },
-    singleTransaction: { limit: 25000.00, spent: 78.50 }
-  }
-};
-
+// Card data must come from an authenticated Wise card API response.
+// No local card, limits, transaction history, or balances are fabricated.
 withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    card: wiseCardState,
-    balances: [
-      { currency: 'USD', amount: 2478350.00 },
-      { currency: 'CAD', amount: 185000.00 },
-      { currency: 'EUR', amount: 850000.00 }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
+    message: 'No authoritative Wise card details are available from the provider.'
   });
 });
 
 withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    transactions: [
-      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
-    ]
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
+    message: 'No authoritative Wise card transactions are available from the provider.'
   });
 });
 
-const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
+const wiseCardUnavailable = (_req: any, res: any) => res.status(501).json({ success: false, error: 'WISE_CARD_ADAPTER_NOT_CONNECTED', message: 'Wise card controls are unavailable because no verified provider adapter is connected.' });
 withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
 withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
