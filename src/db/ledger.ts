@@ -277,6 +277,7 @@ class RelationalLedgerDatabase {
   }
 
   public getProviderConnection(provider: DBProviderConnection['provider']): DBProviderConnection | null {
+    if (!this.transactionSnapshot) this.reloadFromDiskIfNeeded();
     const targetState = this.transactionSnapshot || this.state;
     const connection = (targetState.providerConnections || []).find(
       (candidate: DBProviderConnection) => candidate.provider === provider && candidate.status === 'active'
@@ -290,6 +291,7 @@ class RelationalLedgerDatabase {
    * remain in the deployment secret manager and are never copied into the DB.
    */
   public upsertProviderConnection(connection: DBProviderConnection): DBProviderConnection {
+    if (!this.transactionSnapshot) this.reloadFromDiskIfNeeded();
     const targetState = this.transactionSnapshot || this.state;
     const allowedProviders = ['coinbase', 'wise', 'stripe', 'plaid'];
     if (!allowedProviders.includes(connection.provider) ||
