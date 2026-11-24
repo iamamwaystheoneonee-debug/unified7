@@ -114,6 +114,7 @@ async function main() {
         PORT: String(testPort),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_DB_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
         BOOTSTRAP_ADMIN_PASSWORD: 'CorrectHorseBatteryStaple!42',
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
