@@ -1553,50 +1553,60 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
         return;
       }
 
-      const status = await wiseApiEngine.checkTransferStatus(wiseTransferId);
-
-      if (status.status === 'outgoing_payment_sent') {
+      const txn = db.getTransaction(txId);
+      if (!txn) {
         clearInterval(pollInterval);
-
-        // Mark transaction as settled
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['completed', JSON.stringify({ wiseClearedAt: new Date().toISOString() }), txId]
-        );
-
-        logger.info('Direct debit settled successfully', {
-          txId,
-          wiseTransferId,
-          settledAt: new Date().toISOString()
-        });
-      } else if (status.status === 'cancelled' || status.status === 'rejected') {
-        clearInterval(pollInterval);
-
-        // Mark transaction as failed and reset to pending so user can retry
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['failed', `Wise transfer rejected: ${status.status}`, txId]
-        );
-
-        logger.warn('Direct debit transfer rejected', {
-          txId,
-          wiseTransferId,
-          reason: status.status
-        });
+        logger.error('Wise polling stopped because the ledger transaction no longer exists', { txId, wiseTransferId });
+        return;
       }
 
-      // Stop polling after max attempts
-      if (attempts >= maxAttempts) {
+      const details = parseTransactionDetails(String(txn.details || ''));
+      const storedTransferId = String(
+        txn.wiseTransferId || details.wiseTransferId || details.settlement?.wiseTransferId || ''
+      ).trim();
+      if (storedTransferId !== wiseTransferId) {
         clearInterval(pollInterval);
+        logger.error('Wise polling stopped because transfer ownership binding changed', { txId, wiseTransferId });
+        return;
+      }
 
-        logger.warn('Transfer polling timeout', {
+      if (['completed', 'failed', 'settled'].includes(String(txn.status || '').toLowerCase())) {
+        clearInterval(pollInterval);
+        return;
+      }
+
+      const status = await wiseApiEngine.checkTransferStatus(wiseTransferId);
+      const providerStatus = String(status?.status || '').trim().toLowerCase();
+
+      if (providerStatus === 'outgoing_payment_sent') {
+        // Wise confirms the provider-side send, not the beneficiary bank's
+        // final credit. Keep the ledger non-terminal until independent
+        // destination-bank confirmation is matched to this exact transfer.
+        mergeTransactionDetails(txId, 'processing', {
+          wiseProviderStatus: providerStatus,
+          wiseSentAt: new Date().toISOString(),
+          externalSettlementConfirmed: false
+        });
+      } else if (['cancelled', 'rejected', 'failed', 'bounced_back', 'funds_refunded'].includes(providerStatus)) {
+        mergeTransactionDetails(txId, 'failed', {
+          wiseProviderStatus: providerStatus,
+          wiseFailureObservedAt: new Date().toISOString(),
+          externalSettlementConfirmed: false
+        });
+        clearInterval(pollInterval);
+        logger.warn('Wise transfer reached a provider failure state', {
+          txId,
+          wiseTransferId,
+          providerStatus
+        });
+      } else if (attempts >= maxAttempts) {
+        clearInterval(pollInterval);
+        logger.warn('Transfer polling timeout; transaction remains non-terminal pending independent reconciliation', {
           txId,
           wiseTransferId,
           attempts: maxAttempts,
           duration: `${(maxAttempts * 30) / 60} minutes`
         });
-
-        // Leave transaction in 'processing' state; user can manually check status
       }
     } catch (pollErr: any) {
       const correlationId = crypto.randomUUID();
@@ -1606,10 +1616,10 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
         attempt: attempts,
         error: sanitizeError(pollErr, correlationId).message
       });
+      if (attempts >= maxAttempts) clearInterval(pollInterval);
     }
   }, 30000); // Poll every 30 seconds
 }
-
 /**
  * POST /api/withdrawal/wise-send-anywhere/:txId
  * Sends funds FROM Wise balance TO any recipient bank account worldwide
