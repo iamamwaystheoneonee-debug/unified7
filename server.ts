@@ -11171,12 +11171,15 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     const filledSize = Number(proof?.rawResponse?.filledSize ?? proof?.rawResponse?.order?.filled_size ?? 0);
     const filledValue = Number(proof?.rawResponse?.filledValue ?? proof?.rawResponse?.order?.filled_value ?? 0);
 
-    const providerStatus = String(proof?.rawResponse?.orderStatus || proof?.status || 'unknown').toUpperCase();
+    const providerOrderStatus = String(proof?.rawResponse?.orderStatus || '').toUpperCase();
+    const providerStatus = providerOrderStatus || String(proof?.status || 'unknown').toUpperCase();
     const hasFill = Number.isFinite(filledSize) && filledSize > 0 &&
       Number.isFinite(filledValue) && filledValue > 0;
     const fullyVerified = isFinancialOperationVerified(verification) && hasFill;
-    const terminalNoFill = ['CANCELLED', 'EXPIRED', 'REJECTED', 'FAILED'].includes(providerStatus) && !hasFill;
-    const terminalPartialFill = ['CANCELLED', 'EXPIRED'].includes(providerStatus) && hasFill;
+    // Only an explicit terminal status returned in the provider order object
+    // permits automatic release. A failed lookup/network response is ambiguous.
+    const terminalNoFill = ['CANCELLED', 'EXPIRED', 'REJECTED', 'FAILED'].includes(providerOrderStatus) && !hasFill;
+    const terminalPartialFill = ['CANCELLED', 'EXPIRED'].includes(providerOrderStatus) && hasFill;
 
     const sourceWalletId = String(details.sourceWalletId || '');
     const targetWalletId = String(details.targetWalletId || '');
@@ -11311,7 +11314,7 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       return res.status(202).json({
         success: true, status: 'PROVIDER_FILLED_LOCAL_RECONCILIATION_REQUIRED',
         transactionId: transaction.id, orderId: providerOrderId,
-        message: 'Coinbase confirms the full fill, but the local wallet transaction did not commit. The source reservation remains.'
+        message: 'Coinbase confirms the provider fill, but the local wallet transaction did not commit. The source reservation remains.'
       });
     }
 
