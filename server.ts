@@ -1702,7 +1702,7 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     email: String(users[0].email || ''),
     name: String(users[0].name || ''),
     sid: decoded.sid,
-    mfa: decoded.mfa === true
+    mfa: decoded.mfa === true && activeSession.mfa === true
   };
   next();
 }
