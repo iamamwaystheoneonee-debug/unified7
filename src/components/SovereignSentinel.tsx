@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, AlertCircle, Eye, Globe, Server, Database, Lock } from 'lucide-react';
+import { AlertCircle, Eye, Globe, Server, Database, Lock } from 'lucide-react';
 
 /**
  * Security monitoring capability disclosure.
