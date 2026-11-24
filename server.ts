@@ -295,41 +295,40 @@ async function postVerifiedStripeDeposit(params: {
       }
       alreadyProcessed = true;
       db.rollback();
-      return { success: true, alreadyProcessed: true, amountUsd };
-    }
+    } else {
+      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+      if (!wallets || wallets.length !== 1) {
+        throw Object.assign(new Error('Exactly one pre-provisioned USD wallet is required; no wallet was created or credited.'), { code: 'USD_WALLET_NOT_UNAMBIGUOUS' });
+      }
 
-    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-    if (!wallets || wallets.length !== 1) {
-      throw Object.assign(new Error('Exactly one pre-provisioned USD wallet is required; no wallet was created or credited.'), { code: 'USD_WALLET_NOT_UNAMBIGUOUS' });
-    }
+      const currentBalance = Number(wallets[0].balance || 0);
+      if (!Number.isFinite(currentBalance) || currentBalance < 0) {
+        throw Object.assign(new Error('Existing USD wallet balance is invalid.'), { code: 'INVALID_EXISTING_WALLET_BALANCE' });
+      }
+      const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+      if (!Number.isFinite(nextBalance) || nextBalance <= currentBalance) {
+        throw Object.assign(new Error('Stripe deposit balance calculation is invalid.'), { code: 'INVALID_DEPOSIT_BALANCE' });
+      }
 
-    const currentBalance = Number(wallets[0].balance || 0);
-    if (!Number.isFinite(currentBalance) || currentBalance < 0) {
-      throw Object.assign(new Error('Existing USD wallet balance is invalid.'), { code: 'INVALID_EXISTING_WALLET_BALANCE' });
+      db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextBalance, wallets[0].id]);
+      db.execute(
+        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          providerId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(),
+          JSON.stringify({
+            provider: 'stripe',
+            providerReference: providerId,
+            method,
+            amountCad,
+            amountUsd,
+            evidenceClass: 'STRIPE_PROVIDER_PAYMENT_SUCCEEDED',
+            externalBankCreditVerified: false
+          }),
+          providerId, 'completed', 'stripe_gateway', 'user_wallet'
+        ]
+      );
+      db.commit();
     }
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    if (!Number.isFinite(nextBalance) || nextBalance <= currentBalance) {
-      throw Object.assign(new Error('Stripe deposit balance calculation is invalid.'), { code: 'INVALID_DEPOSIT_BALANCE' });
-    }
-
-    db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextBalance, wallets[0].id]);
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        providerId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(),
-        JSON.stringify({
-          provider: 'stripe',
-          providerReference: providerId,
-          method,
-          amountCad,
-          amountUsd,
-          evidenceClass: 'STRIPE_PROVIDER_PAYMENT_SUCCEEDED',
-          externalBankCreditVerified: false
-        }),
-        providerId, 'completed', 'stripe_gateway', 'user_wallet'
-      ]
-    );
-    db.commit();
   } catch (error) {
     if (!alreadyProcessed) {
       try { db.rollback(); } catch { /* transaction may already be closed */ }
@@ -7620,6 +7619,18 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
     ...entryPayload.payload,
     ...(actorId ? { userId: actorId } : {})
   };
+
+  // Stripe retries must be able to repair a missing journal append after the
+  // relational posting committed. Deduplicate the supplementary journal by
+  // provider reference + method before generating a new audit entry.
+  const providerReference = String(normalizedPayload.providerReference || '').trim();
+  const providerMethod = String(normalizedPayload.method || '').trim();
+  if (providerReference && ledger.entries.some((entry: any) =>
+    String(entry?.payload?.providerReference || '') === providerReference &&
+    String(entry?.payload?.method || '') === providerMethod
+  )) {
+    return;
+  }
 
   let newEntry = {
     id: 'tx_cb_' + Math.random().toString(36).substring(2, 11),
