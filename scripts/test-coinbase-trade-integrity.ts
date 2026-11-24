@@ -19,7 +19,7 @@ assert.ok(route.includes('IDEMPOTENCY_KEY_REQUIRED'));
 assert.ok(route.includes("normalizedSide !== 'BUY' && normalizedSide !== 'SELL'"));
 assert.ok(route.includes("path: '/api/v3/brokerage/accounts'"));
 assert.ok(route.includes('COINBASE_INSUFFICIENT_PROVIDER_BALANCE'));
-assert.ok(route.includes('db.begin()'));
+assert.ok(route.includes('db.beginTransaction()'));
 assert.ok(route.includes('db.commit()'));
 assert.ok(route.includes("SELECT * FROM transactions WHERE id = ? OR hash = ?"));
 assert.ok(route.includes('UPDATE wallets SET balance = ? WHERE id = ?'));
