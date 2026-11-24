@@ -200,3 +200,12 @@ The latest run returned by the commit-run query was workflow ID `428245478`, whi
 - Auth API tests now cover unauthenticated bank-account status, disabled ticket clearing and disabled direct deposit, including the no-ledger-change assertion.
 
 These changes deliberately make some UI/API paths report unavailable until genuine provider adapters and bank-originated evidence are integrated. No wire funds were moved and no production ledger was modified.
+
+
+## Withdrawal router authentication boundary
+
+- The withdrawal router was previously mounted without server authentication, and several routes had no route-local auth middleware. It is now mounted behind the main server's active-session authentication for every route except the public Wise webhook receiver and basic service health endpoint.
+- All mutating withdrawal-router requests require MFA at the server mount.
+- The router's internal auth helper no longer verifies arbitrary bearer JWTs or reconstructs user identity. It accepts only the trusted `req.user` and session ID already populated by the main server middleware.
+- Regression tests now assert that unauthenticated withdrawal disbursement and ledger-balance endpoints return HTTP 401.
+- The Wise webhook remains publicly reachable only so its own RSA signature and replay-protection logic can authenticate provider deliveries.
