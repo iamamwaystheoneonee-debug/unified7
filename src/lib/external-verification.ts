@@ -223,14 +223,14 @@ export async function verifyExchangeOrder(
       const filledSize = Number(order?.filled_size || 0);
       const filledValue = Number(order?.filled_value || order?.total_value || 0);
       const exists = response.ok && returnedId === orderId;
-      const isFullyFilled = exists && orderStatus === 'FILLED' &&
-        Number.isFinite(filledSize) && filledSize > 0 &&
+      const hasAnyFill = Number.isFinite(filledSize) && filledSize > 0;
+      const isFullyFilled = exists && orderStatus === 'FILLED' && hasAnyFill &&
         Number.isFinite(filledValue) && filledValue >= 0;
 
       return {
         type: 'exchange',
         status: isFullyFilled ? 'verified' :
-          (exists && ['OPEN', 'PENDING', 'QUEUED', 'CANCEL_QUEUED', 'UNKNOWN'].includes(orderStatus)) ? 'pending' : 'failed',
+          (exists && (hasAnyFill || ['OPEN', 'PENDING', 'QUEUED', 'CANCEL_QUEUED', 'UNKNOWN'].includes(orderStatus))) ? 'pending' : 'failed',
         referenceId: orderId,
         rawResponse: {
           order,
@@ -264,6 +264,7 @@ export async function verifyExchangeOrder(
       const orderStatus = String(order?.status || '').toLowerCase();
       const requestedVolume = Number(order?.vol || 0);
       const executedVolume = Number(order?.vol_exec || 0);
+      const hasAnyFill = Number.isFinite(executedVolume) && executedVolume > 0;
       const fullyFilled = response.ok && !data?.error?.length &&
         !!order && orderStatus === 'closed' &&
         Number.isFinite(requestedVolume) && requestedVolume > 0 &&
@@ -272,7 +273,7 @@ export async function verifyExchangeOrder(
       return {
         type: 'exchange',
         status: fullyFilled ? 'verified' :
-          (order && ['open', 'pending', 'new'].includes(orderStatus)) ? 'pending' : 'failed',
+          (order && (hasAnyFill || ['open', 'pending', 'new'].includes(orderStatus))) ? 'pending' : 'failed',
         referenceId: orderId,
         rawResponse: {
           order: order || null,
