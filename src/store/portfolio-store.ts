@@ -94,15 +94,8 @@ const initialUnified = computeUnifiedPortfolioState(
   initialPrices
 );
 
-// Instantiate background web worker safely in browser context
+// Authoritative balances are synchronized by authenticated provider/RPC fetches.
 let syncWorker: Worker | null = null;
-if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-  try {
-    syncWorker = new Worker(new URL('../lib/optimized-sync.worker.ts', import.meta.url), { type: 'module' });
-  } catch (e) {
-    console.warn('[PortfolioStore] Web Worker initialization fallback:', e);
-  }
-}
 
 export const usePortfolioStore = create<OptimizedStore>((set, get) => {
   // Bind worker message listener on startup
@@ -136,7 +129,6 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
 
     bootFromLocalDiskCache: async () => {
       if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
-
       try {
         const request = indexedDB.open('core_portfolio_cache', 1);
         request.onupgradeneeded = () => {
@@ -147,65 +139,39 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
         request.onsuccess = () => {
           const db = request.result;
           if (!db.objectStoreNames.contains('state_history')) return;
-
           const tx = db.transaction('state_history', 'readonly');
           const getReq = tx.objectStore('state_history').get('latest_portfolio');
           getReq.onsuccess = () => {
-            if (getReq.result) {
-              // Instant display layer mounting from disk cache in <15ms
-              const cached = getReq.result as PortfolioState;
-              set({
-                balances: cached.balances || get().balances,
-                totalNetWorthFiat: cached.totalNetWorthFiat ?? get().totalNetWorthFiat,
-                lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
-                activeAddresses: cached.activeAddresses || get().activeAddresses
-              });
-            }
+            if (!getReq.result) return;
+            const cached = getReq.result as PortfolioState;
+            const staleBalances = Object.fromEntries(
+              Object.entries(cached.balances || {}).map(([key, asset]) => [key, {
+                ...asset,
+                dataStatus: 'STALE' as const,
+                valuationAvailable: false,
+                fiatValue: 0
+              }])
+            );
+            set({
+              balances: staleBalances,
+              totalNetWorthFiat: 0,
+              valuationComplete: false,
+              unpricedSymbols: Object.values(staleBalances).map(asset => asset.symbol),
+              lastSyncedTimestamp: cached.lastSyncedTimestamp || null,
+              activeAddresses: cached.activeAddresses || get().activeAddresses
+            });
           };
         };
       } catch (err) {
-        console.warn('[PortfolioStore] SWR disk cache boot error:', err);
+        console.warn('[PortfolioStore] Cached portfolio display unavailable:', err);
       }
     },
 
     getSyncWorkerInstance: () => syncWorker,
 
-    ingestGatewayPayload: (payloads: any) => {
-      if (!payloads) return;
-      set((state) => {
-        const nextHoldings = { ...state.rawHoldings };
-        if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
-        }
-        if (payloads.wise?.cadBalance !== undefined) {
-          nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
-        }
-        if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance);
-          if (Number.isFinite(wiseUsdAmt) && wiseUsdAmt >= 0) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
-          }
-        }
-        if (payloads.coinbase) {
-          Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data?.amount);
-            if (Number.isFinite(liveAmt) && liveAmt >= 0) {
-              nextHoldings[sym] = data;
-            }
-          });
-        }
-
-        const updated = computeUnifiedPortfolioState(
-          nextHoldings,
-          state.activeAddresses,
-          state.oraclePrices
-        );
-
-        return {
-          ...updated,
-          rawHoldings: nextHoldings
-        };
-      });
+    ingestGatewayPayload: (_payloads: any) => {
+      // Legacy worker payloads are not authenticated provider evidence.
+      // Wise/Coinbase balances enter through their signed-in API read paths.
     },
 
     dispatchOptimisticBridge: (bridgeTx) => {
@@ -230,19 +196,10 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       });
     },
 
-    ingestWorkerPayload: (computedState: PortfolioState) => {
-      set((state) => {
-        const finalBalances = { ...computedState.balances };
-
-        // Pending bridge transactions are tracked separately and never reduce authoritative balances.
-
-        return {
-          ...computedState,
-          balances: finalBalances,
-          isFetchingInBackground: false,
-          isSyncing: false
-        };
-      });
+    ingestWorkerPayload: (_computedState: PortfolioState) => {
+      // Worker-computed snapshots are not authoritative; provider/RPC reads
+      // are the only source allowed to update current asset balances.
+      set({ isFetchingInBackground: false, isSyncing: false });
     },
 
     setActiveAddresses: (addresses) => {
