@@ -184,3 +184,19 @@ The latest run returned by the commit-run query was workflow ID `428245478`, whi
 
 - Removed the default-on `TSL_UWB_HANDSHAKE_ACTIVE` environment-flag gate from transaction authentication. It was not evidence of a physical UWB hardware handshake and must not be presented as one. Transaction authorization now rests on verified session, MFA and database identity checks instead.
 - The orphaned-session regression test also exercises the money-moving wallet-send middleware, not just a general authenticated GET route.
+
+
+## Banking / interbank false-success remediation staged
+
+- The Manulife ticket-cleared route now returns HTTP 503 until a signed bank-originated callback adapter exists. It cannot write a local "cleared" audit record or send a success email based on caller-supplied amount.
+- The Manulife ticket poller no longer interprets local audit-log text as a bank confirmation and reports `UNVERIFIED` with an explicit no-provider-confirmation source.
+- The Manulife account-status endpoint no longer returns hardcoded account coordinates, a claimed connected state or a balance; it fails closed with HTTP 503 because no authenticated bank adapter is configured.
+- Direct deposit no longer creates a local completed transaction, audit entry or receipt email. It returns HTTP 503 with `ledgerChanged: false` and `externalSubmission: false`.
+- Direct banking routes are now behind the main authenticated session middleware. Interbank and blockchain sovereign routers are also mounted behind authentication.
+- Lynx PCRN lookup no longer invents a CAD 5 million amount or a cleared/reconciled status for an unknown reference. A local match is labelled as local ledger data and explicitly not externally verified.
+- PACS.008 generation no longer fills missing identifiers, amounts or party/bank data with sample defaults. Generated messages are labelled `GENERATED_NOT_SUBMITTED`; XML payload fields are escaped by the generator.
+- HMAC verification no longer uses a hardcoded fallback secret or treats a missing seal as valid. It requires a configured internal HMAC secret and supplied 64-character hex seal, compares in constant time, and explicitly reports that it is not external bank verification.
+- Gateway and rail telemetry no longer claim live/connected status without a probe. Coinbase readiness no longer evaluates true through an unconditional fallback.
+- Auth API tests now cover unauthenticated bank-account status, disabled ticket clearing and disabled direct deposit, including the no-ledger-change assertion.
+
+These changes deliberately make some UI/API paths report unavailable until genuine provider adapters and bank-originated evidence are integrated. No wire funds were moved and no production ledger was modified.
