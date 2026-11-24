@@ -59,7 +59,8 @@
     "test:eth-send-ownership": "tsx scripts/test-eth-send-ownership.ts",
     "test:unified-provider-snapshot": "tsx scripts/test-unified-provider-snapshot.ts",
     "test:exchange-fill-verification": "tsx scripts/test-exchange-fill-verification.ts",
-    "test:coinbase-trade-integrity": "tsx scripts/test-coinbase-trade-integrity.ts"
+    "test:coinbase-trade-integrity": "tsx scripts/test-coinbase-trade-integrity.ts",
+    "audit:bitcoin-address-inventory": "tsx scripts/audit-bitcoin-address-inventory.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
