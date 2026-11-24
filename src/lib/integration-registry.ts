@@ -114,7 +114,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: [],
     capabilities: ['Public address statistics lookup', 'Confirmed UTXO comparison'] ,
-    status: 'UNVERIFIED',
+    status: 'NOT_CONFIGURED',
     details: 'No canonical user Bitcoin address or signing/RPC connection is configured in this registry. Public-chain lookup does not prove ownership.'
   },
   {
