@@ -184,7 +184,9 @@ const DEFAULT_USD_BALANCE = 1791100.00;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function normalizePortfolioHoldings(holdings: Holding[]): Holding[] {\n  return [...(holdings || [])];\n}
+function normalizePortfolioHoldings(holdings: Holding[]): Holding[] {
+  return [...(holdings || [])];
+}
 
 const DEFAULT_COIN_LIST: Coin[] = [
   buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
@@ -612,7 +614,8 @@ export default function App() {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
     } catch {}
-    // No local fallback may be represented as a live wallet balance.\n    return [];
+    // No local fallback may be represented as a live wallet balance.
+    return [];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
