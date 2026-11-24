@@ -54,21 +54,8 @@ export interface OptimizedStore extends PortfolioState {
   clearBridgeTransaction: (txHash: string) => void;
 }
 
-// Initial baseline holdings (Live data will override these on first sync)
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
-  ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  SOL: { amount: 0, depositAddress: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' },
-  USDC: { amount: 422611769.18, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  USDF: { amount: 260668051.49, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  XAUT: { amount: 31045.29, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  LEO: { amount: 8981561.45, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  POL: { amount: 4715975.07, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  WISE_CAD: { amount: 0, depositAddress: 'Wise Balance (CAD)' },
-  WISE_USD: { amount: 1791100.00, depositAddress: 'Wise Cash (USD)' },
-};
+// Production starts with no assumed holdings. Authoritative providers populate this map.
+const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {};
 
 const initialPrices: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
@@ -158,17 +145,15 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
         }
         if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
-          if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
+          const wiseUsdAmt = Number(payloads.wise.usdBalance);
+          if (Number.isFinite(wiseUsdAmt) && wiseUsdAmt >= 0) {
             nextHoldings.WISE_USD = { amount: wiseUsdAmt };
           }
         }
         if (payloads.coinbase) {
           Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data.amount) || 0;
-            // Truth-Preserving Merger
-            if (liveAmt > 0 || (nextHoldings[sym] && Number(nextHoldings[sym].amount) < 1)) {
+            const liveAmt = Number(data?.amount);
+            if (Number.isFinite(liveAmt) && liveAmt >= 0) {
               nextHoldings[sym] = data;
             }
           });
@@ -191,16 +176,6 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       set((state) => {
         const updatedOptimistic = { ...state.optimisticBridges, [bridgeTx.txHash]: bridgeTx };
 
-        // Optimistically update matching balance row immediately for crisp UI feedback
-        const updatedBalances = { ...state.balances };
-        if (updatedBalances[bridgeTx.symbol]) {
-          const target = { ...updatedBalances[bridgeTx.symbol] };
-          const newAmount = Math.max(0, parseFloat(target.balanceFormatted) - bridgeTx.amount);
-          target.balanceFormatted = newAmount.toFixed(4);
-          target.fiatValue = newAmount * target.priceUsd;
-          updatedBalances[bridgeTx.symbol] = target;
-        }
-
         // Also track in inFlightBridges for pipeline visibility
         const inFlightEntry: InFlightBridgeTx = {
           txHash: bridgeTx.txHash,
@@ -214,7 +189,6 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
 
         return {
           optimisticBridges: updatedOptimistic,
-          balances: updatedBalances,
           inFlightBridges: [...state.inFlightBridges, inFlightEntry]
         };
       });
@@ -224,16 +198,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       set((state) => {
         const finalBalances = { ...computedState.balances };
 
-        // Re-apply unresolved optimistic adjustments cleanly over the top of live incoming server updates
-        for (const [txHash, opt] of Object.entries(state.optimisticBridges)) {
-          if (finalBalances[opt.symbol]) {
-            const target = { ...finalBalances[opt.symbol] };
-            const adjusted = Math.max(0, parseFloat(target.balanceFormatted) - opt.amount);
-            target.balanceFormatted = adjusted.toFixed(4);
-            target.fiatValue = adjusted * target.priceUsd;
-            finalBalances[opt.symbol] = target;
-          }
-        }
+        // Pending bridge transactions are tracked separately and never reduce authoritative balances.
 
         return {
           ...computedState,
