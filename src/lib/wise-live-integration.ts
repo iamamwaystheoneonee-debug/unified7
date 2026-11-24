@@ -616,10 +616,11 @@ export async function getWiseTotalCashUSD(): Promise<{
   usdBalance: number;
   eurBalance?: number;
   gbpBalance?: number;
-  totalUSD: number;
+  totalUSD: number | null;
+  valuationStatus: 'LIVE_FX' | 'PARTIAL_FX_UNAVAILABLE';
   cadBalanceString?: string;
   usdBalanceString?: string;
-  totalUSDString?: string;
+  totalUSDString?: string | null;
   cadRate: number;
   eurRate?: number;
   gbpRate?: number;
@@ -635,55 +636,56 @@ export async function getWiseTotalCashUSD(): Promise<{
 }> {
   // Provider failures propagate to callers as unavailable; they are never converted to zero.
   const balances: WiseBalance[] = await fetchWiseLiveBalances();
-  const isLiveFromApi = true;
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
   let cadBalance = 0;
   let usdBalance = 0;
   let eurBalance = 0;
   let gbpBalance = 0;
   let totalUSD = 0;
+  let fxComplete = true;
+  const fxRates: Record<string, number> = {};
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  for (const balance of balances) {
+    const currency = String(balance.currency || '').toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(balance.amount) || balance.amount < 0) {
+      throw new Error('WISE_BALANCE_RESPONSE_INVALID');
+    }
+
+    if (currency === 'USD') {
+      usdBalance += balance.amount;
+      totalUSD += balance.amount;
+      continue;
+    }
+    if (currency === 'CAD') cadBalance += balance.amount;
+    if (currency === 'EUR') eurBalance += balance.amount;
+    if (currency === 'GBP') gbpBalance += balance.amount;
+
+    try {
+      const rate = await getWiseExchangeRate(currency, 'USD');
+      fxRates[currency] = rate;
+      totalUSD += balance.amount * rate;
+    } catch {
+      fxComplete = false;
     }
   }
 
-  // A legitimate zero is zero; an unavailable provider throws above. No fallback amount.
-
+  const valuation = fxComplete ? totalUSD : null;
   return {
     cadBalance,
     usdBalance,
     eurBalance,
     gbpBalance,
-    totalUSD,
+    totalUSD: valuation,
+    valuationStatus: fxComplete ? 'LIVE_FX' : 'PARTIAL_FX_UNAVAILABLE',
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
-    totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
+    totalUSDString: valuation === null ? null : valuation.toFixed(2),
+    cadRate: fxRates.CAD || 0,
+    eurRate: fxRates.EUR || 0,
+    gbpRate: fxRates.GBP || 0,
+    balances: balances.map(balance => ({
+      ...balance,
+      amountString: balance.amount.toFixed(2)
     })),
     proofDocument: null
   };
