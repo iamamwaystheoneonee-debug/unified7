@@ -14,6 +14,8 @@ export interface RawAssetHolding {
   decimals?: number;
   network?: string;
   priceUsd?: number;
+  verifiedAt?: string;
+  stale?: boolean;
 }
 
 export interface AssetBalance {
@@ -26,6 +28,8 @@ export interface AssetBalance {
   priceUsd: number;
   fiatValue: number;
   valuationAvailable: boolean;
+  dataStatus: 'LIVE' | 'STALE' | 'UNVERIFIED';
+  verifiedAt?: string;
   change24h: number;
   network: string;
   depositAddress?: string;
@@ -148,6 +152,8 @@ export function computeUnifiedPortfolioState(
       priceUsd: safePrice,
       fiatValue: Number.isFinite(fiatValue) ? fiatValue : 0,
       valuationAvailable: valuationAvailable && Number.isFinite(fiatValue),
+      dataStatus: holding?.stale ? 'STALE' : holding?.verifiedAt ? 'LIVE' : 'UNVERIFIED',
+      verifiedAt: holding?.verifiedAt,
       change24h: Number.isFinite(meta.change24h) ? meta.change24h : 0,
       network: holding?.network || meta.network || 'EVM',
       depositAddress: holding?.depositAddress
