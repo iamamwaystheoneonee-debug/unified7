@@ -49,6 +49,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:stripe-deposit-finality
 
+      - name: Per-user rate limiter regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:rate-limiter
+
       - name: Ledger transaction commit and rollback regression test
         env:
           NODE_ENV: test
