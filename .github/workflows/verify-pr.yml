@@ -39,5 +39,5 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Security and integrity tests
+      - name: Security and integrity tests (including integration adapters)
         run: npm test
