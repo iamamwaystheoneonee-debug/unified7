@@ -44,16 +44,15 @@ jobs:
 
       - name: Validate Render Deployment Target
         env:
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RENDER_SERVICE_ID: srv-dandh86gekts738k9tpg
           RENDER_DEPLOY_HOOK_KEY: ${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
         run: |
-          test -n "$RENDER_SERVICE_ID" || { echo "Missing repository variable RENDER_SERVICE_ID; refusing deployment."; exit 1; }
           test -n "$RENDER_DEPLOY_HOOK_KEY" || { echo "Missing secret RENDER_DEPLOY_HOOK_KEY; refusing deployment."; exit 1; }
           case "$RENDER_SERVICE_ID" in srv-*) ;; *) echo "Invalid Render service ID; refusing deployment."; exit 1 ;; esac
 
       - name: Trigger Render Deployment
         env:
-          RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
+          RENDER_SERVICE_ID: srv-dandh86gekts738k9tpg
           RENDER_DEPLOY_HOOK_KEY: ${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
         run: |
           curl --fail --show-error --silent --request POST \
