@@ -2,6 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import dotenv from 'dotenv';
+
+// Load local deployment configuration before deriving the database path or
+// encryption key. Static ESM imports in server.ts execute before its body.
+dotenv.config();
+const credentialsEnvPath = String(
+  process.env.SOVEREIGN_CREDENTIALS_FILE || path.join(process.cwd(), 'config', '.env.credentials')
+).trim();
+if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
+  dotenv.config({ path: credentialsEnvPath, override: false });
+}
 
 // Types for the Relational Schema
 export interface DBUser {
