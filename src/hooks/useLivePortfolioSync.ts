@@ -75,16 +75,25 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
           name: String(asset.name || symbol),
           decimals,
           network: String(asset.network || `EVM ${chainId}`),
+          verifiedAt: typeof asset.verifiedAt === 'string' ? asset.verifiedAt : new Date().toISOString(),
+          stale: false,
           ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
         };
       }
 
       setActiveAddresses({ selectedVault: String(data.walletAddress || '') || null });
+      const partialChainIds = Array.isArray(data.networkStatus)
+        ? data.networkStatus
+            .filter((item: any) => item?.status !== 'LIVE')
+            .map((item: any) => Number(item.chainId))
+            .filter((id: number) => Number.isInteger(id) && id > 0)
+        : [];
       syncChainBalances(
         holdings,
         completeChainIds,
         data.status === 'LIVE' ? 'live' : 'partial',
-        data.status === 'LIVE' ? null : 'Some configured EVM networks or token reads are unavailable; last verified balances are retained for incomplete networks.'
+        data.status === 'LIVE' ? null : 'Some configured EVM networks or token reads are unavailable; retained balances are marked last-known.',
+        partialChainIds
       );
     } catch (error: any) {
       syncChainBalances({}, [], 'unavailable', error?.message || 'Blockchain portfolio sync failed.');
