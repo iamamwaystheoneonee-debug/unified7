@@ -3452,34 +3452,34 @@ export default function SovereignIntelligenceView({
                   <div className="space-y-3">
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-xs font-bold text-white">Auto-Broadcast SoW Metadata</span>
+                        <div className="w-2 h-2 rounded-full bg-slate-500" />
+                        <span className="text-xs font-bold text-white">Automatic SoW transmission</span>
                       </div>
-                      <button className="px-2 py-1 bg-emerald-600 text-white text-[10px] font-bold rounded uppercase">Active</button>
+                      <span className="px-2 py-1 bg-amber-500/10 text-amber-300 text-[10px] font-bold rounded uppercase">Not configured</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-blue-500" />
+                        <div className="w-2 h-2 rounded-full bg-slate-500" />
                         <span className="text-xs font-bold text-white">Bank Compliance Bridge</span>
                       </div>
-                      <button className="px-2 py-1 bg-slate-700 text-slate-300 text-[10px] font-bold rounded uppercase">Bypassed</button>
+                      <span className="px-2 py-1 bg-amber-500/10 text-amber-300 text-[10px] font-bold rounded uppercase">Not connected</span>
                     </div>
                   </div>
 
                   <div className="p-3 bg-blue-500/5 border border-blue-500/20 rounded-xl">
                     <p className="text-[10px] text-blue-300 leading-relaxed italic">
-                      <strong>PRINCIPAL PRIVILEGE:</strong> Your "No Questions Asked" status is enforced by the terminal's ability to provide cryptographically signed source-of-wealth proofs to any interbank partner upon request.
+                      <strong>IMPORTANT:</strong> This application does not provide regulatory pre-clearance or "No Questions Asked" settlement. Banks and providers apply their own identity, source-of-funds, and compliance checks.
                     </p>
                   </div>
                 </div>
               </div>
 
               <div className="pt-4 border-t border-slate-900 flex justify-end gap-3">
-                <button onClick={() => triggerNotification('Generating shareable compliance link...', 'info')} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono font-bold text-xs rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-2">
+                <button onClick={() => triggerNotification('No compliance-link service is configured. No link was generated.', 'error')} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono font-bold text-xs rounded-xl border border-slate-700 transition cursor-pointer flex items-center gap-2">
                   <ExternalLink className="w-4 h-4" />
                   Generate Compliance Link
                 </button>
-                <button onClick={() => triggerNotification('Identity Pouch Refreshed!', 'success')} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center gap-2">
+                <button onClick={() => triggerNotification('No identity verification provider is connected. No passport bundle was certified or refreshed.', 'error')} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4" />
                   Certify Passport Bundle
                 </button>
@@ -3528,7 +3528,7 @@ export default function SovereignIntelligenceView({
               {isActionExecuting && (
                 <div className="pt-2 flex items-center gap-2 text-amber-500">
                   <RefreshCw className="w-3 h-3 animate-spin" />
-                  <span className="animate-pulse">BROADCASTING TRANSACTION TO SECURE LEDGER NETWORK...</span>
+                  <span className="animate-pulse">ACTION IN PROGRESS — WAITING FOR PROVIDER RESPONSE...</span>
                 </div>
               )}
             </div>
