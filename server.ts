@@ -33,7 +33,7 @@ import { db } from './src/db/ledger.js';
 type SupportedProvider = 'coinbase' | 'wise' | 'stripe' | 'plaid';
 function isProviderMappedToUser(provider: SupportedProvider, userId: string): boolean {
   const connection = db.getProviderConnection(provider);
-  if (connection?.userId === userId && connection.status === 'active') return true;
+  if (connection) return connection.userId === userId && connection.status === 'active';
   const envOwnerKey: Record<SupportedProvider, string> = {
     coinbase: 'COINBASE_OWNER_USER_ID',
     wise: 'WISE_OWNER_USER_ID',
@@ -10917,7 +10917,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
   if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
-  if (String(process.env.COINBASE_OWNER_USER_ID || '') !== userId) {
+  if (!isProviderMappedToUser('coinbase', userId)) {
     return res.status(403).json({
       error: 'COINBASE_ACCOUNT_OWNERSHIP_NOT_MAPPED',
       status: 'NOT_SUBMITTED',
@@ -15569,7 +15569,7 @@ async function startServer() {
     const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '').trim();
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
-    if (!process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_USER_ID !== userId) {
+    if (!isProviderMappedToUser('wise', userId)) {
       return res.status(403).json({
         error: 'WISE_PROFILE_OWNERSHIP_NOT_MAPPED',
         status: 'NOT_SUBMITTED',
@@ -15802,7 +15802,7 @@ async function startServer() {
       const profileIds = Array.from(new Set(
         (wiseData.balances || []).map((balance: any) => Number(balance.profileId)).filter((id: number) => Number.isSafeInteger(id) && id > 0)
       ));
-      const ownerMapped = String(process.env.WISE_OWNER_USER_ID || '') === userId;
+      const ownerMapped = isProviderMappedToUser('wise', userId);
       const singleProfileScope = profileIds.length === 1;
       const comparable = ownerMapped && singleProfileScope && wallets.length === 1;
       const appBalance = wallets.length === 1 ? Number(wallets[0].balance || 0) : null;
@@ -16004,7 +16004,7 @@ async function startServer() {
       let coinbaseCryptoUsd = 0;
       const coinbaseHoldings: any[] = [];
       let coinbaseError: string | null = null;
-      if (String(process.env.COINBASE_OWNER_USER_ID || '') === userId) {
+      if (isProviderMappedToUser('coinbase', userId)) {
         const accountsResult = await coinbaseRequest<{ accounts?: any[] }>({
           method: 'GET',
           path: '/api/v3/brokerage/accounts'
@@ -16054,7 +16054,7 @@ async function startServer() {
       let wiseData: any = null;
       let wiseError: string | null = null;
       let wiseProfileIds: number[] = [];
-      if (String(process.env.WISE_OWNER_USER_ID || '') === userId) {
+      if (isProviderMappedToUser('wise', userId)) {
         try {
           const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
           const liveWise = await getWiseTotalCashUSD();
@@ -16082,7 +16082,7 @@ async function startServer() {
       let stripeUsdPending = 0;
       let stripeError: string | null = null;
       const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (stripeKey && String(process.env.STRIPE_OWNER_USER_ID || '') === userId) {
+      if (stripeKey && isProviderMappedToUser('stripe', userId)) {
         try {
           const stripeResponse = await fetch('https://api.stripe.com/v1/balance', {
             headers: { Authorization: `Bearer ${stripeKey}` },
