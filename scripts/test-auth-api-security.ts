@@ -389,6 +389,57 @@ async function main() {
       'Failed login and unverified reset attempts must not change the existing account password hash or salt.'
     );
 
+    const enrollmentEmail = `mfa-enrollment-${Date.now()}@secure.local`;
+    const enrollmentPassword = 'MfaEnrollmentPass!2026';
+    const enrollmentRegisterRes = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: enrollmentEmail, password: enrollmentPassword, firstName: 'MFA', lastName: 'Tester', citizenship: 'US' })
+    });
+    assert(enrollmentRegisterRes.status === 201, `Expected MFA enrollment test registration 201, got ${enrollmentRegisterRes.status}`);
+
+    const enrollmentLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: enrollmentEmail, password: enrollmentPassword })
+    });
+    assert(enrollmentLoginRes.status === 200, `Expected login without configured MFA to enter enrollment state, got ${enrollmentLoginRes.status}`);
+    const enrollmentLoginBody = await enrollmentLoginRes.json() as any;
+    assert(enrollmentLoginBody.mfaSetupRequired === true && enrollmentLoginBody.mfa === false, 'A user without enrolled MFA must receive a restricted, non-MFA session.');
+    const enrollmentCookie = parseCookie(enrollmentLoginRes.headers.get('set-cookie'));
+    assert(Boolean(enrollmentCookie), 'Expected restricted session cookie for MFA enrollment.');
+
+    const enrollmentSetupRes = await fetch(`${base}/api/auth/mfa/setup`, { headers: { cookie: enrollmentCookie } });
+    assert(enrollmentSetupRes.status === 200, `Expected authenticated MFA setup endpoint 200, got ${enrollmentSetupRes.status}`);
+    const enrollmentSetupBody = await enrollmentSetupRes.json() as any;
+    assert(Boolean(enrollmentSetupBody.secret && enrollmentSetupBody.otpauthUrl), 'Expected TOTP secret and otpauth URI for MFA enrollment.');
+
+    const enrollmentCode = generateTotpCode(enrollmentSetupBody.secret);
+    const enableMfaRes = await fetch(`${base}/api/auth/mfa/enable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: enrollmentCookie },
+      body: JSON.stringify({ code: enrollmentCode })
+    });
+    assert(enableMfaRes.status === 200, `Expected valid TOTP to enable MFA, got ${enableMfaRes.status}`);
+    const enableMfaBody = await enableMfaRes.json() as any;
+    assert(enableMfaBody.mfaEnabled === true && enableMfaBody.mfa === true, 'Expected MFA-enabled session after valid TOTP enrollment.');
+    const enabledMfaCookie = parseCookie(enableMfaRes.headers.get('set-cookie'));
+    assert(Boolean(enabledMfaCookie), 'Expected replacement session cookie with MFA verified.');
+
+    const restrictedSessionMoneyMove = await fetch(`${base}/api/withdrawal/wise/deposit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: enrollmentCookie },
+      body: JSON.stringify({ amount: 1 })
+    });
+    assert([401, 403].includes(restrictedSessionMoneyMove.status), `Expected pre-enrollment session to be blocked from money movement, got ${restrictedSessionMoneyMove.status}`);
+
+    const enabledSessionMoneyMove = await fetch(`${base}/api/withdrawal/wise/deposit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: enabledMfaCookie },
+      body: JSON.stringify({ amount: 1 })
+    });
+    assert(enabledSessionMoneyMove.status === 503, `Expected enrolled MFA session to reach the fail-closed Wise adapter boundary (503), got ${enabledSessionMoneyMove.status}`);
+
     const beforeDisabledMoneyOps = readTestLedgerState();
 
     const disabledYieldClaimRes = await fetch(`${base}/api/yield/claim`, {
