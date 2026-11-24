@@ -460,3 +460,14 @@ Applied to `api/withdrawal.ts`:
 
 **Operational impact:** these two legacy webhook endpoints are intentionally unavailable. Do not represent Wise or Transak webhook settlement as active through these paths. The separate signed Wise route remains available subject to its configured public key and matching reconciliation requirements.
 **Verification status:** source, tests, CI wiring (existing auth API test), and audit documentation committed; no test or CI pass claimed.
+
+
+## Remediation commits d2d9c11, b82741c, d9ae9c4, ed32a76 — rate-limit enforcement
+
+- Found `src/lib/distributed-rate-limiter.ts` explicitly configured as “unlimited” and its middleware always called `next()`, so the per-user withdrawal, trade, and API limiters did not enforce their configured limits.
+- Replaced the no-op with a real process-local sliding-window counter, HTTP 429 rejection, rate-limit response headers, cleanup, and independent keys for authenticated users/IPs.
+- Defaults are 20 withdrawal requests/hour, 120 trade requests/hour, 10 login attempts/hour, 600 API calls/minute, and 300 general requests/minute; existing route-specific strict/global Express limits remain in place.
+- Added a focused regression test for limit enforcement and per-user bucket isolation, and wired it into production-hardening CI.
+
+**Remaining limitation:** this is process-local, not distributed. Express's global/strict default store is also process-local unless configured otherwise. Multiple Render instances can each enforce their own counters; a shared Redis/Valkey store with atomic increments and expiry is still required for cluster-wide limits. Do not describe this as distributed protection yet.
+**Verification status:** implementation and test committed; test/CI execution not verified.
