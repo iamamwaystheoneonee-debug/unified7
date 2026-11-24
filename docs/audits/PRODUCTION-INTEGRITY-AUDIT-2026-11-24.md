@@ -377,3 +377,13 @@ Applied to `api/withdrawal.ts`:
 
 
 - Stripe USDC crypto payouts now require a stable transaction-derived idempotency key sent to Stripe, and the validation test asserts it is present. CAD payout initiation likewise sends a stable transaction-derived Stripe idempotency key. This complements the application's local idempotency guard; it does not replace durable provider-event reconciliation.
+
+
+## Remediation commits 2272a14, 38156cc, ffea85e — encrypted ledger external reload
+
+- Found a critical mismatch: initial ledger loading correctly decrypted AES-256-GCM files, but the later external-change reload path attempted to pass the encrypted Base64 payload directly to `JSON.parse`.
+- Updated the reload path to retain the legacy plaintext-JSON read compatibility, otherwise require the configured encryption key and use `EncryptedStorage.readEncryptedFile`.
+- The reload now parses and normalizes into a temporary state before replacing the live in-memory state. Missing keys, failed authentication/decryption, and malformed JSON therefore do not replace the last known-good in-memory state.
+- Expanded the ledger regression test to simulate an external encrypted-file update, confirm the new record is loaded, and verify a tampered encrypted file fails closed while preserving the previous in-memory state.
+
+**Verification status:** code, regression assertions, package command, and workflow wiring are present in the hardening branch. The test has not yet been executed in this environment; no green CI or production verification is claimed. This does not add multi-process locking or safe concurrent-write coordination; external writers can still race without a database designed for concurrency.
