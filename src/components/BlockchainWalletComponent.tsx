@@ -124,7 +124,6 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
 
 const COMMON_ERC20_TOKENS = [
   { chainId: 1, symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
-  { chainId: 1, symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
   { chainId: 1, symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
   { chainId: 1, symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
   { chainId: 1, symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, estimatedPrice: 15.2 },
@@ -502,6 +501,14 @@ export default function BlockchainWalletComponent({
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientAddress || !sendAmount) return;
+    if (!ethers.isAddress(recipientAddress)) {
+      setTxError('Enter a valid EVM recipient address.');
+      return;
+    }
+    if (!Number.isFinite(Number(sendAmount)) || Number(sendAmount) <= 0) {
+      setTxError('Enter a positive transaction amount.');
+      return;
+    }
     if (!isBrowserWalletConnected || !browserWalletAccount || !(window as any).ethereum) {
       setTxError('Connect an external wallet and approve the transaction there. Private-key signing is disabled.');
       return;
@@ -532,7 +539,7 @@ export default function BlockchainWalletComponent({
       } else {
         const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t =>
           t.symbol === selectedToken &&
-          Number((t as any).chainId || selectedNetwork.chainId) === Number(selectedNetwork.chainId)
+          Number((t as any).chainId) === Number(selectedNetwork.chainId)
         );
         if (!token) throw new Error('Token contract is not verified for the selected network.');
         const contract = new ethers.Contract(token.address, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
