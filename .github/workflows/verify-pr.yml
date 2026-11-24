@@ -1,6 +1,9 @@
 name: Pull Request Verification
 
 on:
+  push:
+    branches:
+      - fix/production-integrity-2026-11-23
   pull_request:
     branches:
       - main
