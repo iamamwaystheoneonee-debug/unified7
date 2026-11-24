@@ -60,6 +60,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:financial-compat-routes
 
+      - name: Wise live data provenance and idempotency regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:wise-live-data-integrity
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
