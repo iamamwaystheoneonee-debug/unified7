@@ -2926,10 +2926,10 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-wider">Mandate #3</span>
                       <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${
                         sovIntelState.delegationMpcStatus === 'EXECUTED'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                          ? 'text-amber-400 bg-amber-500/10 border-amber-500/20'
                           : 'text-amber-500 bg-amber-500/10 border-amber-500/20 animate-pulse'
                       }`}>
-                        {sovIntelState.delegationMpcStatus === 'EXECUTED' ? 'COMPLETED' : 'PENDING DELEGATION'}
+                        {sovIntelState.delegationMpcStatus === 'EXECUTED' ? 'LOCAL STATUS FLAG — NOT VERIFIED' : 'NOT CONFIGURED — NO MPC ADAPTER'}
                       </span>
                     </div>
                     <h5 className="text-xs font-bold text-white font-mono uppercase">MPC-CMP Provider Integration (Unconfigured)</h5>
