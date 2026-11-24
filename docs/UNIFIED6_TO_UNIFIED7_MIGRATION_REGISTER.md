@@ -26,6 +26,20 @@
 | Integrations marketplace | U6 and U7 `src/components/IntegrationsHub.tsx` were byte-identical at the compared revisions. | Same file. | Marketplace UI parity is not proof of connected providers. Audit each adapter, route, credential source, webhook and external account response. |
 | Ledger schema | U6 `src/db/ledger.ts` includes wallet, transaction, Wise withdrawal and yield destination records. | U7 has its own ledger schema and active hardening changes. | Compare schemas and historical database contents before any additive migration. No destructive schema rewrite or balance copy without row-level reconciliation. |
 
+## Bitcoin address provenance exceptions — preserve, quarantine, do not merge
+
+The following literal source values are retained here as provenance. This table is not an ownership registry and does not authorize migration into an active wallet.
+
+| Source / label | Literal address or claim | Validation / evidence | Required treatment |
+|---|---|---|---|
+| U6 `src/data/github-unified6-data.ts`, `addr-btc-personal` | `bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd` — "Live Bitcoin Wallet (whenwerisee / Marcel Laframboise)" | Bech32 mainnet checksum valid. No independent UTXO result, signed ownership challenge, or provider custody statement is recorded in this migration register. | Preserve as a historical named-wallet claim. Query it read-only through two independent providers; ownership requires signed challenge or custody proof. |
+| U6 `src/data/github-unified6-data.ts`, `addr-btc-cold-reserve` | `bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u` — "Sovereign Bitcoin Cold Treasury Reserve (1,280.50 BTC)" | Fails Bech32 mainnet checksum validation. | Quarantine as invalid historical address text. Never repair by guessing or assign its reported balance to another address. |
+| U7 `FintracAttestationModal.tsx` | 1,280.50 BTC attributed to `bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd` | Same checksum-valid personal address, but the amount is explicitly unverified and no external Coinbase custody confirmation or on-chain balance proof is supplied. Conflicts with the U6 cold-reserve mapping above. | Keep the conflict explicit. Do not infer that the personal wallet contains 1,280.50 BTC. |
+| U7 `AuditLedgerView.tsx` offline fallback | 809.55 BTC vault / 792.1 BTC liabilities / 102.2% reserve ratio, mapped to `bc1q9rny26szrgl26u64mdg0cuhvpt2p77jwh792ka` | Address fails Bech32 checksum validation; fallback had synthetic Merkle and auditor assertions. The fallback was removed in PR #26. | Historical code defect only; do not migrate these values as financial records or proof. |
+| U6/U7 permanent-address reports | `bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh` | U.S. Department of Justice records identify this as the primary Bitcoin address used in the July 15, 2020 Twitter-hack giveaway scam. See https://www.justice.gov/opa/press-release/file/1300246/dl?inline= | Exclude from user, treasury, and vault ownership mappings. Preserve the historical report reference with a prohibited-address warning. |
+| User-supplied prior UTXO audit | `1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ` | Public explorer snapshots report 0.03557311 BTC, 301 confirmed UTXOs, 0 pending; last reported balance change 2026-10-24. These are public chain facts, not proof of the user's key control. | Keep separate from the named U6 wallet and the 1,280.05 / 1,280.50 BTC claims. |
+| Separately reported vault claim | 1,280.05 BTC | Not located in the U6 address registry or source files searched so far. | Remains unresolved and distinct from the 1,280.50 BTC claim and the 1P5Z address. Continue source and database inventory; do not fabricate a destination address. |
+
 ## Required integration workstreams
 
 1. **Wise multi-currency account**
