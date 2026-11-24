@@ -31,6 +31,9 @@ export interface OptimizedStore extends PortfolioState {
   coinbaseSyncStatus: 'never' | 'live' | 'unavailable';
   coinbaseSyncAt: number | null;
   coinbaseSyncError: string | null;
+  bitcoinSyncStatus: 'never' | 'live' | 'unavailable';
+  bitcoinSyncAt: number | null;
+  bitcoinSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -52,11 +55,18 @@ export interface OptimizedStore extends PortfolioState {
   setActiveAddresses: (addresses: {
     connectedWallet?: string | null;
     selectedVault?: string | null;
+    bitcoin?: string | null;
     monitoredAddresses?: string[];
   }) => void;
   syncBalances: (
     newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncBitcoinBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    address?: string | null,
+    error?: string | null
   ) => void;
   syncCoinbaseBalances: (
     newHoldings: Record<string, RawAssetHolding>,
@@ -90,7 +100,7 @@ const initialPrices: Record<string, number> = Object.fromEntries(
 
 const initialUnified = computeUnifiedPortfolioState(
   INITIAL_HOLDINGS,
-  { connectedWallet: null, selectedVault: null, monitoredAddresses: [] },
+  { connectedWallet: null, selectedVault: null, bitcoin: null, monitoredAddresses: [] },
   initialPrices
 );
 
@@ -122,6 +132,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     coinbaseSyncStatus: 'never',
     coinbaseSyncAt: null,
     coinbaseSyncError: null,
+    bitcoinSyncStatus: 'never',
+    bitcoinSyncAt: null,
+    bitcoinSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -254,6 +267,36 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncBitcoinBalances: (newHoldings, status, address = null, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('BITCOIN_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          { ...state.activeAddresses, ...(address ? { bitcoin: address } : {}) },
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          activeAddresses: { ...state.activeAddresses, ...(address ? { bitcoin: address } : {}) },
+          bitcoinSyncStatus: status,
+          bitcoinSyncAt: status === 'live' ? Date.now() : state.bitcoinSyncAt,
+          bitcoinSyncError: error
         };
       });
     },
