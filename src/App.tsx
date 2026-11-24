@@ -652,7 +652,7 @@ export default function App() {
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
   const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
-  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, bitcoinSyncStatus, bitcoinSyncAt, bitcoinSyncError, activeAddresses, syncConnectedWalletBalances, setActiveAddresses } = usePortfolioStore();
+  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, bitcoinSyncStatus, bitcoinSyncAt, bitcoinSyncError, connectedWalletSyncStatus, connectedWalletSyncAt, connectedWalletSyncError, activeAddresses, syncConnectedWalletBalances, setActiveAddresses } = usePortfolioStore();
   const netWorthValuationComplete = storeValuationComplete && chainSyncStatus === 'live' && wiseSyncStatus === 'live' && coinbaseSyncStatus === 'live' && bitcoinSyncStatus === 'live';
 
   useEffect(() => {
@@ -680,7 +680,7 @@ export default function App() {
         return;
       }
       if (assetKey === 'COINBASE_USD' || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
-      if (assetKey.startsWith('CHAIN:') || assetKey.startsWith('COINBASE_') || assetKey.startsWith('BITCOIN_')) {
+      if (assetKey.startsWith('CHAIN:') || assetKey.startsWith('COINBASE_') || assetKey.startsWith('BITCOIN_') || assetKey.startsWith('CONNECTED_EVM_')) {
         nextHoldings.push({
           symbol: data.symbol,
           amount,
@@ -4268,6 +4268,10 @@ export default function App() {
               bitcoinSyncStatus={bitcoinSyncStatus}
               bitcoinSyncAt={bitcoinSyncAt}
               bitcoinSyncError={bitcoinSyncError}
+              connectedWalletSyncStatus={connectedWalletSyncStatus}
+              connectedWalletSyncAt={connectedWalletSyncAt}
+              connectedWalletSyncError={connectedWalletSyncError}
+              connectedWalletAddress={activeAddresses.connectedWallet}
               treasuryAddress={activeAddresses.selectedVault}
               bitcoinAddress={activeAddresses.bitcoin}
               onSaveIntel={async (newIntel) => {
