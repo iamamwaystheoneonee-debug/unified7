@@ -8016,7 +8016,12 @@ app.post('/api/integrations/ownership/verify', requireAuth, requireMfa, async (r
   }
 });
 
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res) => {
+  // This response contains provider profile identifiers and masked credential
+  // fragments. Keep it behind the same authenticated admin boundary as writes.
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const wiseProfileId = process.env.WISE_PROFILE_ID || process.env.WISE_PERSONAL_PROFILE_ID || '';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
