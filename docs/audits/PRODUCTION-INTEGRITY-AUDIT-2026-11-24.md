@@ -254,3 +254,7 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - Google Drive folder listing no longer returns fabricated production files when OAuth is absent; it requires authentication and an actual Drive API response. Drive sync no longer reports success without an implemented sync adapter.
 - Ledger auto-sync no longer reports a successful sync without executing provider adapters. The destructive reset endpoint is now authenticated, MFA-gated, admin-only and permanently disabled with HTTP 410; it does not change the ledger.
 - Auth API integration tests cover Wise/Stripe/Drive unavailable paths, protected Plaid/Stripe endpoints and the disabled reset operation.
+
+
+- Removed remaining synthetic provider surfaces: Wise deposits/transfers/reconciliation, Stripe Canada wire details/notifications, Plaid token exchange, legacy Coinbase55 balance/KYC/transaction responses, Google Drive fake file listing/sync, and the no-op "auto-sync all" success response. These now require real provider adapters and fail closed.
+- `/api/reset` is explicitly disabled (HTTP 410), with authentication, MFA and admin checks; it does not reset or mutate any data.
