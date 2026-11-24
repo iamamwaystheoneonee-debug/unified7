@@ -114,8 +114,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['VITE_MARSHALL_BTC_ADDRESS'],
     capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Address: bc1q9057184275marcel001. Native SegWit BIP 84 Bech32 address.'
+    status: 'UNVERIFIED',
+    details: 'Bitcoin provider address is not configured or checksum-validated. Read-only audit only; signing and withdrawal capability not verified.'
   },
   {
     id: 'kiln_staking_validator',
