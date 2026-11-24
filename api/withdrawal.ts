@@ -537,16 +537,26 @@ function withIdempotencyProtection(req: any, res: any, next: any) {
   cleanupIdempotencyCache();
 
   const key = getIdempotencyKey(req);
-  if (!key || key.length < 8) {
+  if (!key || key.length < 8 || key.length > 255) {
     return res.status(400).json({
-      error: 'IDEMPOTENCY_KEY_REQUIRED',
-      message: 'Provide X-Idempotency-Key (or idempotencyKey in body) with at least 8 characters.'
+      error: 'IDEMPOTENCY_KEY_INVALID',
+      message: 'Provide X-Idempotency-Key (or idempotencyKey in body) between 8 and 255 characters.'
     });
   }
 
   const userId = String(req.user?.id || '').trim();
-  const compositeKey = `${userId}::${req.path}::${key}`;
-  const requestHash = crypto.createHash('sha256').update(JSON.stringify(req.body ?? {})).digest('hex');
+  if (!userId) {
+    return res.status(401).json({ error: 'AUTHENTICATED_USER_REQUIRED' });
+  }
+  const routeScope = `${String(req.method || 'POST').toUpperCase()}::${req.path}::${String(req.originalUrl?.split('?')[1] || '')}`;
+  const compositeKey = `${userId}::${routeScope}::${key}`;
+  const requestFingerprint = JSON.stringify({
+    method: String(req.method || 'POST').toUpperCase(),
+    path: req.path,
+    query: req.query || {},
+    body: req.body ?? {}
+  });
+  const requestHash = crypto.createHash('sha256').update(requestFingerprint).digest('hex');
   const existing = idempotencyCache.get(compositeKey);
 
   if (existing && existing.requestHash !== requestHash) {
@@ -579,6 +589,22 @@ function withIdempotencyProtection(req: any, res: any, next: any) {
     route: req.path,
     requestHash,
     txId: String(req.params?.txId || '').trim() || undefined
+  });
+
+  // If an exception handler closes the response without calling res.json,
+  // release the local in-progress marker. Otherwise a transient server error
+  // would strand the key until the full replay TTL and block a safe retry.
+  res.once('finish', () => {
+    const entry = idempotencyCache.get(compositeKey);
+    if (entry?.status === 'in_progress') {
+      idempotencyCache.delete(compositeKey);
+    }
+  });
+  res.once('close', () => {
+    const entry = idempotencyCache.get(compositeKey);
+    if (entry?.status === 'in_progress') {
+      idempotencyCache.delete(compositeKey);
+    }
   });
 
   const originalJson = res.json.bind(res);
