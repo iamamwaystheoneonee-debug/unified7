@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import express from 'express';
 import crypto from 'node:crypto';
 import { createServer } from 'node:http';
-import { integrationsWebhookRouter, getIntegrationInventory } from './integration-adapters.js';
+import { integrationsWebhookRouter, integrationsWorkerRouter, getIntegrationInventory } from './integration-adapters.js';
 
 describe('integration adapters and webhook ingress', () => {
   it('reports provider configuration without claiming authentication or health', () => {
@@ -56,4 +56,34 @@ describe('integration adapters and webhook ingress', () => {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   });
+  it('parses a valid Bearer token before attempting durable worker storage', async () => {
+    const previousToken = process.env.INTEGRATION_WORKER_TOKEN;
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    process.env.INTEGRATION_WORKER_TOKEN = 'test-worker-token-with-at-least-32-characters';
+    delete process.env.DATABASE_URL;
+    const app = express();
+    app.use(express.json());
+    app.use('/', integrationsWorkerRouter);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/process`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer test-worker-token-with-at-least-32-characters' },
+        body: JSON.stringify({ limit: 1 })
+      });
+      // Authentication must pass; storage is deliberately unavailable in this test.
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toBe('WEBHOOK_WORKER_UNAVAILABLE');
+    } finally {
+      if (previousToken === undefined) delete process.env.INTEGRATION_WORKER_TOKEN;
+      else process.env.INTEGRATION_WORKER_TOKEN = previousToken;
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
 });
