@@ -4,6 +4,9 @@ async function main() {
   const env = process.env as Record<string, string | undefined>;
   const original = {
     token: env.WISE_API_TOKEN,
+    allAccess: env.WISE_ALL_ACCESS_KEY,
+    personalToken: env.WISE_PERSONAL_TOKEN,
+    accessToken: env.WISE_ACCESS_TOKEN,
     personal: env.WISE_PERSONAL_PROFILE_ID,
     business: env.WISE_BUSINESS_PROFILE_ID
   };
@@ -108,6 +111,9 @@ async function main() {
   } finally {
     globalThis.fetch = originalFetch;
     if (original.token === undefined) delete env.WISE_API_TOKEN; else env.WISE_API_TOKEN = original.token;
+    if (original.allAccess === undefined) delete env.WISE_ALL_ACCESS_KEY; else env.WISE_ALL_ACCESS_KEY = original.allAccess;
+    if (original.personalToken === undefined) delete env.WISE_PERSONAL_TOKEN; else env.WISE_PERSONAL_TOKEN = original.personalToken;
+    if (original.accessToken === undefined) delete env.WISE_ACCESS_TOKEN; else env.WISE_ACCESS_TOKEN = original.accessToken;
     if (original.personal === undefined) delete env.WISE_PERSONAL_PROFILE_ID; else env.WISE_PERSONAL_PROFILE_ID = original.personal;
     if (original.business === undefined) delete env.WISE_BUSINESS_PROFILE_ID; else env.WISE_BUSINESS_PROFILE_ID = original.business;
   }
