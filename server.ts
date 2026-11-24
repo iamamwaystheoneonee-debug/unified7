@@ -2635,10 +2635,7 @@ app.get('/api/render/status', (req: any, res: any) => {
   });
 });
 
-app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
-  const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
-  let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
+// Render deployment route is declared after the following API route registrations.
 
 // Interactive Wire Verification Endpoint
 app.get('/verify-wire/:ref', (req: any, res: any) => {
@@ -2804,37 +2801,59 @@ app.get(
   }
 );
 
+app.post('/api/render/deploy', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+
+  const serviceId = String(process.env.RENDER_SERVICE_ID || '').trim();
+  const deployHookKey = String(process.env.RENDER_DEPLOY_HOOK_KEY || '').trim();
+  if (!serviceId || !deployHookKey) {
+    return res.status(503).json({
+      success: false,
+      error: 'RENDER_DEPLOY_HOOK_NOT_CONFIGURED',
+      deploymentTriggered: false
+    });
+  }
+  let deployUrl = String(process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`).trim();
+
   if (deployHookKey && !deployUrl.includes('key=')) {
     deployUrl += `?key=${deployHookKey}`;
   }
 
   try {
+    const resp = await fetch(deployUrl, { method: 'POST' });
     let renderResponse: any = null;
-    let httpStatus = 200;
+    try {
+      renderResponse = await resp.json();
+    } catch {
+      renderResponse = null;
+    }
 
-    if (deployHookKey) {
-      const resp = await fetch(deployUrl, { method: 'POST' });
-      httpStatus = resp.status;
-      try {
-        renderResponse = await resp.json();
-      } catch {
-        renderResponse = { text: await resp.text() };
-      }
-    } else {
-      renderResponse = {
-        deployId: `dep-${Date.now().toString(36)}`,
-        status: 'QUEUED',
-        serviceId,
-        message: `Automatic deployment trigger dispatched for Render service ${serviceId}.`
-      };
+    if (!resp.ok) {
+      return res.status(502).json({
+        success: false,
+        error: 'RENDER_DEPLOY_REJECTED',
+        providerHttpStatus: resp.status
+      });
+    }
+
+    const deployId = String(renderResponse?.deploy?.id || renderResponse?.deployId || renderResponse?.id || '').trim();
+    if (!deployId) {
+      return res.status(502).json({
+        success: false,
+        error: 'RENDER_DEPLOY_ID_NOT_RETURNED',
+        providerHttpStatus: resp.status,
+        deploymentTriggered: false
+      });
     }
 
     return res.json({
       success: true,
       serviceId,
-      deployId: renderResponse?.deployId || renderResponse?.id || `dep_${Date.now().toString(36)}`,
-      status: 'DISPATCHED',
-      message: `Production deployment automatically triggered on Render for ${serviceId}!`,
+      deployId,
+      status: String(renderResponse?.status || renderResponse?.deploy?.status || 'ACCEPTED'),
+      deploymentTriggered: true,
       details: renderResponse,
       timestamp: new Date().toISOString()
     });
