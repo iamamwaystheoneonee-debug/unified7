@@ -242,7 +242,7 @@ export const integrationsWorkerRouter = Router();
 
 integrationsWorkerRouter.post('/process', async (req: Request, res: Response) => {
   const configured = String(process.env.INTEGRATION_WORKER_TOKEN || '');
-  const supplied = String(req.header('authorization') || '').replace(/^Bearer\\s+/i, '');
+  const supplied = String(req.header('authorization') || '').replace(/^Bearer\s+/i, '');
   const expectedBuffer = Buffer.from(configured);
   const suppliedBuffer = Buffer.from(supplied);
   const authorized = configured.length >= 32 && expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);
