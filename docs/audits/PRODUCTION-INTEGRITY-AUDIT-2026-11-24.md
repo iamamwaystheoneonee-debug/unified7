@@ -102,3 +102,19 @@ The route helper:
 **Required:** remove all default-user and request-header identity fallbacks. Require a verified session/JWT signed with a configured production secret; fail closed if the secret is absent. Ensure `req.user` is created only by trusted authentication middleware. Add tests for no credentials, forged `X-User-ID`, invalid JWT, missing JWT secret, expired JWT, and valid authenticated user. Do not break provider webhook routes; those must use their own provider signature validation.
 
 This finding supersedes any assumption that a route is protected merely because `requireRouterAuth` appears in its handler declaration.
+
+
+## Additional P0 — Main server transaction middleware has a proximity-based MFA bypass
+
+### `server.ts` — `verifyTeslaTSL3Presence` / `enforceTransactionMfa`
+- `verifyTeslaTSL3Presence()` returns true unless `TSL_UWB_HANDSHAKE_ACTIVE` is explicitly set to the literal string `false`. This is an environment default, not evidence of a physical hardware handshake.
+- `enforceTransactionMfa` calls `next()` immediately whenever that function returns true, without checking `req.user.mfa`.
+- The middleware is mounted before route handlers on wallet-send, settlement-broadcast, exchange-trade/swap/etransfer and ATM surfaces. Since this application-level middleware runs before route-level authentication populates `req.user`, it cannot safely substitute for real session/MFA verification.
+- Transaction endpoints must enforce authentication and MFA in the route chain after the trusted session middleware has populated the verified user. A claimed proximity signal must never silently bypass MFA.
+
+### `server.ts` — authenticated-user lookup
+- The session authentication path queries the database for the token subject, then attempts email fallback.
+- If no user is found, it auto-inserts a user using hardcoded bootstrap credential material and then proceeds.
+- A validly signed token with a subject not present in the database must not create an account as a side effect of authentication. Reject the session and require a separate, audited account-provisioning flow. Do not modify existing users, profile locks or KYC state during remediation.
+
+**Validation note:** These are source findings. The updated security integration test has not yet run successfully in CI. The workflow run associated with the latest PR head reported `startup_failure` and returned no jobs; no passing build or test result is claimed.
