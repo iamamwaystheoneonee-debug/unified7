@@ -147,7 +147,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         headers: { Accept: 'application/json' }
       });
       const payload = await response.json();
-      if (!response.ok || !payload?.audit) {
+      if (!payload?.audit) {
         throw new Error(String(payload?.message || payload?.error || 'Authenticated Bitcoin wallet audit is unavailable.'));
       }
 
@@ -557,7 +557,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   {lastAudit ? (lastAudit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC' : 'Not audited'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  {lastAudit ? '≈ 
+                  {lastAudit ? '≈ $' + ((lastAudit.expectedLedgerSats / 100_000_000) * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD' : 'No authenticated wallet-record balance yet'}
+                </span>
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
@@ -566,7 +567,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   {lastAudit?.confirmedBalanceSats === null || !lastAudit ? 'Not audited' : (lastAudit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  {lastAudit?.tipHeight ? `Mempool.space block #${lastAudit.tipHeight}` : 'No live block evidence yet'}
+                  {lastAudit?.tipHeight ? 'Mempool.space block #' + lastAudit.tipHeight : 'No live block evidence yet'}
                 </span>
               </div>
 
@@ -576,7 +577,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   {lastAudit?.varianceSats === null || !lastAudit ? 'Not available' : (lastAudit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-300 font-bold mt-1 flex items-center gap-1">
-                  {lastAudit?.status ?? 'UNVERIFIED'} — not an independent ledger reconciliation
+                  {reconciliationStatus} — not an independent ledger reconciliation
                 </span>
               </div>
             </div>
