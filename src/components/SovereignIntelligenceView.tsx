@@ -903,12 +903,12 @@ export default function SovereignIntelligenceView({
                 <h3 className="text-base font-display font-bold text-white">Sovereign Yield RWA Optimization</h3>
               </div>
               <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 px-2.5 py-1 rounded-full font-bold uppercase">
-                100% COLLATERAL BACKED
+                UNVERIFIED PLANNING INPUT
               </span>
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Real-World Assets optimization bridges digital USDF liquidity into institutional-grade US Government treasury bills. Direct tokenized reserve allocations with BlackRock BUIDL and Ondo Finance secure ~4.8% APY fully collateralized by short-term sovereign treasuries.
+              This panel displays local RWA allocation inputs only. No live issuer subscription, custodian confirmation, collateral report, or guaranteed APY is established here. Do not treat these values as invested or redeemable assets.
             </p>
 
             <div className="grid grid-cols-2 gap-4 bg-slate-950 p-4 rounded-xl font-mono text-[11px] text-slate-400">
@@ -2223,13 +2223,13 @@ export default function SovereignIntelligenceView({
                 </h5>
                 <ul className="list-disc pl-5 space-y-2 text-slate-400 leading-relaxed text-[11px]">
                   <li>
-                    <strong className="text-slate-300">Auto-Compounding (Default):</strong> Staking yield compounds natively directly on the Ethereum Beacon Chain to maximize the growth of your validator cohort.
+                    <strong className="text-slate-300">Auto-Compounding:</strong> No automatic compounding is confirmed by this application panel. Validator rewards require independent provider and on-chain evidence.
                   </li>
                   <li>
-                    <strong className="text-slate-300">Fiat Yield Payouts:</strong> Liquid rewards are routed monthly to our Swiss custodian bank (Z├╝rcher Kantonalbank), automatically converted to USD, and made available for direct self-custody card spending or physical fiat wire payouts.
+                    <strong className="text-slate-300">Fiat Yield Payouts:</strong> No automatic payout or Swiss custodian-bank connection is established here. A payout requires a confirmed provider instruction and external settlement receipt.
                   </li>
                   <li>
-                    <strong className="text-slate-300">Zero Principal Contact:</strong> Your principal (116,998.23 ETH) remains entirely untouched in cold-storage vaults, insulated from spending and fully protected.
+                    <strong className="text-slate-300">Principal Protection:</strong> This interface does not verify an ETH principal amount, cold-storage custody, or protection status. No principal movement is initiated by this display.
                   </li>
                 </ul>
               </div>
@@ -3061,65 +3061,29 @@ export default function SovereignIntelligenceView({
                         {sovIntelState.delegationMpcStatus === 'EXECUTED' ? 'COMPLETED' : 'PENDING DELEGATION'}
                       </span>
                     </div>
-                    <h5 className="text-xs font-bold text-white font-mono uppercase">Upgrade to MPC-CMP Secure</h5>
+                    <h5 className="text-xs font-bold text-white font-mono uppercase">MPC-CMP Provider Integration (Unconfigured)</h5>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
                       Transition from standard smart-contract multisig architecture to an off-chain Multi-Party Computation (MPC-CMP) threshold consensus.
-                      <strong className="block text-slate-300 mt-1">Security Posture: FIPS 140-3 Level 4 Protection</strong>
+                      <strong className="block text-slate-300 mt-1">Security Posture: HSM certification not independently verified</strong>
                     </p>
                   </div>
 
                   {sovIntelState.delegationMpcStatus === 'EXECUTED' ? (
                     <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
                       <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> MPC-CMP Secured
+                        <AlertTriangle className="w-3.5 h-3.5" /> Local status flag only — not verified
                       </div>
                       <p className="text-slate-500 leading-normal">
-                        Quorum upgraded. Master private key replaced with 7 decentralized off-chain cryptographic key shards distributed across geographic safe zones.
+                        The stored application status says EXECUTED, but no HSM provider receipt, signer attestation, key-share inventory, or cryptographic quorum proof is attached. No key replacement is asserted.
                       </p>
                     </div>
                   ) : (
                     <button
                       id="delegate-mpc-btn"
-                      onClick={async () => {
-                        if (!LIVE_EXECUTION_ENABLED) {
-                          triggerNotification("Live governance transaction endpoint is not connected. Governance actions must be broadcast on-chain.", "error");
-                          return;
-                        }
-                        await requestSovereignAuthorization(
-                          'Authorize Multi-Party Computation (MPC) Upgrade',
-                          'Upgrade the Sovereign Treasury authorization system to an off-chain MPC-CMP protocol to eliminate single points of failure and public tracking.',
-                          async () => {
-                            setIsActionExecuting(true);
-                            setConsoleTitle('SOVEREIGN AI DELEGATION INTERACTION');
-                            setIsConsoleActive(true);
-                            appendLogs([
-                              `Initializing MPC-CMP upgrade procedure...`,
-                              `Retrieving current 4-of-7 standard multi-sig contract configuration...`,
-                              `Generating offline secret-sharing parameters using Shamir's Secret Sharing...`,
-                              `Deriving 7 geographic cryptographic key shards using MPC-CMP elliptic curve math...`,
-                              `Quorum Threshold configured: 4-of-7 required to generate dynamic signature...`,
-                              `Deploying key shards to FIPS 140-3 HSM vaults in Switzerland, Singapore, and Liechtenstein...`,
-                              `Interfacing key engines with Zurich compliant custody smart contract...`,
-                              `De-registering visible on-chain multi-sig transaction pathways...`,
-                              `SUCCESS: Cryptographic multi-sig successfully upgraded to off-chain MPC-CMP status!`
-                            ], 300);
-
-                            setTimeout(async () => {
-                              try {
-                                await onSaveIntel({
-                                  ...sovIntelState,
-                                  multiSigStatus: 'MPC-CMP SECURED',
-                                  delegationMpcStatus: 'EXECUTED'
-                                });
-                                triggerNotification('Sovereign multisig upgraded to off-chain MPC-CMP Secure!', 'success');
-                                await saveAuditLog(user.uid, 'DELEGATION_MPC', 'Upgraded treasury consensus architecture to hybrid off-chain MPC-CMP framework');
-                              } catch (err) {
-                                console.error(err);
-                              } finally {
-                                setIsActionExecuting(false);
-                              }
-                            }, 3200);
-                          }
+                      onClick={() => {
+                        triggerNotification(
+                          'MPC-CMP/HSM adapter is not configured. No key shares were generated, no keys were changed, and no governance state was updated.',
+                          'error'
                         );
                       }}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
