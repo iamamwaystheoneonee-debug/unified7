@@ -4,7 +4,6 @@ import {
   RefreshCw,
   Plus,
   Check,
-  Copy,
   ShieldCheck,
   Zap,
   Building2,
@@ -12,15 +11,11 @@ import {
   Info,
   CreditCard,
   ArrowUpRight,
-  Sparkles,
   Layers,
   ChevronRight,
   Clock,
   ExternalLink,
   Sliders,
-  Radio,
-  Activity,
-  ArrowRightLeft,
   ArrowRight,
   Repeat,
   TrendingUp,
@@ -69,8 +64,7 @@ export default function WiseAccountOverview({
   userName = 'Marcel laframboise',
   userEmail = 'mlaframboisemm@gmail.com',
   showToast,
-  onBalanceRefresh,
-  onAddTransaction
+  onBalanceRefresh
 }: WiseAccountOverviewProps) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -340,9 +334,6 @@ export default function WiseAccountOverview({
           {overviewData.balances.map((b, idx) => {
             const flagMeta = CURRENCY_FLAGS[b.currency] || { flag: '🌐', countryName: `${b.currency} Balance` };
             const isUsd = b.currency === 'USD';
-            const isCad = b.currency === 'CAD';
-            const isEur = b.currency === 'EUR';
-            const isGbp = b.currency === 'GBP';
 
             return (
               <div
