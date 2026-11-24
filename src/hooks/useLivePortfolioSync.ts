@@ -4,6 +4,7 @@ import { usePortfolioStore } from '../store/portfolio-store';
 type ProviderHolding = {
   amount: string;
   depositAddress?: string;
+  contractAddress?: string;
   ticker: string;
   name: string;
   decimals: number;
@@ -85,6 +86,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
             holdings[key] = {
               amount,
               depositAddress: asset.walletAddress,
+              ...(typeof asset.contractAddress === 'string' ? { contractAddress: asset.contractAddress } : {}),
               ticker: symbol,
               name: String(asset.name || symbol),
               decimals,
