@@ -192,31 +192,49 @@ class RelationalLedgerDatabase {
     this.load();
   }
 
-  // Synchronous load to simplify initialization
+  private getConfiguredEncryptionKey(): string {
+    return String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY ||
+      process.env.SOVEREIGN_ENCRYPTION_KEY ||
+      ''
+    ).trim();
+  }
+
+  // Synchronous load to simplify initialization.
   private load() {
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
+      const rawContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+      const trimmedContent = rawContent.trim();
+      const looksLikeLegacyPlaintextJson = trimmedContent.startsWith('{') || trimmedContent.startsWith('[');
+      let fileContent: string;
+
+      if (looksLikeLegacyPlaintextJson) {
+        // Read legacy plaintext without modifying it. The next successful save
+        // requires a configured encryption key and writes the encrypted format.
+        fileContent = rawContent;
+        console.warn('[LEDGER DATABASE] Legacy plaintext database detected; read-only compatibility path until encryption key is configured.');
       } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
+        const encryptionKey = this.getConfiguredEncryptionKey();
+        if (!encryptionKey) {
+          throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted database exists but no supported encryption key is configured. Refusing plaintext fallback.');
+        }
+        const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+        if (!decrypted) {
+          throw new Error('LEDGER_DECRYPTION_FAILED: database is not valid plaintext JSON and could not be decrypted with the configured key. No file was modified.');
+        }
+        fileContent = decrypted;
+        console.log('[LEDGER DATABASE] Encrypted database successfully unlocked.');
       }
 
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
-      // Owner/bank/wallet records are never synthesized during normal startup.
-      // Existing persisted records remain intact and are loaded as-is.
+      // Existing persisted records remain intact; no owner or bank records are synthesized.
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       return;
     }
@@ -239,30 +257,23 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Save state to disk. Never downgrade to plaintext or swallow a failed write.
   private save() {
-    try {
-      const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+    const encryptionKey = this.getConfiguredEncryptionKey();
+    if (!encryptionKey) {
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger state without a configured encryption key.');
+    }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
+    const dir = path.dirname(DB_FILE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
 
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
-      }
+    const jsonState = JSON.stringify(this.state, null, 2);
+    EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
 
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+    if (fs.existsSync(DB_FILE_PATH)) {
+      this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
     }
   }
 
