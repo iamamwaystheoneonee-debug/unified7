@@ -2032,9 +2032,10 @@ export default function SovereignIntelligenceView({
                   <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-amber-400">4. Provider reward data</span>
                   <div className="space-y-3">
                     <div className="space-y-1.5">
-                      <label className="text-[9px] text-slate-500 uppercase block font-bold px-1">Select Claimable Asset</label>
+                      <label className="text-[9px] text-slate-500 uppercase block font-bold px-1">Authenticated provider reward feed</label>
                       <select
                         value={selectedYieldSymbol}
+                        disabled={!yieldCandidates.length}
                         onChange={(e) => setSelectedYieldSymbol(e.target.value)}
                         className="w-full bg-slate-950 border border-slate-800 text-white rounded-lg py-2 px-3 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer"
                       >
@@ -2048,9 +2049,9 @@ export default function SovereignIntelligenceView({
 
                     <div className="p-4 bg-slate-900/60 border border-slate-800 rounded-xl flex items-center justify-between">
                       <div>
-                        <span className="text-[9px] text-slate-500 uppercase block font-bold">{activeYield?.name || 'Active Asset'} (Real-Time)</span>
+                        <span className="text-[9px] text-slate-500 uppercase block font-bold">{activeYield?.name || 'No provider reward feed'} (not available)</span>
                         <span className="text-sm font-mono font-black text-emerald-400">
-                          {activeYield?.pending.toLocaleString(undefined, { maximumFractionDigits: 4 })} {activeYield?.symbol}
+                          {activeYield ? `${activeYield.pending.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${activeYield.symbol}` : 'Not returned'}
                         </span>
                       </div>
                       <button
@@ -2058,14 +2059,14 @@ export default function SovereignIntelligenceView({
                         disabled={!activeYield || activeYield.pending === 0 || isClaimingYield}
                         className="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-black border border-emerald-500/40 transition disabled:opacity-30 cursor-pointer shadow-lg shadow-emerald-500/5"
                       >
-                        {isClaimingYield ? 'CLAIMING...' : 'CLAIM REWARDS'}
+                        {isClaimingYield ? 'CLAIMING...' : 'REWARDS UNAVAILABLE'}
                       </button>
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-4 lg:border-l lg:border-slate-800 lg:pl-6">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-emerald-400">5. Yield Living Feasibility Proof</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block font-bold text-emerald-400">5. Illustrative yield feasibility estimate (not proof)</span>
                   {(() => {
                     const totalAnnualYield = ((sovIntelState.stakedEth > 0 ? sovIntelState.stakedEth : totalEthAvailable) * ethPrice * 0.036) + (sovIntelState.rwaAllocated * 0.052);
                     const monthlyYieldPayout = totalAnnualYield / 12;
