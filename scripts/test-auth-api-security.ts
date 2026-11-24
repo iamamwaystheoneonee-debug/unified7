@@ -502,6 +502,20 @@ async function main() {
     });
     assert(invalidIdempotencyKey.status === 400, `Expected short withdrawal idempotency key to be rejected, got ${invalidIdempotencyKey.status}`);
 
+    const unverifiedInteracWebhook = await fetch(`${base}/api/v1/interac/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        referenceNumber: 'UNVERIFIED-TEST-REFERENCE',
+        recipientEmail: 'test@example.invalid',
+        amountCad: 999999
+      })
+    });
+    assert(unverifiedInteracWebhook.status === 503, `Expected unverified Interac webhook to fail closed with 503, got ${unverifiedInteracWebhook.status}`);
+    const unverifiedInteracBody = await unverifiedInteracWebhook.json();
+    assert(unverifiedInteracBody.ledgerChanged === false, 'Unverified Interac webhook must explicitly confirm no ledger mutation.');
+    assert(unverifiedInteracBody.externalSettlementVerified === false, 'Unverified Interac webhook must not claim external settlement.');
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {
