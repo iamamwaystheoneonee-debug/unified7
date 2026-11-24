@@ -9,6 +9,7 @@
 export interface RawAssetHolding {
   amount: number | string;
   depositAddress?: string;
+  contractAddress?: string;
   ticker?: string;
   name?: string;
   decimals?: number;
@@ -33,6 +34,7 @@ export interface AssetBalance {
   change24h: number;
   network: string;
   depositAddress?: string;
+  contractAddress?: string;
 }
 
 export interface PortfolioState {
@@ -157,7 +159,8 @@ export function computeUnifiedPortfolioState(
       verifiedAt: holding?.verifiedAt,
       change24h: Number.isFinite(meta.change24h) ? meta.change24h : 0,
       network: holding?.network || meta.network || 'EVM',
-      depositAddress: holding?.depositAddress
+      depositAddress: holding?.depositAddress,
+      contractAddress: holding?.contractAddress
     };
   }
 
