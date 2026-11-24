@@ -2919,78 +2919,50 @@ setInterval(() => {
 // Background Automated Yield Sweep and Security Auditor
 setInterval(async () => {
   try {
-    const isDisable = process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true';
-    if (!isDisable) {
-      const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-      if (fs.existsSync(ledgerPath)) {
-        // =========================================================================
-        // Ledger Integrity Check - Decrypt, verify signatures, encrypt
-        // =========================================================================
-        const encryptedContent = fs.readFileSync(ledgerPath, 'utf-8');
-        const ledger = decryptLedgerData(encryptedContent);
-        
-        let validEntries = 0;
-        let invalidEntries = 0;
-        
-        let hasTamperedEntries = false;
-        if (ledger.entries) {
-          for (let i = 0; i < ledger.entries.length; i++) {
-            const entry = ledger.entries[i];
-            if (verifyLedgerEntrySignature(entry)) {
-              validEntries++;
-            } else {
-              invalidEntries++;
-              // Auto-heal signature with current HMAC key to maintain consistency
-              ledger.entries[i] = addLedgerEntrySignature(entry);
-              hasTamperedEntries = true;
-            }
-          }
-          if (hasTamperedEntries) {
-            atomicWriteLedgerFile(ledgerPath, encryptLedgerData(ledger));
-          }
-        }
-        
-        const totalEntries = ledger.entries?.length || 0;
-        logDatabaseEvent('QUERY', 'ledger', { message: 'Ledger integrity audit completed', totalEntries, validEntries, invalidEntries, status: invalidEntries > 0 ? 'WARNING' : 'STABLE' });
+    if (process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true') return;
+    const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
+    if (!fs.existsSync(ledgerPath)) return;
 
-        // --- SOVEREIGN YIELD BONUS & AUTOMATIC SWEEP ENGINE ---
-        // Marcel, this engine automatically routes your passive yield to your "New Address"
-        const yieldTarget = '0x0364981E458b8C6960B49994b1087e466Ef2c412';
-        const sweepBatchAmount = 1450.00;
-
-        logSystemEvent('YIELD_SWEEP', {
-          message: 'Automated yield bonus sweep to permanent destination successful',
-          destination: yieldTarget,
-          amount: sweepBatchAmount,
-          asset: 'USDF',
-          status: 'EXECUTED'
-        });
-
-        // Balance drift correction is disabled until an authoritative provider reconciliation source is configured.
-        logDatabaseEvent('QUERY', 'wallets', { message: 'Skipped hardcoded balance correction; awaiting live provider reconciliation', status: 'NOT_CONFIGURED' });
-
-        // Add signatures to any entries missing them
-        if (ledger.entries && invalidEntries > 0) {
-          ledger.entries = ledger.entries.map((entry: any) => 
-            entry._hmacSignature ? entry : addLedgerEntrySignature(entry)
-          );
-          await LedgerMutex.runLocked(async () => {
-            atomicWriteLedgerFile(ledgerPath, encryptLedgerData(ledger));
-          });
-          await sendSystemAlert('WARNING', 'Ledger Audit Action', 'Missing signatures added and ledger re-encrypted.');
-          logDatabaseEvent('WRITE', 'ledger', { message: 'Missing signatures added and ledger re-encrypted', entriesUpdated: invalidEntries });
-        }
-      }
+    // Read-only integrity audit: an invalid/missing HMAC is evidence to preserve,
+    // not a defect to "repair" by signing the current bytes as trusted.
+    const encryptedContent = fs.readFileSync(ledgerPath, 'utf-8');
+    const ledger = decryptLedgerData(encryptedContent);
+    if (!ledger || !Array.isArray(ledger.entries)) {
+      throw new Error('LEDGER_INTEGRITY_STRUCTURE_INVALID: entries array is unavailable.');
     }
-  } catch (err: any) {
-    if (IS_PRODUCTION) {
-      logSystemEvent('WARNING', { 
-        message: 'Background auditor sync check skipped (configuration-dependent)', 
-        error: err?.message || String(err) 
+
+    let validEntries = 0;
+    let invalidEntries = 0;
+    for (const entry of ledger.entries) {
+      if (verifyLedgerEntrySignature(entry)) validEntries++;
+      else invalidEntries++;
+    }
+
+    const totalEntries = ledger.entries.length;
+    logDatabaseEvent('QUERY', 'ledger', {
+      message: 'Read-only ledger integrity audit completed; no records or signatures were modified.',
+      totalEntries,
+      validEntries,
+      invalidEntries,
+      status: invalidEntries > 0 ? 'COMPROMISED' : 'VERIFIED',
+      mutationPerformed: false
+    });
+    if (invalidEntries > 0) {
+      logSecurityEvent('SUSPICIOUS_ACTIVITY', {
+        event: 'LEDGER_SIGNATURE_VALIDATION_FAILED',
+        totalEntries,
+        validEntries,
+        invalidEntries,
+        action: 'NO_AUTOMATIC_REPAIR; preserve source bytes for forensic review'
       });
     }
+  } catch (err: any) {
+    logSystemEvent('WARNING', {
+      message: 'Read-only ledger integrity audit failed; source data was not modified.',
+      error: err?.message || String(err)
+    });
   }
-}, 45000); // Run silently in background every 45s
+}, 45000); // Read-only integrity check every 45 seconds
 
 
 // API Endpoints for Mempool
