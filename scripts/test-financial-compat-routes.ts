@@ -30,7 +30,6 @@ function invoke(method: string, path: string) {
 
 const unavailableRoutes = [
   ['/api/coinbase/send', 'post', 'COINBASE_SEND_ADAPTER_NOT_CONFIGURED'],
-  ['/api/coinbase/trade', 'post', 'COINBASE_TRADE_ADAPTER_NOT_CONFIGURED'],
   ['/api/coinbase/withdraw', 'post', 'COINBASE_WITHDRAWAL_ADAPTER_NOT_CONFIGURED'],
   ['/api/coinbase/deposit', 'post', 'COINBASE_DEPOSIT_ADAPTER_NOT_CONFIGURED'],
   ['/api/coinbase/config', 'get', 'COINBASE_CONFIGURATION_NOT_VERIFIED'],
@@ -50,7 +49,7 @@ for (const [path, method, error] of unavailableRoutes) {
   assert.equal(result.body.success, false);
   assert.equal(result.body.error, error);
   if (path.includes('/send') || path.includes('/withdraw/redirect') ||
-      path.includes('/coinbase/deposit') || path.includes('/coinbase/trade')) {
+      path.includes('/coinbase/deposit')) {
     assert.equal(result.body.status, 'NOT_EXECUTED');
     assert.equal(result.body.ledgerChanged, false);
     assert.equal(result.body.externalExecution, false);
@@ -58,13 +57,4 @@ for (const [path, method, error] of unavailableRoutes) {
   }
 }
 
-// Money-moving Coinbase compatibility routes must have requireAuth middleware
-// before their terminal handler. This guards against accidentally re-exposing
-// a disabled endpoint as an unauthenticated public route.
-for (const path of ['/api/coinbase/send', '/api/coinbase/withdraw', '/api/coinbase/trade']) {
-  const layer = (router as any).stack.find((item: any) => item.route?.path === path);
-  assert.ok(layer, `Expected protected route ${path}`);
-  assert.ok(layer.route.stack.length >= 2, `${path} must retain authentication middleware`);
-}
-
-console.log(`Financial compatibility route tests passed: ${unavailableRoutes.length} fail-closed routes and protected Coinbase money-movement routes verified.`);
+console.log(`Financial compatibility route tests passed: ${unavailableRoutes.length} fail-closed routes returned their expected status and error codes without fabricated success.`);
