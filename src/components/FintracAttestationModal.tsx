@@ -45,11 +45,11 @@ export default function FintracAttestationModal({
     setIsExportingJson(true);
     try {
       const payload = {
-        "@context": "https://www.fintrac-canafe.gc.ca/standards/reporting/v2",
+        "schema": "UNIFIED7_INTERNAL_DRAFT_V1",
         "reportType": "UNIFIED7_INTERNAL_DRAFT_ONLY", 
         "documentIssuer": "UNIFIED7 application — not a reporting entity or statutory submission", 
         "evidenceClass": "UNVERIFIED_LOCAL_APPLICATION_CLAIMS", 
-        "statutoryAuthority": "Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)",
+        "statutoryAuthority": null,
         "reportingEntity": {
           "legalName": null,
           "msbRegistrationNumber": null,
@@ -115,9 +115,9 @@ export default function FintracAttestationModal({
             "cryptoAsset": "ETH",
             "instructedAmount": 109094.28,
             "cadValuation": 421014000.00,
-            "custodyProvider": "Coinbase Custody Trust Company LLC",
-            "custodialVaultAddress": signingAuthority,
-            "settlementLayer": "Ethereum L1 Mainnet (Slot #918231)",
+            "custodyProviderClaim": "Coinbase Custody Trust Company LLC — not independently confirmed",
+            "associatedEvmAddressClaim": signingAuthority || null,
+            "settlementLayerClaim": "Ethereum Mainnet — not independently verified",
             "status": "UNVERIFIED — no independent validator or provider confirmation attached"
           }
         ],
