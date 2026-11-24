@@ -299,51 +299,27 @@ customRouter.get('/api/exchanges/etransfer/get/:id', requireAuth, (req, res) => 
   return res.status(404).json({ error: 'NOT_FOUND', message: 'E-transfer not found' });
 });
 
-// Withdraw State Management
-interface PendingWithdrawal {
-  userId: string;
-  amount: number;
-  bankId: string;
-  state: string;
-}
-const pendingWithdrawals = new Map<string, PendingWithdrawal>();
-
-// POST /api/withdraw/redirect (Protected Route)
-customRouter.post('/api/withdraw/redirect', requireAuth, (req: any, res) => {
-  const { amount, bankId } = req.body;
-  if (!amount || !bankId) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Amount and bankId are required' });
-  }
-
-  const state = `state_${crypto.randomUUID()}`;
-  pendingWithdrawals.set(state, {
-    userId: req.user.id,
-    amount: parseFloat(amount),
-    bankId,
-    state
-  });
-
-  const redirectUrl = `https://www.tangerine.ca/oauth/auth?state=${state}&operation_type=WITHDRAWAL&operation=WITHDRAWAL`;
-
-  return res.status(200).json({
-    state,
-    authorization_redirect_url: redirectUrl
+// Legacy bank OAuth redirects are disabled until a real provider adapter
+// implements signed state, PKCE, callback validation, token exchange, and
+// provider-side settlement confirmation. Never fabricate authorization codes.
+customRouter.post('/api/withdraw/redirect', requireAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'BANK_WITHDRAWAL_OAUTH_NOT_CONFIGURED',
+    externalExecution: false,
+    ledgerChanged: false,
+    message: 'No authenticated bank OAuth adapter is connected. No withdrawal or bank authorization was initiated.'
   });
 });
 
-// GET /api/withdraw/callback (Public Route for OAuth redirect)
-customRouter.get('/api/withdraw/callback', (req, res) => {
-  const { state, code } = req.query;
-
-  if (!code) {
-    const fallbackCode = `FALLBACK_AUTH_${crypto.randomUUID()}`;
-    const warning = 'MISSING_CODE_FALLBACK';
-    const redirectUrl = `https://www.pay.sovereigns.ca?code=${fallbackCode}&state=${state || ''}&warning=${warning}`;
-    return res.redirect(302, redirectUrl);
-  }
-
-  const redirectUrl = `https://www.pay.sovereigns.ca?code=${code}&state=${state || ''}`;
-  return res.redirect(302, redirectUrl);
+customRouter.get('/api/withdraw/callback', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'BANK_WITHDRAWAL_CALLBACK_NOT_CONFIGURED',
+    message: 'The bank callback cannot validate state or exchange authorization codes. No code was forwarded or treated as proof of settlement.'
+  });
 });
 
 // Interac finalization requires a verified live banking adapter and provider receipt.customRouter.post('/api/v1/interac/finalize', requireAuth, (_req, res) => {  return res.status(501).json({ error: 'INTERAC_PROVIDER_NOT_CONNECTED', message: 'No live Interac adapter is connected; no wallet debit, transaction hash, or completed withdrawal was created.' });});
