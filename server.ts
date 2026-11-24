@@ -6989,58 +6989,12 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
-  }
-
-  const userEmail = String(email).trim().toLowerCase();
-  try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
-    if (!user && userEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
-    if (!user) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute(
-      'UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?',
-      [passwordHash, salt, user.id]
-    );
-
-    // Also unlock account, mark email verified, and clear failed attempts
-    unlockAccount(userEmail);
-    clearLoginAttempts(userEmail);
-    const verifications = readEmailVerifications();
-    if (verifications[userEmail]) {
-      verifications[userEmail].verifiedAt = new Date().toISOString();
-      writeEmailVerifications(verifications);
-    }
-
-    // Insert audit log
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password reset and account unlocked via recovery form']
-    );
-
-    return res.json({ success: true, message: 'Password has been successfully reset and account unlocked.' });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
-  }
+app.post('/api/auth/reset-password', (_req: any, res: any) => {
+  return res.status(410).json({
+    success: false,
+    error: 'UNVERIFIED_PASSWORD_RESET_DISABLED',
+    message: 'Password reset is disabled until a single-use, expiring, server-verified recovery token flow is configured. No account, password, email-verification, or lock state was changed.'
+  });
 });
 
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
