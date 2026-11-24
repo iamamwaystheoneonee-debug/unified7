@@ -14090,14 +14090,16 @@ async function startServer() {
 
   app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
 
-  // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
-  app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
-    try {
-      const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
-    }
+  // POST /api/v1/interac/webhook — disabled until provider-authenticated settlement is implemented.
+  // This endpoint must never credit a wallet from an unverified client-supplied payload.
+  app.post('/api/v1/interac/webhook', (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'INTERAC_WEBHOOK_VERIFICATION_NOT_CONFIGURED',
+      status: 'NOT_PROCESSED',
+      ledgerChanged: false,
+      externalSettlementVerified: false
+    });
   });
 
   // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
