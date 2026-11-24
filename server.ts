@@ -15714,8 +15714,14 @@ async function startServer() {
             stripeError = String(stripeJson?.error?.message || `STRIPE_HTTP_${stripeResponse.status}`);
           } else {
             stripeUsdAvailable = Number(stripeJson.available?.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
-            stripeUsdPending = Number(stripeJson.pending?.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
-            stripeConnected = Number.isFinite(stripeUsdAvailable) && Number.isFinite(stripeUsdPending);
+            if (!Array.isArray(stripeJson.available) || !Array.isArray(stripeJson.pending)) {
+              stripeError = 'STRIPE_BALANCE_RESPONSE_INVALID';
+            } else {
+              stripeUsdAvailable = Number(stripeJson.available.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
+              stripeUsdPending = Number(stripeJson.pending.find((balance: any) => balance.currency === 'usd')?.amount || 0) / 100;
+              stripeConnected = Number.isFinite(stripeUsdAvailable) && Number.isFinite(stripeUsdPending);
+              if (!stripeConnected) stripeError = 'STRIPE_BALANCE_RESPONSE_INVALID';
+            }
             if (!stripeConnected) stripeError = 'STRIPE_BALANCE_RESPONSE_INVALID';
           }
         } catch (error: any) {
@@ -15732,6 +15738,7 @@ async function startServer() {
         'SELECT * FROM bank_accounts WHERE user_id = ?',
         [userId]
       ) as any[];
+      const plaidConnected = false;
 
       const providerCashKnown =
         (wiseConnected ? Number(wiseData.totalUSD || 0) : 0) +
@@ -15739,7 +15746,7 @@ async function startServer() {
         (stripeConnected ? stripeUsdAvailable + stripeUsdPending : 0);
       const providerCashSources = [wiseConnected, coinbaseConnected, stripeConnected].filter(Boolean).length;
       const coinbaseCryptoValuationComplete = coinbaseHoldings.every((holding: any) => holding.totalUsd !== null);
-      const allCashSourcesConnected = wiseConnected && coinbaseConnected && stripeConnected && coinbaseCryptoValuationComplete;
+      const allCashSourcesConnected = wiseConnected && coinbaseConnected && stripeConnected && plaidConnected && coinbaseCryptoValuationComplete;
       const providerCryptoKnown = coinbaseConnected ? coinbaseCryptoUsd : 0;
       const totalKnownUsd = providerCashKnown + providerCryptoKnown;
 
@@ -15819,7 +15826,7 @@ async function startServer() {
         providers: {
           coinbase: { connected: coinbaseConnected, cryptoUsd: coinbaseConnected ? coinbaseCryptoUsd : null, holdingsCount: coinbaseHoldings.length, error: coinbaseError },
           wise: { connected: wiseConnected, totalUsd: wiseConnected ? wiseData.totalUSD : null, profileIds: wiseProfileIds, error: wiseError },
-          plaid: { connected: false, linkedAccountRecordCount: localBankAccounts.length, linkedUsd: null, status: 'LIVE_PLAID_BALANCE_ADAPTER_NOT_CONFIGURED' },
+          plaid: { connected: plaidConnected, linkedAccountRecordCount: localBankAccounts.length, linkedUsd: null, status: 'LIVE_PLAID_BALANCE_ADAPTER_NOT_CONFIGURED' },
           stripe: { connected: stripeConnected, availableUsd: stripeConnected ? stripeUsdAvailable : null, pendingUsd: stripeConnected ? stripeUsdPending : null, error: stripeError }
         },
         holdings: coinbaseHoldings,
