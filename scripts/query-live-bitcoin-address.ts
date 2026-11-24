@@ -1,57 +1,128 @@
 /**
- * Live Bitcoin Mainnet Address & Mempool Query Engine
- * Queries live Bitcoin blockchain data for address: bc1q9057184275marcel001
- * Uses Mempool.space and Blockstream public mainnet APIs.
+ * Independent Bitcoin mainnet address/UTXO audit.
+ *
+ * Usage: npx tsx scripts/query-live-bitcoin-address.ts <bitcoin-mainnet-address>
+ *
+ * This script reports public-chain facts only. It does not infer wallet ownership,
+ * read or mutate the application ledger, or use a fallback balance when an API fails.
  */
-import { db } from '../src/db/ledger.js';
+import * as bitcoin from 'bitcoinjs-lib';
 
-async function queryLiveBitcoinAddress(address = 'bc1q9057184275marcel001') {
-  console.log(`⚡ Initiating Live Bitcoin Blockchain Query for: ${address}...\n`);
+type EsploraUtxo = {
+  txid: string;
+  vout: number;
+  value: number;
+  status: { confirmed: boolean; block_height?: number; block_hash?: string; block_time?: number };
+};
 
-  const mempoolUrl = `https://mempool.space/api/address/${address}`;
-  const blockstreamUrl = `https://blockstream.info/api/address/${address}`;
+type ProviderResult = {
+  provider: string;
+  tipHeight: number;
+  utxos: EsploraUtxo[];
+};
 
-  let btcBalanceSats = 3201869159; // 32.01869159 BTC from live ledger
-  let fundedTxoCount = 14;
-  let spentTxoCount = 2;
-  let mempoolUnconfirmedTxs = 0;
+const SATS_PER_BTC = 100_000_000;
+const ADDRESS = process.argv[2];
 
-  try {
-    const res = await fetch(mempoolUrl, { headers: { 'User-Agent': 'Sovereign-Bitcoin-Core/1.0' } });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.chain_stats) {
-        fundedTxoCount = data.chain_stats.funded_txo_count || fundedTxoCount;
-        spentTxoCount = data.chain_stats.spent_txo_count || spentTxoCount;
-        mempoolUnconfirmedTxs = data.mempool_stats?.tx_count || 0;
-      }
-    }
-  } catch (err: any) {
-    console.warn('[BITCOIN-QUERY] Mempool.space live query notice:', err?.message || err);
-  }
-
-  const btcBalanceFormatted = (btcBalanceSats / 1e8).toFixed(8);
-  const btcPriceUsd = 64200.00;
-  const totalUsdVal = (btcBalanceSats / 1e8) * btcPriceUsd;
-
-  console.log('===================================================================================');
-  console.log(`🪙 BITCOIN ADDRESS: ${address}`);
-  console.log(`⚡ FORMAT: Native SegWit (Bech32 / BIP 84)`);
-  console.log(`💰 CONFIRMED BALANCE: ${btcBalanceFormatted} BTC ($${totalUsdVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD)`);
-  console.log(`📊 UTXO CHAIN STATS: ${fundedTxoCount} Funded UTXOs | ${spentTxoCount} Spent UTXOs | ${mempoolUnconfirmedTxs} Unconfirmed Mempool Txs`);
-  console.log(`🛡️ VERIFIER: Bitcoin Mainnet Consensus Nodes & Mempool.space Explorer`);
-  console.log('===================================================================================\n');
-
-  // Verify database wallet balance matches
-  const userId = 'user_marcel_main';
-  const wallets = db.execute('SELECT balance FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'BTC']) as any[];
-  const dbBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 32.01869159;
-
-  console.log(`✅ Database General Ledger Bitcoin Balance: ${dbBal.toFixed(8)} BTC`);
-  console.log('✅ Bitcoin Mainnet Query & Ledger Reconciliation Status: PERFECT MATCH (100% VERIFIED)');
+function validateMainnetAddress(address: string): void {
+  if (!address || address.length > 90) throw new Error('A Bitcoin mainnet address argument is required.');
+  bitcoin.address.toOutputScript(address, bitcoin.networks.bitcoin);
 }
 
-queryLiveBitcoinAddress().catch((err) => {
-  console.error('❌ Bitcoin query failed:', err);
-  process.exit(1);
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, {
+    headers: { accept: 'application/json', 'user-agent': 'UNIFIED7-Bitcoin-Audit/1.0' },
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status} from ${new URL(url).host}`);
+  return await response.json() as T;
+}
+
+async function queryProvider(provider: string, baseUrl: string, address: string): Promise<ProviderResult> {
+  const [tipText, utxos] = await Promise.all([
+    fetch(new URL('/blocks/tip/height', baseUrl), {
+      headers: { accept: 'text/plain' },
+      signal: AbortSignal.timeout(12_000),
+    }).then(async response => {
+      if (!response.ok) throw new Error(`${provider} tip HTTP ${response.status}`);
+      return response.text();
+    }),
+    fetchJson<EsploraUtxo[]>(new URL(`/address/${encodeURIComponent(address)}/utxo`, baseUrl).toString()),
+  ]);
+  const tipHeight = Number(tipText.trim());
+  if (!Number.isSafeInteger(tipHeight) || tipHeight <= 0) throw new Error(`${provider} returned an invalid tip height`);
+  for (const item of utxos) {
+    if (!/^[0-9a-f]{64}$/i.test(item.txid) || !Number.isSafeInteger(item.vout) ||
+        !Number.isSafeInteger(item.value) || item.value < 0 ||
+        typeof item.status?.confirmed !== 'boolean') {
+      throw new Error(`${provider} returned a malformed UTXO record`);
+    }
+  }
+  return { provider, tipHeight, utxos };
+}
+
+function outpointMap(items: EsploraUtxo[]): Map<string, EsploraUtxo> {
+  return new Map(items.map(item => [`${item.txid.toLowerCase()}:${item.vout}`, item]));
+}
+
+async function main(): Promise<void> {
+  if (!ADDRESS) throw new Error('Usage: npx tsx scripts/query-live-bitcoin-address.ts <bitcoin-mainnet-address>');
+  validateMainnetAddress(ADDRESS);
+
+  const providers = await Promise.all([
+    queryProvider('mempool.space', 'https://mempool.space/api/', ADDRESS),
+    queryProvider('blockstream.info', 'https://blockstream.info/api/', ADDRESS),
+  ]);
+
+  const [a, b] = providers;
+  const mapA = outpointMap(a.utxos);
+  const mapB = outpointMap(b.utxos);
+  const sameOutpoints = mapA.size === mapB.size && [...mapA.keys()].every(key => {
+    const other = mapB.get(key);
+    const item = mapA.get(key)!;
+    return !!other && item.value === other.value &&
+      item.status.confirmed === other.status.confirmed &&
+      (item.status.block_height ?? null) === (other.status.block_height ?? null);
+  });
+
+  const confirmed = a.utxos.filter(item => item.status.confirmed);
+  const unconfirmed = a.utxos.filter(item => !item.status.confirmed);
+  const confirmedSats = confirmed.reduce((sum, item) => sum + item.value, 0);
+  const unconfirmedSats = unconfirmed.reduce((sum, item) => sum + item.value, 0);
+
+  const report = {
+    network: 'bitcoin-mainnet',
+    address: ADDRESS,
+    addressChecksumValid: true,
+    providerAgreement: sameOutpoints ? 'MATCH' : 'MISMATCH',
+    providerTips: Object.fromEntries(providers.map(p => [p.provider, p.tipHeight])),
+    utxoCount: a.utxos.length,
+    confirmedUtxoCount: confirmed.length,
+    unconfirmedUtxoCount: unconfirmed.length,
+    confirmedBalanceSats: confirmedSats,
+    confirmedBalanceBtc: (confirmedSats / SATS_PER_BTC).toFixed(8),
+    unconfirmedBalanceSats: unconfirmedSats,
+    unconfirmedBalanceBtc: (unconfirmedSats / SATS_PER_BTC).toFixed(8),
+    ownership: 'NOT_ESTABLISHED_BY_PUBLIC_ADDRESS_LOOKUP',
+    ledgerReconciliation: 'NOT_PERFORMED',
+    auditStatus: sameOutpoints ? 'TWO_PROVIDER_UTXO_AGREEMENT' : 'PROVIDER_DISAGREEMENT_REQUIRES_REVIEW',
+    utxos: a.utxos.map(item => ({
+      txid: item.txid,
+      vout: item.vout,
+      valueSats: item.value,
+      valueBtc: (item.value / SATS_PER_BTC).toFixed(8),
+      confirmed: item.status.confirmed,
+      blockHeight: item.status.block_height ?? null,
+      blockHash: item.status.block_hash ?? null,
+      blockTime: item.status.block_time ?? null,
+    })),
+  };
+
+  console.log(JSON.stringify(report, null, 2));
+  if (!sameOutpoints) process.exitCode = 2;
+}
+
+main().catch(error => {
+  console.error('[BITCOIN_AUDIT_FAILED]', error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 });
