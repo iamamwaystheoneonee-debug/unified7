@@ -2,11 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
+import os from 'os';
 import { generateTotpCode } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
-const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
-const lockPath = path.join(repoRoot, 'src', 'db', 'bootstrap.lock');
+// Keep integration-test state isolated from developer and production database files.
+const testDataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
+const dbPath = path.join(testDataRoot, 'database.json');
+const lockPath = path.join(testDataRoot, 'bootstrap.lock');
 async function getAvailablePort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
     const server = net.createServer();
@@ -100,6 +103,7 @@ async function main() {
       env: {
         ...process.env,
         NODE_ENV: 'test',
+        SOVEREIGN_DB_FILE_PATH: dbPath,
         PORT: String(testPort),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
@@ -201,6 +205,7 @@ async function main() {
 
     writeFileOrDelete(dbPath, originalDb);
     writeFileOrDelete(lockPath, originalLock);
+    fs.rmSync(testDataRoot, { recursive: true, force: true });
   }
 }
 
