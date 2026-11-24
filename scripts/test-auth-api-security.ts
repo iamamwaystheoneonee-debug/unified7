@@ -3,7 +3,7 @@ import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
 import os from 'os';
-import { generateTotpCode } from '../src/lib/auth-security.ts';
+import { generateTotpCode, signSessionToken } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
 // Keep integration-test state isolated from developer and production database files.
@@ -132,6 +132,18 @@ async function main() {
       headers: { authorization: 'Bearer definitely-not-a-valid-jwt' }
     });
     assert(invalidBearerRes.status === 401, `Expected invalid bearer token to be rejected with 401, got ${invalidBearerRes.status}`);
+
+    // A valid signature must not resurrect a session absent from server-side session state.
+    const orphanedSessionToken = signSessionToken({
+      sub: 'user_not_in_active_session',
+      email: 'admin@secure.local',
+      sid: 'sess_orphaned_security_test',
+      mfa: true
+    }, '12345678901234567890123456789012', 3600);
+    const orphanedSessionRes = await fetch(`${base}/api/messaging/emails`, {
+      headers: { cookie: `cb_session=${orphanedSessionToken}` }
+    });
+    assert(orphanedSessionRes.status === 401, `Expected signed token without active server session to be rejected with 401, got ${orphanedSessionRes.status}`);
 
     // The transaction middleware must reject unauthenticated calls before reaching handlers.
     const unauthenticatedSendRes = await fetch(`${base}/api/wallet/send`, {
