@@ -278,7 +278,7 @@ ${phoneNumber || emailAddress || 'Localcoin Customer'}`;
                   type="text"
                   value={customAddress}
                   onChange={(e) => setCustomAddress(e.target.value)}
-                  placeholder="bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd"
+                  placeholder="Enter a validated Bitcoin mainnet address"
                   className="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-gray-800 text-xs focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono"
                 />
               </div>
