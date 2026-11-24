@@ -79,12 +79,18 @@ function safeSats(value: unknown, label: string): number {
   return value;
 }
 
-function safeFetch(fetcher: typeof fetch, url: string, signal?: AbortSignal): Promise<Response> {
-  return fetcher(url, {
-    method: 'GET',
-    headers: { accept: 'application/json, text/plain' },
-    ...(signal ? { signal } : {})
-  });
+async function safeFetch(fetcher: typeof fetch, url: string, signal?: AbortSignal): Promise<Response> {
+  const controller = signal ? null : new AbortController();
+  const timeout = controller ? setTimeout(() => controller.abort(), 12_000) : null;
+  try {
+    return await fetcher(url, {
+      method: 'GET',
+      headers: { accept: 'application/json, text/plain' },
+      signal: signal || controller?.signal
+    });
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
 }
 
 /**
