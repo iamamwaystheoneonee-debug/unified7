@@ -234,11 +234,13 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  const value = String(process.env.WISE_PERSONAL_PROFILE_ID || '').trim();
+  return value && /^\d+$/.test(value) ? Number(value) : 0;
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  const value = String(process.env.WISE_BUSINESS_PROFILE_ID || '').trim();
+  return value && /^\d+$/.test(value) ? Number(value) : 0;
 }
 
 /**
@@ -360,26 +362,31 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const personalId = getPersonalProfileId();
   const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
 
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
-  ];
+  // Discover profiles from the authenticated Wise token. Explicit profile IDs
+  // are accepted only when configured; never substitute another customer's IDs.
+  if (personalId > 0) profilesToQuery.push({ id: personalId, type: 'personal' });
+  if (businessId > 0 && businessId !== personalId) profilesToQuery.push({ id: businessId, type: 'business' });
 
-  // Try dynamic profile discovery via Wise API
+  let discoveredProfiles: any[];
   try {
-    const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
-      for (const p of liveProfiles) {
-        const pId = Number(p.id);
-        const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
-          profilesToQuery.push({ id: pId, type: pType });
-        }
-      }
+    discoveredProfiles = await wiseGet('/v2/profiles');
+  } catch (error: any) {
+    throw new Error(`WISE_PROFILE_DISCOVERY_FAILED:${error?.message || 'Wise profile discovery failed'}`);
+  }
+  if (!Array.isArray(discoveredProfiles)) {
+    throw new Error('WISE_PROFILE_DISCOVERY_INVALID_RESPONSE');
+  }
+  for (const profile of discoveredProfiles) {
+    const id = Number(profile?.id);
+    const type = String(profile?.type || 'personal').toLowerCase();
+    if (Number.isSafeInteger(id) && id > 0 && !profilesToQuery.some(existing => existing.id === id)) {
+      profilesToQuery.push({ id, type });
     }
-  } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+  }
+  if (profilesToQuery.length === 0) {
+    throw new Error('WISE_NO_AUTHORIZED_PROFILES_FOUND');
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -397,6 +404,13 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
       }))
     )
   );
+  const successfulBalanceResponses = settleResults.filter(
+    (result): result is PromiseFulfilledResult<{ profileId: number; profileType: string; endpoint: string; data: any }> =>
+      result.status === 'fulfilled' && Array.isArray(result.value.data)
+  ).length;
+  if (successfulBalanceResponses === 0) {
+    throw new Error('WISE_BALANCE_ENDPOINTS_UNAVAILABLE');
+  }
 
   const seenKeys = new Set<string>();
 
@@ -452,16 +466,7 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
+  // An empty provider response is preserved as an empty result. Never synthesize balances.
 
   return results;
 }
@@ -697,13 +702,7 @@ export async function getWiseTotalCashUSD(): Promise<{
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
+  // A legitimate zero is zero; an unavailable provider throws above. No fallback amount.
 
   return {
     cadBalance,
