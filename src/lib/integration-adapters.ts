@@ -90,6 +90,17 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
     ON integration_webhook_inbox(state, received_at)
   `);
   await db.query(`
+    CREATE TABLE IF NOT EXISTS integration_internal_events (
+      id BIGSERIAL PRIMARY KEY,
+      provider TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      payload JSONB NOT NULL,
+      received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(provider, event_id)
+    )
+  `);
+  await db.query(`
     UPDATE integration_webhook_inbox
     SET state = 'failed', last_error = 'Recovered stale processing lease after worker interruption.'
     WHERE state = 'processing' AND received_at < NOW() - INTERVAL '5 minutes'
@@ -311,3 +322,11 @@ for (const [id, kind, keys, capabilities] of [
   }
   registerIntegrationAdapter(adapter);
 }
+
+registerWebhookHandler('internal-audit', async (event) => {
+  await initializeIntegrationInfrastructure();
+  await getPool().query(
+    `INSERT INTO integration_internal_events(provider,event_id,event_type,payload) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(provider,event_id) DO NOTHING`,
+    [event.provider, event.eventId, event.eventType, JSON.stringify(event.payload ?? {})]
+  );
+});
