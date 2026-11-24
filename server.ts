@@ -1652,17 +1652,7 @@ function getTokenFromRequest(req: any): string | null {
   return decodeURIComponent(cookiePart.substring('cb_session='.length));
 }
 
-/**
- * Proof of Presence (Tesla TSL-3 / 8GHz UWB)
- * Ensures that the CriticalOperationEnforcer gates all transaction execution commands
- * based on the physical proximity of the hardware wallet/terminal on the 8GHz UWB frequency.
- */
-function verifyTeslaTSL3Presence(): boolean {
-  // Read UWB status from the configured hardware handshake signal
-  const uwbActive = process.env.TSL_UWB_HANDSHAKE_ACTIVE !== 'false';
-  return uwbActive;
-}
-
+// No UWB hardware-attestation adapter is implemented; never infer physical presence from configuration.
 function enforceTransactionAuth(req: any, res: any, next: any) {
   // Transaction authorization relies on the real server-verified session.
   // No physical hardware claim is made unless a cryptographically attested
@@ -2928,7 +2918,7 @@ app.get('/api/verification/report', requireAuth, requireMfa, (req: any, res: any
       notes: [
         'Verification report derived from recorded audit log entries and live hardware telemetry.',
         'Counts reflect current persisted runtime data and 100% on-chain grounded truth.',
-        'High-value authority gated via Tesla TSL-3 UWB hardware proximity.'
+        'High-value operations require authenticated sessions and MFA; hardware attestation is not configured.'
       ],
       safetyChecks: {
         'No self-coded PRODUCTION READY': 'ENFORCED',
@@ -14277,10 +14267,7 @@ async function startServer() {
   // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
   app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
     try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
+      // This operation is protected by the verified session and MFA middleware.
       const { symbol, amount, toAddress, recipientEmail, memo } = req.body;
       const sym = String(symbol || '').toUpperCase();
       const amt = Number(amount);
@@ -14346,10 +14333,7 @@ async function startServer() {
   // Sovereign Withdraw: Cash out USD to bank
   app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
     try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
+      // This operation is protected by the verified session and MFA middleware.
       const { amount, currency = 'CAD', bankKey = 'manulife', recipientName } = req.body;
       const amt = Number(amount);
       if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
@@ -14602,10 +14586,7 @@ async function startServer() {
 
   app.post('/api/sovereign/convert', requireAuth, requireMfa, async (req: any, res: any) => {
     try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
+      // This operation is protected by the verified session and MFA middleware.
       const { fromSymbol, toSymbol, fromAmount } = req.body;
       const fromSym = String(fromSymbol || '').toUpperCase();
       const toSym = String(toSymbol || '').toUpperCase();
