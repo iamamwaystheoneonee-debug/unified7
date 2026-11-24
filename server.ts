@@ -2538,17 +2538,12 @@ app.get('/api/runtime/secret-bootstrap-status', requireAuth, requireMfa, (req: a
   });
 });
 
-app.get('/api/hardware/uwb-status', (req: any, res: any) => {
-  const isPresent = verifyTeslaTSL3Presence();
-  res.json({
-    success: true,
-    protocol: 'Tesla TSL-3 Proof-of-Presence',
-    frequency: '8.24 GHz (IEEE 802.15.4z UWB HRP)',
-    status: isPresent ? 'ACTIVE_PROXIMITY_VERIFIED' : 'GATED_OUT_OF_RANGE',
-    presenceVerified: isPresent,
-    signalQualityPercent: isPresent ? 99.8 : 0,
-    estimatedDistanceMeters: isPresent ? 0.38 : null,
-    hardwareSecurityModule: 'Secure Enclave Cryptographic Handshake Active',
+app.get('/api/hardware/uwb-status', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'HARDWARE_PRESENCE_ADAPTER_NOT_CONFIGURED',
+    presenceVerified: false,
+    source: 'NO_HARDWARE_HANDSHAKE',
     timestamp: new Date().toISOString()
   });
 });
@@ -14045,19 +14040,8 @@ async function startServer() {
   // =========================================================================
   const isDisableSchedulers = process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true';
   if (!isDisableSchedulers) {
-    // 1. TSL-3 UWB Connection Watchdog
-    setInterval(() => {
-      try {
-        const active = verifyTeslaTSL3Presence();
-        if (active) {
-          console.log('[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.');
-        } else {
-          console.warn('[Watchdog ALERT] Tesla TSL-3 UWB handshake lost on 8GHz band! Gated operations failing closed.');
-        }
-      } catch (e) {
-        console.error('[Watchdog ERROR] TSL-3 proximity verification worker error:', e);
-      }
-    }, 30000); // 30 seconds
+    // No physical UWB hardware adapter is configured; do not synthesize proximity status.
+    console.warn('[Watchdog] UWB hardware presence adapter is not configured; no proximity verification is claimed.');
 
     // 2. Automated Ledger Backup Watchdog
     let lastBackupTime = Date.now();
