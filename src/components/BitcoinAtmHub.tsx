@@ -280,16 +280,16 @@ export default function BitcoinAtmHub({
                 </h2>
                 <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <Zap className="w-3 h-3 text-amber-400" />
-                  Live 2-Way Machine Network
+                  ATM provider availability not verified
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-                Deposit physical paper cash directly into your Native SegWit vault, or cash out Bitcoin for physical banknotes at thousands of certified 2-Way Bitcoin ATMs across the US & Canada.
+                A deposit QR is generated only when a checksum-valid Bitcoin mainnet address is configured. ATM operator availability and cash-out orders require current provider confirmation.
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-slate-400 font-mono">
                 <span className="text-amber-400 font-bold">App-reported BTC (unverified): {btcBalance.toFixed(8)} BTC</span>
                 <span>•</span>
-                <span className="text-slate-300 truncate max-w-xs">{btcAddress}</span>
+                <span className="text-slate-300 truncate max-w-xs">{isBtcAddressValid ? btcAddress : 'Bitcoin address not configured or invalid'}</span>
               </div>
             </div>
           </div>
