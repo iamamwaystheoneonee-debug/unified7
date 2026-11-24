@@ -823,12 +823,7 @@ export default function App() {
     }
   }, [emails]);
 
-  useEffect(() => {
-    localStorage.setItem('cb_sovereign_tokens', JSON.stringify(sovereignTokens));
-    if (isAuthenticated && userEmail) {
-      localStorage.setItem(getUserScopedStorageKey(userEmail, 'cb_sovereign_tokens'), JSON.stringify(sovereignTokens));
-    }
-  }, [sovereignTokens, isAuthenticated, userEmail]);
+  // Historical sovereign-token cache is preserved but not loaded or rewritten as live holdings.
 
   useEffect(() => {
     localStorage.setItem('cb_sov_intel_state', JSON.stringify(sovIntelState));
@@ -930,12 +925,7 @@ export default function App() {
       // keep existing state on parse failure
     }
 
-    try {
-      const scopedSovTokens = read('cb_sovereign_tokens');
-      if (scopedSovTokens) setSovereignTokens(JSON.parse(scopedSovTokens));
-    } catch {
-      // keep existing state on parse failure
-    }
+
 
     // Do not restore wallet balances, addresses, or key claims from browser storage; authoritative state must come from live providers.
 
