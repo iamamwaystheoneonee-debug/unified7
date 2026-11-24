@@ -132,7 +132,7 @@ export default function DocumentsView({ showToast, onNavigateToTab }: DocumentsV
             <button
               type="button"
               onClick={() => {
-                const reportText = `SOVEREIGN WEALTH & UNIFIED FINANCE HUB — MASTER PRODUCTION AUDIT REPORT\n\nAccount Owner: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)\nPrimary Bank: Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)\nIntermediary Wire: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)\nPrimary Wallet: 0x0364981E458b8C6960B49994b1087e466Ef2c412\nBitcoin SegWit: bc1q9057184275marcel001\nStatus: 100% MASTER PRODUCTION LIVE & RECONCILED`;
+                const reportText = `SOVEREIGN WEALTH & UNIFIED FINANCE HUB — MASTER PRODUCTION AUDIT REPORT\n\nAccount Owner: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)\nPrimary Bank: Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)\nIntermediary Wire: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)\nPrimary Wallet: 0x0364981E458b8C6960B49994b1087e466Ef2c412\nBitcoin address: NOT VERIFIED / NOT CONFIGURED\nStatus: INTERNAL SUMMARY ONLY — NOT EXTERNALLY VERIFIED`;
                 navigator.clipboard.writeText(reportText);
                 showToast('Copied Full Master Audit Summary to clipboard!', 'success');
               }}
