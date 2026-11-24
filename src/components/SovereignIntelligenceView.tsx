@@ -3494,24 +3494,24 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-white uppercase tracking-wider">Bitcoin Sovereign Vault</h4>
-                      <p className="text-[10px] font-mono text-slate-500">bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u</p>
+                      <p className="text-[10px] font-mono text-slate-500">Address not validated — awaiting registered wallet evidence</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-mono text-emerald-400 uppercase font-black">UTXO Verified</span>
+                  <span className="text-[9px] font-mono text-amber-400 uppercase font-black">Unverified — no valid address</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">Audited Balance</span>
-                      <span className="text-xs font-mono font-black text-white block">1,280.50 BTC</span>
+                      <span className="text-[9px] text-slate-500 uppercase font-bold">On-chain balance</span>
+                      <span className="text-xs font-mono font-black text-amber-400 block">Not verified</span>
                    </div>
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">USD Valuation</span>
-                      <span className="text-xs font-mono font-black text-amber-400 block">$126,065,225.00</span>
+                      <span className="text-[9px] text-slate-500 uppercase font-bold">USD valuation</span>
+                      <span className="text-xs font-mono font-black text-amber-400 block">Unavailable</span>
                    </div>
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
-                      <span className="text-[9px] text-slate-500 uppercase font-bold">Merkle Proof</span>
-                      <span className="text-[9px] font-mono text-slate-400 truncate block">8c3f9b2a7d1e0f4a5c6e8d9b1a2c3e4f5a6b7c8d</span>
+                      <span className="text-[9px] text-slate-500 uppercase font-bold">Proof status</span>
+                      <span className="text-[9px] font-mono text-amber-400 truncate block">No valid proof supplied</span>
                    </div>
                 </div>
               </div>
