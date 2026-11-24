@@ -449,3 +449,14 @@ Applied to `api/withdrawal.ts`:
 - Extended the Stripe structural regression test to assert these constraints.
 
 **Remaining FX limitation:** `DEFAULT_USD_CAD_RATE` is a server-controlled configured/default rate, not independently verified real-time FX. A production deposit flow should source and persist a timestamped trusted quote (provider, rate, quote ID, expiry) and bind that quote to the payment before enabling production CAD-to-USD conversion.
+
+
+## Critical remediation commits 2843ba0, d6b8f4e, c985497 — legacy Wise and Transak webhook paths
+
+- Found a second Wise webhook route in `server.ts` that allowed unsigned requests whenever the signature header was absent (including production), defaulted an unmatched Wise profile to the first user in the database, and treated `balances#credit`, `swift-in#credit`, and `balances#update` as user wallet credits. It could also write synthetic Wise references and completed local transactions.
+- Disabled that legacy route with HTTP 503 and explicit `balanceUpdated: false`, `ledgerChanged: false`, and `externalSettlementVerified: false`. The separate Wise router webhook in `api/withdrawal.ts` remains signature-verified and only reconciles exact transfer references/amount/currency; its outgoing Wise states remain processing pending destination-bank confirmation.
+- Found the Transak webhook route accepted arbitrary JSON without provider signature verification and recorded it as a successful external webhook event. Disabled it with HTTP 503 until an authenticated Transak verification adapter is implemented.
+- Added authentication API integration assertions that unsigned Wise balance-credit and Transak order-completed payloads cannot change balances or ledger records.
+
+**Operational impact:** these two legacy webhook endpoints are intentionally unavailable. Do not represent Wise or Transak webhook settlement as active through these paths. The separate signed Wise route remains available subject to its configured public key and matching reconciliation requirements.
+**Verification status:** source, tests, CI wiring (existing auth API test), and audit documentation committed; no test or CI pass claimed.
