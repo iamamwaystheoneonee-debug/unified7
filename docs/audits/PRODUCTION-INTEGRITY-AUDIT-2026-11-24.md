@@ -305,3 +305,15 @@ Applied to `api/withdrawal.ts` on the hardening branch:
 **Limitations remain:** both replay and idempotency state are still process-local Maps; they are not durable or cross-instance safe. The Wise event processing path still needs a documented finality policy and transaction-level atomicity. These changes are partial risk reductions, not production approval.
 
 **CI status:** no workflow run was returned for commit `53c8955acf53af98eaa506c08e83e7456882e16e` at the time of this note. Build and test success are not claimed.
+
+
+## Remediation commits d5870ac and 9591277 — read isolation and settlement finality
+
+Applied to `api/withdrawal.ts`:
+- `GET /ledger/balance` now requires authenticated router identity and queries only wallets whose `user_id` matches that identity; it no longer aggregates every user's wallet balances.
+- `GET /ledger/transaction/:txId` now checks transaction ownership and returns 404 for another user's transaction.
+- `GET /wise-status/:transferId` now resolves exactly one transfer belonging to the authenticated user before querying Wise; foreign and ambiguous transfer IDs return 404.
+- `swift-in#credit` events are audit-only for outbound withdrawal completion. An inbound credit to a Wise account is not proof that an outbound beneficiary received funds.
+- Wise `outgoing_payment_sent` is retained as `processing`, not mapped to terminal completion. It indicates provider dispatch, not independently verified beneficiary-bank credit. Only explicit provider terminal states currently map to completed; a bank-originated final-credit adapter remains required.
+
+**Verification status:** source edits committed; no CI run or runtime test has yet been observed for these commits. No production balances, credentials, KYC state, ledger data, or funds were modified.
