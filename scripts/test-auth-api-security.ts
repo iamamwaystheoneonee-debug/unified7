@@ -133,6 +133,14 @@ async function main() {
     });
     assert(invalidBearerRes.status === 401, `Expected invalid bearer token to be rejected with 401, got ${invalidBearerRes.status}`);
 
+    // The transaction middleware must reject unauthenticated calls before reaching handlers.
+    const unauthenticatedSendRes = await fetch(`${base}/api/wallet/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    assert(unauthenticatedSendRes.status === 401, `Expected unauthenticated wallet send to be rejected with 401, got ${unauthenticatedSendRes.status}`);
+
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
