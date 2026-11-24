@@ -314,23 +314,22 @@ export default function WiseAccountOverview({
               }
             } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
               const data = parsed.data;
-              if (data && data.success !== false) {
-                setOverviewData(prev => ({
-                  ...prev,
-                  profileName: data.profileName || prev.profileName,
-                  businessName: data.businessName || prev.businessName,
-                  profileId: data.profileId || prev.profileId,
-                  accountNumber: data.accountNumber || prev.accountNumber,
-                  routingNumber: data.routingNumber || prev.routingNumber,
-                  bankName: data.bankName || prev.bankName,
-                  cadBalance: typeof data.cadBalance === 'number' ? data.cadBalance : prev.cadBalance,
-                  usdBalance: typeof data.usdBalance === 'number' ? data.usdBalance : prev.usdBalance,
-                  totalUSD: typeof data.totalUSD === 'number' ? data.totalUSD : prev.totalUSD,
-                  cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
-                  balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
-                  fetchedAt: data.fetchedAt || new Date().toISOString(),
-                  source: 'wise_ws_live'
-                }));
+              if (data && data.success === true && data.source === 'wise_live' && Array.isArray(data.balances)) {
+                setOverviewData({
+                  profileName: typeof data.profileName === 'string' ? data.profileName : '',
+                  businessName: typeof data.businessName === 'string' ? data.businessName : '',
+                  profileId: Number(data.profileIds?.[0] || data.profileId || 0),
+                  accountNumber: '',
+                  routingNumber: '',
+                  bankName: '',
+                  cadBalance: Number(data.cadBalance || 0),
+                  usdBalance: Number(data.usdBalance || 0),
+                  totalUSD: typeof data.totalUSD === 'number' && Number.isFinite(data.totalUSD) ? data.totalUSD : null,
+                  cadToUsdRate: typeof data.cadToUsdRate === 'number' && Number.isFinite(data.cadToUsdRate) ? data.cadToUsdRate : null,
+                  balances: data.balances,
+                  fetchedAt: typeof data.fetchedAt === 'string' ? data.fetchedAt : new Date().toISOString(),
+                  source: 'wise_live'
+                });
                 setWsLastUpdate(new Date().toLocaleTimeString());
                 setEventCount(c => c + 1);
                 setIsLoading(false);
@@ -441,7 +440,7 @@ export default function WiseAccountOverview({
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                     </span>
-                    WebSocket Live Feed ({wsLatency !== null ? `${wsLatency}ms` : '<10ms'})
+                    WebSocket Connected{wsLatency !== null ? ` (${wsLatency}ms)` : ''}
                   </span>
                 )}
 
@@ -455,12 +454,12 @@ export default function WiseAccountOverview({
                 {wsStatus === 'disconnected' && (
                   <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full border border-slate-200">
                     <span className="h-2 w-2 rounded-full bg-slate-400"></span>
-                    WS Reconnecting...
+                    WebSocket unavailable
                   </span>
                 )}
               </h2>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Live profile multi-currency balances & clearing account details linked to{' '}
+                Provider-reported multi-currency balances. Account identifiers are shown only when returned by Wise.{' '}
                 <span className="font-semibold text-slate-800">{overviewData.businessName || 'Provider profile not returned'}</span> (Profile #{overviewData.profileId || 'Unavailable'})
               </p>
             </div>
@@ -497,9 +496,9 @@ export default function WiseAccountOverview({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase font-bold text-emerald-400 tracking-wider">
-              Total Combined Liquidity
+              Wise USD Valuation
             </span>
-            <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" title="Real-time live broadcast enabled"></span>
+            <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" title="Provider response status"></span>
           </div>
           <div className="text-2xl font-black font-mono mt-1 text-white">
             ${overviewData.totalUSD === null ? 'Unavailable' : overviewData.totalUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -511,7 +510,7 @@ export default function WiseAccountOverview({
 
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
           <span className="text-[10px] font-mono uppercase font-bold text-slate-500 tracking-wider">
-            Active Currency Wallets
+            Provider-Reported Balance Accounts
           </span>
           <div className="text-2xl font-black font-mono text-slate-900 mt-1">
             {overviewData.balances.length} Currencies
@@ -523,7 +522,7 @@ export default function WiseAccountOverview({
 
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
           <span className="text-[10px] font-mono uppercase font-bold text-slate-500 tracking-wider">
-            Primary USD Clearing Account
+            Wise Account Details
           </span>
           <div className="text-sm font-extrabold font-mono text-slate-900 mt-1 flex items-center gap-1">
             <span>#{overviewData.accountNumber || 'Not returned by Wise'}</span>
@@ -543,13 +542,13 @@ export default function WiseAccountOverview({
 
         <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl">
           <span className="text-[10px] font-mono uppercase font-bold text-slate-500 tracking-wider">
-            Wise Business Profile
+            Wise Authorized Profile
           </span>
           <div className="text-sm font-extrabold text-slate-900 mt-1 capitalize truncate">
             {overviewData.businessName}
           </div>
           <div className="text-[11px] text-slate-500 font-medium mt-1 font-mono">
-            Profile ID: <span className="font-bold text-slate-700">{overviewData.profileId}</span>
+            Profile ID: <span className="font-bold text-slate-700">{overviewData.profileId || 'Not returned'}</span>
           </div>
         </div>
       </div>
@@ -564,7 +563,7 @@ export default function WiseAccountOverview({
         </div>
         <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono">
           <span>Source: <strong className="text-slate-200">{overviewData.source}</strong></span>
-          <span>Last WS Sync: <strong className="text-emerald-300">{wsLastUpdate || 'No WebSocket update'}</strong></span>
+          <span>Last WebSocket Message: <strong className="text-emerald-300">{wsLastUpdate || 'No WebSocket update'}</strong></span>
         </div>
       </div>
 
