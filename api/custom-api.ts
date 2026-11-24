@@ -57,8 +57,9 @@ export function authenticateSession(req: any, res: any, next: any) {
       return next();
     }
 
-    // Check if session ID has been revoked (e.g. logged out)
-    if (claims.sid && !activeSessions.has(claims.sid)) {
+    // Every accepted session must carry a registered session ID. A missing
+    // or non-active ID is rejected, including after process restart.
+    if (!claims.sid || !activeSessions.has(claims.sid)) {
       return next();
     }
 
@@ -220,7 +221,7 @@ customRouter.post('/api/auth/login', (req, res) => {
       900
     );
 
-    res.setHeader('Set-Cookie', `cb_session=${token}; Path=/; HttpOnly`);
+    res.setHeader('Set-Cookie', `cb_session=${token}; Path=/; HttpOnly; Secure; SameSite=Strict`);
 
     return res.status(200).json({
       success: true,
@@ -256,7 +257,7 @@ customRouter.post('/api/auth/logout', (req: any, res) => {
     }
   }
 
-  res.setHeader('Set-Cookie', 'cb_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
+  res.setHeader('Set-Cookie', 'cb_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Expires=Thu, 01 Jan 1970 00:00:00 GMT');
   return res.status(200).json({ success: true, message: 'Successfully logged out' });
 });
 
