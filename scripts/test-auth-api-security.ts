@@ -231,6 +231,48 @@ async function main() {
     assert(coinbaseBalancesRes.status === 200, `Expected local-ledger-only Coinbase fallback with 200, got ${coinbaseBalancesRes.status}`);
     assert(coinbaseBalancesBody?.mode === 'local_ledger_only' && coinbaseBalancesBody?.externalVerification === false, 'Expected Coinbase fallback to be explicitly local-ledger-only.');
 
+    const wiseDepositRes = await fetch(`${base}/api/withdrawal/wise/deposit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amount: 100, currency: 'USD' })
+    });
+    assert(wiseDepositRes.status === 503, `Expected unconfigured Wise deposit to fail closed with 503, got ${wiseDepositRes.status}`);
+
+    const wiseTransferRes = await fetch(`${base}/api/withdrawal/wise/transfer-from-sovereign-cash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amount: 100 })
+    });
+    assert(wiseTransferRes.status === 503, `Expected unconfigured Wise transfer to fail closed with 503, got ${wiseTransferRes.status}`);
+
+    const wiseReconcileRes = await fetch(`${base}/api/withdrawal/wise/reconcile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({})
+    });
+    assert(wiseReconcileRes.status === 503, `Expected Wise reconcile to fail closed with 503, got ${wiseReconcileRes.status}`);
+
+    const stripeWireRes = await fetch(`${base}/api/deposit/stripe-canada-wire`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amountCad: 5000 })
+    });
+    assert(stripeWireRes.status === 503, `Expected unconfigured Stripe wire deposit to fail closed with 503, got ${stripeWireRes.status}`);
+
+    const driveSyncRes = await fetch(`${base}/api/drive/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({})
+    });
+    assert(driveSyncRes.status === 503, `Expected unconfigured Drive sync to fail closed with 503, got ${driveSyncRes.status}`);
+
+    const autoSyncRes = await fetch(`${base}/api/ledger/auto-sync-all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({})
+    });
+    assert(autoSyncRes.status === 503, `Expected unconfigured ledger sync to fail closed with 503, got ${autoSyncRes.status}`);
+
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
