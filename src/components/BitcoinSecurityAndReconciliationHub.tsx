@@ -298,11 +298,12 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <button
               id="export-pdf-audit-btn"
               onClick={handleExportProfessionalPdf}
-              disabled={isGeneratingPdf}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              disabled={true}
+              title="Disabled until a verified audit certificate generator is implemented"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-white text-xs font-bold transition-all shadow-md shadow-amber-500/20 flex items-center gap-1.5 cursor-not-allowed disabled:opacity-50"
             >
               <FileText className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download Audit Summary'}</span>
+              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Audit PDF Disabled — Pending Evidence'}</span>
             </button>
             {onSendBtcClick && (
               <button
@@ -713,7 +714,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div>
                 <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
                   <BellRing className="w-4 h-4 text-amber-600" />
-                  Mempool Watchtower & Anomaly Monitor
+                  Watchtower Configuration (Not Connected)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
                   No background watchtower connection is configured. An address is displayed only after an authenticated wallet audit.
@@ -751,7 +752,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
-                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Mempool Fee Spike Threshold</span>
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Fee Alert Example (Inactive)</span>
                 <span className="font-bold text-gray-800 block mt-1">Alert if &gt; 80 sat/vB</span>
               </div>
 
@@ -763,7 +764,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
 
             {/* Event Stream */}
             <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-gray-700 block">Recent Watchtower Security Events</span>
+              <span className="text-xs font-bold text-gray-700 block">Local Watchtower UI Test Events</span>
               <div className="space-y-2">
                 {watchtowerEvents.map((evt) => (
                   <div key={evt.id} className="p-3 bg-white rounded-xl border border-gray-200 flex items-start justify-between gap-3 text-xs">
@@ -1097,7 +1098,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <div>
                 <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
                   <BellRing className="w-4 h-4 text-amber-600" />
-                  Mempool Watchtower & Anomaly Monitor
+                  Watchtower Configuration (Not Connected)
                 </h3>
                 <p className="text-xs text-gray-500 mt-0.5">
                   No background monitor configured for address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
@@ -1107,14 +1108,14 @@ export default BitcoinSecurityAndReconciliationHub;
               <div className="flex items-center gap-2">
                 <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  Daemon Status: Active 24/7
+                  Daemon Status: Not Connected
                 </span>
                 <button
                   id="simulate-watchtower-alert-btn"
                   onClick={handleSimulateWatchtowerAlert}
                   className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
                 >
-                  Test Inbound Alert
+                  Add Local Test Event
                 </button>
               </div>
             </div>
@@ -1135,19 +1136,19 @@ export default BitcoinSecurityAndReconciliationHub;
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
-                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Mempool Fee Spike Threshold</span>
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Fee Alert Example (Inactive)</span>
                 <span className="font-bold text-gray-800 block mt-1">Alert if &gt; 80 sat/vB</span>
               </div>
 
               <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
                 <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Notification Channels</span>
-                <span className="font-bold text-gray-800 block mt-1">Push + Encrypted Email (Active)</span>
+                <span className="font-bold text-gray-800 block mt-1">Not configured</span>
               </div>
             </div>
 
             {/* Event Stream */}
             <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-gray-700 block">Recent Watchtower Security Events</span>
+              <span className="text-xs font-bold text-gray-700 block">Local Watchtower UI Test Events</span>
               <div className="space-y-2">
                 {watchtowerEvents.map((evt) => (
                   <div key={evt.id} className="p-3 bg-white rounded-xl border border-gray-200 flex items-start justify-between gap-3 text-xs">
