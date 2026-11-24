@@ -7916,9 +7916,9 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, async (req: any, res) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
-  const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
+  const wiseProfileId = process.env.WISE_PROFILE_ID || '';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
   const plaidSecret = process.env.PLAID_SECRET || '';
   const plaidEnv = process.env.PLAID_ENV || 'sandbox';
@@ -14775,14 +14775,13 @@ async function startServer() {
   });
 
   // GET /api/wise/reconciliation — Run live transaction reconciliation report against database ledgers
-  app.get('/api/wise/reconciliation', requireAuth, async (req: any, res: any) => {
-    try {
-      const { reconcileWiseWithLedger } = await import('./reconcile-wise-ledger.js');
-      const report = await reconcileWiseWithLedger();
-      return res.json(report);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILIATION_ERROR', message: e.message });
-    }
+  app.get('/api/wise/reconciliation', requireAuth, (_req: any, res: any) => {
+    return res.status(501).json({
+      success: false,
+      reconciled: false,
+      error: 'WISE_LEDGER_RECONCILIATION_NOT_CONNECTED',
+      message: 'No external bank statement, provider transaction matching, or durable ledger reconciliation is available.'
+    });
   });
 
   // GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
@@ -15078,196 +15077,15 @@ async function startServer() {
     });
   });
 
-  // Coinbase55 Endpoints
-  app.get('/api/coinbase55/summary', async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD().catch(() => null);
-      const totalUSD = wiseData?.totalUSD ?? 0;
-      return res.json({
-        success: true,
-        connected: Boolean(wiseData),
-        totalBalanceUsd: totalUSD,
-        totalBtc: 0,
-        totalEth: 0,
-        activeWalletsCount: 0,
-        totalTxCount: 0,
-        status: wiseData ? 'CONNECTED' : 'UNCONFIGURED',
-        userEmail: req.user?.email || null,
-        kycStatus: wiseData ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'COINBASE55_SUMMARY_ERROR', message: e.message });
-    }
-  });
-
-  app.get('/api/coinbase55/wallets', async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      wallets: []
-    });
-  });
-
-  app.get('/api/coinbase55/transactions', async (req: any, res: any) => {
-    try {
-      const txs = db.execute('SELECT * FROM transactions ORDER BY created_at DESC LIMIT 50') as any[];
-      return res.json({
-        success: true,
-        transactions: (txs || []).map(t => ({
-          id: t.id,
-          source: 'coinbase55',
-          type: t.type || 'TRANSFER',
-          amount: t.amount,
-          currency: t.currency || 'USD',
-          status: t.status || 'COMPLETED',
-          timestamp: t.created_at || new Date().toISOString(),
-          txHash: t.hash || t.transaction_hash || ''
-        }))
-      });
-    } catch (e: any) {
-      return res.json({ success: true, transactions: [] });
-    }
-  });
-
-  // Wise Withdrawal & Card Details Endpoints
-  app.get('/api/withdrawal/wise/card/details', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      card: null,
-      notConfigured: true,
-      balances: [],
-      message: 'Wise card interface ready.'
-    });
-  });
-
-  app.get('/api/withdrawal/wise/card/transactions', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      transactions: [],
-      notConfigured: true,
-      message: 'Wise card transaction interface ready.'
-    });
-  });
-
-  app.post('/api/withdrawal/wise/card/freeze', requireAuth, async (req: any, res: any) => {
-    return res.status(503).json({
+  // Legacy Coinbase55 routes are retired. Coinbase account data is served
+  // only by the authenticated provider-backed /api/coinbase/balances endpoint.
+  app.use('/api/coinbase55', requireAuth, (_req: any, res: any) => {
+    return res.status(410).json({
       success: false,
-      error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
-      message: 'No verified live Wise card control adapter is connected; the freeze state was not changed.'
+      error: 'LEGACY_COINBASE55_ENDPOINT_RETIRED',
+      message: 'Use the authenticated provider-backed Coinbase balance endpoint. No synthetic summary or KYC status is returned.'
     });
   });
-
-  app.post('/api/withdrawal/wise/card/limits', requireAuth, async (req: any, res: any) => {
-    return res.status(503).json({
-      success: false,
-      error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
-      message: 'No verified live Wise card control adapter is connected; spending limits were not changed.'
-    });
-  });
-
-  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, async (req: any, res: any) => {
-    return res.status(501).json({
-      success: false,
-      error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
-      message: 'No verified live Wise POS authorization adapter is connected; no transaction was created.'
-    });
-  });
-
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
-    });
-  });
-
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
-    });
-  });
-
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
-    });
-  });
-
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
-    });
-  });
-
-  app.get('/api/withdrawal/wise/hub/config', requireAuth, (_req: any, res: any) => {
-    const profileId = process.env.WISE_PROFILE_ID;
-    if (!process.env.WISE_API_TOKEN || !profileId) {
-      return res.status(503).json({ success: false, configured: false, error: 'WISE_NOT_CONFIGURED' });
-    }
-    return res.json({ success: true, configured: true, source: 'deployment_environment', profileId: String(profileId), status: 'CONFIGURED_NOT_BANK_VERIFIED' });
-  });
-
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, (_req: any, res: any) => {
-    return res.status(501).json({
-      success: false,
-      reconciled: false,
-      error: 'WISE_RECONCILIATION_ADAPTER_NOT_CONNECTED',
-      message: 'A Wise balance response is not a ledger reconciliation. No reconciled total was asserted.'
-    });
-  });
-
 
   // Serve APK download directly with correct Android MIME type and byte stream
   app.get(['/sovereign-app.apk', '/api/download/apk', '/api/download/android-apk'], (req: any, res: any) => {
