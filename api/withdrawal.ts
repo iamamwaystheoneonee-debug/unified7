@@ -145,11 +145,12 @@ function normalizeWiseWebhookPayload(req: any): WiseWebhookPayload {
 function buildWiseWebhookReplayKeys(payload: WiseWebhookPayload, deliveryId: string): string[] {
   const keys: string[] = [];
   const eventType = String(payload?.event_type || '').trim();
-  const occurredAt = String(payload?.data?.occurred_at || payload?.data?.resource?.occurred_at || '').trim();
+  const occurredAt = String(payload?.data?.occurred_at || payload?.data?.resource?.occurred_at || payload?.sent_at || '').trim();
   const resourceId = String(
     payload?.data?.resource?.id
     || payload?.data?.incoming_transfer_id
     || payload?.data?.action?.id
+    || payload?.data?.resource?.reference
     || ''
   ).trim();
 
@@ -733,8 +734,8 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   }
 
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
-  if (!deliveryId && replayKeys.length === 0) {
-    return res.status(400).json({ status: 'rejected', error: 'WISE_WEBHOOK_IDEMPOTENCY_KEY_REQUIRED' });
+  if (replayKeys.length === 0) {
+    return res.status(400).json({ status: 'rejected', error: 'WISE_WEBHOOK_SIGNED_EVENT_IDENTITY_REQUIRED' });
   }
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
   const persistedDuplicate = wasWiseWebhookProcessed(replayKeys, deliveryId);
