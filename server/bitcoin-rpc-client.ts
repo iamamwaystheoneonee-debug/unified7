@@ -11,9 +11,11 @@ export interface BitcoinRpcConfig {
 }
 
 export function getBitcoinRpcConfig(): BitcoinRpcConfig {
-  const url = process.env.BITCOIN_RPC_URL;
-  const rpcUser = process.env.BITCOIN_RPC_USER;
-  const rpcPassword = process.env.BITCOIN_RPC_PASSWORD;
+  // Accept both the documented BTC_* names and the legacy Docker BITCOIN_* names.
+  // No fallback credentials or default RPC endpoint are permitted.
+  const url = process.env.BTC_RPC_URL || process.env.BITCOIN_RPC_URL;
+  const rpcUser = process.env.BTC_RPC_USER || process.env.BITCOIN_RPC_USER;
+  const rpcPassword = process.env.BTC_RPC_PASSWORD || process.env.BITCOIN_RPC_PASSWORD;
 
   if (!url || !rpcUser || !rpcPassword) {
     throw new Error('BITCOIN_RPC_URL, BITCOIN_RPC_USER and BITCOIN_RPC_PASSWORD must be configured.');
