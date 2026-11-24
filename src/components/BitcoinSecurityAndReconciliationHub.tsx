@@ -591,25 +591,19 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
               <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Total Portfolio Value</span>
-              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
-                ${(totalPortfolioValue / 1e6).toFixed(2)}M USD
-              </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">{btcBalance.toFixed(2)} BTC @ ${btcPriceUsd.toLocaleString()}</span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">Unavailable</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">App-reported BTC amount; price source not verified</span>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
               <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Aggregated Cost Basis</span>
-              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
-                ${(totalCostBasis / 1e6).toFixed(2)}M USD
-              </span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">Unavailable — no verified acquisition lots</span>
               <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
               <span className="text-[10px] font-mono text-emerald-800 uppercase font-bold block">Total Unrealized Gains</span>
-              <span className="text-lg font-black text-emerald-700 font-mono mt-1 block">
-                +${(totalUnrealizedGain / 1e6).toFixed(2)}M USD
-              </span>
+              <span className="text-lg font-black text-emerald-700 font-mono mt-1 block">Unavailable</span>
               <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">No verified cost basis</span>
             </div>
 
