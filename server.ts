@@ -15551,7 +15551,8 @@ async function startServer() {
         (coinbaseConnected ? coinbaseUsd : 0) +
         (stripeConnected ? stripeUsdAvailable + stripeUsdPending : 0);
       const providerCashSources = [wiseConnected, coinbaseConnected, stripeConnected].filter(Boolean).length;
-      const allCashSourcesConnected = wiseConnected && coinbaseConnected && stripeConnected;
+      const coinbaseCryptoValuationComplete = coinbaseHoldings.every((holding: any) => holding.totalUsd !== null);
+      const allCashSourcesConnected = wiseConnected && coinbaseConnected && stripeConnected && coinbaseCryptoValuationComplete;
       const providerCryptoKnown = coinbaseConnected ? coinbaseCryptoUsd : 0;
       const totalKnownUsd = providerCashKnown + providerCryptoKnown;
 
@@ -15617,6 +15618,7 @@ async function startServer() {
         balances: {
           coinbaseUsd,
           coinbaseCryptoUsd,
+          coinbaseCryptoValuationComplete,
           wiseUsd: wiseConnected ? wiseData.totalUSD : null,
           wiseCad: wiseConnected ? wiseData.cadBalance : null,
           plaidUsd: null,
