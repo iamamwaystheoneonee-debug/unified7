@@ -707,7 +707,7 @@ export default function App() {
         cadBalance: currencyTotal('CAD'),
         usdBalance: currencyTotal('USD'),
         totalUSD: valuationComplete ? knownValue : null,
-        balances: wiseAssets.map(asset => ({ currency: asset.currency, amount: asset.amount })),
+        balances: wiseAssets.map(asset => ({ currency: asset.currency, amount: asset.amount, priceUsd: asset.priceUsd, dataStatus: asset.dataStatus })),
         ratesToUSD: {},
         valuationStatus: valuationComplete ? 'COMPLETE' : 'PARTIAL_FX_UNAVAILABLE',
         fetchedAt: wiseSyncAt ? new Date(wiseSyncAt).toISOString() : new Date().toISOString()
@@ -1709,18 +1709,28 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
-    return activeHoldings.reduce((sum, hold) => {
+    return holdings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 0;
+      const coinPrice = Number(hold.avgBuyPrice) > 0
+        ? Number(hold.avgBuyPrice)
+        : ((coin && coin.price > 0) ? coin.price : 0);
       return sum + (hold.amount * coinPrice);
     }, 0);
   }, [holdings, coins]);
 
   const liveCashBalance = usdBalance;
+  const wiseKnownValue = useMemo(() => {
+    return (wiseLiveBalance?.balances || []).reduce((sum: number, balance: any) => {
+      const amount = Number(balance?.amount);
+      const price = Number(balance?.priceUsd);
+      return Number.isFinite(amount) && amount >= 0 && Number.isFinite(price) && price > 0
+        ? sum + amount * price
+        : sum;
+    }, 0);
+  }, [wiseLiveBalance]);
 
-  const netWorth = cryptoTotalValue + liveCashBalance;
+  const netWorth = cryptoTotalValue + liveCashBalance + wiseKnownValue;
 
   // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
@@ -1826,8 +1836,8 @@ export default function App() {
       const coin = coins.find((c) => c && c.symbol === hold.symbol);
       const coinPrevPrice = coin ? coin.price / (1 + coin.change24h / 100) : 0;
       return sum + (hold.amount * coinPrevPrice);
-    }, 0) + liveCashBalance;
-  }, [holdings, coins, liveCashBalance]);
+    }, 0) + liveCashBalance + wiseKnownValue;
+  }, [holdings, coins, liveCashBalance, wiseKnownValue]);
 
   const netWorthChangeUSD = netWorth - previousNetWorth;
   const netWorthChangePercent = previousNetWorth === 0 ? 0 : (netWorthChangeUSD / previousNetWorth) * 100;
