@@ -123,79 +123,31 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
 ];
 
 const COMMON_ERC20_TOKENS = [
-  { symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
-  { symbol: 'USDF', name: 'Falcon USD', address: '0x32F7159c940E20D5aD0C92233f001716962A562B', decimals: 18, estimatedPrice: 1.0 },
-  { symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
-  { symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
-  { symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
-  { symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, estimatedPrice: 15.2 },
-  { symbol: 'PEPE', name: 'Pepe', address: '0x6982508145454Ce325dDbE47a25d4ec3d2311933', decimals: 18, estimatedPrice: 0.0000125 },
-  { symbol: 'SHIB', name: 'Shiba Inu', address: '0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE', decimals: 18, estimatedPrice: 0.0000185 },
-  { symbol: 'POL', name: 'Polygon', address: '0x455e53CBB86018Ac2B8092FdCd39d8444aFFCafE', decimals: 18, estimatedPrice: 0.52 },
-  { symbol: 'UNI', name: 'Uniswap', address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, estimatedPrice: 8.4 },
-  { symbol: 'WBTC', name: 'Wrapped BTC', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, estimatedPrice: 98450.0 },
-  { symbol: 'MANA', name: 'Decentraland', address: '0x0f5d2fb29fb7d3cfee444a200298f468908cc942', decimals: 18, estimatedPrice: 0.067 },
-  { symbol: 'RPL', name: 'Rocket Pool Protocol', address: '0xd33526068d116ce69f19a9ee46f0bd304f21a51f', decimals: 18, estimatedPrice: 1.52 },
-  { symbol: 'MXC', name: 'MXC Token', address: '0x5ca381bbfb58f0092df149bd3d243b08b9a8386e', decimals: 18, estimatedPrice: 0.001 },
-  { symbol: 'AAVE', name: 'Aave', address: '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', decimals: 18, estimatedPrice: 110.5 },
-  { symbol: 'MKR', name: 'Maker', address: '0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2', decimals: 18, estimatedPrice: 2150.0 },
-  { symbol: 'CRV', name: 'Curve DAO Token', address: '0xD533a949740Bb3306d119CC777fa900bA034cd52', decimals: 18, estimatedPrice: 0.32 },
-  { symbol: 'LDO', name: 'Lido DAO', address: '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', decimals: 18, estimatedPrice: 1.25 },
-  { symbol: 'BONK', name: 'Bonk', address: '0x0000000000000000000000000000000000000000', decimals: 5, estimatedPrice: 0.000022 },
-  { symbol: 'FLOKI', name: 'Floki', address: '0xcf0C122c6b955209Ee307f1682569C0b63D7f60A', decimals: 9, estimatedPrice: 0.00016 },
-  { symbol: 'TIA', name: 'Celestia', address: '0x0000000000000000000000000000000000000000', decimals: 18, estimatedPrice: 5.80 },
-  { symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
-  { symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15 }
+  { chainId: 1, symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
+  { chainId: 1, symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
+  { chainId: 1, symbol: 'LINK', name: 'Chainlink', address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, estimatedPrice: 15.2 },
+  { chainId: 1, symbol: 'PEPE', name: 'Pepe', address: '0x6982508145454Ce325dDbE47a25d4ec3d2311933', decimals: 18, estimatedPrice: 0.0000125 },
+  { chainId: 1, symbol: 'SHIB', name: 'Shiba Inu', address: '0x95aD61b0a150d79219dCF64E1E6Cc01f0B64C4cE', decimals: 18, estimatedPrice: 0.0000185 },
+  { chainId: 1, symbol: 'POL', name: 'Polygon', address: '0x455e53CBB86018Ac2B8092FdCd39d8444aFFCafE', decimals: 18, estimatedPrice: 0.52 },
+  { chainId: 1, symbol: 'UNI', name: 'Uniswap', address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, estimatedPrice: 8.4 },
+  { chainId: 1, symbol: 'WBTC', name: 'Wrapped BTC', address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, estimatedPrice: 98450.0 },
+  { chainId: 1, symbol: 'MANA', name: 'Decentraland', address: '0x0f5d2fb29fb7d3cfee444a200298f468908cc942', decimals: 18, estimatedPrice: 0.067 },
+  { chainId: 1, symbol: 'RPL', name: 'Rocket Pool Protocol', address: '0xd33526068d116ce69f19a9ee46f0bd304f21a51f', decimals: 18, estimatedPrice: 1.52 },
+  { chainId: 1, symbol: 'MXC', name: 'MXC Token', address: '0x5ca381bbfb58f0092df149bd3d243b08b9a8386e', decimals: 18, estimatedPrice: 0.001 },
+  { chainId: 1, symbol: 'AAVE', name: 'Aave', address: '0x7Fc66500c84A76Ad7e9c93437bFc5Ac33E2DDaE9', decimals: 18, estimatedPrice: 110.5 },
+  { chainId: 1, symbol: 'MKR', name: 'Maker', address: '0x9f8F72aA9304c8B593d555F12eF6589cC3A579A2', decimals: 18, estimatedPrice: 2150.0 },
+  { chainId: 1, symbol: 'CRV', name: 'Curve DAO Token', address: '0xD533a949740Bb3306d119CC777fa900bA034cd52', decimals: 18, estimatedPrice: 0.32 },
+  { chainId: 1, symbol: 'LDO', name: 'Lido DAO', address: '0x5A98FcBEA516Cf06857215779Fd812CA3beF1B32', decimals: 18, estimatedPrice: 1.25 },
+  { chainId: 1, symbol: 'FLOKI', name: 'Floki', address: '0xcf0C122c6b955209Ee307f1682569C0b63D7f60A', decimals: 9, estimatedPrice: 0.00016 },
+  { chainId: 1, symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
+  { chainId: 1, symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15 }
 ];
 
-const POPULAR_TOKEN_PRICES: Record<string, number> = {
-  ETH: 3350,
-  WETH: 3350,
-  BTC: 98450,
-  WBTC: 98450,
-  USDC: 1.0,
-  USDF: 1.0,
-  XAUT: 2350.0,
-  USDT: 1.0,
-  DAI: 1.0,
-  LINK: 15.2,
-  PEPE: 0.0000125,
-  SHIB: 0.0000185,
-  POL: 0.52,
-  MATIC: 0.52,
-  UNI: 8.4,
-  MANA: 0.067,
-  RPL: 1.52,
-  MXC: 0.001,
-  AAVE: 110.5,
-  SOL: 148.0,
-  BNB: 580.0,
-  AVAX: 26.5,
-  DOGE: 0.125,
-  ADA: 0.38,
-  DOT: 4.85,
-  NEAR: 4.90,
-  ARB: 0.58,
-  OP: 1.42,
-  LDO: 1.25,
-  ATOM: 4.60,
-  CRV: 0.32,
-  SNX: 1.45,
-  MKR: 2150.0,
-  TIA: 5.80,
-  GRT: 0.14,
-  FET: 1.15,
-  RENDER: 5.20,
-  FLOKI: 0.00016,
-  BONK: 0.000022
-};
+const POPULAR_TOKEN_PRICES: Record<string, number> = {};
 
-function resolveTokenPrice(symbol: string, rawRate?: number): number {
-  if (typeof rawRate === 'number' && rawRate > 0) return rawRate;
-  const sym = (symbol || '').toUpperCase().trim();
-  if (POPULAR_TOKEN_PRICES[sym]) return POPULAR_TOKEN_PRICES[sym];
-  const common = COMMON_ERC20_TOKENS.find(c => c.symbol.toUpperCase() === sym);
-  if (common && common.estimatedPrice > 0) return common.estimatedPrice;
+function resolveTokenPrice(_symbol: string, _rawRate?: number): number {
   return 0;
 }
 
@@ -239,16 +191,8 @@ export default function BlockchainWalletComponent({
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
   // Private Key state (for direct client-side signing option)
-  const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
-    const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    if (existing) return existing;
-    if ((import.meta as any).env?.DEV) {
-      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-      localStorage.setItem('web3_active_private_key', defaultMasterKey);
-      return defaultMasterKey;
-    }
-    return '';
-  });
+  // Private-key material is deliberately not loaded from props or browser storage.
+  const [clientPrivateKey, setClientPrivateKey] = useState<string>('');
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<boolean>(false);
@@ -313,7 +257,8 @@ export default function BlockchainWalletComponent({
   const [swapError, setSwapError] = useState<string | null>(null);
 
   // ETH Price Reference
-  const [ethPriceUsd, setEthPriceUsd] = useState<number>(3350);
+  const [ethPriceUsd, setEthPriceUsd] = useState<number>(0);
+  const [liveTokenPrices, setLiveTokenPrices] = useState<Record<string, number>>({});
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
@@ -355,11 +300,9 @@ export default function BlockchainWalletComponent({
 
   // Helper to get unit price of any token
   const getTokenUnitPrice = useCallback((symbol: string): number => {
-    if (symbol === 'ETH') return ethPriceUsd;
-    const existing = tokenBalances.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
-    if (existing && existing.unitPriceUsd > 0) return existing.unitPriceUsd;
-    return resolveTokenPrice(symbol);
-  }, [ethPriceUsd, tokenBalances]);
+    const key = String(symbol || '').toUpperCase();
+    return Number(liveTokenPrices[key] || 0);
+  }, [liveTokenPrices]);
 
   // Network Switch Handler
   const handleSwitchNetwork = (network: NetworkConfig) => {
@@ -407,6 +350,21 @@ export default function BlockchainWalletComponent({
     setRpcError(null);
 
     try {
+      let livePrices: Record<string, number> = {};
+      try {
+        const priceResponse = await fetch('/api/prices', { credentials: 'same-origin', signal: AbortSignal.timeout(12000) });
+        if (priceResponse.ok) {
+          const pricePayload = await priceResponse.json();
+          const priceMap = pricePayload?.prices || pricePayload || {};
+          for (const [symbol, value] of Object.entries(priceMap)) {
+            const amount = Number(typeof value === 'number' ? value : (value as any)?.USD);
+            if (Number.isFinite(amount) && amount > 0) livePrices[String(symbol).toUpperCase()] = amount;
+          }
+        }
+      } catch { /* keep balances unpriced when live market data is unavailable */ }
+      setLiveTokenPrices(livePrices);
+      const nativePrice = Number(livePrices[String(selectedNetwork.symbol || '').toUpperCase()] || 0);
+      setEthPriceUsd(nativePrice);
       // Connect to resilient provider
       const { provider } = await getResilientProvider(activeRpc);
 
@@ -414,7 +372,7 @@ export default function BlockchainWalletComponent({
       const nativeBalance = await provider.getBalance(walletAddress);
       const nativeBalanceFormatted = ethers.formatEther(nativeBalance);
       setEthBalance(parseFloat(nativeBalanceFormatted).toFixed(4));
-      setEthUsdValue(parseFloat(nativeBalanceFormatted) * ethPriceUsd);
+      setEthUsdValue(parseFloat(nativeBalanceFormatted) * nativePrice);
 
       // 2. Fetch Gas Price & Block Number
       const feeData = await provider.getFeeData();
@@ -430,7 +388,7 @@ export default function BlockchainWalletComponent({
       let discovered = 0;
 
       // Combine Common + User Imported
-      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens];
+      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token => Number((token as any).chainId || 1) === Number(selectedNetwork.chainId));
 
       // Multi-call batching simulation
       const promises = allTokensToScan.map(async (token) => {
@@ -440,7 +398,7 @@ export default function BlockchainWalletComponent({
 
           if (bal > 0n) {
             const formatted = ethers.formatUnits(bal, token.decimals);
-            const unitPrice = resolveTokenPrice(token.symbol, token.estimatedPrice);
+            const unitPrice = Number(livePrices[String(token.symbol).toUpperCase()] || 0);
             discovered++;
             return {
               symbol: token.symbol,
@@ -467,7 +425,7 @@ export default function BlockchainWalletComponent({
 
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
-      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd));
+      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * nativePrice));
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
@@ -524,7 +482,8 @@ export default function BlockchainWalletComponent({
         name,
         address: customContractInput,
         decimals: Number(decimals),
-        estimatedPrice: resolveTokenPrice(symbol)
+        estimatedPrice: 0,
+        chainId: selectedNetwork.chainId
       };
 
       setUserImportedTokens(prev => [...prev, newToken]);
