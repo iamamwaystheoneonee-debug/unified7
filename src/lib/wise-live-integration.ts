@@ -550,6 +550,7 @@ export async function executeWisePayout(params: {
   sourceAmount: number;
   recipientId: number;
   reference?: string;
+  idempotencyKey: string;
 }): Promise<WiseTransferResult> {
   const token = getToken();
   if (!token) {
@@ -557,7 +558,13 @@ export async function executeWisePayout(params: {
   }
 
   const profileId = getPersonalProfileId();
-  const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference } = params;
+  const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference, idempotencyKey } = params;
+  if (!Number.isSafeInteger(recipientId) || recipientId <= 0) {
+    return { success: false, error: 'A verified Wise recipient ID is required.' };
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
+    return { success: false, error: 'A UUID X-Idempotency-Key is required for Wise transfer creation.' };
+  }
 
   try {
     // Step 1: Create quote
@@ -567,7 +574,6 @@ export async function executeWisePayout(params: {
 
     // Step 2: Create transfer
     // Wise requires a valid UUID for customerTransactionId
-    const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).substring(2,6)}-4${Math.random().toString(16).substring(2,5)}-${(Math.floor(Math.random()*4)+8).toString(16)}${Math.random().toString(16).substring(2,5)}-${Math.random().toString(16).substring(2,14)}`;
     const transfer = await wisePost('/v1/transfers', {
       targetAccount: recipientId,
       quoteUuid: quoteId,
@@ -577,20 +583,24 @@ export async function executeWisePayout(params: {
         transferPurpose: 'verification.transfers.purpose.pay.bills',
         sourceOfFunds: 'verification.source.of.funds.other'
       }
-    });
+    }, { 'X-Idempotency-UUID': idempotencyKey });
 
-    const transferId = transfer.id;
+    const transferId = Number(transfer?.id);
+    if (!Number.isSafeInteger(transferId) || transferId <= 0) {
+      return { success: false, error: 'Wise did not return a valid transfer ID.' };
+    }
 
-    // Step 3: Fund the transfer from Wise balance
+    // Step 3: Fund the transfer from Wise balance. A created transfer whose
+    // funding call fails remains an externally-created pending transfer.
+    let fundingStatus = 'FUNDED';
+    let fundingError: string | undefined;
     try {
       await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
         type: 'BALANCE'
-      });
+      }, { 'X-Idempotency-UUID': crypto.createHash('sha256').update(`${idempotencyKey}:fund`).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, '$1-$2-4$3-a$4-$5') });
     } catch (fundErr: any) {
-      // Transfer created but funding may need manual action if balance is $0
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[WISE] Transfer funding step:', fundErr.message);
-      }
+      fundingStatus = 'FUNDING_PENDING';
+      fundingError = fundErr?.message || 'WISE_FUNDING_STATUS_UNKNOWN';
     }
 
     return {
@@ -598,6 +608,8 @@ export async function executeWisePayout(params: {
       transferId,
       quoteId,
       status: transfer.status || 'processing',
+      fundingStatus,
+      ...(fundingError ? { fundingError } : {}),
       sourceAmount,
       targetAmount,
       sourceCurrency,
@@ -619,11 +631,10 @@ export async function executeWisePayout(params: {
  * Get transfer status from Wise
  */
 export async function getWiseTransferStatus(transferId: number): Promise<any> {
-  try {
-    return await wiseGet(`/v1/transfers/${transferId}`);
-  } catch (e: any) {
-    return { error: e.message };
+  if (!Number.isSafeInteger(transferId) || transferId <= 0) {
+    throw new Error('A positive Wise transfer ID is required.');
   }
+  return await wiseGet(`/v1/transfers/${transferId}`);
 }
 
 /**
@@ -631,6 +642,7 @@ export async function getWiseTransferStatus(transferId: number): Promise<any> {
  * This is what gets shown as the "live Wise cash" in the app
  */
 export async function getWiseTotalCashUSD(): Promise<{
+  isLive: boolean;
   cadBalance: number;
   usdBalance: number;
   eurBalance?: number;
