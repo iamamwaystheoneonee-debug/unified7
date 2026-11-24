@@ -1915,11 +1915,11 @@ export default function SovereignIntelligenceView({
                   </div>
                   <div className="flex justify-between">
                     <span>Reported USD balance:</span>
-                    <span className="text-white font-bold">{unifiedSyncData?.balances?.coinbaseUsd != null ? `$${Number(unifiedSyncData.balances.coinbaseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
+                    <span className="text-white font-bold">{unifiedSyncData?.providers?.coinbase?.connected && unifiedSyncData?.balances?.coinbaseUsd != null ? `${Number(unifiedSyncData.balances.coinbaseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Reported crypto valuation:</span>
-                    <span className="text-white font-bold">{unifiedSyncData?.balances?.coinbaseCryptoUsd != null ? `$${Number(unifiedSyncData.balances.coinbaseCryptoUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
+                    <span className="text-white font-bold">{unifiedSyncData?.providers?.coinbase?.connected && unifiedSyncData?.balances?.coinbaseCryptoUsd != null ? `${Number(unifiedSyncData.balances.coinbaseCryptoUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
                   </div>
                   <div className="flex justify-between border-t border-slate-800 pt-1.5 mt-1">
                     <span>Cold custody proof:</span>
@@ -1964,8 +1964,8 @@ export default function SovereignIntelligenceView({
             <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <h5 className="text-xs font-bold text-white uppercase flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5 text-amber-500 animate-spin" />
-                  How Your Assets are Synced in Real Time
+                  <RefreshCw className="w-3.5 h-3.5 text-amber-500" />
+                  Provider Snapshot Behavior
                 </h5>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
                   The dashboard requests snapshots from configured providers. A successful API response is not proof of private-key control, segregated custody, proof of reserves, or settlement. Providers with no authenticated response remain explicitly unavailable.
