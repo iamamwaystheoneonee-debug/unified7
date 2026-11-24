@@ -2744,18 +2744,19 @@ app.post('/api/render/deploy', requireAuth, requireMfa, async (req: any, res: an
   }
 
   const serviceId = String(process.env.RENDER_SERVICE_ID || '').trim();
+  const configuredDeployUrl = String(process.env.RENDER_DEPLOY_HOOK_URL || '').trim();
   const deployHookKey = String(process.env.RENDER_DEPLOY_HOOK_KEY || '').trim();
-  if (!serviceId || !deployHookKey) {
+  if (!serviceId || (!configuredDeployUrl && !deployHookKey)) {
     return res.status(503).json({
       success: false,
       error: 'RENDER_DEPLOY_HOOK_NOT_CONFIGURED',
       deploymentTriggered: false
     });
   }
-  let deployUrl = String(process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`).trim();
+  let deployUrl = configuredDeployUrl || `https://api.render.com/deploy/${serviceId}`;
 
   if (deployHookKey && !deployUrl.includes('key=')) {
-    deployUrl += `?key=${deployHookKey}`;
+    deployUrl += `?key=${encodeURIComponent(deployHookKey)}`;
   }
 
   try {
