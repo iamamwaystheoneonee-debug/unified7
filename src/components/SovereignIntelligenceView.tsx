@@ -11,6 +11,13 @@ interface SovereignIntelligenceViewProps {
   wiseSyncStatus?: 'never' | 'live' | 'unavailable';
   wiseSyncAt?: number | null;
   wiseSyncError?: string | null;
+  coinbaseSyncStatus?: 'never' | 'live' | 'unavailable';
+  coinbaseSyncAt?: number | null;
+  coinbaseSyncError?: string | null;
+  bitcoinSyncStatus?: 'never' | 'live' | 'unavailable';
+  bitcoinSyncAt?: number | null;
+  bitcoinSyncError?: string | null;
+  bitcoinAddress?: string | null;
   treasuryAddress?: string | null;
   [key: string]: any;
 }
@@ -40,6 +47,13 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
     wiseSyncStatus = 'never',
     wiseSyncAt = null,
     wiseSyncError = null,
+    coinbaseSyncStatus = 'never',
+    coinbaseSyncAt = null,
+    coinbaseSyncError = null,
+    bitcoinSyncStatus = 'never',
+    bitcoinSyncAt = null,
+    bitcoinSyncError = null,
+    bitcoinAddress = null,
     treasuryAddress = null
   } = props;
 
@@ -64,7 +78,7 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 mt-6">
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-300 font-bold">EVM blockchain RPC</span>
@@ -80,6 +94,23 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
             </div>
             <p className="text-[11px] text-slate-500 mt-2">Last successful read: {formatTime(wiseSyncAt)}</p>
             {wiseSyncError && <p className="text-[11px] text-amber-300 mt-2">{wiseSyncError}</p>}
+          </div>
+          <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-300 font-bold">Coinbase provider</span>
+              <StatusPill status={coinbaseSyncStatus} />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">Last successful read: {formatTime(coinbaseSyncAt)}</p>
+            {coinbaseSyncError && <p className="text-[11px] text-amber-300 mt-2">{coinbaseSyncError}</p>}
+          </div>
+          <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-300 font-bold">Bitcoin mainnet</span>
+              <StatusPill status={bitcoinSyncStatus} />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">Last successful read: {formatTime(bitcoinSyncAt)}</p>
+            {bitcoinAddress && <p className="text-[10px] text-slate-500 mt-2 break-all">{bitcoinAddress}</p>}
+            {bitcoinSyncError && <p className="text-[11px] text-amber-300 mt-2">{bitcoinSyncError}</p>}
           </div>
         </div>
 
