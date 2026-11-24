@@ -15,6 +15,8 @@ import { useLivePortfolioSync } from '../hooks/useLivePortfolioSync';
 export const LiveMarketPortfolioTable: React.FC = () => {
   const balances = usePortfolioStore((state) => state.balances);
   const totalNetWorthFiat = usePortfolioStore((state) => state.totalNetWorthFiat);
+  const valuationComplete = usePortfolioStore((state) => state.valuationComplete);
+  const unpricedSymbols = usePortfolioStore((state) => state.unpricedSymbols);
   const isSyncing = usePortfolioStore((state) => state.isSyncing);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
 
@@ -57,10 +59,11 @@ export const LiveMarketPortfolioTable: React.FC = () => {
 
         <div className="flex items-center space-x-3">
           <div className="text-right">
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-medium">Aggregated Net Worth</div>
+            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-medium">{valuationComplete ? "Priced Portfolio Value" : "Partial Portfolio Value"}</div>
             <div className="text-xl sm:text-2xl font-bold font-mono text-emerald-400">
               ${totalNetWorthFiat.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} <span className="text-xs text-slate-400 font-sans">USD</span>
             </div>
+            {!valuationComplete && <div className="text-[10px] text-amber-300 mt-1">Unpriced: {unpricedSymbols.join(", ")}</div>}
           </div>
 
           <button
@@ -125,14 +128,14 @@ export const LiveMarketPortfolioTable: React.FC = () => {
 
                   {/* Oracle Spot Price */}
                   <td className="py-3.5 px-3 text-slate-200">
-                    ${asset.priceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: asset.priceUsd < 10 ? 4 : 2 })}
+                    {asset.priceUsd > 0 ? `${asset.priceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: asset.priceUsd < 10 ? 4 : 2 })}` : "Unavailable"}
                   </td>
 
                   {/* 24h Change */}
                   <td className="py-3.5 px-3">
                     <div className={`flex items-center space-x-1 font-semibold ${isPositive ? 'text-emerald-400' : 'text-red-400'}`}>
-                      {isPositive ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />}
-                      <span>{isPositive ? '+' : ''}{asset.change24h.toFixed(2)}%</span>
+                      {asset.priceUsd > 0 && (isPositive ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingDown className="w-3.5 h-3.5" />)}
+                      <span>{asset.priceUsd > 0 ? `${isPositive ? '+' : ''}${asset.change24h.toFixed(2)}%` : "Unavailable"}</span>
                     </div>
                   </td>
 
@@ -143,7 +146,7 @@ export const LiveMarketPortfolioTable: React.FC = () => {
 
                   {/* Total Value */}
                   <td className="py-3.5 px-3 text-right text-emerald-400 font-bold">
-                    ${asset.fiatValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {asset.valuationAvailable ? `${asset.fiatValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "Unpriced"}
                   </td>
 
                   {/* Address Actions */}
