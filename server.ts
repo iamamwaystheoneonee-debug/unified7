@@ -14601,13 +14601,12 @@ async function startServer() {
   // POST & GET /api/sovereign/sync-pass-hub — Service layer to synchronize Wise Card & Google Pay Passes with Account Hub
   const handleSyncPassHub = async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      const userId = String(req.user?.id || '').trim();
+      const userName = String(req.user?.name || '').trim();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, error: 'AUTHENTICATED_USER_REQUIRED' });
       }
-      const userName = req.user?.name || req.user?.fullName || 'Marcel Laframboise';
 
       // 1. Fetch live Wise Multi-Currency Balances & Reconcile Account Hub Ledger
       let wiseUSD = 0;
@@ -14635,14 +14634,9 @@ async function startServer() {
         console.warn('[SYNC-HUB] Wise API Live Query Warning:', wiseErr.message);
       }
 
-      // Reconcile into local SQLite wallets table
+      // Read local ledger wallets without creating or crediting a local USD wallet
+      // from a third-party Wise balance response.
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
-      if (usdWallet) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', wiseTotalUSD, '', '', true, 'live', false, userEmail]);
-      }
 
       // 2. Compute Portfolio Valuation
       const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
@@ -14671,6 +14665,7 @@ async function startServer() {
         userEmail,
         usdBalance: wiseTotalUSD,
         totalPortfolioUsd,
+        pricingSource: 'STATIC_ESTIMATES_NOT_LIVE',
         walletAddress,
         topHoldings,
         wiseLiveSynced: isLiveConnected,
@@ -14692,34 +14687,20 @@ async function startServer() {
         userId: String(userId),
         userEmail,
         userName,
-        kycLevel: 3,
-        kycStatus: isLiveConnected ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED',
-        kycVerified: isLiveConnected,
-        kycRegisteredLive: isLiveConnected,
-        kycDetails: isLiveConnected ? {
-          fullName: userName,
-          email: userEmail,
-          tier: 3,
-          tierName: 'Tier 3 Unlimited',
-          status: 'REGISTERED_TO_KYC_LIVE',
-          verifiedAt: new Date().toISOString()
-        } : {
+        kycLevel: 0,
+        kycStatus: 'NOT_VERIFIED',
+        kycVerified: false,
+        kycRegisteredLive: false,
+        kycDetails: {
           fullName: userName,
           email: userEmail,
           tier: 0,
           tierName: 'Unverified',
-          status: 'UNVERIFIED',
+          status: 'NOT_VERIFIED',
           verifiedAt: null
         },
-        oscLicensing: isLiveConnected ? {
-          status: 'REGISTERED_EMD',
-          jurisdiction: 'Live provider verification pending',
-          category: 'Unverified',
-          principal: userName,
-          principalEmail: userEmail,
-          verifiedAt: new Date().toISOString()
-        } : {
-          status: 'UNVERIFIED',
+        oscLicensing: {
+          status: 'NOT_VERIFIED',
           jurisdiction: 'Not configured',
           category: 'Unverified',
           principal: userName,
@@ -14735,14 +14716,14 @@ async function startServer() {
           cdicDetails: 'No verified deposit-insurance configuration available.',
           custodialSpecieInsuranceUsd: 0,
           specieUnderwriter: 'Unverified',
-          status: isLiveConnected ? 'FULL_COVERAGE_ACTIVE' : 'UNVERIFIED'
+          status: 'NOT_VERIFIED'
         },
         usdBalance: wiseTotalUSD,
         cadBalance: wiseCAD,
         totalPortfolioUsd,
         walletAddress,
         wiseCard: {
-          cardStatus: isLiveConnected ? 'ACTIVE' : 'UNCONFIGURED',
+          cardStatus: 'NOT_VERIFIED',
           cardholderName: userName,
           maskedPan: null,
           limits: {
@@ -14774,7 +14755,9 @@ async function startServer() {
           lastSyncedAt: nowIso
         },
         syncedAt: nowIso,
-        isLiveConnected
+        isLiveConnected,
+        externalKycVerification: false,
+        externalInsuranceVerification: false
       });
     } catch (err: any) {
       console.error('[SYNC-PASS-HUB ERROR]:', err);
