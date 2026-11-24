@@ -192,6 +192,13 @@ async function main() {
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
+    const simulatedOtcTradeRes = await fetch(`${base}/api/sovereign/otc/trade`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ side: 'BUY', asset: 'BTC', amount: 0.001 })
+    });
+    assert(simulatedOtcTradeRes.status === 503, `Expected simulated OTC execution to fail closed with 503, got ${simulatedOtcTradeRes.status}`);
+
     const fakeTicketClearRes = await fetch(`${base}/api/sovereign/manulife/ticket-cleared`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
