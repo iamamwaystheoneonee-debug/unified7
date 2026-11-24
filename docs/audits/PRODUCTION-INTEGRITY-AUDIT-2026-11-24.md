@@ -326,3 +326,15 @@ Applied to `api/withdrawal.ts`:
 - Static source check after edit: exactly one registration remains.
 
 **Verification status:** static source check only. No TypeScript build, test suite, CI workflow, provider call, or production deployment has been executed/observed for this commit.
+
+
+## Remediation commits a8aac27, ff67d44, bd46891 — ledger transaction commit repair
+
+- Found a defect in `RelationalLedgerDatabase.commit()`: it cleared `transactionSnapshot` and saved `this.state` without first promoting the staged snapshot. Writes made inside a transaction could therefore be discarded.
+- Fixed commit to promote the staged snapshot into the active state before the encrypted atomic file write. If persistence throws, the prior active state is restored and the staged snapshot remains available for explicit retry or rollback.
+- Transaction start now refreshes the in-memory state from disk when the database's existing reload check detects a newer file.
+- Added `test:ledger-transaction-atomicity`, which uses a temporary encrypted database to check committed writes are present in memory and on disk, and rolled-back writes are absent from both. This test is added but has not yet been executed in this environment.
+
+**Scope limitation:** the JSON-file ledger still does not provide multi-process locking, cross-instance transactions, or a durable shared idempotency store. This repair corrects the in-process snapshot/commit defect; it does not make the file-backed ledger a horizontally scalable transactional database.
+
+**Verification status:** source and test wiring inspected. No runtime test, TypeScript build, CI run, or production deployment is claimed.
