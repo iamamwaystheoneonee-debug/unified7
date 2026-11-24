@@ -655,54 +655,19 @@ export default function BlockchainWalletComponent({
           </div>
         </div>
 
-        {/* Private Key & Key Authority Controls Bar */}
-        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Key className="h-4 w-4 text-amber-400 shrink-0" />
-              <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">Internal Signer Authority</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowPrivateKeyInput(!showPrivateKeyInput)}
-                className="text-[10px] text-slate-400 hover:text-white font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                {showPrivateKeyInput ? 'Close Signer' : 'Import Private Key'}
-              </button>
-              <div className="w-1 h-1 rounded-full bg-slate-700" />
-              <button
-                onClick={handleGenerateNewKeypair}
-                className="text-[10px] text-blue-400 hover:text-blue-300 font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                <PlusCircle className="h-3 w-3" />
-                <span>Generate New Secure Identity</span>
-              </button>
-            </div>
+        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-[10px] font-bold text-slate-200 uppercase tracking-wider">External wallet signing only</div>
+            <p className="text-[10px] text-slate-500 mt-1">Private keys and seed phrases are not entered into or stored by this application.</p>
+            <p className="text-[10px] text-slate-500 mt-1">{isBrowserWalletConnected && browserWalletAccount ? `Connected: ${browserWalletAccount}` : 'No external wallet connected'}</p>
           </div>
-
-          {showPrivateKeyInput && (
-            <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 p-2 rounded-lg">
-              <input
-                type={isKeyRevealed ? 'text' : 'password'}
-                value={clientPrivateKey}
-                onChange={(e) => {
-                  setClientPrivateKey(e.target.value);
-                  if (ethers.isHexString(e.target.value, 32)) {
-                    const wallet = new ethers.Wallet(e.target.value);
-                    setWalletAddress(wallet.address);
-                    if (onAddressChange) onAddressChange(wallet.address);
-                    localStorage.setItem('web3_active_private_key', e.target.value);
-                  }
-                }}
-                placeholder="Enter 0x... Private Key for client-side signing"
-                className="bg-transparent border-none focus:ring-0 text-xs text-white flex-1 font-mono"
-              />
-              <button onClick={() => setIsKeyRevealed(!isKeyRevealed)} className="p-1 hover:bg-slate-800 rounded text-slate-400 cursor-pointer">
-                {isKeyRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          )}
+          <button
+            onClick={handleConnectBrowserWallet}
+            disabled={isConnectingBrowser}
+            className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold"
+          >
+            {isConnectingBrowser ? 'Connecting…' : isBrowserWalletConnected ? 'Reconnect wallet' : 'Connect external wallet'}
+          </button>
         </div>
       </div>
 
