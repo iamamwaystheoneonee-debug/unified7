@@ -3333,13 +3333,28 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     }
   }
 
+  if (activeAsset !== 'ETH') {
+    return res.status(400).json({
+      error: 'UNSUPPORTED_NATIVE_ASSET',
+      message: 'This endpoint sends native ETH only. ERC-20 assets require their token contract adapter and cannot be sent as ETH.'
+    });
+  }
   if (!activeToAddress || !ethers.isAddress(activeToAddress)) {
     return res.status(400).json({ error: 'Invalid destination Ethereum address' });
   }
-  
-  const amountVal = parseFloat(amount);
-  if (isNaN(amountVal) || amountVal <= 0) {
-    return res.status(400).json({ error: 'Invalid transfer amount' });
+
+  const amountText = String(amount ?? '').trim();
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]{1,18})?$/.test(amountText)) {
+    return res.status(400).json({ error: 'Invalid ETH amount precision or format.' });
+  }
+  let amountInWei: bigint;
+  try {
+    amountInWei = ethers.parseEther(amountText);
+  } catch {
+    return res.status(400).json({ error: 'Invalid ETH amount.' });
+  }
+  if (amountInWei <= 0n) {
+    return res.status(400).json({ error: 'Transfer amount must be greater than zero.' });
   }
 
   const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
@@ -3351,16 +3366,50 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     const providerUrl = process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
     const provider = new ethers.JsonRpcProvider(providerUrl);
     const wallet = new ethers.Wallet(privKey, provider);
-    
-    // Check if the wallet has enough real on-chain balance on Ethereum mainnet
-    let balance = 0n;
+    const network = await provider.getNetwork();
+    if (network.chainId !== 1n) {
+      return res.status(503).json({
+        error: 'WRONG_SIGNING_NETWORK',
+        expectedChainId: '1',
+        actualChainId: network.chainId.toString(),
+        message: 'The configured RPC is not Ethereum mainnet; no transaction was signed.'
+      });
+    }
+
+    const registeredWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [req.user.id, 'ETH']
+    ) as any[];
+    if (registeredWallets.length !== 1) {
+      return res.status(409).json({
+        error: 'ETH_WALLET_NOT_UNAMBIGUOUS',
+        message: 'Exactly one registered ETH wallet is required for this user; no transaction was signed.'
+      });
+    }
+    const registeredAddress = String(
+      registeredWallets[0].public_address_ethereum ||
+      registeredWallets[0].publicAddressEthereum ||
+      registeredWallets[0].address ||
+      ''
+    ).trim();
+    if (!ethers.isAddress(registeredAddress) ||
+        registeredAddress.toLowerCase() !== wallet.address.toLowerCase()) {
+      return res.status(403).json({
+        error: 'SIGNER_WALLET_OWNERSHIP_MISMATCH',
+        message: 'The configured signer does not match the authenticated user\'s registered ETH wallet; no transaction was signed.'
+      });
+    }
+
+    // A failed RPC balance read is an error, never a zero-balance fallback.
+    let balance: bigint;
     try {
       balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
+    } catch (err: any) {
+      return res.status(502).json({
+        error: 'ETH_BALANCE_RPC_UNAVAILABLE',
+        message: 'Could not verify the live signer balance; no transaction was signed.'
+      });
     }
-    
-    const amountInWei = ethers.parseEther(amount);
     
     // Check balance before sending to provide friendly and accurate real on-chain error feedback
     if (balance < amountInWei) {
