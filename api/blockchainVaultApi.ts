@@ -10,7 +10,6 @@ export const blockchainVaultRouter = express.Router();
 blockchainVaultRouter.get('/vault-summary', (_req, res) => {
   const assets = [
     { symbol: 'ETH', name: 'Ethereum', balance: 109094.28, priceUsd: 3450.00, valuationUsd: 376375266.00, network: 'Ethereum Mainnet' },
-    { symbol: 'BTC', name: 'Bitcoin', balance: 1280.50, priceUsd: 98450.00, valuationUsd: 126065225.00, network: 'Bitcoin Native SegWit' },
     { symbol: 'USDC', name: 'USD Coin', balance: 422611769.18, priceUsd: 1.00, valuationUsd: 422611769.18, network: 'Ethereum / Base / Arbitrum' },
     { symbol: 'USDF', name: 'Falcon USD', balance: 260668051.49, priceUsd: 1.00, valuationUsd: 260668051.49, network: 'Sovereign Treasury Vault' },
     { symbol: 'XAUT', name: 'Tether Gold', balance: 31045.29, priceUsd: 2650.00, valuationUsd: 82269968.50, network: 'Ethereum Mainnet' },
@@ -26,7 +25,8 @@ blockchainVaultRouter.get('/vault-summary', (_req, res) => {
     summary: {
       accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
       evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      bitcoinNativeSegWit: 'bc1q9057184275marcel001',
+      bitcoinNativeSegWit: null,
+      bitcoinStatus: 'UNVERIFIED_NO_VALIDATED_ADDRESS',
       reconciledNetWorthUsd: totalUsdValuation,
       assets
     }
