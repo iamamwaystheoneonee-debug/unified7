@@ -1,11 +1,10 @@
 import React from 'react';
-import { useLivePortfolioSync } from '../hooks/useLivePortfolioSync';
 import { usePortfolioStore } from '../store/portfolio-store';
 import { SendMoveAssetsPanel } from './SendMoveAssetsPanel';
 import { WormholeL2BridgePanel } from './WormholeL2BridgePanel';
 import { LiveMarketPortfolioTable } from './LiveMarketPortfolioTable';
 
-export const WalletDashboard: React.FC = () => {
+export const WalletDashboard: React.FC<{ refetchNow?: () => Promise<void> }> = ({ refetchNow }) => {
   // 1. Initialize real-time background balance & spot price oracle loop
   const { refetchNow } = useLivePortfolioSync(25000);
 
