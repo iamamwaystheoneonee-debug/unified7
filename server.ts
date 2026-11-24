@@ -11243,7 +11243,7 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       details.providerEvidence = proof?.rawResponse;
       details.lastProviderCheckAt = new Date().toISOString();
       db.execute(
-        'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ?, WHERE id = ? AND user_id = ?',
+        'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ? WHERE id = ? AND user_id = ?',
         [filledSize, filledValue, JSON.stringify(details), providerOrderId, 'completed', transaction.id, userId]
       );
       db.commit();
