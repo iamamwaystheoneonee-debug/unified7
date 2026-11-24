@@ -56,7 +56,8 @@
     "test:financial-compat-routes": "tsx scripts/test-financial-compat-routes.ts",
     "test:wise-live-data-integrity": "tsx scripts/test-wise-live-data-integrity.ts",
     "test:wise-payout-route-integrity": "tsx scripts/test-wise-payout-route-integrity.ts",
-    "test:eth-send-ownership": "tsx scripts/test-eth-send-ownership.ts"
+    "test:eth-send-ownership": "tsx scripts/test-eth-send-ownership.ts",
+    "test:unified-provider-snapshot": "tsx scripts/test-unified-provider-snapshot.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
