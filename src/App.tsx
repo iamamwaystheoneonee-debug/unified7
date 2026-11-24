@@ -1749,25 +1749,49 @@ export default function App() {
       coinObj?: Coin;
     }> = [];
 
-    // 1. Fiat Cash Asset
+    // 1. Coinbase USD cash is shown only after an authenticated provider read.
+    const cashVerified = coinbaseSyncStatus === 'live';
     const cashAllocation = netWorth === 0 ? 0 : (liveCashBalance / netWorth) * 100;
     list.push({
-      id: 'fiat-usd',
+      id: 'coinbase-usd',
       isCash: true,
       symbol: 'USD',
-      name: 'USD Cash',
-      sublabel: 'Fiat Cash Balance',
+      name: 'Coinbase USD Available',
+      sublabel: cashVerified ? 'Coinbase provider · Live' : 'Coinbase provider · Not verified',
       color: '#16a34a',
-      amountFormatted: `$${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      amountNum: liveCashBalance,
-      fiatValue: liveCashBalance,
-      allocation: cashAllocation,
-      priceFormatted: '$1.00',
+      amountFormatted: cashVerified ? `${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Unavailable',
+      amountNum: cashVerified ? liveCashBalance : 0,
+      fiatValue: cashVerified ? liveCashBalance : 0,
+      allocation: cashVerified ? cashAllocation : 0,
+      priceFormatted: cashVerified ? '$1.00' : 'Unavailable',
     });
 
-    // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
-    const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
+    // 2. Wise balances are kept separate from crypto and from Coinbase cash.
+    (wiseLiveBalance?.balances || []).forEach((balance: any, index: number) => {
+      const currency = String(balance?.currency || '').toUpperCase();
+      const amount = Number(balance?.amount);
+      const price = currency === 'USD' ? 1 : Number(balance?.priceUsd);
+      if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) return;
+      const hasQuote = Number.isFinite(price) && price > 0;
+      const value = hasQuote ? amount * price : 0;
+      list.push({
+        id: `wise-${currency}-${index}`,
+        isCash: true,
+        symbol: currency,
+        name: `Wise ${currency} Balance`,
+        sublabel: balance?.dataStatus === 'STALE' ? 'Wise provider · Last known' : 'Wise provider balance',
+        color: '#16a34a',
+        amountFormatted: `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`,
+        amountNum: amount,
+        fiatValue: value,
+        allocation: netWorth > 0 ? (value / netWorth) * 100 : 0,
+        priceFormatted: hasQuote ? `${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` : 'Unavailable'
+      });
+    });
+
+    // 3. Provider and chain crypto assets, consolidated by ticker.
+    const rawActiveHoldings = holdings;
+    const consolidatedMap = new Map<string, { symbol: string; amount: number; priceUsd: number; networks: Set<string>; dataStatus: 'LIVE' | 'STALE' | 'UNVERIFIED' }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
       const sym = (h.symbol || '').toUpperCase().trim();
@@ -1776,8 +1800,17 @@ export default function App() {
       const existing = consolidatedMap.get(sym);
       if (existing) {
         existing.amount += amtNum;
+        if (Number(h.avgBuyPrice) > 0) existing.priceUsd = Number(h.avgBuyPrice);
+        existing.networks.add(String(h.network || 'Provider'));
+        if (h.dataStatus === 'STALE') existing.dataStatus = 'STALE';
       } else {
-        consolidatedMap.set(sym, { symbol: sym, amount: amtNum });
+        consolidatedMap.set(sym, {
+          symbol: sym,
+          amount: amtNum,
+          priceUsd: Number(h.avgBuyPrice) > 0 ? Number(h.avgBuyPrice) : 0,
+          networks: new Set([String(h.network || 'Provider')]),
+          dataStatus: h.dataStatus || 'UNVERIFIED'
+        });
       }
     });
 
@@ -1787,7 +1820,7 @@ export default function App() {
         buildCoinFromLive(hold.symbol, 0, 1, hold.symbol, '#F7931A');
       
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0;
+      const coinPrice = hold.priceUsd > 0 ? hold.priceUsd : ((coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0);
       const assetVal = assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
@@ -1795,20 +1828,20 @@ export default function App() {
         isCash: false,
         symbol: hold.symbol,
         name: coin?.name || (hold.symbol === 'BTC' ? 'Bitcoin' : hold.symbol),
-        sublabel: hold.symbol === 'BTC' ? PUBLISHED_BTC_ADDRESS : (coin?.name || hold.symbol),
+        sublabel: `${Array.from(hold.networks).join(', ')} · ${hold.dataStatus === 'STALE' ? 'Last known balance' : hold.dataStatus === 'LIVE' ? 'Provider/RPC balance' : 'Unverified'}`,
         color: coin?.color || (hold.symbol === 'BTC' ? '#F7931A' : '#0052FF'),
         amountFormatted: `${assetAmount.toFixed(hold.symbol === 'BTC' ? 5 : 2)} ${hold.symbol}`,
         amountNum: assetAmount,
         fiatValue: assetVal,
         allocation: isNaN(allocation) ? 0 : allocation,
-        priceFormatted: `$${coinPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
+        priceFormatted: coinPrice > 0 ? `${coinPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable',
         coinObj: coin,
       });
     });
 
     // Sort strictly from Best to Least (highest fiatValue to lowest fiatValue)
     return list.sort((a, b) => b.fiatValue - a.fiatValue);
-  }, [liveCashBalance, holdings, coins, netWorth]);
+  }, [liveCashBalance, holdings, coins, netWorth, coinbaseSyncStatus, wiseLiveBalance]);
 
   // Quick Asset indicator pills sorted from Best to Least
   const sortedHoldingsForPills = useMemo(() => {
@@ -1824,8 +1857,8 @@ export default function App() {
       .sort((a, b) => {
         const coinA = coins.find((c) => c && c.symbol === a.symbol);
         const coinB = coins.find((c) => c && c.symbol === b.symbol);
-        const valA = a.amount * (coinA?.price || 0);
-        const valB = b.amount * (coinB?.price || 0);
+        const valA = a.amount * (a.avgBuyPrice > 0 ? a.avgBuyPrice : (coinA?.price || 0));
+        const valB = b.amount * (b.avgBuyPrice > 0 ? b.avgBuyPrice : (coinB?.price || 0));
         return valB - valA;
       });
   }, [holdings, coins]);
