@@ -214,7 +214,9 @@ async function main() {
     const beforeDisabledMoneyOps = readTestLedgerState();
 
     const coinbaseBalancesRes = await fetch(`${base}/api/coinbase/balances`, { headers: { cookie } });
-    assert(coinbaseBalancesRes.status === 503, `Expected unconfigured Coinbase balances to fail closed with 503, got ${coinbaseBalancesRes.status}`);
+    const coinbaseBalancesBody = await coinbaseBalancesRes.json();
+    assert(coinbaseBalancesRes.status === 200, `Expected local-ledger-only Coinbase fallback with 200, got ${coinbaseBalancesRes.status}`);
+    assert(coinbaseBalancesBody?.mode === 'local_ledger_only' && coinbaseBalancesBody?.externalVerification === false, 'Expected Coinbase fallback to be explicitly local-ledger-only.');
 
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
