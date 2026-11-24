@@ -87,7 +87,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
   // Native On-chain crypto protocol URI
   const cryptoUri = (() => {
     const symbol = transaction.assetSymbol || 'ETH';
-    const addr = transaction.toAddress || (symbol === 'BTC' ? 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd' : '0x71C...49b');
+    const addr = transaction.toAddress || '';
     if (symbol === 'BTC') {
       return `bitcoin:${addr}?amount=${safeAmount}&label=Coinbase55%20Verified%20TX&message=TX%20${transaction.id || 'TX'}`;
     }
