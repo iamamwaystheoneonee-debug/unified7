@@ -2639,60 +2639,62 @@ app.get('/api/render/status', (req: any, res: any) => {
 
 // Interactive Wire Verification Endpoint
 app.get('/verify-wire/:ref', (req: any, res: any) => {
-  const { ref } = req.params;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const ref = String(req.params.ref || '').trim();
+  if (!ref) return res.status(400).json({ success: false, error: 'REFERENCE_REQUIRED' });
 
   let foundTx: any = null;
   try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
+    const rows = (db.execute(
+      'SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?',
+      [ref, ref, `%${ref}%`]
+    ) as any[]) || [];
     if (rows.length > 0) foundTx = rows[0];
   } catch {
-    foundTx = null;
+    return res.status(503).json({ success: false, error: 'LOCAL_LEDGER_LOOKUP_FAILED' });
   }
 
-  const txId = foundTx?.id || ref;
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+  if (!foundTx) {
+    return res.status(404).json({
+      success: false,
+      reference: ref,
+      recordFound: false,
+      source: 'LOCAL_LEDGER_ONLY',
+      externalBankVerification: false,
+      message: 'No matching local application record was found. This endpoint does not query a bank or payment network.'
+    });
+  }
 
-  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
-  const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
+  const escapeHtml = (value: unknown) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+  const txId = String(foundTx.id || '');
+  const asset = String(foundTx.asset_symbol || foundTx.assetSymbol || '');
+  const amount = Number(foundTx.amount || 0);
+  const localStatus = String(foundTx.status || 'RECORDED');
+  const recordedAt = foundTx.timestamp ? new Date(Number(foundTx.timestamp)).toISOString() : 'Not recorded';
 
-  res.setHeader('Content-Type', 'text/html');
-  return res.send(`<!DOCTYPE html>
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(`<!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
-    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
-    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
-    .label { color: #64748b; font-weight: 600; }
-    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
-    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
-    <h1>Official Wire Transfer Verification</h1>
-    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
-    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
-    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
-    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
-    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
-    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
-    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
-    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
-    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
-    <div class="seal">
-      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
-      ${computedHmac}
-    </div>
-  </div>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Transaction Record Lookup</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.5">
+  <h1>Local Transaction Record</h1>
+  <p><strong>Record found in the application ledger.</strong></p>
+  <dl>
+    <dt>Reference</dt><dd>${escapeHtml(ref)}</dd>
+    <dt>Transaction ID</dt><dd>${escapeHtml(txId)}</dd>
+    <dt>Asset</dt><dd>${escapeHtml(asset)}</dd>
+    <dt>Recorded amount</dt><dd>${escapeHtml(amount)}</dd>
+    <dt>Application status</dt><dd>${escapeHtml(localStatus)}</dd>
+    <dt>Recorded at</dt><dd>${escapeHtml(recordedAt)}</dd>
+  </dl>
+  <h2>Important verification limitation</h2>
+  <p>This page confirms only that a matching record exists in the application's local ledger. It does not confirm that a bank received, accepted, cleared, credited, or made funds available. It is not a Payments Canada Lynx confirmation, SWIFT UETR trace, or bank statement.</p>
+  <p>External confirmation must be obtained directly from the sending or receiving financial institution.</p>
 </body>
 </html>`);
 });
