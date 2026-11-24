@@ -11,7 +11,7 @@ type MockResponse = {
 function invoke(method: string, path: string) {
   const stack = (router as any).stack as any[];
   const layer = stack.find((item) =>
-    item.route?.path === path && item.route?.methods?.[method.toLowerCase()]
+    item.route?.path === path && (item.route?.methods?.[method.toLowerCase()] || item.route?.methods?._all)
   );
   assert.ok(layer, `Expected route ${method} ${path} to exist`);
   const handler = layer.route.stack[layer.route.stack.length - 1].handle;
