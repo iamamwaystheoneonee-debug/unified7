@@ -89,7 +89,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
     const symbol = transaction.assetSymbol || 'ETH';
     const addr = transaction.toAddress || '';
     if (symbol === 'BTC') {
-      return `bitcoin:${addr}?amount=${safeAmount}&label=Coinbase55%20Verified%20TX&message=TX%20${transaction.id || 'TX'}`;
+      return addr ? `bitcoin:${addr}?amount=${safeAmount}&message=TX%20${transaction.id || 'TX'}` : '';
     }
     if (symbol === 'ETH') {
       return `ethereum:${addr}?value=${safeAmount}&message=TX%20${transaction.id || 'TX'}`;
