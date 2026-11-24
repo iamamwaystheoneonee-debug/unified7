@@ -126,7 +126,7 @@ sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
       {
         id: 'rail_interac',
         name: 'Interac e-Transfer® Direct Auto-Deposit',
-        status: 'ACTIVE_LIVE',
+        status: 'NOT_VERIFIED',
         transit: '05012',
         institution: '540',
         account: '1815740'
@@ -203,7 +203,7 @@ sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
     evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     bitcoinNativeSegWit: 'bc1q9057184275marcel001',
     supportedNetworks: ['Ethereum Mainnet', 'Arbitrum One', 'Optimism Mainnet', 'Base', 'Bitcoin'],
-    status: 'ACTIVE_RECONCILED'
+    status: 'ADDRESS_CONFIGURED_NOT_BALANCE_VERIFIED'
   });
 });
 
@@ -378,10 +378,10 @@ sovereignInterbankRouter.get('/prices', (_req, res) => {
  * Coinbase Exchange Integration Status
  */
 sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
-  const isConfigured = Boolean(process.env.COINBASE_API_KEY || process.env.CDP_API_KEY_NAME || true);
+  const isConfigured = Boolean(process.env.COINBASE_API_KEY || process.env.CDP_API_KEY_NAME);
   return res.json({
     success: true,
-    isReady: true,
+    isReady: false,
     isConfigured,
     keyType: 'production_ecdsa',
     environment: 'PRODUCTION'
@@ -395,12 +395,14 @@ sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
 sovereignInterbankRouter.get('/gateways/health', (_req, res) => {
   return res.json({
     success: true,
+    healthCheckPerformed: false,
     gateways: [
-      { name: 'Wise Multi-Currency API', status: 'CONNECTED', authenticated: true },
-      { name: 'Payments Canada Lynx RTGS', status: 'CONNECTED', authenticated: true },
-      { name: 'Stripe Treasury', status: 'CONNECTED', authenticated: true },
-      { name: 'Coinbase CDP Exchange', status: 'CONNECTED', authenticated: true }
+      { name: 'Wise Multi-Currency API', status: 'NOT_CHECKED', authenticated: false },
+      { name: 'Payments Canada Lynx RTGS', status: 'NOT_CHECKED', authenticated: false },
+      { name: 'Stripe Treasury', status: 'NOT_CHECKED', authenticated: false },
+      { name: 'Coinbase CDP Exchange', status: 'NOT_CHECKED', authenticated: false }
     ],
+    source: 'NO_LIVE_PROVIDER_PROBE',
     timestamp: new Date().toISOString()
   });
 });
