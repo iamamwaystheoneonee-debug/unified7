@@ -100,6 +100,7 @@ export default function SovereignIntelligenceView({
   const [isSyncingUnified, setIsSyncingUnified] = useState(false);
   const [isAutoSyncActive, setIsAutoSyncActive] = useState(true);
   const [lastAutoSyncedAt, setLastAutoSyncedAt] = useState<string | null>(null);
+  const hasConnectedProvider = Boolean(unifiedSyncData?.providers?.coinbase?.connected || unifiedSyncData?.providers?.wise?.connected || unifiedSyncData?.providers?.stripe?.connected);
   const [xrefFilter, setXrefFilter] = useState<'ALL' | 'RECONCILED' | 'PENDING' | 'DISCREPANCY'>('ALL');
   const [xrefSearch, setXrefSearch] = useState('');
 
@@ -1476,11 +1477,11 @@ export default function SovereignIntelligenceView({
               {unifiedSyncData?.proofOfReconciliation && (
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 p-3 rounded-xl border border-slate-800 font-mono text-xs">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span className="text-slate-400">Cryptographic SHA-256 Audit Proof:</span>
+                    <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="text-slate-400">Local snapshot digest (not settlement proof):</span>
                     <span className="text-amber-400 font-bold truncate max-w-xs md:max-w-md">{unifiedSyncData.proofOfReconciliation.proofHash}</span>
                   </div>
-                  <span className="text-[10px] text-slate-500 uppercase">Verified: {new Date(unifiedSyncData.timestamp).toLocaleTimeString()}</span>
+                  <span className="text-[10px] text-slate-500 uppercase">Snapshot generated: {unifiedSyncData.timestamp ? new Date(unifiedSyncData.timestamp).toLocaleTimeString() : 'Time not recorded'}</span>
                 </div>
               )}
 
@@ -1488,24 +1489,24 @@ export default function SovereignIntelligenceView({
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono">
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Aggregated Centralized Ledger Total</span>
+                    <span>Known connected-provider snapshot value</span>
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   </div>
                   <div className="text-2xl font-black text-amber-400 tracking-tight">
-                    ${(unifiedSyncData?.balances?.totalUnifiedLedgerUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    {hasConnectedProvider && unifiedSyncData?.balances?.totalUnifiedLedgerUsd != null ? `${Number(unifiedSyncData.balances.totalUnifiedLedgerUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Not returned'}
                   </div>
-                  <span className="text-[10px] text-emerald-400 mt-1 block">Consolidated Total (Cash + Crypto)</span>
+                  <span className="text-[10px] text-emerald-400 mt-1 block">Partial provider responses only; not a reconciled portfolio</span>
                 </div>
 
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Reconciled Fiat Cash Balances</span>
+                    <span>Known connected-provider cash (partial)</span>
                     <Globe className="w-3.5 h-3.5 text-cyan-400" />
                   </div>
                   <div className="text-xl font-bold text-white tracking-tight">
-                    ${(unifiedSyncData?.balances?.totalCashUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    {hasConnectedProvider && unifiedSyncData?.balances?.totalCashUsd != null ? `${Number(unifiedSyncData.balances.totalCashUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Not returned'}
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Wise + Stripe + Plaid Linked Banks</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">Authenticated provider responses only; Plaid balance adapter not configured</span>
                 </div>
 
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
@@ -1514,9 +1515,9 @@ export default function SovereignIntelligenceView({
                     <Coins className="w-3.5 h-3.5 text-amber-400" />
                   </div>
                   <div className="text-xl font-bold text-white tracking-tight">
-                    ${(unifiedSyncData?.balances?.coinbaseCryptoUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    {unifiedSyncData?.providers?.coinbase?.connected && unifiedSyncData?.balances?.coinbaseCryptoUsd != null ? `${Number(unifiedSyncData.balances.coinbaseCryptoUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Not returned'}
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">{unifiedSyncData?.holdings?.length || 0} Assets On-Chain & Custodial</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">{unifiedSyncData?.providers?.coinbase?.connected ? `${unifiedSyncData?.providers?.coinbase?.holdingsCount ?? unifiedSyncData?.holdings?.length ?? 0} API holdings returned` : 'No authenticated holdings response'}</span>
                 </div>
               </div>
             </div>
@@ -1531,20 +1532,20 @@ export default function SovereignIntelligenceView({
                       CB
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-white">Coinbase Custody</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">CDP & Institutional Keys</span>
+                      <h4 className="text-xs font-bold text-white">Coinbase API Snapshot</h4>
+                      <span className="text-[10px] text-slate-500 font-mono">API response only — not custody proof</span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    SYNCED
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">
+                    {unifiedSyncData?.providers?.coinbase?.connected ? 'API RESPONSE' : 'NOT VERIFIED'}
                   </span>
                 </div>
                 <div className="font-mono pt-2 border-t border-slate-900">
                   <span className="text-[10px] text-slate-400 block">Total Asset Value</span>
                   <span className="text-lg font-black text-white">
-                    ${(unifiedSyncData?.balances?.coinbaseUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {unifiedSyncData?.providers?.coinbase?.connected && unifiedSyncData?.balances?.coinbaseUsd != null ? `${Number(unifiedSyncData.balances.coinbaseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}
                   </span>
-                  <span className="text-[10px] text-blue-400 block mt-1">BTC, ETH, XAUT, USDF</span>
+                  <span className="text-[10px] text-blue-400 block mt-1">Provider-returned assets only</span>
                 </div>
               </div>
 
@@ -1556,20 +1557,20 @@ export default function SovereignIntelligenceView({
                       WISE
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-white">Wise Sovereign Hub</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">Acc: 176576596814061</span>
+                      <h4 className="text-xs font-bold text-white">Wise API Snapshot</h4>
+                      <span className="text-[10px] text-slate-500 font-mono">Authenticated response only</span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    LIVE
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">
+                    {unifiedSyncData?.providers?.wise?.connected ? 'API RESPONSE' : 'NOT VERIFIED'}
                   </span>
                 </div>
                 <div className="font-mono pt-2 border-t border-slate-900">
                   <span className="text-[10px] text-slate-400 block">Multi-Currency Cash</span>
                   <span className="text-lg font-black text-cyan-400">
-                    ${(unifiedSyncData?.balances?.wiseUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {unifiedSyncData?.providers?.wise?.connected && unifiedSyncData?.balances?.wiseUsd != null ? `${Number(unifiedSyncData.balances.wiseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">CAD $3,485,000.00 + USD</span>
+                  <span className="text-[10px] text-slate-400 block mt-1">{unifiedSyncData?.providers?.wise?.connected && unifiedSyncData?.balances?.wiseCad != null ? `CAD ${Number(unifiedSyncData.balances.wiseCad).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'CAD balance not returned'}</span>
                 </div>
               </div>
 
@@ -1585,16 +1586,16 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] text-slate-500 font-mono">ACH Direct Rail</span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    CONNECTED
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">
+                    {unifiedSyncData?.providers?.plaid?.status || 'NOT CONFIGURED'}
                   </span>
                 </div>
                 <div className="font-mono pt-2 border-t border-slate-900">
                   <span className="text-[10px] text-slate-400 block">Bank Account Balance</span>
                   <span className="text-lg font-black text-white">
-                    ${(unifiedSyncData?.balances?.plaidUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {unifiedSyncData?.balances?.plaidUsd != null ? `${Number(unifiedSyncData.balances.plaidUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}
                   </span>
-                  <span className="text-[10px] text-emerald-400 block mt-1">Sovereign Checking & Treasury</span>
+                  <span className="text-[10px] text-emerald-400 block mt-1">Linked account records: {unifiedSyncData?.providers?.plaid?.linkedAccountRecordCount ?? 0}; no provider balance response</span>
                 </div>
               </div>
 
@@ -1610,16 +1611,16 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] text-slate-500 font-mono">Merchant Balance</span>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    ACTIVE
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">
+                    {unifiedSyncData?.providers?.stripe?.connected ? 'API RESPONSE' : 'NOT VERIFIED'}
                   </span>
                 </div>
                 <div className="font-mono pt-2 border-t border-slate-900">
                   <span className="text-[10px] text-slate-400 block">Available + Pending USD</span>
                   <span className="text-lg font-black text-purple-400">
-                    ${(unifiedSyncData?.balances?.stripeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    {unifiedSyncData?.providers?.stripe?.connected && unifiedSyncData?.balances?.stripeUsdAvailable != null && unifiedSyncData?.balances?.stripeUsdPending != null ? `${(Number(unifiedSyncData.balances.stripeUsdAvailable) + Number(unifiedSyncData.balances.stripeUsdPending)).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">Google Pay & Card Checkout</span>
+                  <span className="text-[10px] text-slate-400 block mt-1">Stripe API available + pending balances; no settlement proof</span>
                 </div>
               </div>
             </div>
@@ -1631,14 +1632,14 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <Database className="w-5 h-5 text-amber-400" />
-                    <h3 className="text-base font-extrabold text-white tracking-tight">Real-Time Ledger & Banking Cross-Reference Matrix</h3>
+                    <h3 className="text-base font-extrabold text-white tracking-tight">Provider Snapshot & Local Ledger Cross-Reference</h3>
                     <span className="px-2.5 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[11px] font-bold rounded-full flex items-center gap-1.5">
                       <Zap className="w-3 h-3 text-amber-400" />
-                      LIVE CROSS-CHECK
+                      API SNAPSHOT — NO SETTLEMENT MATCH
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Continuously cross-references personal accounting journal entries against institutional feeds from Wise, Stripe, Plaid, and Coinbase.
+                    Refreshes authenticated provider snapshots. Local journal entries remain separate until an external transaction ID, amount, and evidence record are independently matched.
                   </p>
                 </div>
 
