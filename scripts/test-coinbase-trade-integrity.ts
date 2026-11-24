@@ -40,7 +40,7 @@ assert.ok(statusRoute.includes('terminalNoFill'));
 assert.ok(statusRoute.includes('terminalPartialFill'));
 assert.ok(statusRoute.includes('PARTIAL_FILL_SETTLED'));
 assert.ok(statusRoute.includes('reservationReleased'));
-assert.ok(!statusRoute.includes("proof?.status || 'unknown').toUpperCase()"), 'Provider lookup failures must not be mistaken for terminal provider order states');
+assert.ok(statusRoute.includes("includes(providerOrderStatus)"), 'Only an explicit provider order status may authorize a terminal refund');
 assert.ok(!route.includes('tradeIdempotencyCache'));
 assert.ok(!route.includes("status: 'completed'"));
 assert.ok(!route.includes('Math.max(0'));
