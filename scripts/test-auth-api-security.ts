@@ -213,6 +213,34 @@ async function main() {
     });
     assert(inheritanceSetupRes.status === 503, `Expected unconfigured inheritance setup to fail closed with 503, got ${inheritanceSetupRes.status}`);
 
+    const sovereignSendRes = await fetch(`${base}/api/sovereign/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ symbol: 'ETH', amount: 0.001, toAddress: '0x0000000000000000000000000000000000000000' })
+    });
+    assert(sovereignSendRes.status === 503, `Expected non-atomic sovereign send to fail closed with 503, got ${sovereignSendRes.status}`);
+
+    const sovereignWithdrawRes = await fetch(`${base}/api/sovereign/withdraw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amount: 100, currency: 'CAD', bankKey: 'manulife' })
+    });
+    assert(sovereignWithdrawRes.status === 503, `Expected unconnected bank withdrawal to fail closed with 503, got ${sovereignWithdrawRes.status}`);
+
+    const sovereignTradeRes = await fetch(`${base}/api/sovereign/trade`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ side: 'BUY', symbol: 'BTC', amount: 0.001, fiatAmount: 100 })
+    });
+    assert(sovereignTradeRes.status === 503, `Expected ledger-only trade to fail closed with 503, got ${sovereignTradeRes.status}`);
+
+    const sovereignConvertRes = await fetch(`${base}/api/sovereign/convert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ fromSymbol: 'ETH', toSymbol: 'USDC', fromAmount: 0.001 })
+    });
+    assert(sovereignConvertRes.status === 503, `Expected ledger-only conversion to fail closed with 503, got ${sovereignConvertRes.status}`);
+
     const fakeTicketClearRes = await fetch(`${base}/api/sovereign/manulife/ticket-cleared`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie },
