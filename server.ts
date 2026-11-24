@@ -7700,16 +7700,7 @@ app.post('/api/yield/destinations/register', requireAuth, requireMfa, requireKyc
 
 app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
 
-app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
-  return res.status(503).json({
-    success: false,
-    error: 'YIELD_EXECUTION_ADAPTER_NOT_CONFIGURED',
-    status: 'NOT_SUBMITTED',
-    transactionHash: null,
-    ledgerChanged: false,
-    message: 'Yield claims require a verified staking or protocol adapter and an independently confirmed on-chain transaction. No claim was submitted.'
-  });
-});
+
   if (process.env.APP_EMERGENCY_PAUSE === 'true') {
     return res.status(423).json({ error: 'YIELD_COLLECTION_PAUSED', message: 'Yield collection is paused by the emergency circuit breaker.' });
   }
@@ -7745,6 +7736,18 @@ app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
   } catch (error: any) {
     return res.status(503).json({ error: 'CLAIM_PREPARATION_FAILED', message: error?.message || 'Live claim preparation failed.' });
   }
+});
+
+
+app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'YIELD_EXECUTION_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    transactionHash: null,
+    ledgerChanged: false,
+    message: 'Yield claims require a verified staking or protocol adapter and an independently confirmed on-chain transaction. No claim was submitted.'
+  });
 });
 
 app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
