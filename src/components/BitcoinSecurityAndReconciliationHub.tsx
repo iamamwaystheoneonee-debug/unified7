@@ -166,7 +166,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         'Authenticated wallet-record balance: ' + (audit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC (not an independently verified double-entry ledger)',
         'Variance against wallet record: ' + (audit.varianceSats === null ? 'unavailable' : (audit.varianceSats / 100_000_000).toFixed(8) + ' BTC'),
         ...audit.errors.map(error => 'Audit finding: ' + error),
-        payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED'
+        payload.status === 'ADDRESS_AND_WALLET_RECORDS_MATCHED'
           ? 'The registered address UTXO sum and provider address statistics agree with the authenticated wallet record. Address control and independent ledger authority are not established.'
           : 'Audit status: ' + (payload.status || audit.status) + '. No proof-of-reserves claim is made.'
       ]);
@@ -431,7 +431,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Audit Log Box */}
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400">
-                <span className="font-mono font-bold text-slate-300">Live Cryptographic Audit Trail</span>
+                <span className="font-mono font-bold text-slate-300">Read-only provider audit log</span>
                 <span>Last updated: {lastReconciledTime}</span>
               </div>
               <div className="bg-black/60 rounded-xl p-4 font-mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800">
@@ -448,14 +448,14 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-slate-400 border-t border-slate-800">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Audited Address: <span className="font-mono text-slate-200">{btcAddress}</span></span>
+                <span>Audited Address: <span className="font-mono text-slate-200">{lastAudit?.address || btcAddress || 'Not registered'}</span></span>
               </div>
               <button
                 onClick={() => handleCopy(reconciliationLogs.join('\n'), 'audit-log')}
                 className="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
               >
                 {copiedText === 'audit-log' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedText === 'audit-log' ? 'Copied Audit Certificate' : 'Copy Proof of Reserves Certificate'}
+                {copiedText === 'audit-log' ? 'Copied audit log' : 'Copy audit log text'}
               </button>
             </div>
           </div>
