@@ -1,14 +1,26 @@
-name: Production Deployment Pipeline
+name: Production Validation Pipeline
+
+# Render's verified UNIFIED7 service has auto-deploy enabled from main.
+# Do not invoke a hard-coded Render deploy hook here: the previous hook
+# referenced a service ID that does not match the active UNIFIED7 service.
+# Keep this workflow responsible for validation only; Render owns deployment.
 
 on:
   push:
     branches:
       - main
 
-jobs:
-  test-and-deploy:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+concurrency:
+  group: production-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@v4
@@ -16,23 +28,19 @@ jobs:
       - name: Setup Node.js Environment
         uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
 
       - name: Install Project Dependencies
         run: npm ci
 
-      - name: Run Code Linter & Integrity Checks
+      - name: Run TypeScript Validation
         run: npm run lint
 
-      - name: Compile Wise Dashboard Applet
-        run: npm run compile_applet
+      - name: Compile Application
+        run: npm run build
 
-      - name: Execute Cryptographic & Ledger Test Suite
+      - name: Execute Cryptographic and Ledger Test Suite
+        env:
+          NODE_ENV: test
         run: npm test
-
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
-        run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}

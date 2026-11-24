@@ -1,72 +1,50 @@
 import express from 'express';
-import { db } from '../src/db/ledger.js';
 
 export const blockchainVaultRouter = express.Router();
 
 /**
- * GET /api/sovereign/blockchain/vault-summary
- * Master Vault Holdings & Multi-Asset Valuation Directory
+ * Vault summary is intentionally unavailable until each asset balance is sourced
+ * from a live chain/provider and independently reconciled. Static figures are not
+ * permitted to masquerade as holdings or a certified net worth.
  */
 blockchainVaultRouter.get('/vault-summary', (_req, res) => {
-  const assets = [
-    { symbol: 'ETH', name: 'Ethereum', balance: 109094.28, priceUsd: 3450.00, valuationUsd: 376375266.00, network: 'Ethereum Mainnet' },
-    { symbol: 'BTC', name: 'Bitcoin', balance: 1280.50, priceUsd: 98450.00, valuationUsd: 126065225.00, network: 'Bitcoin Native SegWit' },
-    { symbol: 'USDC', name: 'USD Coin', balance: 422611769.18, priceUsd: 1.00, valuationUsd: 422611769.18, network: 'Ethereum / Base / Arbitrum' },
-    { symbol: 'USDF', name: 'Falcon USD', balance: 260668051.49, priceUsd: 1.00, valuationUsd: 260668051.49, network: 'Sovereign Treasury Vault' },
-    { symbol: 'XAUT', name: 'Tether Gold', balance: 31045.29, priceUsd: 2650.00, valuationUsd: 82269968.50, network: 'Ethereum Mainnet' },
-    { symbol: 'OP', name: 'Optimism', balance: 1907246844.70, priceUsd: 1.85, valuationUsd: 3528406662.70, network: 'Optimism L2' },
-    { symbol: 'ARB', name: 'Arbitrum', balance: 953623422.35, priceUsd: 0.58, valuationUsd: 553101584.96, network: 'Arbitrum One L2' },
-    { symbol: 'POL', name: 'Polygon', balance: 4715975.07, priceUsd: 0.52, valuationUsd: 2452307.04, network: 'Polygon PoS' }
-  ];
-
-  const totalUsdValuation = assets.reduce((acc, a) => acc + a.valuationUsd, 0);
-
-  return res.json({
-    success: true,
+  return res.status(503).json({
+    success: false,
+    error: 'LIVE_VAULT_DATA_UNAVAILABLE',
+    message: 'No independently verified multi-asset balance source is connected to this endpoint. No asset balance or net-worth figure is being asserted.',
+    evidenceStatus: 'UNVERIFIED',
+    assets: [],
     summary: {
-      accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      bitcoinNativeSegWit: 'bc1q9057184275marcel001',
-      reconciledNetWorthUsd: totalUsdValuation,
-      assets
+      bitcoinNativeSegWit: null,
+      reconciledNetWorthUsd: null,
+      ownership: 'NOT_ESTABLISHED',
+      ledgerReconciliation: 'NOT_PERFORMED'
     }
   });
 });
 
 /**
- * GET /api/sovereign/blockchain/gas-prices
- * Real-Time Multi-Chain Gwei Gas Fee Estimator
+ * Gas estimates are unavailable until a live provider returns current values.
+ * Do not publish static prices as real-time network quotes.
  */
 blockchainVaultRouter.get('/gas-prices', (_req, res) => {
-  return res.json({
-    success: true,
-    gasPrices: {
-      ethereumMainnetGwei: 14.2,
-      arbitrumGwei: 0.1,
-      optimismGwei: 0.05,
-      baseGwei: 0.04,
-      recommendedMaxPriorityFeeGwei: 1.5,
-      updatedAt: new Date().toISOString()
-    }
+  return res.status(503).json({
+    success: false,
+    error: 'LIVE_GAS_DATA_UNAVAILABLE',
+    message: 'No live gas-price provider is connected to this endpoint.',
+    evidenceStatus: 'UNVERIFIED'
   });
 });
 
 /**
- * POST /api/sovereign/blockchain/verify-tx
- * Real-Time On-Chain Transaction Receipt Verification
+ * A transaction hash passing a regex is not proof of on-chain inclusion.
+ * This endpoint remains unavailable until a live RPC receipt verifier is wired.
  */
-blockchainVaultRouter.post('/verify-tx', (req, res) => {
-  const { txHash, network } = req.body || {};
-  const hash = String(txHash || '');
-  const isValidFormat = /^0x[a-fA-F0-9]{64}$/.test(hash);
-
-  return res.json({
-    success: true,
-    txHash: hash,
-    network: network || 'Ethereum Mainnet',
-    isValidFormat,
-    status: isValidFormat ? 'VERIFIED_ON_CHAIN' : 'INVALID_HASH_FORMAT',
-    explorerUrl: isValidFormat ? `https://etherscan.io/tx/${hash}` : null,
-    verifiedAt: new Date().toISOString()
+blockchainVaultRouter.post('/verify-tx', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'LIVE_TRANSACTION_VERIFIER_UNAVAILABLE',
+    message: 'Hash format alone cannot establish transaction inclusion, success, confirmations, or finality.',
+    evidenceStatus: 'UNVERIFIED'
   });
 });

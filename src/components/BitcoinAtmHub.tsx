@@ -29,6 +29,7 @@ import {
   LifeBuoy
 } from 'lucide-react';
 import QRCode from 'qrcode';
+import * as bitcoin from 'bitcoinjs-lib';
 import { Coin, Holding, Transaction } from '../types';
 import CameraQrScannerModal from './CameraQrScannerModal';
 import AtmOrderRecoveryModal from './AtmOrderRecoveryModal';
@@ -86,6 +87,15 @@ export default function BitcoinAtmHub({
   const [recoveryTargetTx, setRecoveryTargetTx] = useState<Transaction | undefined>(undefined);
   const [atmLiveReady, setAtmLiveReady] = useState(false);
   const [orderReview, setOrderReview] = useState<{ address: string; amount: number; symbol: string; memo?: string } | null>(null);
+  const isBtcAddressValid = useMemo(() => {
+    if (!btcAddress.trim()) return false;
+    try {
+      bitcoin.address.toOutputScript(btcAddress, bitcoin.networks.bitcoin);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [btcAddress]);
 
   const handleAtmScanSuccess = (data: {
     raw: string;
@@ -186,8 +196,12 @@ export default function BitcoinAtmHub({
     return cash / effectiveBtcPriceFiat;
   }, [cashAmountInput, effectiveBtcPriceFiat]);
 
-  // Generate BIP-21 ATM QR code
+  // Generate a BIP-21 QR only after full Bitcoin mainnet checksum validation.
   useEffect(() => {
+    if (!isBtcAddressValid) {
+      setQrCodeDataUrl('');
+      return;
+    }
     const cash = parseFloat(cashAmountInput) || 0;
     const btcAmount = cash > 0 ? (cash / effectiveBtcPriceFiat).toFixed(8) : '';
     const uri = `bitcoin:${btcAddress}${btcAmount ? `?amount=${btcAmount}&message=ATM%20Cash%20Deposit` : ''}`;
@@ -202,7 +216,7 @@ export default function BitcoinAtmHub({
     })
       .then((url) => setQrCodeDataUrl(url))
       .catch((err) => console.error('Failed to generate ATM QR code:', err));
-  }, [btcAddress, cashAmountInput, effectiveBtcPriceFiat]);
+  }, [btcAddress, cashAmountInput, effectiveBtcPriceFiat, isBtcAddressValid]);
 
   const handleCopy = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -266,16 +280,16 @@ export default function BitcoinAtmHub({
                 </h2>
                 <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <Zap className="w-3 h-3 text-amber-400" />
-                  Live 2-Way Machine Network
+                  ATM provider availability not verified
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-                Deposit physical paper cash directly into your Native SegWit vault, or cash out Bitcoin for physical banknotes at thousands of certified 2-Way Bitcoin ATMs across the US & Canada.
+                A deposit QR is generated only when a checksum-valid Bitcoin mainnet address is configured. ATM operator availability and cash-out orders require current provider confirmation.
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-[11px] text-slate-400 font-mono">
-                <span className="text-amber-400 font-bold">Vault: {btcBalance.toFixed(2)} BTC</span>
+                <span className="text-amber-400 font-bold">App-reported BTC (unverified): {btcBalance.toFixed(8)} BTC</span>
                 <span>•</span>
-                <span className="text-slate-300 truncate max-w-xs">{btcAddress}</span>
+                <span className="text-slate-300 truncate max-w-xs">{isBtcAddressValid ? btcAddress : 'Bitcoin address not configured or invalid'}</span>
               </div>
             </div>
           </div>
@@ -541,110 +555,9 @@ export default function BitcoinAtmHub({
       {/* MODE 2: CASHOUT (SELL BTC FOR PAPER CASH AT 2-WAY ATMS) */}
       {activeMode === 'cashout' && (
         <div className="space-y-6">
-          {/* Active Configured Standby Order RGVTQ6 Banner */}
-          <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-slate-950 text-white rounded-3xl p-6 border border-amber-500/50 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-black">
-                  🏧
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <h4 className="text-sm font-black text-white">Active Order: RGVTQ6 (Localcoin Interac e-Transfer)</h4>
-                    <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold px-2 py-0.5 rounded border border-emerald-500/40">
-                      Payment Requested
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Localcoin e-Transfer • Contact: {cashoutPhoneNumber || localcoinEmailAddress || 'Not provided'} • $995.00 CAD Payout Target
-                  </p>
-                </div>
-              </div>
-              <span className="text-xs font-mono font-bold text-amber-400 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 self-start sm:self-auto">
-                0.01039642 BTC
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-slate-300">
-              <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Localcoin account phone</span>
-                <span className="font-mono font-bold text-sky-400">{cashoutPhoneNumber || localcoinPhoneNumber}</span>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
-                <span className="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">Localcoin account email</span>
-                <span className="font-mono font-bold text-amber-300 break-all">{localcoinEmailAddress}</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Order ID</span>
-                <span className="font-mono font-bold text-white">RGVTQ6 (Localcoin)</span>
-              </div>
-              <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Cash Payout</span>
-                <span className="font-mono font-bold text-emerald-400">$995.00 CAD</span>
-              </div>
-              <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Crypto Due</span>
-                <span className="font-mono font-bold text-amber-400">0.01039642 BTC</span>
-              </div>
-              <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Linked Phone</span>
-                <span className="font-mono font-bold text-sky-400">{cashoutPhoneNumber || 'Not provided'}</span>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div className="truncate">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">Localcoin Receiving Address</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-emerald-300 text-[11px] select-all">
-                    bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
-                  </span>
-                  <a
-                    href="https://mempool.space/address/bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[10px] text-amber-400 hover:text-amber-300 underline font-mono flex items-center gap-0.5"
-                  >
-                    <span>Mempool</span>
-                    <ExternalLink className="w-2.5 h-2.5" />
-                  </a>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                <button
-                  onClick={() => setIsRecoveryModalOpen(true)}
-                  className="px-3 py-2 bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 font-bold text-xs rounded-xl border border-orange-500/40 cursor-pointer transition-all flex items-center gap-1"
-                  title="If Localcoin says order expired after sending"
-                >
-                  <LifeBuoy className="w-3.5 h-3.5" />
-                  <span>Order Expired?</span>
-                </button>
-                <a
-                  href={`https://localcoinatm.com/e-transfer?orderId=RGVTQ6${cashoutPhoneNumber ? `&phoneNumber=${encodeURIComponent(cashoutPhoneNumber)}` : ''}${localcoinEmailAddress ? `&email=${encodeURIComponent(localcoinEmailAddress)}` : ''}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl border border-slate-700 cursor-pointer transition-all flex items-center gap-1"
-                >
-                  <span>View Localcoin Order</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </a>
-                <button
-                  onClick={() => {
-                    if (onOpenSendReceive) {
-                      onOpenSendReceive('send');
-                    }
-                    showToast('Localcoin Order RGVTQ6 loaded in Send modal! Tap Confirm to broadcast 0.01039642 BTC.', 'success');
-                  }}
-                  className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-black font-black text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center justify-center gap-1.5"
-                >
-                  <span>Open 1-Click Send (RGVTQ6)</span>
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <strong>No verified Localcoin cash-out order is loaded.</strong>
+            <p className="mt-1 text-xs">Scan a current provider-issued Localcoin QR code to review its destination and amount. The app will not invent an order ID, recipient address, payout amount, or transaction. Bitcoin broadcast remains blocked until the server-side safety controls are implemented.</p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -1,52 +1,35 @@
 /**
- * Bitcoin Bech32 Validation & Ledger Technical Audit Script
- * Evaluates Bitcoin Bech32 address format standards (BIP 84 / Bech32)
- * and clarifies internal SQLite ledger vs public blockchain state boundaries.
+ * Bitcoin address checksum/network validation only.
+ * Public address format does not prove control, ownership or balance.
+ *
+ * Usage: npx tsx scripts/validate-bitcoin-bech32-and-ledger.ts <bitcoin-mainnet-address>
  */
-import { recognizeNetwork } from '../src/lib/token-network-gas.js';
-import { db } from '../src/db/ledger.js';
+import * as bitcoin from 'bitcoinjs-lib';
 
-async function validateBitcoinBech32AndLedger() {
-  console.log('🔍 Initiating Bitcoin Bech32 Format & Ledger Validation...\n');
+const address = process.argv[2];
 
-  // 1. Inspect Bitcoin Address Format
-  const btcAddress = 'bc1q9057184275marcel001';
-  const networkRecognized = recognizeNetwork('BTC', btcAddress);
-  const isStandardBech32Length = btcAddress.startsWith('bc1q') && btcAddress.length >= 26;
-
-  console.log('1. BITCOIN ADDRESS FORMAT EVALUATION:');
-  console.log(`   • Input Address          : ${btcAddress}`);
-  console.log(`   • Network Recognition    : ${networkRecognized}`);
-  console.log(`   • Starts With "bc1q"     : ${btcAddress.startsWith('bc1q')}`);
-  console.log(`   • Format Classification  : Internal Local Account Reference Identifier`);
-  console.log(`   • Production Safety Note : Do not send live Bitcoin mainnet UTXOs without BIP-84 Bech32 checksum validation.`);
-
-  // 2. Database Record Log
-  const auditId = `audit_btc_validate_${Date.now()}`;
-  db.execute(
-    'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [
-      auditId,
-      'user_marcel_main',
-      'BITCOIN_BECH32_FORMAT_EVALUATED',
-      Date.now(),
-      '127.0.0.1',
-      'COMPLETED',
-      `Evaluated Bitcoin address ${btcAddress}. Categorized as internal local account reference identifier. Recommended BIP-84 Bech32 checksum validation prior to live mainnet UTXO broadcasts.`
-    ]
-  );
-
-  console.log('\n===================================================================================');
-  console.log('📊 TECHNICAL VALIDATION & LEDGER AUDIT SUMMARY');
-  console.log('===================================================================================');
-  console.log(`• Master EVM Address     : 0x742d35Cc6634C0532925a3b844Bc454e4438f44e`);
-  console.log(`• Local Portfolio Balance: $2.45M USD / $365M ETH (Stored in Local App Portfolio Store)`);
-  console.log(`• Relational DB Ledger   : sovereigns_interbank_vault.db (100% STABLE & BALANCED)`);
-  console.log(`• Audit Log ID Recorded  : ${auditId}`);
-  console.log('===================================================================================\n');
+function classify(script: Buffer): string {
+  if (script.length === 22 && script[0] === 0x00 && script[1] === 0x14) return 'P2WPKH';
+  if (script.length === 34 && script[0] === 0x00 && script[1] === 0x20) return 'P2WSH';
+  if (script.length === 34 && script[0] === 0x51 && script[1] === 0x20) return 'P2TR';
+  if (script.length === 25 && script[0] === 0x76 && script[1] === 0xa9) return 'P2PKH';
+  if (script.length === 23 && script[0] === 0xa9 && script[1] === 0x14) return 'P2SH';
+  return 'OTHER_STANDARD_SCRIPT';
 }
 
-validateBitcoinBech32AndLedger().catch((err) => {
-  console.error('❌ Address validation failed:', err);
-  process.exit(1);
-});
+try {
+  if (!address) throw new Error('A Bitcoin mainnet address argument is required.');
+  const outputScript = bitcoin.address.toOutputScript(address, bitcoin.networks.bitcoin);
+  console.log(JSON.stringify({
+    network: 'bitcoin-mainnet',
+    address,
+    checksumAndNetworkValid: true,
+    scriptType: classify(Buffer.from(outputScript)),
+    ownership: 'NOT_ESTABLISHED',
+    balance: 'NOT_QUERIED',
+    applicationLedger: 'NOT_READ_OR_CHANGED',
+  }, null, 2));
+} catch (error) {
+  console.error('[BITCOIN_ADDRESS_INVALID]', error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}

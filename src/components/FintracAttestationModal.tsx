@@ -46,18 +46,18 @@ export default function FintracAttestationModal({
     try {
       const payload = {
         "@context": "https://www.fintrac-canafe.gc.ca/standards/reporting/v2",
-        "reportType": "LVCTR_EFTR_COMBINED_BATCH",
+        "reportType": "INTERNAL_UNVERIFIED_DRAFT",
         "statutoryAuthority": "Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)",
         "reportingEntity": {
-          "legalName": "Coinbase Canada Inc. / Sovereign Treasury Services",
-          "msbRegistrationNumber": "M20938472",
-          "jurisdiction": "Canada / Federal",
-          "operatingAddress": "Bay Adelaide Centre, East Tower, 22 Adelaide St W, Toronto, ON M5H 4E3"
+          "legalName": "UNIFIED7 internal application record — not a reporting entity attestation",
+          "msbRegistrationNumber": null,
+          "jurisdiction": "NOT_ESTABLISHED",
+          "operatingAddress": null
         },
         "submissionMetadata": {
           "generatedAt": nowIso,
-          "merkleSolvencyRoot": merkleRoot,
-          "documentDigestSha256": lastDigest || "0x98f4e21a88b1390d45bf8021da34e9124401ba681b942dc3815049bba34181ad",
+          "merkleSolvencyRoot": null,
+          "documentDigestSha256": lastDigest,
           "ecdsaSignatureAuthority": signingAuthority,
           "interbankExchangeRateSource": "Bank of Canada Valet API (FXUSDCAD)",
           "appliedUsdCadRate": usdCadRate
@@ -70,10 +70,10 @@ export default function FintracAttestationModal({
             "iso20022Standard": "pacs.002.001.10 / pacs.008.001.08",
             "clearingNetwork": "Payments Canada Lynx RTGS / CAAPC",
             "clearingRule": "Payments Canada Rule L1",
-            "settlementStatus": "ACSC",
-            "settlementStatusDescription": "Accepted Settlement Completed on Central Bank Ledger",
-            "grossSettlementAmountCad": 1403380.00,
-            "instructedAmountUsd": 1000000.00,
+            "settlementStatus": "UNVERIFIED",
+            "settlementStatusDescription": "Internal application record only; receiving-bank confirmation is not attached.",
+            "grossSettlementAmountCad": null,
+            "instructedAmountUsd": null,
             "originator": {
               "legalName": "Marcel William Joey Laframboise",
               "identifier": "whenwerisee@gmail.com",
@@ -94,12 +94,12 @@ export default function FintracAttestationModal({
             "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
             "traceId": "LVCTR-BTC-COLD-RESERVE-2026",
             "cryptoAsset": "BTC",
-            "instructedAmount": 1280.50,
-            "cadValuation": 119850000.00,
-            "custodyProvider": "Coinbase Custody Trust Company LLC",
-            "custodialVaultAddress": "bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd",
-            "settlementLayer": "Bitcoin Core Network (UTXO Block #849312)",
-            "status": "ACSC - Settled on Base Layer"
+            "instructedAmount": null,
+            "cadValuation": null,
+            "custodyProvider": null,
+            "custodialVaultAddress": null,
+            "settlementLayer": null,
+            "status": "UNVERIFIED - NO EXTERNAL CUSTODY OR SETTLEMENT PROOF ATTACHED"
           },
           {
             "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
@@ -115,8 +115,8 @@ export default function FintracAttestationModal({
         ],
         "cryptographicAttestation": {
           "signatureAlgorithm": "ECDSA-SECP256K1-SHA256",
-          "attestationStatus": "STATUTORILY_VERIFIED_AND_IMMUTABLE",
-          "antiMoneyLaunderingCompliance": "PASSED (PCMLTFA s.9.1 / s.9.3)"
+          "attestationStatus": "UNVERIFIED_INTERNAL_DRAFT_NOT_A_REGULATORY_ATTESTATION",
+          "antiMoneyLaunderingCompliance": "NOT_EVALUATED"
         }
       };
 
@@ -150,14 +150,15 @@ export default function FintracAttestationModal({
               <Award className="w-5 h-5" />
             </span>
             <div>
-              <h3 className="font-bold text-sm text-white">Statutory Attestation Certificate</h3>
-              <p className="text-[11px] text-slate-400">FINTRAC / CANAFE & Payments Canada Lynx RTGS Compliance Record</p>
+              <h3 className="font-bold text-sm text-white">Internal Evidence Review — Not a Statutory Attestation</h3>
+              <p className="text-[11px] text-slate-400">Internal review only; not issued or certified by FINTRAC, Coinbase, a bank, or Payments Canada</p>
             </div>
           </div>
 
           <div className="flex items-center space-x-2">
             <button
               onClick={handlePrint}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
               title="Print or save as PDF"
             >
@@ -166,7 +167,7 @@ export default function FintracAttestationModal({
             </button>
             <button
               onClick={handleDownloadBatchJson}
-              disabled={isExportingJson}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
               title="Download structured JSON batch payload"
             >
@@ -175,6 +176,7 @@ export default function FintracAttestationModal({
             </button>
             <button
               onClick={onDownloadCsv}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Download signed CSV audit report"
             >
@@ -201,19 +203,19 @@ export default function FintracAttestationModal({
                   C
                 </div>
                 <div>
-                  <h1 className="text-xl font-black uppercase tracking-tight text-gray-900">COINBASE CANADA INC.</h1>
-                  <p className="text-[11px] font-bold text-gray-500 tracking-wider">INSTITUTIONAL TREASURY SERVICES</p>
+                  <h1 className="text-xl font-black uppercase tracking-tight text-gray-900">UNIFIED7 INTERNAL REVIEW</h1>
+                  <p className="text-[11px] font-bold text-gray-500 tracking-wider">NOT ISSUED BY A CUSTODIAN OR REGULATED FINANCIAL INSTITUTION</p>
                 </div>
               </div>
               <p className="text-xs text-gray-500 mt-2">
                 Bay Adelaide Centre, East Tower &bull; 22 Adelaide St W, Toronto, ON M5H 4E3<br />
-                Financial Transactions and Reports Analysis Centre of Canada (FINTRAC) MSB Reg: <strong>#M20938472</strong>
+                No FINTRAC registration or issuer authorization is asserted by this internal draft.
               </p>
             </div>
 
             <div className="text-right sm:text-right font-mono text-xs text-gray-600">
               <div className="inline-block bg-emerald-50 border border-emerald-300 px-3 py-1 rounded-lg text-emerald-800 font-bold mb-1">
-                STATUTORY COMPLIANCE: VERIFIED
+                STATUS: UNVERIFIED — NOT FOR REGULATORY SUBMISSION
               </div>
               <div>Date: <strong>{certDate}</strong></div>
               <div>Doc Ref: <span className="font-bold">FINTRAC-CA-2026-0922-92147</span></div>
@@ -223,7 +225,7 @@ export default function FintracAttestationModal({
           {/* Certificate Title */}
           <div className="text-center space-y-1.5 py-2">
             <h2 className="text-2xl font-black text-gray-900 tracking-tight">
-              OFFICIAL ATTESTATION OF LARGE-VALUE FINANCIAL SETTLEMENT
+              INTERNAL RECORD REVIEW — EXTERNAL VERIFICATION REQUIRED
             </h2>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-widest">
               Pursuant to the Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)
@@ -233,10 +235,10 @@ export default function FintracAttestationModal({
           {/* Core Attestation Statement */}
           <div className="bg-gray-50 rounded-2xl p-6 border border-gray-200 text-xs leading-relaxed text-gray-700 space-y-3">
             <p>
-              This document certifies that Coinbase Canada Inc. has processed and statutorily recorded the institutional transactions detailed herein in full accordance with FINTRAC regulations, Bank of Canada central clearing guidelines, and Payments Canada Rule L1.
+              This internal application view is not a regulatory filing, bank receipt, custody certificate, or statement issued by Coinbase, FINTRAC, the Bank of Canada, or Payments Canada. Entries below are unverified application records until matched to provider-originated confirmations.
             </p>
             <p>
-              All customer liabilities are verified 1:1+ backed by segregated cold vault assets and cash reserves, mathematically bound to the active Merkle Tree Solvency Root published on the institutional ledger.
+              No customer liability coverage, segregated custody, solvency, Merkle proof, or external settlement status is certified by this view.
             </p>
           </div>
 
@@ -258,7 +260,7 @@ export default function FintracAttestationModal({
                 <div>
                   <div className="font-bold text-gray-900">TRACE-CA-540-05012-1815740-1M</div>
                   <div className="text-[10px] text-gray-500">Lynx: LYNX20260922MNLF0092147</div>
-                  <div className="text-[10px] text-emerald-600 font-bold">Status: ACSC (Settled)</div>
+                  <div className="text-[10px] text-emerald-600 font-bold">Status: UNVERIFIED — bank confirmation required</div>
                 </div>
                 <div>
                   <div className="font-bold text-gray-900 font-sans">Marcel William Joey Laframboise</div>
@@ -270,8 +272,8 @@ export default function FintracAttestationModal({
                   <div className="text-[10px] text-gray-500">Rule L1 Priority Queue</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-base font-black text-emerald-700">$1,403,380.00 CAD</div>
-                  <div className="text-[10px] text-gray-500">($1,000,000.00 USD @ 1.403380)</div>
+                  <div className="text-base font-black text-amber-700">Reported amount — not verified</div>
+                  <div className="text-[10px] text-gray-500">No external bank confirmation attached</div>
                 </div>
               </div>
             </div>
@@ -280,20 +282,20 @@ export default function FintracAttestationModal({
           {/* Virtual Currency Reserves Attestation */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 border-b border-gray-200 pb-1">
-              Schedule 2: Large Virtual Currency Solvency & Custodial Anchors
+              Schedule 2: Virtual-currency records (unverified; no custody proof attached)
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
               <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-1">
                 <div className="flex justify-between items-center font-bold text-gray-900">
                   <span>Bitcoin Segregated Vault</span>
-                  <span className="text-emerald-700">1,280.50 BTC</span>
+                  <span className="text-amber-700">UNVERIFIED — amount unavailable</span>
                 </div>
                 <div className="text-[11px] text-gray-500 font-sans">
-                  Valuation: <strong>$119,850,000.00 CAD</strong> &bull; Coinbase Custody Trust Co.
+                  Valuation and custody provider: not independently verified
                 </div>
                 <div className="text-[10px] text-gray-400 break-all select-all pt-1">
-                  Vault: bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
+                  Vault address: not verified
                 </div>
               </div>
 
@@ -357,15 +359,15 @@ export default function FintracAttestationModal({
             {/* Signature Blocks */}
             <div className="pt-8 grid grid-cols-1 sm:grid-cols-2 gap-8 font-sans">
               <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Chief Compliance Officer</p>
-                <p className="text-xs text-gray-500">Coinbase Canada Inc. &bull; AML & FINTRAC Reporting Division</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Attested on Central Repository</p>
+                <p className="font-bold text-sm text-gray-900">Internal reviewer (not a signing officer)</p>
+                <p className="text-xs text-gray-500">No external compliance officer is connected or attesting.</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: NOT ATTESTED</p>
               </div>
 
               <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Lead Independent Auditor</p>
-                <p className="text-xs text-gray-500">Deloitte & Touche LLP &bull; SOC 2 Type II Practice Group</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit Protocol: AICPA Trust Services Criteria</p>
+                <p className="font-bold text-sm text-gray-900">Independent auditor evidence</p>
+                <p className="text-xs text-gray-500">No independent audit firm attestation is attached.</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit protocol: NOT PROVIDED</p>
               </div>
             </div>
           </div>
@@ -376,7 +378,7 @@ export default function FintracAttestationModal({
         <div className="print:hidden bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
           <span className="text-xs text-gray-500 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Statutorily compliant under PCMLTFA Part 1 and FINTRAC guidelines.</span>
+            <span>No statutory compliance certification is made by this internal draft.</span>
           </span>
 
           <div className="flex items-center space-x-2">

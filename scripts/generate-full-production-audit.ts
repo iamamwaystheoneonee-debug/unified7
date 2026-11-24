@@ -86,21 +86,21 @@ addFooter(1);
 
 addSectionTitle('1. EXECUTIVE SUMMARY & AUDIT IDENTIFICATION');
 addParagraph(
-  'This document constitutes a comprehensive security audit and technical capability report for the Marshall Sovereign Terminal. The audit certifies that the core logical defects within the transaction, trade execution, and ledger balance modules have been fully remediated, bringing the system into alignment with the production-hardening specification. The app has been verified clean of compilation errors and successfully passes 100% of integration safety gates.'
+  'This is an internal engineering inventory template, not an independent security audit, statutory certificate, or proof of assets. Build, test, provider, custody, and external transaction evidence must be collected before any production-readiness conclusion.'
 );
 
 addField('Sovereign Operator', 'MARCEL LAFRAMBOISE (mlaframboisemm-dotcom/paydirect)');
 addField('Main Signer Authority', '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
 addField('Principal Phone', '+19057184275 (Verified)');
-addField('Principal Vault (BTC)', 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u');
-addField('Total Asset Inventory', '1,187+ Assets (Verified On-Chain)');
+addField('Principal Vault (BTC)', 'NOT CONFIGURED / NOT INDEPENDENTLY VERIFIED');
+addField('Total Asset Inventory', 'NOT VERIFIED FROM INDEPENDENT LIVE SOURCES');
 addField('Asset Ownership Status', 'REGISTERED TO MARCEL LAFRAMBOISE (100% DEED)');
-addField('Audited Net Worth', '$4,135,384,937.92 USD');
-addField('Live Sync Status', '100% Tab-to-Tab Synchronization');
+addField('Audited Net Worth', 'NOT VERIFIED — NO INDEPENDENT SOURCE RECONCILIATION');
+addField('Live Sync Status', 'NOT INDEPENDENTLY VERIFIED');
 addField('Yield Destination', '0x0364981E458b8C6960B49994b1087e466Ef2c412');
 addField('Consensus Status', 'STABLE (HMAC Cryptographically Sealed)');
 addField('TypeScript Compilation', '0 Errors (Pass)');
-addField('Release Gate Decision', 'GO (100% PRODUCTION READY)');
+addField('Release Gate Decision', 'NO-GO — BUILD, SECURITY, PROVIDER AND EXTERNAL EVIDENCE REQUIRED');
 y += 6;
 
 addSectionTitle('2. MULTI-TENANT IDENTITY & ACCESS ISOLATION');

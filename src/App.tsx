@@ -179,23 +179,13 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
 const DEFAULT_USD_BALANCE = 1791100.00;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
+function normalizePortfolioHoldings(holdings: Holding[]): Holding[] {
+  return [...(holdings || [])];
 }
 
 const DEFAULT_COIN_LIST: Coin[] = [
@@ -269,7 +259,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return normalizePortfolioHoldings(parsed);
         }
       }
       return DEFAULT_HOLDINGS;
@@ -619,23 +609,8 @@ export default function App() {
   });
 
   // Sovereign/Unified Finance State
-  const [sovereignTokens, setSovereignTokens] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_sovereign_tokens');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
-  });
+  // Historical browser cache is preserved in localStorage but not loaded as live holdings.
+  const [sovereignTokens, setSovereignTokens] = useState<any[]>([]);
 
   const [sovIntelState, setSovIntelState] = useState<{
     stakedEth: number;
@@ -848,12 +823,7 @@ export default function App() {
     }
   }, [emails]);
 
-  useEffect(() => {
-    localStorage.setItem('cb_sovereign_tokens', JSON.stringify(sovereignTokens));
-    if (isAuthenticated && userEmail) {
-      localStorage.setItem(getUserScopedStorageKey(userEmail, 'cb_sovereign_tokens'), JSON.stringify(sovereignTokens));
-    }
-  }, [sovereignTokens, isAuthenticated, userEmail]);
+  // Historical sovereign-token cache is preserved but not loaded or rewritten as live holdings.
 
   useEffect(() => {
     localStorage.setItem('cb_sov_intel_state', JSON.stringify(sovIntelState));
@@ -902,7 +872,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(normalizePortfolioHoldings(parsed));
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -955,12 +925,7 @@ export default function App() {
       // keep existing state on parse failure
     }
 
-    try {
-      const scopedSovTokens = read('cb_sovereign_tokens');
-      if (scopedSovTokens) setSovereignTokens(JSON.parse(scopedSovTokens));
-    } catch {
-      // keep existing state on parse failure
-    }
+
 
     // Do not restore wallet balances, addresses, or key claims from browser storage; authoritative state must come from live providers.
 
@@ -1177,7 +1142,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return normalizePortfolioHoldings(next);
           });
         }
 
@@ -1936,7 +1901,7 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
+    const activeHoldings = normalizePortfolioHoldings(holdings).filter((hold) => hold.symbol !== 'BTC');
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
@@ -1983,7 +1948,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = normalizePortfolioHoldings(holdings).filter((hold) => hold.symbol !== 'BTC');
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -3554,7 +3519,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={Number(holdings.find(h => h.symbol === 'BTC')?.amount || 0)}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}

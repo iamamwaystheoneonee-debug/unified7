@@ -2,6 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import dotenv from 'dotenv';
+
+// Load local deployment configuration before deriving the database path or
+// encryption key. Static ESM imports in server.ts execute before its body.
+dotenv.config();
+const credentialsEnvPath = String(
+  process.env.SOVEREIGN_CREDENTIALS_FILE || path.join(process.cwd(), 'config', '.env.credentials')
+).trim();
+if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
+  dotenv.config({ path: credentialsEnvPath, override: false });
+}
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -192,41 +203,60 @@ class RelationalLedgerDatabase {
     this.load();
   }
 
-  // Synchronous load to simplify initialization
+  private getConfiguredEncryptionKey(): string {
+    return String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY ||
+      process.env.SOVEREIGN_ENCRYPTION_KEY ||
+      ''
+    ).trim();
+  }
+
+  // Synchronous load to simplify initialization.
   private load() {
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
+      const rawContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+      const trimmedContent = rawContent.trim();
+      const looksLikeLegacyPlaintextJson = trimmedContent.startsWith('{') || trimmedContent.startsWith('[');
+      let fileContent: string;
+
+      if (looksLikeLegacyPlaintextJson) {
+        // Read legacy plaintext without modifying it. The next successful save
+        // requires a configured encryption key and writes the encrypted format.
+        fileContent = rawContent;
+        console.warn('[LEDGER DATABASE] Legacy plaintext database detected; read-only compatibility path until encryption key is configured.');
       } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
+        const encryptionKey = this.getConfiguredEncryptionKey();
+        if (!encryptionKey) {
+          throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted database exists but no supported encryption key is configured. Refusing plaintext fallback.');
+        }
+        const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+        if (!decrypted) {
+          throw new Error('LEDGER_DECRYPTION_FAILED: database is not valid plaintext JSON and could not be decrypted with the configured key. No file was modified.');
+        }
+        fileContent = decrypted;
+        console.log('[LEDGER DATABASE] Encrypted database successfully unlocked.');
       }
 
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+      // Existing persisted records remain intact; no owner or bank records are synthesized.
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       return;
     }
 
     this.initializeEmptyState();
     this.maybeBootstrapAdminUser();
-    this.maybeBootstrapUserMlaframboise();
     this.save();
   }
 
   public getState(): any {
+    this.reloadFromDiskIfNeeded();
     return this.transactionSnapshot || this.state;
   }
 
@@ -239,30 +269,23 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Save state to disk. Never downgrade to plaintext or swallow a failed write.
   private save() {
-    try {
-      const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+    const encryptionKey = this.getConfiguredEncryptionKey();
+    if (!encryptionKey) {
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger state without a configured encryption key.');
+    }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
+    const dir = path.dirname(DB_FILE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
 
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
-      }
+    const jsonState = JSON.stringify(this.state, null, 2);
+    EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
 
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+    if (fs.existsSync(DB_FILE_PATH)) {
+      this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
     }
   }
 
@@ -348,34 +371,8 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Ensure all wallets / transactions have their corresponding user records to guarantee ledger integrity
-    const userIds = new Set(users.map((u: DBUser) => u.id));
-    for (const wallet of wallets) {
-      if (wallet.userId && !userIds.has(wallet.userId)) {
-        const userEmail = wallet.lockedToEmail || 'mlaframboisemm@gmail.com';
-        const recoveredUser: DBUser = {
-          id: wallet.userId,
-          name: 'Marcel Laframboise',
-          email: userEmail,
-          passwordHash: '',
-          salt: '',
-          twoFactorSecret: '',
-          twoFactorEnabled: false,
-          kycLevel: 3,
-          citizenship: 'CA',
-          identityLocked: true,
-          productionMode: wallet.productionMode || 'live',
-          blockchainLinked: wallet.blockchainLinked,
-          lockedToEmail: userEmail,
-          lockedAt: wallet.lockedAt || new Date().toISOString(),
-          kycFullName: 'Marcel Laframboise',
-          kycVerifiedAt: wallet.lockedAt || new Date().toISOString()
-        };
-        users.push(recoveredUser);
-        userIds.add(wallet.userId);
-      }
-    }
-
+    // Do not infer or create identities from wallet records. Orphaned references
+    // remain visible to integrity checks and require explicit, audited reconciliation.
     return {
       users,
       wallets,
@@ -400,6 +397,12 @@ class RelationalLedgerDatabase {
   }
 
   private maybeBootstrapAdminUser() {
+    // Bootstrap is a one-time empty-database operation. Never reset an existing
+    // administrator's password, MFA secret, or identity during ordinary startup.
+    if (this.state.users.length > 0) {
+      return;
+    }
+
     const email = String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
     if (!email) {
       if (this.state.users.length === 0) {
@@ -477,12 +480,17 @@ class RelationalLedgerDatabase {
       });
     }
 
+    // Persist the encrypted initial account before creating the lock. If the
+    // save fails, no lock is left behind that could block a safe retry.
+    this.save();
+
     const lockDir = path.dirname(BOOTSTRAP_LOCK_FILE_PATH);
     if (!fs.existsSync(lockDir)) {
       fs.mkdirSync(lockDir, { recursive: true });
     }
+    const lockTempPath = `${BOOTSTRAP_LOCK_FILE_PATH}.tmp`;
     fs.writeFileSync(
-      BOOTSTRAP_LOCK_FILE_PATH,
+      lockTempPath,
       JSON.stringify({
         createdAt: new Date().toISOString(),
         reason: 'one-time-bootstrap-completed',
@@ -490,105 +498,10 @@ class RelationalLedgerDatabase {
       }, null, 2),
       'utf-8'
     );
+    fs.renameSync(lockTempPath, BOOTSTRAP_LOCK_FILE_PATH);
 
-    console.warn(`[LEDGER DATABASE] Bootstrapped initial admin user for ${email}. Rotate bootstrap credentials after first login.`);
-    this.save();
+    console.warn(`[LEDGER DATABASE] Bootstrapped initial admin user for ${email}.`);
   }
-
-  private maybeBootstrapUserMlaframboise() {
-    const configuredOwnerId = String(process.env.OWNER_OPEN_ID || '').trim();
-    const configuredOwnerEmail = String(process.env.OWNER_EMAIL || process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
-    if (!configuredOwnerId && !configuredOwnerEmail) {
-      console.warn('[LEDGER DATABASE] Owner identity is not configured; no user, wallet, balance, or address was seeded.');
-      return;
-    }
-
-    let user = this.state.users.find(candidate =>
-      (configuredOwnerId && candidate.id === configuredOwnerId) ||
-      (configuredOwnerEmail && candidate.email.toLowerCase() === configuredOwnerEmail) ||
-      candidate.email.toLowerCase() === 'mlaframboisemm@gmail.com'
-    );
-
-    if (!user) {
-      const defaultOwner: DBUser = {
-        id: 'user_marcel_main',
-        name: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        email: 'mlaframboisemm@gmail.com',
-        passwordHash: '',
-        salt: '',
-        twoFactorSecret: '',
-        twoFactorEnabled: true,
-        kycLevel: 3,
-        citizenship: 'CA',
-        identityLocked: true,
-        productionMode: 'live',
-        blockchainLinked: true,
-        lockedToEmail: 'mlaframboisemm@gmail.com',
-        lockedAt: new Date().toISOString(),
-        kycFullName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        kycAddress: '500 King Street North, Waterloo, ON N2J 4C6',
-        kycVerifiedAt: new Date().toISOString()
-      };
-      this.state.users.push(defaultOwner);
-      user = defaultOwner;
-    }
-
-    const userId = user.id;
-    const targetEmail = user.email.toLowerCase();
-
-    // Existing authoritative records are preserved. Missing wallets are created empty
-    // and unlinked until live provider or chain reconciliation supplies real data.
-    const walletDefaults = [
-      ['USD', '', ''],
-      ['USDC', '', ''],
-      ['ETH', '', ''],
-      ['BTC', '', '']
-    ] as const;
-
-    for (const [assetSymbol, publicAddressEthereum, publicAddressBitcoin] of walletDefaults) {
-      const wallet = this.state.wallets.find(candidate => candidate.userId === userId && candidate.assetSymbol === assetSymbol);
-      if (wallet) continue;
-      this.state.wallets.push({
-        id: `wallet-${userId}-${assetSymbol.toLowerCase()}`,
-        userId,
-        assetSymbol,
-        balance: 0,
-        publicAddressEthereum,
-        publicAddressBitcoin,
-        identityLocked: user.identityLocked,
-        productionMode: user.productionMode,
-        blockchainLinked: false,
-        lockedToEmail: targetEmail,
-        lockedAt: new Date().toISOString()
-      });
-    }
-
-    if (!this.state.bankAccounts) this.state.bankAccounts = [];
-    const hasManulife = this.state.bankAccounts.some(b => b.userId === userId && (b.bankName || '').includes('Manulife'));
-    if (!hasManulife) {
-      this.state.bankAccounts.push({
-        id: `bank-manulife-${userId}`,
-        userId,
-        accountName: 'Manulife Bank Primary Chequing (*5740)',
-        bankName: 'Manulife Bank of Canada',
-        accountType: 'Chequing',
-        transitNumber: '05012',
-        institutionNumber: '540',
-        routingNumber: '05012-540',
-        accountNumber: '1815740',
-        balance: 120450.00,
-        swiftCode: 'ROYCCAT2',
-        bankIdCode: '00300002',
-        intermediaryBankName: 'Royal Bank of Canada (MAIN BR-TORONTO 200 BAY ST)',
-        intermediaryCreditAccount: '1183326',
-        furtherCreditTo: 'MARCEL WILLIAM JOEY LAFRAMBOISE (Account #1815740)'
-      });
-    }
-
-    this.save();
-    console.warn(`[LEDGER DATABASE] Initialized owner profile without seeded balances or addresses for ${targetEmail}`);
-  }
-
 
   public protectUserIdentity(userId: string, email: string): DBUser | null {
     const targetState = this.transactionSnapshot || this.state;
@@ -681,7 +594,8 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot !== null) {
       throw new Error('A database transaction is already in progress.');
     }
-    // Deep clone state
+    this.reloadFromDiskIfNeeded();
+    // Deep clone state. All writes during the transaction target this snapshot.
     this.transactionSnapshot = JSON.parse(JSON.stringify(this.state));
     console.log('[LEDGER DATABASE] Transaction started. Snapshot created.');
   }
@@ -690,8 +604,24 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+
+    // Promote the staged state before persisting it. The previous implementation
+    // discarded the snapshot and saved the old state, silently losing transaction
+    // writes. Restore the in-memory state if persistence fails so callers can
+    // explicitly retry or roll back rather than observing a false commit.
+    const previousState = this.state;
+    const committedState = this.transactionSnapshot;
+    this.state = committedState;
     this.transactionSnapshot = null;
-    this.save();
+
+    try {
+      this.save();
+    } catch (error) {
+      this.state = previousState;
+      this.transactionSnapshot = committedState;
+      throw error;
+    }
+
     console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
   }
 
@@ -1214,8 +1144,31 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-    this.state = this.normalizeState(JSON.parse(fileContent));
+    const rawContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const trimmedContent = rawContent.trim();
+    const looksLikeLegacyPlaintextJson = trimmedContent.startsWith('{') || trimmedContent.startsWith('[');
+    let fileContent: string;
+
+    if (looksLikeLegacyPlaintextJson) {
+      // Preserve the existing legacy read-only compatibility path.
+      fileContent = rawContent;
+    } else {
+      const encryptionKey = this.getConfiguredEncryptionKey();
+      if (!encryptionKey) {
+        throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted database changed on disk but no supported encryption key is configured.');
+      }
+      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      if (!decrypted) {
+        throw new Error('LEDGER_DECRYPTION_FAILED: changed encrypted database could not be authenticated and decrypted. Existing in-memory state was preserved.');
+      }
+      fileContent = decrypted;
+    }
+
+    // Parse and normalize before replacing the live in-memory state. Any
+    // decryption, parsing, or validation error leaves the current state intact.
+    const parsedState = JSON.parse(fileContent);
+    const normalizedState = this.normalizeState(parsedState);
+    this.state = normalizedState;
     this.lastLoadedAt = stats.mtimeMs;
   }
 

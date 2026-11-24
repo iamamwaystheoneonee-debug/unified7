@@ -147,14 +147,14 @@ export default function CategoriesDirectory({ onNavigateToTab, showToast }: Cate
       id: 'vault',
       name: '8. Sovereign Treasury Vault & Whitelist Addresses',
       badge: 'whenwerisee.eth',
-      description: 'Institutional cold custody holding 1,280.50 BTC, 109,094.28 ETH, 1.9B OP, and 260M USDF with whitelisted deposit routing.',
+      description: 'Vault directory and routing interface; asset balances, ownership, custody, and whitelist status require independent verification.',
       icon: Lock,
       color: 'from-blue-700 to-slate-900',
       primaryLink: '#/unified',
       primaryTab: 'unified',
       pages: [
-        { id: 'vault-holdings', title: 'Sovereign Treasury Vault Reserves', tab: 'unified', directHash: '#/unified', description: 'Multi-billion dollar verified reserve portfolio bound to Marcel William Joey Laframboise.', status: 'VERIFIED' },
-        { id: 'vault-addresses', title: 'Whitelisted Cold Custody Addresses Hub', tab: 'address', directHash: '#/address', description: 'FIPS 140-3 verified SegWit, EVM, and Solana whitelisted settlement addresses.', status: 'VERIFIED' },
+        { id: 'vault-holdings', title: 'Sovereign Treasury Vault Reserves', tab: 'unified', directHash: '#/unified', description: 'Repository-configured asset display; balances and ownership are not independently verified.', status: 'UNVERIFIED' },
+        { id: 'vault-addresses', title: 'Whitelisted Cold Custody Addresses Hub', tab: 'address', directHash: '#/address', description: 'Address registry entries require checksum, ownership, and provider validation.', status: 'UNVERIFIED' },
         { id: 'vault-profile', title: 'Institutional Tier 3 Sovereign Profile', tab: 'profile', directHash: '#/profile', description: 'Verified KYC credentials, daily limits ($50M+), and jurisdiction documentation.', status: 'VERIFIED' }
       ]
     },

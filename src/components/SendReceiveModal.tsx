@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import * as bitcoin from 'bitcoinjs-lib';
 import { X, ArrowUpRight, ArrowDownLeft, CheckCircle2, Copy, RefreshCw, Smartphone, QrCode, Mail, Wallet, Plus, ShieldCheck, ExternalLink, Check, Fuel, Zap, Globe, Gauge, Camera } from 'lucide-react';
 import { Coin, Holding } from '../types';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
@@ -149,32 +150,39 @@ export default function SendReceiveModal({
     gasTier
   );
 
-  // Render a wallet address based on the selected receive coin
+  // Resolve a configured receive address. Bitcoin addresses must pass full
+  // mainnet checksum/network decoding; an invalid localStorage value is ignored.
   const getWalletAddress = (symbol: string) => {
     const token = resolveTokenInfo(symbol);
+    let savedAddress = '';
 
-    // Check Address Hub / LocalStorage first for user-owned addresses
     try {
       const savedAddrs = localStorage.getItem('cb_addresses');
       if (savedAddrs) {
         const parsed = JSON.parse(savedAddrs);
-        const match = parsed.find((a: any) => a.coinSymbol === symbol || (symbol === 'BTC' && a.coinSymbol === 'BTC'));
-        if (match && match.address) return match.address;
+        const match = parsed.find((a: any) => a.coinSymbol === symbol);
+        if (match && match.address) savedAddress = String(match.address).trim();
       }
-    } catch (e) {}
+    } catch {}
 
-    // Fallback to Environment Variables
     if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+      const candidate = savedAddress || String((import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '').trim();
+      if (!candidate) return '';
+      try {
+        bitcoin.address.toOutputScript(candidate, bitcoin.networks.bitcoin);
+        return candidate;
+      } catch {
+        return '';
+      }
     }
+
+    if (savedAddress) return savedAddress;
 
     if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
     }
-
-    if (token.network.includes('Solana')) return '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
-
+    if (token.network.includes('Solana')) return '';
+    if (token.network.includes('XRP')) return '';
     return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
   };
 
@@ -224,7 +232,12 @@ export default function SendReceiveModal({
   };
 
   const handleCopyAddress = () => {
-    navigator.clipboard.writeText(getWalletAddress(receiveSymbol));
+    const address = getWalletAddress(receiveSymbol);
+    if (!address) {
+      showToast('No valid receive address is configured for this asset.', 'error');
+      return;
+    }
+    navigator.clipboard.writeText(address);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -579,11 +592,9 @@ export default function SendReceiveModal({
 
               {/* QR Code display */}
               <div className="bg-white p-4 border border-gray-100 rounded-2xl shadow-sm">
-                <div className="w-40 h-40 bg-gray-50 flex items-center justify-center rounded-xl border border-dashed border-gray-200 relative">
-                  <QrCode className="h-28 w-28 text-gray-900" />
-                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#0052FF] border-2 border-white flex items-center justify-center text-white text-[10px] font-bold shadow-sm">
-                    C
-                  </div>
+                <div className="w-40 h-40 bg-gray-50 flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-200 gap-2 p-3">
+                  <QrCode className="h-12 w-12 text-gray-400" />
+                  <span className="text-[10px] text-gray-500 text-center">Deposit QR unavailable until a valid receive address is configured</span>
                 </div>
               </div>
 
@@ -598,6 +609,7 @@ export default function SendReceiveModal({
                     onClick={handleCopyAddress}
                     className="p-1.5 bg-white hover:bg-gray-100 rounded-lg text-gray-600 hover:text-gray-900 transition-all border border-gray-200 cursor-pointer shadow-2xs"
                     title="Copy wallet address"
+                    disabled={!getWalletAddress(receiveSymbol)}
                   >
                     {copied ? <span className="text-[10px] text-emerald-600 font-bold px-1">Copied!</span> : <Copy className="h-4 w-4" />}
                   </button>
@@ -605,20 +617,26 @@ export default function SendReceiveModal({
               </div>
 
               <div className="w-full pt-4 border-t border-gray-100 mt-2 text-center">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Live Deposit Status</span>
+                <span className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Deposit tracking status (not connected)</span>
                 <p className="text-[11px] text-gray-500 leading-relaxed px-4">
-                  Incoming transfers are detected automatically on-chain. Send {receiveSymbol} to the address above and your balance will update after 3 block confirmations.
+                  No inbound deposit listener is connected to this view. A configured address is not proof of ownership or receipt. Verify confirmations independently; the application balance must be updated only from an authenticated provider event.
                 </p>
                 <div className="mt-3">
-                  <a
-                    href={receiveTokenInfo.explorerUrl || `https://etherscan.io/address/${getWalletAddress(receiveSymbol)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 hover:bg-gray-100 transition-all"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-[#0052FF]" />
-                    <span>Track Inbound via Explorer</span>
-                  </a>
+                  {getWalletAddress(receiveSymbol) ? (
+                    <a
+                      href={receiveSymbol === 'BTC'
+                        ? `https://mempool.space/address/${getWalletAddress(receiveSymbol)}`
+                        : receiveTokenInfo.explorerUrl || `https://etherscan.io/address/${getWalletAddress(receiveSymbol)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[11px] font-bold text-gray-700 hover:bg-gray-100 transition-all"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#0052FF]" />
+                      <span>Open address in explorer</span>
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-amber-700">Explorer link unavailable — no valid receive address</span>
+                  )}
                 </div>
               </div>
 

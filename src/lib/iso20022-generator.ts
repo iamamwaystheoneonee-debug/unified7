@@ -15,8 +15,18 @@ export interface Iso20022Pacs008Payload {
   creditorInstitution: string;
   intermediarySwift: string;
   intermediaryBankId: string;
+  intermediaryBankName: string;
   uetr: string;
   pcrn: string;
+}
+
+function escapeXml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 export function generateIso20022Pacs008Xml(payload: Iso20022Pacs008Payload): string {
@@ -24,8 +34,8 @@ export function generateIso20022Pacs008Xml(payload: Iso20022Pacs008Payload): str
 <Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.008.001.08">
   <FIToFICstmrCdtTrf>
     <GrpHdr>
-      <MsgId>${payload.msgId}</MsgId>
-      <CreDtTm>${payload.timestamp}</CreDtTm>
+      <MsgId>${escapeXml(payload.msgId)}</MsgId>
+      <CreDtTm>${escapeXml(payload.timestamp)}</CreDtTm>
       <NbOfTxs>1</NbOfTxs>
       <SttlmInf>
         <SttlmMtd>CLRG</SttlmMtd>
@@ -36,41 +46,41 @@ export function generateIso20022Pacs008Xml(payload: Iso20022Pacs008Payload): str
     </GrpHdr>
     <CdtTrfTxInf>
       <PmtId>
-        <EndToEndId>${payload.msgId}</EndToEndId>
-        <UETR>${payload.uetr}</UETR>
-        <ClrSysRef>${payload.pcrn}</ClrSysRef>
+        <EndToEndId>${escapeXml(payload.msgId)}</EndToEndId>
+        <UETR>${escapeXml(payload.uetr)}</UETR>
+        <ClrSysRef>${escapeXml(payload.pcrn)}</ClrSysRef>
       </PmtId>
       <IntrBkSttlmAmt Ccy="CAD">${payload.amountCad.toFixed(2)}</IntrBkSttlmAmt>
       <Dbtr>
-        <Nm>${payload.debtorName}</Nm>
+        <Nm>${escapeXml(payload.debtorName)}</Nm>
         <CtctDtls>
-          <EmailAdr>${payload.debtorEmail}</EmailAdr>
+          <EmailAdr>${escapeXml(payload.debtorEmail)}</EmailAdr>
         </CtctDtls>
       </Dbtr>
       <CdtrAgt>
         <FinInstnId>
-          <BICFI>${payload.intermediarySwift}</BICFI>
+          <BICFI>${escapeXml(payload.intermediarySwift)}</BICFI>
           <ClrSysMmbId>
-            <MmbId>${payload.intermediaryBankId}</MmbId>
+            <MmbId>${escapeXml(payload.intermediaryBankId)}</MmbId>
           </ClrSysMmbId>
-          <Nm>Royal Bank of Canada (Intermediary for Manulife Bank)</Nm>
+          <Nm>${escapeXml(payload.intermediaryBankName)}</Nm>
         </FinInstnId>
       </CdtrAgt>
       <Cdtr>
-        <Nm>${payload.creditorName}</Nm>
+        <Nm>${escapeXml(payload.creditorName)}</Nm>
       </Cdtr>
       <CdtrAcct>
         <Id>
           <Othr>
-            <Id>${payload.creditorAccount}</Id>
+            <Id>${escapeXml(payload.creditorAccount)}</Id>
             <SchmeNm>
-              <Prtry>MANULIFE_PRIMARY_CHEQUING</Prtry>
+              <Prtry>ACCOUNT</Prtry>
             </SchmeNm>
           </Othr>
         </Id>
       </CdtrAcct>
       <RmtInf>
-        <Ustrd>Interbank Treasury Settlement to Manulife Bank Transit ${payload.creditorTransit} Inst ${payload.creditorInstitution} Acct ${payload.creditorAccount}</Ustrd>
+        <Ustrd>Interbank Treasury Settlement to Manulife Bank Transit ${escapeXml(payload.creditorTransit)} Inst ${escapeXml(payload.creditorInstitution)} Acct ${escapeXml(payload.creditorAccount)}</Ustrd>
       </RmtInf>
     </CdtTrfTxInf>
   </FIToFICstmrCdtTrf>

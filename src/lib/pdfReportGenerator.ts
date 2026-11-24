@@ -672,7 +672,7 @@ export function generateBitcoinVaultAuditPdf(params: BitcoinVaultAuditPdfParams)
     currentY + 11
   );
   doc.text(
-    `Reconciliation Status: 100% Cryptographic Match. Bitcoin Mainnet Tip #${mempoolBlockHeight} | Quorum: ${multisigQuorum.replace('_', '-')}`,
+    `Bitcoin reconciliation status: NOT ESTABLISHED. This report template does not prove address ownership, ledger parity, or multisig quorum.`,
     margin + 4,
     currentY + 16
   );

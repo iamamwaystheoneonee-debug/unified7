@@ -1,0 +1,74 @@
+name: Production Hardening Validation
+
+on:
+  push:
+    branches:
+      - hardening/p0-settlement-auth-2026-11-24
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Stripe crypto payout input validation test
+        env:
+          NODE_ENV: test
+        run: npm run test:stripe-crypto-validation
+
+      - name: Stripe deposit finality and audit preservation regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:stripe-deposit-finality
+
+      - name: Per-user rate limiter regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:rate-limiter
+
+      - name: Ledger transaction commit and rollback regression test
+        env:
+          NODE_ENV: test
+          SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
+        run: npm run test:ledger-transaction-atomicity
+
+      - name: Bootstrap credential preservation tests
+        env:
+          SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
+        run: npm run test:bootstrap-security
+
+      - name: Authentication API security integration test
+        env:
+          NODE_ENV: test
+          JWT_SECRET: 'test-only-jwt-secret-32-bytes-minimum-123456'
+          SOVEREIGN_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
+          SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
+        run: npm run test:auth-api-security

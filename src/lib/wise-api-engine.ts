@@ -22,6 +22,18 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
+function stableWiseCustomerTransactionId(ledgerId: string, purpose: 'direct-debit' | 'outbound'): string {
+  // Wise requires a UUID. Derive a stable, purpose-scoped UUID from the
+  // immutable ledger transaction ID so retries cannot create a second transfer.
+  const digest = crypto.createHash('sha256')
+    .update(`unified7:wise:${purpose}:${String(ledgerId || '').trim()}`)
+    .digest();
+  digest[6] = (digest[6] & 0x0f) | 0x40;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = digest.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function normalizeTransferReference(reference: string | undefined, fallback: string): string {
   const value = String(reference || '').trim();
   const base = value.length > 0 ? value : fallback;
@@ -365,19 +377,11 @@ export class WiseApiEngine {
 
       const quote = await quoteResponse.json();
       const enabledPayInMethods = WiseApiEngine.extractEnabledPayInMethods(quote);
-      const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, [
-        'DIRECT_DEBIT',
-        'BALANCE',
-        'BANK_TRANSFER'
-      ]);
-      const payInCandidates = WiseApiEngine.orderPayInMethods(enabledPayInMethods, [
-        'DIRECT_DEBIT',
-        'BALANCE',
-        'BANK_TRANSFER'
-      ]);
+      const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, ['DIRECT_DEBIT']);
+      const payInCandidates = selectedPayInMethod ? [selectedPayInMethod] : [];
 
       if (!selectedPayInMethod) {
-        throw new Error('DIRECT_DEBIT_UNAVAILABLE: No enabled Wise payment option found for this quote');
+        throw new Error('DIRECT_DEBIT_UNAVAILABLE: Wise did not offer the explicitly requested DIRECT_DEBIT rail. No alternate funding source was attempted.');
       }
 
       logger.debug('Quote generated', { quoteId: quote.id, rate: quote.rate });
@@ -395,7 +399,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(), // Enforces idempotency
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId, 'direct-debit'),
           details: {
             reference: transferReference
           }
@@ -627,19 +631,11 @@ export class WiseApiEngine {
 
       const quote = await quoteResponse.json();
       const enabledPayInMethods = WiseApiEngine.extractEnabledPayInMethods(quote);
-      const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
-      ]);
-      const payInCandidates = WiseApiEngine.orderPayInMethods(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
-      ]);
+      const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, ['BALANCE']);
+      const payInCandidates = selectedPayInMethod ? [selectedPayInMethod] : [];
 
       if (!selectedPayInMethod) {
-        throw new Error('OUTBOUND_BALANCE_UNAVAILABLE: No enabled Wise payment option found for this transfer quote');
+        throw new Error('OUTBOUND_BALANCE_UNAVAILABLE: Wise balance funding is unavailable for this quote. No linked-bank debit or bank-transfer fallback was attempted.');
       }
 
       logger.debug('Outbound quote generated', {
@@ -662,7 +658,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(),
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId, 'outbound'),
           details: {
             reference: resolvedReference
           }

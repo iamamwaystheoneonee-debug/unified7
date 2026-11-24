@@ -124,7 +124,7 @@ export default function DocumentsView({ showToast, onNavigateToTab }: DocumentsV
               Official Master System Documents & PDF Certificates
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Access, view, or download all 5 cryptographically signed PDF documents certifying system architecture, Manulife Bank PAD void cheque forms, production audits, and session proofs.
+              Access internal documents and reports. Verify each document's issuer, signature, and external evidence before relying on it.
             </p>
           </div>
 
@@ -132,7 +132,7 @@ export default function DocumentsView({ showToast, onNavigateToTab }: DocumentsV
             <button
               type="button"
               onClick={() => {
-                const reportText = `SOVEREIGN WEALTH & UNIFIED FINANCE HUB — MASTER PRODUCTION AUDIT REPORT\n\nAccount Owner: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)\nPrimary Bank: Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)\nIntermediary Wire: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)\nPrimary Wallet: 0x0364981E458b8C6960B49994b1087e466Ef2c412\nBitcoin SegWit: bc1q9057184275marcel001\nStatus: 100% MASTER PRODUCTION LIVE & RECONCILED`;
+                const reportText = `SOVEREIGN WEALTH & UNIFIED FINANCE HUB — MASTER PRODUCTION AUDIT REPORT\n\nAccount Owner: MARCEL WILLIAM JOEY LAFRAMBOISE (mlaframboisemm@gmail.com)\nPrimary Bank: Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)\nIntermediary Wire: Royal Bank of Canada (SWIFT: ROYCCAT2 / Bank ID: 00300002 / Credit Acct: 1183326)\nPrimary Wallet: 0x0364981E458b8C6960B49994b1087e466Ef2c412\nBitcoin address: NOT VERIFIED / NOT CONFIGURED\nStatus: INTERNAL SUMMARY ONLY — NOT EXTERNALLY VERIFIED`;
                 navigator.clipboard.writeText(reportText);
                 showToast('Copied Full Master Audit Summary to clipboard!', 'success');
               }}

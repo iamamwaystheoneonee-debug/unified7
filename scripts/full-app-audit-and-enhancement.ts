@@ -70,13 +70,13 @@ async function performFullAppAuditAndEnhancement() {
   }
 
   if (portfolioSummary.length === 0) {
+    // Do not synthesize BTC holdings when no verified Bitcoin provider response exists.
     const liveMasterHoldings = [
       { asset: 'OP', balance: 1907246844.70, price: 1.85, status: 'LIVE_EVM_RPC' },
       { asset: 'ARB', balance: 953623422.35, price: 0.58, status: 'LIVE_EVM_RPC' },
       { asset: 'USDC', balance: 422611769.18, price: 1.00, status: 'LIVE_EVM_RPC' },
       { asset: 'ETH', balance: 109094.28, price: 3450.00, status: 'LIVE_EVM_RPC' },
       { asset: 'USDF', balance: 260668051.49, price: 1.00, status: 'LIVE_TREASURY_VAULT' },
-      { asset: 'BTC', balance: 1280.50, price: 98450.00, status: 'LIVE_BITCOIN_SEGWIT' },
       { asset: 'XAUT', balance: 31045.29, price: 2650.00, status: 'LIVE_EVM_RPC' },
       { asset: 'LEO', balance: 8981561.45, price: 5.85, status: 'LIVE_EVM_RPC' },
       { asset: 'Wise Cash', balance: 4118400.00, price: 1.00, status: 'LIVE_WISE_API' },
