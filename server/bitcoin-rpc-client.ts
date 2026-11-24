@@ -60,7 +60,9 @@ export async function callBitcoinRpc(method: string, params: any[] = []): Promis
     throw new Error('BTC_RPC_URL, BTC_RPC_USER, and BTC_RPC_PASSWORD (or legacy BITCOIN_RPC_* aliases) must be explicitly configured.');
   }
 
-  assertSecureRpcUrl(config.url);\n\n  const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
+  assertSecureRpcUrl(config.url);
+
+  const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
   const res = await fetch(config.url, {
     method: 'POST',
     headers: {
