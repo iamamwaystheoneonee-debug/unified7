@@ -50,12 +50,6 @@ jobs:
           SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
         run: npm run test:ledger-transaction-atomicity
 
-      - name: Ledger transaction atomicity tests
-        env:
-          NODE_ENV: test
-          SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
-        run: npm run test:ledger-transaction-atomicity
-
       - name: Bootstrap credential preservation tests
         env:
           SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
