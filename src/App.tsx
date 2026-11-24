@@ -174,7 +174,6 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 0;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
 const DEFAULT_USD_BALANCE = 0;
 
@@ -653,8 +652,8 @@ export default function App() {
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
   const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
-  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, activeAddresses } = usePortfolioStore();
-  const netWorthValuationComplete = storeValuationComplete && chainSyncStatus === 'live' && wiseSyncStatus === 'live' && coinbaseSyncStatus === 'live';
+  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, bitcoinSyncStatus, bitcoinSyncAt, bitcoinSyncError, activeAddresses } = usePortfolioStore();
+  const netWorthValuationComplete = storeValuationComplete && chainSyncStatus === 'live' && wiseSyncStatus === 'live' && coinbaseSyncStatus === 'live' && bitcoinSyncStatus === 'live';
 
   useEffect(() => {
     const nextHoldings: Holding[] = [];
@@ -681,7 +680,7 @@ export default function App() {
         return;
       }
       if (assetKey === 'COINBASE_USD' || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
-      if (assetKey.startsWith('CHAIN:') || assetKey.startsWith('COINBASE_')) {
+      if (assetKey.startsWith('CHAIN:') || assetKey.startsWith('COINBASE_') || assetKey.startsWith('BITCOIN_')) {
         nextHoldings.push({
           symbol: data.symbol,
           amount,
