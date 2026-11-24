@@ -1821,12 +1821,12 @@ export default function SovereignIntelligenceView({
 
                             <td className="py-3.5 px-4 whitespace-nowrap">
                               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold border ${
-                                tx.provider === 'Wise' ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300' :
-                                tx.provider === 'Stripe' ? 'bg-purple-500/10 border-purple-500/30 text-purple-300' :
-                                tx.provider === 'Plaid' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' :
+                                tx.providerLabel === 'Wise' ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300' :
+                                tx.providerLabel === 'Stripe' ? 'bg-purple-500/10 border-purple-500/30 text-purple-300' :
+                                tx.providerLabel === 'Plaid' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' :
                                 'bg-blue-500/10 border-blue-500/30 text-blue-300'
                               }`}>
-                                {tx.provider}
+                                {tx.providerLabel || 'Unverified local record'}
                               </span>
                               <span className="block text-[9px] text-slate-500 mt-0.5 truncate max-w-[120px]">
                                 {tx.externalTxId}
