@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { auditBitcoinAddressUtxos } from '../src/lib/bitcoin-utxo-audit';
+import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit';
 
 const address = '1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ';
 const txidA = 'a'.repeat(64);
@@ -37,6 +37,11 @@ function mockFetcher(overrides: {
 }
 
 async function main() {
+  assert.equal(btcBalanceToSats(0.03557311), 3_557_311);
+  assert.equal(btcBalanceToSats('0.00000001'), 1);
+  assert.equal(btcBalanceToSats('1.000000001'), null, 'More than eight decimal places must be rejected, not rounded.');
+  assert.equal(btcBalanceToSats(-0.1), null);
+  assert.equal(btcBalanceToSats('not-a-number'), null);
   const matched = await auditBitcoinAddressUtxos({
     address,
     expectedLedgerSats: 3_557_311,
