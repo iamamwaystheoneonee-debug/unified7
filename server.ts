@@ -2030,8 +2030,17 @@ function getMarshallAddress(): string {
 
 // Mount withdrawal routing gateway
 // TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+// Provider callbacks are public only after their own signature/replay checks.
+// All other withdrawal routes require a live server session; mutating requests also require MFA.
+app.use('/api/withdrawal', (req: any, res: any, next: any) => {
+  if (req.path === '/wise/webhooks' || req.path === '/health') return next();
+  return requireAuth(req, res, () => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || '').toUpperCase())) {
+      return requireMfa(req, res, next);
+    }
+    return next();
+  });
+}, withdrawalRouter);
 
 /**
  * Health check endpoint.
