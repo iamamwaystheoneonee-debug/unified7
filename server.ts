@@ -1652,26 +1652,7 @@ function getTokenFromRequest(req: any): string | null {
   return decodeURIComponent(cookiePart.substring('cb_session='.length));
 }
 
-/**
- * Proof of Presence (Tesla TSL-3 / 8GHz UWB)
- * Ensures that the CriticalOperationEnforcer gates all transaction execution commands
- * based on the physical proximity of the hardware wallet/terminal on the 8GHz UWB frequency.
- */
-function verifyTeslaTSL3Presence(): boolean {
-  // Read UWB status from the configured hardware handshake signal
-  const uwbActive = process.env.TSL_UWB_HANDSHAKE_ACTIVE !== 'false';
-  return uwbActive;
-}
-
 function enforceTransactionAuth(req: any, res: any, next: any) {
-  // Gated by the physical proximity of the hardware wallet/terminal (Tesla TSL-3 / 8GHz UWB)
-  if (!verifyTeslaTSL3Presence()) {
-    return res.status(403).json({
-      error: 'UWB_PROXIMITY_LOCK',
-      message: 'TSL-3 Proof-of-Presence handshake inactive on 8GHz UWB frequency. Access denied.'
-    });
-  }
-
   const token = getTokenFromRequest(req);
   if (!token) {
     return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Missing session token.' });
