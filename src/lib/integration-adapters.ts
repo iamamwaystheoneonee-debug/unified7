@@ -79,19 +79,25 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
         CHECK (state IN ('received','processing','processed','failed')),
       attempts INTEGER NOT NULL DEFAULT 0,
       received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      locked_at TIMESTAMPTZ,
+      next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       processed_at TIMESTAMPTZ,
       last_error TEXT,
       UNIQUE(provider, event_id)
     )
   `);
+  await db.query(`ALTER TABLE integration_webhook_inbox ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ`);
+  await db.query(`ALTER TABLE integration_webhook_inbox ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
   await db.query(`
     CREATE INDEX IF NOT EXISTS idx_integration_webhook_pending
-    ON integration_webhook_inbox(state, received_at)
+    ON integration_webhook_inbox(state, next_attempt_at)
   `);
   await db.query(`
     UPDATE integration_webhook_inbox
-    SET state = 'failed', last_error = 'Recovered stale processing lease after worker interruption.'
-    WHERE state = 'processing' AND received_at < NOW() - INTERVAL '5 minutes'
+    SET state = 'failed', locked_at = NULL,
+        next_attempt_at = NOW() + INTERVAL '1 minute',
+        last_error = 'Recovered stale processing lease after worker interruption.'
+    WHERE state = 'processing' AND (locked_at IS NULL OR locked_at < NOW() - INTERVAL '5 minutes')
   `);
   schemaReady = true;
 }
@@ -182,9 +188,8 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
   await initializeIntegrationInfrastructure();
   const db = getPool();
   let processed = 0, failed = 0, skipped = 0;
-  await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', last_error = 'Recovered stale processing lease.' WHERE state = 'processing' AND received_at < NOW() - INTERVAL '5 minutes'`);
+  await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + INTERVAL '1 minute', last_error = 'Recovered stale processing lease.' WHERE state = 'processing' AND (locked_at IS NULL OR locked_at < NOW() - INTERVAL '5 minutes')`);
   const registeredProviders = [...webhookHandlers.keys()];
-  const seenIds: string[] = [];
   if (registeredProviders.length === 0) return { processed, failed, skipped };
   for (let index = 0; index < safeBatchSize; index++) {
     const client = await db.connect();
@@ -192,14 +197,13 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
     try {
       await client.query('BEGIN');
       const selected = await client.query(
-        `SELECT id, provider, event_id, event_type, payload FROM integration_webhook_inbox WHERE state IN ('received','failed') AND attempts < 8 AND provider = ANY($1::text[]) AND NOT (id = ANY($2::bigint[])) ORDER BY received_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`
-      , [registeredProviders, seenIds]);
+        `SELECT id, provider, event_id, event_type, payload FROM integration_webhook_inbox WHERE state IN ('received','failed') AND attempts < 8 AND next_attempt_at <= NOW() AND provider = ANY($1::text[]) ORDER BY received_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`
+      , [registeredProviders]);
       row = selected.rows[0];
       if (!row) { await client.query('COMMIT'); break; }
       const handler = webhookHandlers.get(String(row.provider).toLowerCase());
       if (!handler) { skipped++; await client.query('COMMIT'); continue; }
-      seenIds.push(String(row.id));
-      await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id]);
+      await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', locked_at = NOW(), attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -209,11 +213,11 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
       const handler = webhookHandlers.get(String(row.provider).toLowerCase());
       if (!handler) { skipped++; continue; }
       await handler({ provider: row.provider, eventId: row.event_id, eventType: row.event_type, receivedAt: new Date().toISOString(), payload: row.payload });
-      await db.query(`UPDATE integration_webhook_inbox SET state = 'processed', processed_at = NOW(), last_error = NULL WHERE id = $1`, [row.id]);
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'processed', locked_at = NULL, processed_at = NOW(), last_error = NULL WHERE id = $1`, [row.id]);
       processed++;
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 1000) : 'Provider webhook handler failed.';
-      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', last_error = $1 WHERE id = $2`, [message, row.id]);
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + make_interval(secs => LEAST(3600, 5 * power(2, GREATEST(attempts - 1, 0)))::int), last_error = $1 WHERE id = $2`, [message, row.id]);
       failed++;
     }
   }
