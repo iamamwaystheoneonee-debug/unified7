@@ -169,7 +169,7 @@ These are intentionally fail-closed changes. Real bank callbacks remain unavaila
 
 ## CI execution note
 
-The latest GitHub Actions run associated with the hardening branch again ended in `startup_failure` and GitHub returned an empty jobs list. Since no runner job or step was created, this is not evidence of a code/test failure and does not identify a source-level cause. CI remains unverified; inspect repository Actions settings/service-level startup diagnostics before merge.
+The latest run returned by the commit-run query was workflow ID `428245478`, which corresponds to the existing withdrawal-redirect workflow; it ended in `startup_failure` and GitHub returned an empty jobs list. Since no runner job or step was created, this is not evidence of a code/test failure and does not identify a source-level cause. The newly added Production Hardening Validation workflow has not yet produced an observed run. CI remains unverified; inspect repository Actions settings/service-level startup diagnostics before merge.
 
 
 ## Session revocation and resurrection hardening
