@@ -658,8 +658,8 @@ export default function App() {
 
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
-  const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
-  const { balances: storeBalances } = usePortfolioStore();
+  useLivePortfolioSync(30000);
+  const { balances: storeBalances, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, activeAddresses } = usePortfolioStore();
 
   useEffect(() => {
     const nextHoldings: Holding[] = [];
@@ -677,7 +677,8 @@ export default function App() {
         chainType: data.network,
         usdValue: data.valuationAvailable ? data.fiatValue.toFixed(2) : 'Unavailable',
         dataStatus: data.dataStatus,
-        contractAddress: data.depositAddress || null
+        contractAddress: data.contractAddress || null,
+        walletAddress: data.depositAddress || null
       });
 
       if (isWise || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
@@ -4374,6 +4375,13 @@ export default function App() {
             <SovereignIntelligenceView 
               user={{ uid: userEmail || '', email: userEmail || '', displayName: userName }}
               sovIntelState={sovIntelState}
+              chainSyncStatus={chainSyncStatus}
+              chainSyncAt={chainSyncAt}
+              chainSyncError={chainSyncError}
+              wiseSyncStatus={wiseSyncStatus}
+              wiseSyncAt={wiseSyncAt}
+              wiseSyncError={wiseSyncError}
+              treasuryAddress={activeAddresses.selectedVault}
               onSaveIntel={async (newIntel) => {
                 setSovIntelState(newIntel);
               }}
