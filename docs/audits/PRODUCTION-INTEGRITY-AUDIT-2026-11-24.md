@@ -215,3 +215,6 @@ These changes deliberately make some UI/API paths report unavailable until genui
 
 - The ledger module now loads the normal dotenv file and the configured/default credentials file before deriving `SOVEREIGN_DB_FILE_PATH` or reading the encryption key. This addresses ESM import ordering: the ledger is imported before the body of `server.ts`, so a later `dotenv.config()` in the server cannot configure the database module retroactively.
 - Production still needs the encryption key injected into the process environment or credentials file before startup. A GCP Secret Manager-only key is not available to this synchronous ledger constructor before secrets-manager startup; this remains a deployment prerequisite until database initialization is made asynchronous.
+
+
+- The sovereign OTC trade route was a local simulation that returned an executed trade and fabricated quote/price/settlement data. It now fails closed with HTTP 503 until an authenticated execution adapter exists, and the auth integration test asserts this behavior.
