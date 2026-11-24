@@ -17,6 +17,9 @@ export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<voi
   const valuationComplete = usePortfolioStore((state) => state.valuationComplete);
   const unpricedSymbols = usePortfolioStore((state) => state.unpricedSymbols);
   const isSyncing = usePortfolioStore((state) => state.isSyncing);
+  const chainSyncStatus = usePortfolioStore((state) => state.chainSyncStatus);
+  const chainSyncAt = usePortfolioStore((state) => state.chainSyncAt);
+  const chainSyncError = usePortfolioStore((state) => state.chainSyncError);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
 
   const [copiedSymbol, setCopiedSymbol] = useState<string | null>(null);
@@ -43,14 +46,17 @@ export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<voi
             </div>
             <div>
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <span>Real-Time Portfolio & Live Oracle Table</span>
+                <span>Live On-Chain Asset Inventory</span>
                 {isSyncing && (
                   <span className="text-[10px] bg-indigo-500/20 text-indigo-300 font-mono px-2 py-0.5 rounded-full border border-indigo-500/30 animate-pulse">
-                    Live Syncing...
+                    RPC Syncing...
                   </span>
                 )}
+                <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${chainSyncStatus === 'live' ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : chainSyncStatus === 'partial' ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-slate-700 text-slate-300 border-slate-600'}`}>
+                  {chainSyncStatus === 'live' ? 'RPC LIVE' : chainSyncStatus === 'partial' ? 'RPC PARTIAL' : chainSyncStatus === 'unavailable' ? 'RPC UNAVAILABLE' : 'AWAITING RPC'}
+                </span>
               </h2>
-              <p className="text-xs text-slate-400">Deterministic multi-chain valuation powered by live spot market feeds</p>
+              <p className="text-xs text-slate-400">Read-only wallet balances from chain RPCs; valuations require a live market quote</p>
             </div>
           </div>
         </div>
@@ -103,14 +109,14 @@ export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<voi
               <th className="pb-3 px-3">24h Change</th>
               <th className="pb-3 px-3 text-right">Holdings</th>
               <th className="pb-3 px-3 text-right">Total Value (USD)</th>
-              <th className="pb-3 px-3 text-center">Deposit Address</th>
+              <th className="pb-3 px-3 text-center">Observed Address</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 text-xs font-mono">
             {assetList.map((asset) => {
               const isPositive = asset.change24h >= 0;
               return (
-                <tr key={asset.symbol} className="hover:bg-slate-800/30 transition">
+                <tr key={asset.id || `${asset.symbol}-${asset.network}`} className="hover:bg-slate-800/30 transition">
                   {/* Asset & Network */}
                   <td className="py-3.5 px-3">
                     <div className="flex items-center space-x-2.5">
@@ -174,8 +180,15 @@ export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<voi
                 </tr>
               );
             })}
+            {assetList.length === 0 && (
+              <tr><td colSpan={6} className="py-8 px-3 text-center text-slate-400 font-sans">No nonzero verified balances have been returned for the configured treasury address yet.</td></tr>
+            )}
           </tbody>
         </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400 font-mono border-t border-slate-800 pt-3">
+        <span>Last successful RPC sync: {chainSyncAt ? new Date(chainSyncAt).toLocaleString() : 'Not yet verified'}</span>
+        {chainSyncError && <span className="text-amber-300">{chainSyncError}</span>}
       </div>
     </div>
   );
