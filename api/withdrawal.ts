@@ -231,8 +231,11 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
   if (eventType === 'transfers#payout-failure') {
     nextStatus = 'failed';
-  } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
+  } else if (['completed', 'settled'].includes(rawState)) {
     nextStatus = 'completed';
+  } else if (rawState === 'outgoing_payment_sent') {
+    // Provider says it sent the payment; beneficiary-bank credit is not proven.
+    nextStatus = 'processing';
   } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
   } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
@@ -319,9 +322,10 @@ function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
     return reconcileWiseTransferEvent(payload, deliveryId);
   }
-  if (eventType === 'swift-in#credit') {
-    return reconcileWiseCreditEvent(payload, deliveryId);
-  }
+  // A swift-in credit proves an inbound credit to a Wise account, not that
+  // an outbound beneficiary withdrawal has reached its destination bank.
+  // Keep it audit-only until a direction-specific final settlement adapter
+  // can bind the event to independently verified beneficiary credit.
   return { reason: 'audit_only_event' };
 }
 
@@ -1198,6 +1202,14 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
   const { transferId } = req.params;
 
   try {
+    const userId = String(req.user?.id || '').trim();
+    const ownedTransactions = (db.execute('SELECT * FROM transactions') as any[])
+      .filter((tx) => String(tx?.userId || '') === userId)
+      .filter((tx) => String(tx?.wiseTransferId || '').trim() === String(transferId || '').trim());
+    if (ownedTransactions.length !== 1) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Wise transfer not found' });
+    }
+
     if (!wiseApiEngine) {
       return res.status(503).json({
         error: 'SERVICE_UNAVAILABLE',
