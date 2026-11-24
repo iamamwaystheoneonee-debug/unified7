@@ -131,7 +131,8 @@ export function computeUnifiedPortfolioState(
     };
     const decimals = Math.max(0, Math.min(Number.isInteger(holding?.decimals) ? Number(holding?.decimals) : meta.decimals, 36));
     const tokenUnits = toTokenUnits(holding?.amount ?? 0, decimals);
-    const candidatePrice = customPrices?.[symbol] ?? holding?.priceUsd ?? meta.priceUsd;
+    const customPrice = customPrices?.[symbol];
+    const candidatePrice = Number(customPrice) > 0 ? customPrice : (holding?.priceUsd ?? meta.priceUsd);
     const safePrice = Number.isFinite(Number(candidatePrice)) && Number(candidatePrice) > 0
       ? Number(candidatePrice)
       : 0;
