@@ -1262,37 +1262,36 @@ async function sendSystemAlert(level: 'INFO' | 'WARNING' | 'CRITICAL', title: st
 function encryptLedgerData(data: any): string {
   const encryptionKey = process.env.SOVEREIGN_ENCRYPTION_KEY;
   if (!encryptionKey || encryptionKey.length < 32) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption key too short, storing unencrypted', severity: 'warn' });
-    return JSON.stringify(data);
+    const error = new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger data without a valid encryption key.');
+    logDatabaseEvent('WRITE', 'ledger', { message: error.message, severity: 'error' });
+    throw error;
   }
-  
+
   try {
     const iv = crypto.randomBytes(16);
-    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32 
+    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32
       ? Buffer.from(encryptionKey.slice(0, 32), 'hex')
       : crypto.pbkdf2Sync(encryptionKey, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-    
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     let encrypted = cipher.update(JSON.stringify(data), 'utf-8', 'hex');
     encrypted += cipher.final('hex');
-    
     return iv.toString('hex') + ':' + encrypted;
   } catch (err) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Encryption failed, storing unencrypted', error: err, severity: 'error' });
-    return JSON.stringify(data);
+    logDatabaseEvent('WRITE', 'ledger', { message: 'Ledger encryption failed; refusing plaintext fallback.', error: err, severity: 'error' });
+    throw new Error('LEDGER_ENCRYPTION_FAILED: ledger data was not written.');
   }
 }
 
 function decryptLedgerData(encrypted: string): any {
   if (!encrypted || typeof encrypted !== 'string') {
-    return { entries: [] };
+    throw new Error('LEDGER_DATA_EMPTY: refusing to interpret missing ledger bytes as an empty ledger.');
   }
-  
-  if (encrypted.startsWith('{') || !encrypted.includes(':')) {
+
+  if (encrypted.startsWith('{') || encrypted.startsWith('[')) {
     try {
       return JSON.parse(encrypted);
     } catch {
-      return { entries: [] };
+      throw new Error('LEDGER_JSON_INVALID: legacy plaintext ledger JSON is malformed.');
     }
   }
 
@@ -1327,32 +1326,25 @@ function decryptLedgerData(encrypted: string): any {
     }
   }
 
-  // Fallback: try parsing as raw JSON
-  try {
-    return JSON.parse(encrypted);
-  } catch {
-    return { entries: [] };
-  }
+  throw new Error('LEDGER_DECRYPTION_FAILED: no configured or legacy-compatible key could decrypt the ledger. Original bytes were not modified.');
 }
 
 function encryptLedgerDataWithKey(data: any, encryptionKey: string): string {
   if (!encryptionKey || encryptionKey.length < 32) {
-    return JSON.stringify(data);
+    throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger data without a valid key.');
   }
   try {
     const iv = crypto.randomBytes(16);
-    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32 
+    const key = Buffer.from(encryptionKey.slice(0, 32), 'hex').length === 32
       ? Buffer.from(encryptionKey.slice(0, 32), 'hex')
       : crypto.pbkdf2Sync(encryptionKey, 'sovereign_ledger_salt', 100000, 32, 'sha256');
-    
     const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
     let encrypted = cipher.update(JSON.stringify(data), 'utf-8', 'hex');
     encrypted += cipher.final('hex');
-    
     return iv.toString('hex') + ':' + encrypted;
   } catch (err) {
-    logDatabaseEvent('WRITE', 'ledger', { message: 'Custom encryption failed', error: err, severity: 'error' });
-    return JSON.stringify(data);
+    logDatabaseEvent('WRITE', 'ledger', { message: 'Custom ledger encryption failed; refusing plaintext fallback.', error: err, severity: 'error' });
+    throw new Error('LEDGER_ENCRYPTION_FAILED: ledger data was not written.');
   }
 }
 
@@ -1406,15 +1398,15 @@ function atomicWriteLedgerFile(ledgerPath: string, content: string) {
 function tryReadLedgerFromDisk(ledgerPath: string): { ok: boolean; ledger?: any; error?: string } {
   try {
     if (!fs.existsSync(ledgerPath)) {
-      return { ok: true, ledger: { entries: [] } };
+      return { ok: false, error: 'LEDGER_FILE_MISSING: migration will not manufacture a replacement ledger.' };
     }
     const raw = fs.readFileSync(ledgerPath, 'utf-8');
     const parsed = decryptLedgerData(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      return { ok: false, error: 'Ledger data is not an object.' };
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'LEDGER_STRUCTURE_INVALID: decrypted ledger is not an object.' };
     }
     if (!Array.isArray(parsed.entries)) {
-      return { ok: true, ledger: { ...parsed, entries: [] } };
+      return { ok: false, error: 'LEDGER_ENTRIES_INVALID: decrypted ledger has no entries array.' };
     }
     return { ok: true, ledger: parsed };
   } catch (err: any) {
@@ -1423,45 +1415,47 @@ function tryReadLedgerFromDisk(ledgerPath: string): { ok: boolean; ledger?: any;
 }
 
 function backupLedgerFile(ledgerPath: string): string | null {
-  try {
-    if (!fs.existsSync(ledgerPath)) return null;
-    const stamp = new Date().toISOString().replace(/[\:\.]/g, '-');
-    const backupPath = `${ledgerPath}.backup.${stamp}`;
-    fs.copyFileSync(ledgerPath, backupPath);
-    return backupPath;
-  } catch {
-    return null;
+  if (!fs.existsSync(ledgerPath)) return null;
+  const stamp = new Date().toISOString().replace(/[\:\.]/g, '-');
+  const backupPath = `${ledgerPath}.backup.${stamp}`;
+  fs.copyFileSync(ledgerPath, backupPath, fs.constants.COPYFILE_EXCL);
+  const sourceHash = crypto.createHash('sha256').update(fs.readFileSync(ledgerPath)).digest('hex');
+  const backupHash = crypto.createHash('sha256').update(fs.readFileSync(backupPath)).digest('hex');
+  if (sourceHash !== backupHash) {
+    throw new Error('LEDGER_BACKUP_VERIFICATION_FAILED: backup checksum does not match source.');
   }
+  return backupPath;
 }
 
 function migrateOrResetLedgerFile(ledgerPath: string, mode: 'migrate' | 'reset') {
-  const backupPath = backupLedgerFile(ledgerPath);
-
+  // Destructive reset remains a separate, explicitly authorized operation.
+  // Migration must preserve source bytes on every read, backup, or encryption failure.
   if (mode === 'reset') {
+    const backupPath = backupLedgerFile(ledgerPath);
+    if (!backupPath) {
+      throw new Error('LEDGER_RESET_BACKUP_REQUIRED: refusing reset because no verified source backup exists.');
+    }
     const cleanLedger = { entries: [] };
     atomicWriteLedgerFile(ledgerPath, encryptLedgerData(cleanLedger));
     return { mode, backupPath, entryCount: 0, reset: true };
   }
 
+  const backupPath = backupLedgerFile(ledgerPath);
+  if (!backupPath) {
+    throw new Error('LEDGER_MIGRATION_BACKUP_REQUIRED: refusing migration because no verified source backup exists.');
+  }
   const read = tryReadLedgerFromDisk(ledgerPath);
-  if (!read.ok) {
-    const cleanLedger = { entries: [] };
-    atomicWriteLedgerFile(ledgerPath, encryptLedgerData(cleanLedger));
-    return {
-      mode,
-      backupPath,
-      entryCount: 0,
-      reset: true,
-      warning: `Ledger decrypt failed during migration; file was reset. Reason: ${read.error}`
-    };
+  if (!read.ok || !read.ledger) {
+    throw new Error(`LEDGER_MIGRATION_ABORTED: original ledger was preserved. ${read.error || 'Ledger could not be validated.'}`);
   }
 
-  const ledger = read.ledger || { entries: [] };
-  atomicWriteLedgerFile(ledgerPath, encryptLedgerData(ledger));
+  const ledger = read.ledger;
+  const encryptedContent = encryptLedgerData(ledger);
+  atomicWriteLedgerFile(ledgerPath, encryptedContent);
   return {
     mode,
     backupPath,
-    entryCount: Array.isArray(ledger.entries) ? ledger.entries.length : 0,
+    entryCount: ledger.entries.length,
     reset: false
   };
 }
