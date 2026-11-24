@@ -14947,6 +14947,13 @@ async function startServer() {
     const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '').trim();
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+    if (!process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_USER_ID !== userId) {
+      return res.status(403).json({
+        error: 'WISE_PROFILE_OWNERSHIP_NOT_MAPPED',
+        status: 'NOT_SUBMITTED',
+        message: 'This Wise profile is not explicitly mapped to the authenticated user. No balance was reserved and no provider request was made.'
+      });
+    }
     if (!uuidPattern.test(idempotencyKey)) {
       return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Supply a stable UUID in X-Idempotency-Key so retries cannot create duplicate transfers.' });
     }
