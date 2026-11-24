@@ -42,6 +42,27 @@ async function main() {
       'commit must persist staged writes to the encrypted ledger file'
     );
 
+    // Simulate another process writing the encrypted ledger. A subsequent
+    // read must decrypt and reload it rather than JSON.parse ciphertext.
+    const externallyUpdatedState = JSON.parse(
+      EncryptedStorage.readEncryptedFile(databasePath, encryptionKey) || '{}'
+    );
+    externallyUpdatedState.users.push({
+      ...externallyUpdatedState.users[0],
+      id: 'external-process-user',
+      email: 'external-process@example.test',
+      lockedToEmail: 'external-process@example.test'
+    });
+    EncryptedStorage.writeEncryptedFile(databasePath, JSON.stringify(externallyUpdatedState), encryptionKey);
+    const futureMtime = new Date(Date.now() + 2000);
+    fs.utimesSync(databasePath, futureMtime, futureMtime);
+    db.getTransaction('missing-transaction-to-trigger-reload');
+    assert.equal(
+      db.getState().users.some((user: any) => user.id === 'external-process-user'),
+      true,
+      'reload must decrypt externally updated encrypted ledger files'
+    );
+
     db.beginTransaction();
     insertUser('rolled-back-user', 'rolled-back@example.test');
     db.rollback();
