@@ -2068,10 +2068,16 @@ function getMarshallAddress(): string {
 // API ROUTES
 // -------------------------------------------------------------
 
-// Mount withdrawal routing gateway
-// TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+// Mount withdrawal routing gateway. The Wise provider webhook is the only
+// unauthenticated route and verifies its provider signature inside the router.
+// Every user-facing withdrawal, settlement, and ledger route requires a
+// verified active session and MFA before reaching its handler.
+app.use('/api/withdrawal', (req: any, res: any, nextMiddleware: any) => {
+  if (req.method === 'POST' && req.path === '/wise/webhooks') {
+    return nextMiddleware();
+  }
+  return requireAuth(req, res, () => requireMfa(req, res, nextMiddleware));
+}, withdrawalRouter);
 
 /**
  * Health check endpoint.
