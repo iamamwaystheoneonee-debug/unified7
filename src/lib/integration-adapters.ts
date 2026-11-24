@@ -164,6 +164,51 @@ integrationsWebhookRouter.post('/:provider', async (req: Request, res: Response)
   }
 });
 
+/**
+ * Durable inbox worker. Provider-specific modules register handlers.
+ * Events without a handler remain received and are never marked processed.
+ */
+export async function processWebhookInboxBatch(batchSize = 20): Promise<{ processed: number; failed: number; skipped: number }> {
+  const safeBatchSize = Math.max(1, Math.min(Math.trunc(batchSize), 100));
+  const db = getPool();
+  let processed = 0, failed = 0, skipped = 0;
+  for (let index = 0; index < safeBatchSize; index++) {
+    const client = await db.connect();
+    let row: any;
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query(
+        `SELECT id, provider, event_id, event_type, payload FROM integration_webhook_inbox WHERE state IN ('received','failed') AND attempts < 8 ORDER BY received_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`
+      );
+      row = selected.rows[0];
+      if (!row) { await client.query('COMMIT'); break; }
+      const handler = webhookHandlers.get(String(row.provider).toLowerCase());
+      if (!handler) {
+        skipped++;
+        await client.query(`UPDATE integration_webhook_inbox SET last_error = $1 WHERE id = $2`, ['No provider-specific event handler is registered.', row.id]);
+        await client.query('COMMIT');
+        continue;
+      }
+      await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally { client.release(); }
+    try {
+      const handler = webhookHandlers.get(String(row.provider).toLowerCase());
+      if (!handler) { skipped++; continue; }
+      await handler({ provider: row.provider, eventId: row.event_id, eventType: row.event_type, receivedAt: new Date().toISOString(), payload: row.payload });
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'processed', processed_at = NOW(), last_error = NULL WHERE id = $1`, [row.id]);
+      processed++;
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 1000) : 'Provider webhook handler failed.';
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', last_error = $1 WHERE id = $2`, [message, row.id]);
+      failed++;
+    }
+  }
+  return { processed, failed, skipped };
+}
 export const integrationsApiRouter = Router();
 
 integrationsApiRouter.get('/status', async (_req: Request, res: Response) => {
