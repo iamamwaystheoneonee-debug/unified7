@@ -15090,7 +15090,7 @@ async function startServer() {
         transactionId,
         error: result?.error || 'WISE_SUBMISSION_UNKNOWN',
         ledgerChanged: !knownNotSubmitted,
-        externalExecution: false,
+        externalExecution: knownNotSubmitted ? false : 'UNKNOWN',
         message: knownNotSubmitted
           ? 'Wise rejected the request before creating a transfer; the reserved app balance was released.'
           : 'The Wise submission outcome is uncertain. The app balance remains reserved to prevent duplicate spending; reconcile this same idempotency key before retrying.'
@@ -15265,7 +15265,7 @@ async function startServer() {
       let details: any = {};
       try { details = typeof owned.details === 'string' ? JSON.parse(owned.details) : (owned.details || {}); } catch {}
 
-      if (terminalFailure && !details.reservationReleased) {
+      if (terminalFailure) {
         db.begin();
         try {
           const freshRows = db.execute('SELECT * FROM transactions WHERE id = ? AND user_id = ?', [owned.id, userId]) as any[];
