@@ -180,6 +180,9 @@ async function main() {
     });
     assert(unauthenticatedSendRes.status === 401, `Expected unauthenticated wallet send to be rejected with 401, got ${unauthenticatedSendRes.status}`);
 
+    const unauthenticatedGooglePayConfigRes = await fetch(`${base}/api/sovereign/googlepay/config`);
+    assert(unauthenticatedGooglePayConfigRes.status === 401, `Expected Google Pay configuration to require authentication, got ${unauthenticatedGooglePayConfigRes.status}`);
+
     const unauthenticatedBankStatusRes = await fetch(`${base}/api/sovereign/manulife/account-status`);
     assert(unauthenticatedBankStatusRes.status === 401, `Expected unauthenticated bank account status to be rejected with 401, got ${unauthenticatedBankStatusRes.status}`);
 
@@ -200,6 +203,13 @@ async function main() {
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
     const beforeDisabledMoneyOps = readTestLedgerState();
+
+    const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ amount: 100, currency: 'CAD', isTopUp: true, paymentToken: 'test-token' })
+    });
+    assert(googlePayProcessRes.status === 503, `Expected unverified Google Pay processing to fail closed with 503, got ${googlePayProcessRes.status}`);
 
     const simulatedOtcTradeRes = await fetch(`${base}/api/sovereign/otc/trade`, {
       method: 'POST',
