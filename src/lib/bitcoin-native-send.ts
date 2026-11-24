@@ -26,6 +26,17 @@ export interface BitcoinSendResult {
   network: BitcoinNetworkName;
   requestId: string;
 }
+/**
+ * A durable DB-backed idempotency adapter is mandatory for real broadcasts.
+ * reserve() must atomically insert a unique requestId + fingerprint + expected txid.
+ * It must return false for every existing key, including uncertain/submitted states.
+ */
+export interface BitcoinSendSafetyStore {
+  reserve(requestId: string, fingerprint: string, expectedTxid: string): Promise<boolean>;
+  markSubmitted(requestId: string, txid: string): Promise<void>;
+  markBroadcastUnknown(requestId: string, expectedTxid: string, reason: string): Promise<void>;
+}
+
 export interface BitcoinTransactionStatus {
   confirmed: boolean;
   blockHeight?: number;
@@ -158,8 +169,8 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
   return payload.result;
 }
 
-export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<BitcoinSendResult> {
-  if (process.env.BTC_ENABLE_BROADCAST !== 'true') throw new Error('Bitcoin broadcast is disabled.');
+export async function sendBitcoinNative(request: BitcoinSendRequest, safetyStore: BitcoinSendSafetyStore): Promise<BitcoinSendResult> {
+  if (process.env.BTC_ENABLE_BROADCAST !== 'true') throw new Error('Bitcoin broadcast is disabled.');\n  if (!safetyStore || typeof safetyStore.reserve !== 'function' || typeof safetyStore.markSubmitted !== 'function' || typeof safetyStore.markBroadcastUnknown !== 'function') {\n    throw new Error('Bitcoin broadcast blocked: a durable database-backed idempotency and submission-state adapter is required.');\n  }
   if (request.confirmBroadcast !== true) throw new Error('Explicit authenticated confirmation of this exact Bitcoin send is required.');
   if (!/^[A-Za-z0-9:_-]{16,128}$/.test(String(request.requestId || ''))) {
     throw new Error('A unique requestId of 16–128 safe characters is required.');
