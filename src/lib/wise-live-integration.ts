@@ -219,6 +219,9 @@ export interface WiseTransferResult {
   targetCurrency?: string;
   rate?: number;
   fee?: number;
+  fundingStatus?: 'FUNDED' | 'FUNDING_PENDING';
+  fundingError?: string;
+  stage?: 'QUOTE' | 'TRANSFER_SUBMISSION' | 'FUNDING';
   error?: string;
   wiseUrl?: string;
 }
