@@ -59,12 +59,10 @@ interface SovereignIntelligenceViewProps {
   onSaveIntel: (newIntel: any) => Promise<void>;
   sovereignTokens: any[];
   usdRates: Record<string, number>;
-  requestSovereignAuthorization: (title: string, description: string, callback: () => void) => Promise<void>;
   triggerNotification: (msg: string, type: 'success' | 'error' | 'info') => void;
   saveAuditLog: (uid: string, action: string, details: string) => Promise<void>;
   activeReconTab?: 'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport';
   setActiveReconTab?: (tab: 'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport') => void;
-  onUpdateTokens?: (newTokens: any[]) => Promise<void>;
   wallets?: any[];
   marshallConfig?: any;
   onCreateYieldWallet?: (name: string, chain: any) => Promise<string | null>;
@@ -77,12 +75,10 @@ export default function SovereignIntelligenceView({
   onSaveIntel,
   sovereignTokens,
   usdRates,
-  requestSovereignAuthorization,
   triggerNotification,
   saveAuditLog,
   activeReconTab = 'exchanges',
   setActiveReconTab = () => {},
-  onUpdateTokens = async () => {},
   wallets = [],
   marshallConfig = null,
   onCreateYieldWallet,
@@ -226,7 +222,6 @@ export default function SovereignIntelligenceView({
   };
 
   // Load state
-  const [isActionExecuting, setIsActionExecuting] = useState(false);
 
   // Local state for audit, reconciliation, and living yield calculator
   const [monthlyLivingCost, setMonthlyLivingCost] = useState<number>(25000);
@@ -673,9 +668,9 @@ export default function SovereignIntelligenceView({
       // Save PDF file
       const timestampString = new Date().toISOString().split('T')[0];
       doc.save(`UNIFIED7_LOCAL_PORTFOLIO_SNAPSHOT_${timestampString}.pdf`);
-      triggerNotification('Official Audit Certificate generated and downloaded successfully as a PDF!', 'success');
+      triggerNotification('Local portfolio snapshot generated and downloaded. It is not an external audit or custody certificate.', 'info');
       
-      saveAuditLog(user?.uid || 'anonymous', 'PDF_REPORT_GENERATED', `Generated and downloaded highly detailed sovereign custody audit certificate PDF.`);
+      saveAuditLog(user?.uid || 'anonymous', 'PDF_REPORT_GENERATED', `Generated a local portfolio snapshot PDF; no external audit or custody attestation was included.`);
     } catch (error) {
       console.error(error);
       triggerNotification('Failed to generate PDF. Check terminal logs.', 'error');
@@ -688,19 +683,6 @@ export default function SovereignIntelligenceView({
   const ethAnnualYieldUsd = sovIntelState.stakedEth * ethApr * 0.01 * ethPrice;
   const rwaAnnualYieldUsd = sovIntelState.rwaAllocated * rwaApy * 0.01;
   const totalAnnualYield = ethAnnualYieldUsd + rwaAnnualYieldUsd;
-
-  const appendLogs = (lines: string[], delay: number = 400) => {
-    setIsConsoleActive(true);
-    setConsoleLogs([]);
-    lines.forEach((line, index) => {
-      setTimeout(() => {
-        setConsoleLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${line}`]);
-        // Auto scroll console
-        const el = document.getElementById('intel-console-box');
-        if (el) el.scrollTop = el.scrollHeight;
-      }, index * delay);
-    });
-  };
 
   const executeStakingDeployment = async () => {
     triggerNotification('Live staking provider is not connected. Connect an official provider to enable real-time staking.', 'error');
@@ -3379,12 +3361,7 @@ export default function SovereignIntelligenceView({
                   <span>{log}</span>
                 </div>
               ))}
-              {isActionExecuting && (
-                <div className="pt-2 flex items-center gap-2 text-amber-500">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  <span className="animate-pulse">ACTION IN PROGRESS — WAITING FOR PROVIDER RESPONSE...</span>
-                </div>
-              )}
+
             </div>
           </motion.section>
         )}
