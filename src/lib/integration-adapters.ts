@@ -296,8 +296,8 @@ for (const [id, kind, keys, capabilities] of [
   ['kraken', 'external', ['KRAKEN_API_KEY', 'KRAKEN_API_SECRET'], ['balances.read', 'orders.read']],
   ['evm-rpc', 'external', ['VITE_RPC_ETHEREUM'], ['chain.read', 'balances.read', 'receipts.read']],
   ['bitcoin-rpc', 'external', ['BITCOIN_RPC_URL'], ['chain.read', 'utxos.read', 'transactions.read']],
-  ['internal-ledger', 'internal', ['SOVEREIGN_DB_ENCRYPTION_KEY'], ['ledger.read', 'ledger.write', 'reconciliation']],
-  ['internal-audit', 'internal', ['JWT_SECRET'], ['audit.write', 'events.read']],
+  ['internal-ledger', 'internal', ['LEDGER_DB_PATH'], ['ledger.read', 'ledger.write', 'reconciliation']],
+  ['internal-audit', 'internal', ['DATABASE_URL'], ['audit.write', 'events.read']],
 ] as Array<[string, IntegrationKind, string[], string[]]>) {
   const adapter: IntegrationAdapter = {
     id, kind, capabilities,
@@ -306,7 +306,7 @@ for (const [id, kind, keys, capabilities] of [
   if (id === 'wise') {
     adapter.healthCheck = async () => {
       const started = Date.now();
-      const response = await fetch('https://api.transferwise.com/v1/profiles', {
+      const response = await fetch('https://api.wise.com/2026Q4/profiles', {
         headers: { Authorization: `Bearer ${process.env.WISE_API_TOKEN}`, Accept: 'application/json' },
         signal: AbortSignal.timeout(5000)
       });
