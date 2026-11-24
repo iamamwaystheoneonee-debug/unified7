@@ -1052,6 +1052,7 @@ export default function UnifiedRepoHub({
         <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
+            disabled={true}
             onClick={() => {
               onUpdateHoldings(GITHUB_REAL_HOLDINGS);
               onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
@@ -1847,6 +1848,7 @@ export default function UnifiedRepoHub({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={true}
                 onClick={() => {
                   onUpdateHoldings(GITHUB_REAL_HOLDINGS);
                   onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
