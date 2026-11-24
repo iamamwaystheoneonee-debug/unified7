@@ -387,3 +387,6 @@ Applied to `api/withdrawal.ts`:
 - Expanded the ledger regression test to simulate an external encrypted-file update, confirm the new record is loaded, and verify a tampered encrypted file fails closed while preserving the previous in-memory state.
 
 **Verification status:** code, regression assertions, package command, and workflow wiring are present in the hardening branch. The test has not yet been executed in this environment; no green CI or production verification is claimed. This does not add multi-process locking or safe concurrent-write coordination; external writers can still race without a database designed for concurrency.
+
+
+- Follow-up: `getState()` now invokes the same safe reload check, so callers using the common state accessor also observe a newer externally written encrypted file. During an active transaction the staged snapshot remains authoritative and is not overwritten by a disk reload. The regression test now exercises this public accessor directly.
