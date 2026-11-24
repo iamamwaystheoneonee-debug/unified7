@@ -338,3 +338,12 @@ Applied to `api/withdrawal.ts`:
 **Scope limitation:** the JSON-file ledger still does not provide multi-process locking, cross-instance transactions, or a durable shared idempotency store. This repair corrects the in-process snapshot/commit defect; it does not make the file-backed ledger a horizontally scalable transactional database.
 
 **Verification status:** source and test wiring inspected. No runtime test, TypeScript build, CI run, or production deployment is claimed.
+
+
+## Wise webhook reconciliation hardening
+
+- Wise webhook signature verification remains RSA-SHA256 over the preserved raw request body. The handler now also requires a signed event timestamp within a bounded 24-hour age / 5-minute future-skew window and a delivery or event replay identity.
+- Processed replay keys are persisted in application audit history as well as the in-memory cache, so ordinary process restarts do not immediately reopen already-processed deliveries. This is single-instance persistence, not a substitute for a shared transactional event store across multiple service instances.
+- Transfer reconciliation now reads the Wise transfer ID from the stored transaction details as well as any top-level field, requires exactly one match, checks source amount/currency when supplied by Wise, and refuses to mutate transactions outside pending/processing states.
+- Transaction status updates now reject transitions away from terminal completed/failed/settled states. Unmatched, ambiguous, mismatched or unmapped provider events return retryable HTTP 503 and are not marked processed, so a provider retry can succeed after reconciliation data is corrected.
+- Remaining: durable unique event-key storage with atomic claim/complete semantics across instances, plus tests against real Wise signed webhook fixtures and retry concurrency.
