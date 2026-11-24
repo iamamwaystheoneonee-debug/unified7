@@ -26,6 +26,7 @@ type WebhookHandler = (event: IntegrationEvent) => Promise<void>;
 const adapters = new Map<string, IntegrationAdapter>();
 const webhookHandlers = new Map<string, WebhookHandler>();
 let pool: Pool | null = null;
+let schemaReady = false;
 
 function getPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
@@ -65,6 +66,7 @@ export function getIntegrationInventory() {
 }
 
 export async function initializeIntegrationInfrastructure(): Promise<void> {
+  if (schemaReady) return;
   const db = getPool();
   await db.query(`
     CREATE TABLE IF NOT EXISTS integration_webhook_inbox (
@@ -91,6 +93,7 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
     SET state = 'failed', last_error = 'Recovered stale processing lease after worker interruption.'
     WHERE state = 'processing' AND received_at < NOW() - INTERVAL '5 minutes'
   `);
+  schemaReady = true;
 }
 
 function safeEqualHex(expected: string, actual: string): boolean {
@@ -149,6 +152,7 @@ integrationsWebhookRouter.post('/:provider', async (req: Request, res: Response)
 
   const eventType = String(payload.type || payload.eventType || payload.event_type || 'unknown').slice(0, 160);
   try {
+    await initializeIntegrationInfrastructure();
     const result = await getPool().query(
       `INSERT INTO integration_webhook_inbox(provider,event_id,event_type,payload)
        VALUES($1,$2,$3,$4::jsonb)
@@ -175,6 +179,7 @@ integrationsWebhookRouter.post('/:provider', async (req: Request, res: Response)
  */
 export async function processWebhookInboxBatch(batchSize = 20): Promise<{ processed: number; failed: number; skipped: number }> {
   const safeBatchSize = Math.max(1, Math.min(Math.trunc(batchSize), 100));
+  await initializeIntegrationInfrastructure();
   const db = getPool();
   let processed = 0, failed = 0, skipped = 0;
   const registeredProviders = [...webhookHandlers.keys()];
@@ -221,7 +226,7 @@ integrationsApiRouter.get('/status', async (_req: Request, res: Response) => {
   res.json({
     success: true,
     timestamp: new Date().toISOString(),
-    storage: { configured: storageConfigured, durableWebhookInbox: storageConfigured },
+    storage: { connectionConfigured: storageConfigured, schemaReady, durableWebhookInbox: storageConfigured && schemaReady },
     adapters: inventory
   });
 });
