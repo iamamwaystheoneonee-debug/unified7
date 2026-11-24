@@ -2853,36 +2853,39 @@ app.get('/api/verification/report', requireAuth, requireMfa, (req: any, res: any
   }
   try {
     const allAuditRows = db.execute('SELECT * FROM audit_logs', []) as any[];
-    const verifiedRows = allAuditRows.filter((row: any) => String(row?.action || '').toUpperCase().includes('VERIFIED'));
+    const locallyLabelledVerifiedRows = allAuditRows.filter((row: any) => String(row?.action || '').toUpperCase().includes('VERIFIED'));
     const failedRows = allAuditRows.filter((row: any) => String(row?.status || '').toLowerCase() === 'failed');
     const incompleteRows = allAuditRows.filter((row: any) => String(row?.status || '').toLowerCase() === 'pending');
     const passedRows = allAuditRows.filter((row: any) => String(row?.status || '').toLowerCase() === 'success');
 
-    const finalStatus = failedRows.length > 0
-      ? 'FAILED'
+    const localAuditStatus = failedRows.length > 0
+      ? 'LOCAL_RECORDS_FAILED'
       : incompleteRows.length > 0
-        ? 'INCOMPLETE'
-        : 'PASSED';
+        ? 'LOCAL_RECORDS_PENDING'
+        : 'NO_LOCAL_FAILURES_RECORDED';
 
     res.json({
       generatedAt: new Date().toISOString(),
       environment: process.env.NODE_ENV || 'development',
       internalTestsPassed: passedRows.length,
-      externalVerified: verifiedRows.length,
+      localRowsMarkedVerified: locallyLabelledVerifiedRows.length,
+      externalVerified: 0,
+      externalVerificationPerformed: false,
       incomplete: incompleteRows.length,
       failed: failedRows.length,
       totalTests: allAuditRows.length,
-      finalStatus,
+      localAuditStatus,
+      finalStatus: 'NOT_EXTERNALLY_VERIFIED',
       notes: [
-        'Verification report derived from recorded audit log entries and live hardware telemetry.',
-        'Counts reflect current persisted runtime data and 100% on-chain grounded truth.',
-        'High-value authority gated via Tesla TSL-3 UWB hardware proximity.'
+        'This report counts local application audit entries only; local labels are not provider or bank confirmation.',
+        'No external provider, bank, or blockchain verification is performed by this report endpoint.',
+        'No physical UWB hardware adapter is configured; transaction authorization uses authenticated session and MFA controls.'
       ],
       safetyChecks: {
         'No self-coded PRODUCTION READY': 'ENFORCED',
-        'UWB Proximity Gating (8GHz)': 'ACTIVE',
-        'Grounded Truth On-Chain Sync': 'ENFORCED',
-        'MFA Signing Authority': 'ACTIVE'
+        'UWB Hardware Presence': 'NOT_CONFIGURED',
+        'External On-Chain Verification': 'NOT_PERFORMED',
+        'MFA Signing Authority': 'LIVE_SESSION_REQUIRED'
       }
     });
   } catch (error: any) {
