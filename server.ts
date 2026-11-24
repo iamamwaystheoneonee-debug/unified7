@@ -29,6 +29,19 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
+
+type SupportedProvider = 'coinbase' | 'wise' | 'stripe' | 'plaid';
+function isProviderMappedToUser(provider: SupportedProvider, userId: string): boolean {
+  const connection = db.getProviderConnection(provider);
+  if (connection?.userId === userId && connection.status === 'active') return true;
+  const envOwnerKey: Record<SupportedProvider, string> = {
+    coinbase: 'COINBASE_OWNER_USER_ID',
+    wise: 'WISE_OWNER_USER_ID',
+    stripe: 'STRIPE_OWNER_USER_ID',
+    plaid: 'PLAID_OWNER_USER_ID'
+  };
+  return String(process.env[envOwnerKey[provider]] || '') === userId;
+}
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
@@ -7873,6 +7886,134 @@ app.use('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res
     return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   }
   return next();
+});
+
+app.get('/api/integrations/ownership', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  const connections = (db.getState().providerConnections || []).map((connection: any) => ({
+    provider: connection.provider,
+    userId: connection.userId,
+    externalAccountRef: connection.externalAccountRef,
+    status: connection.status,
+    verifiedAt: connection.verifiedAt,
+    metadata: connection.metadata
+  }));
+  return res.json({ success: true, connections });
+});
+
+app.post('/api/integrations/ownership/verify', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  const userId = String(req.user?.id || '');
+  const provider = String(req.body?.provider || '').toLowerCase() as SupportedProvider;
+  if (!userId || !['coinbase', 'wise', 'stripe', 'plaid'].includes(provider)) {
+    return res.status(400).json({ success: false, error: 'INVALID_PROVIDER_OR_USER' });
+  }
+
+  const existing = db.getProviderConnection(provider);
+  if (existing && existing.userId !== userId) {
+    return res.status(409).json({
+      success: false,
+      error: 'PROVIDER_ALREADY_MAPPED',
+      message: 'This provider credential set is already bound to another app user. No mapping was changed.'
+    });
+  }
+
+  try {
+    let externalAccountRef = '';
+    let metadata: Record<string, any> = {};
+
+    if (provider === 'coinbase') {
+      const accounts = await coinbaseRequest<{ accounts?: any[] }>({
+        method: 'GET',
+        path: '/api/v3/brokerage/accounts'
+      });
+      if (!accounts.ok || !Array.isArray(accounts.data?.accounts) || accounts.data.accounts.length === 0) {
+        return res.status(502).json({ success: false, error: 'COINBASE_LIVE_ACCOUNT_VERIFICATION_FAILED', message: accounts.error || 'Coinbase did not return accessible account records.' });
+      }
+      const accountRefs = accounts.data.accounts
+        .map((account: any) => String(account.uuid || account.id || '').trim())
+        .filter(Boolean);
+      if (accountRefs.length === 0) {
+        return res.status(502).json({ success: false, error: 'COINBASE_ACCOUNT_REFERENCE_MISSING' });
+      }
+      externalAccountRef = accountRefs.slice().sort().join(',').slice(0, 900);
+      metadata = { accountCount: accountRefs.length, currencies: Array.from(new Set(accounts.data.accounts.map((account: any) => String(account.currency || '').toUpperCase()).filter(Boolean)) };
+    } else if (provider === 'wise') {
+      const { getWiseProfiles, getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+      const profiles = await getWiseProfiles();
+      const requestedProfileId = Number(req.body?.profileId || process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0);
+      const selectedProfile = profiles.length === 1
+        ? profiles[0]
+        : profiles.find(profile => profile.id === requestedProfileId);
+      if (!selectedProfile) {
+        return res.status(400).json({
+          success: false,
+          error: 'WISE_PROFILE_SELECTION_REQUIRED',
+          availableProfiles: profiles.map(profile => ({ id: profile.id, type: profile.type })),
+          message: 'Select one profile ID returned by the authenticated Wise API. No profile was guessed.'
+        });
+      }
+      const liveBalances = await getWiseTotalCashUSD(selectedProfile.id);
+      if (liveBalances.isLive !== true) {
+        return res.status(502).json({ success: false, error: 'WISE_LIVE_BALANCE_VERIFICATION_FAILED' });
+      }
+      externalAccountRef = String(selectedProfile.id);
+      metadata = { profileType: selectedProfile.type, balanceCurrencies: Array.from(new Set(liveBalances.balances.map((balance: any) => String(balance.currency || '').toUpperCase()))) };
+    } else if (provider === 'stripe') {
+      const stripeKey = String(process.env.STRIPE_SECRET_KEY || '');
+      if (!stripeKey) return res.status(503).json({ success: false, error: 'STRIPE_SECRET_KEY_NOT_CONFIGURED' });
+      const headers = { Authorization: `Bearer ${stripeKey}` };
+      const [accountResponse, balanceResponse] = await Promise.all([
+        fetch('https://api.stripe.com/v1/account', { headers, signal: AbortSignal.timeout(10000) }),
+        fetch('https://api.stripe.com/v1/balance', { headers, signal: AbortSignal.timeout(10000) })
+      ]);
+      const [account, balance] = await Promise.all([accountResponse.json() as any, balanceResponse.json() as any]);
+      if (!accountResponse.ok || !balanceResponse.ok || !account?.id || balance?.error) {
+        return res.status(502).json({ success: false, error: 'STRIPE_LIVE_ACCOUNT_VERIFICATION_FAILED' });
+      }
+      externalAccountRef = String(account.id);
+      metadata = { country: account.country || null, defaultCurrency: account.default_currency || null };
+    } else {
+      return res.status(503).json({
+        success: false,
+        error: 'PLAID_ITEM_ACCESS_TOKEN_REQUIRED',
+        message: 'Plaid client credentials alone do not identify a user bank connection. Link an institution and verify its item access token before binding ownership.'
+      });
+    }
+
+    const connection = db.upsertProviderConnection({
+      id: `provider-${provider}`,
+      provider,
+      userId,
+      externalAccountRef,
+      status: 'active',
+      verifiedAt: new Date().toISOString(),
+      metadata: JSON.stringify(metadata)
+    });
+    logSystemEvent('PROVIDER_OWNER_VERIFIED', {
+      provider,
+      userId,
+      externalAccountRef,
+      verifiedAt: connection.verifiedAt
+    });
+    return res.json({
+      success: true,
+      provider,
+      status: 'ACTIVE',
+      ownerUserId: userId,
+      externalAccountRef,
+      verifiedAt: connection.verifiedAt,
+      credentialsStored: false,
+      message: 'Live provider credentials were verified and the provider account was bound to this authenticated user. No API secret was stored in the ledger.'
+    });
+  } catch (error: any) {
+    return res.status(502).json({
+      success: false,
+      error: 'PROVIDER_OWNERSHIP_VERIFICATION_FAILED',
+      message: error?.message || String(error),
+      mappingChanged: false
+    });
+  }
 });
 
 app.get('/api/integrations/credentials', async (req: any, res) => {
