@@ -96,7 +96,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [isReconciling, setIsReconciling] = useState(false);
   const [lastReconciledTime, setLastReconciledTime] = useState('Not yet verified');
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
-  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'ADDRESS_AND_WALLET_RECORD_MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
+  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'ADDRESS_AND_WALLET_RECORDS_MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
   const [lastAudit, setLastAudit] = useState<Awaited<ReturnType<typeof auditBitcoinAddressUtxos>> | null>(null);
   const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
     'No independent UTXO audit has been run in this session.',
@@ -153,7 +153,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       const audit = payload.audit as Awaited<ReturnType<typeof auditBitcoinAddressUtxos>>;
       setLastAudit(audit);
       if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
-      setReconciliationStatus(payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED' ? 'ADDRESS_AND_WALLET_RECORD_MATCHED' : audit.status);
+      setReconciliationStatus(payload.status === 'ADDRESS_AND_WALLET_RECORDS_MATCHED' ? 'ADDRESS_AND_WALLET_RECORDS_MATCHED' : audit.status);
       setLastReconciledTime(audit.checkedAt);
       setReconciliationLogs([
         'Authenticated read-only Esplora audit at ' + audit.checkedAt,
