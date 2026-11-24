@@ -98,6 +98,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
   const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'ADDRESS_AND_WALLET_RECORDS_MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
   const [lastAudit, setLastAudit] = useState<Awaited<ReturnType<typeof auditBitcoinAddressUtxos>> | null>(null);
+  const [perWalletAudits, setPerWalletAudits] = useState<any[]>([]);
   const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
     'No independent UTXO audit has been run in this session.',
     'No ledger reconciliation or proof-of-reserves certificate is asserted.'
@@ -140,6 +141,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     setIsReconciling(true);
     setReconciliationStatus('UNVERIFIED');
     setLastAudit(null);
+    setPerWalletAudits([]);
     try {
       const response = await fetch('/api/sovereign/bitcoin/audit', {
         method: 'GET',
@@ -152,6 +154,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       }
       const audit = payload.audit as Awaited<ReturnType<typeof auditBitcoinAddressUtxos>>;
       setLastAudit(audit);
+      setPerWalletAudits(Array.isArray(payload.perWalletAudits) ? payload.perWalletAudits : []);
       if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
       setReconciliationStatus(payload.status === 'ADDRESS_AND_WALLET_RECORDS_MATCHED' ? 'ADDRESS_AND_WALLET_RECORDS_MATCHED' : audit.status);
       setLastReconciledTime(audit.checkedAt);
@@ -163,8 +166,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         'Confirmed UTXOs: ' + audit.confirmedUtxoCount + '; unconfirmed UTXOs: ' + audit.unconfirmedUtxoCount,
         'Confirmed UTXO sum: ' + (audit.confirmedBalanceSats === null ? 'unavailable' : (audit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'),
         'Esplora confirmed address-statistics balance: ' + (audit.chainStatsBalanceSats === null ? 'unavailable' : (audit.chainStatsBalanceSats / 100_000_000).toFixed(8) + ' BTC'),
-        'Authenticated wallet-record balance: ' + (audit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC (not an independently verified double-entry ledger)',
+        'Authenticated wallet-record balance: ' + (audit.expectedLedgerSats === null ? 'unavailable' : (audit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC') + ' (not an independently verified double-entry ledger)',
         'Variance against wallet record: ' + (audit.varianceSats === null ? 'unavailable' : (audit.varianceSats / 100_000_000).toFixed(8) + ' BTC'),
+        ...((payload.perWalletAudits || []).flatMap((entry: any) => [
+          'Wallet record ' + entry.walletId + ' — ' + entry.address,
+          '  confirmed UTXOs: ' + entry.audit.confirmedUtxoCount + '; confirmed balance: ' + (entry.audit.confirmedBalanceSats === null ? 'unavailable' : (entry.audit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'),
+          '  app wallet record: ' + (entry.expectedLedgerSats === null ? 'unavailable' : (entry.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC') + '; status: ' + entry.audit.status
+        ])),
         ...audit.errors.map(error => 'Audit finding: ' + error),
         payload.status === 'ADDRESS_AND_WALLET_RECORDS_MATCHED'
           ? 'The registered address UTXO sum and provider address statistics agree with the authenticated wallet record. Address control and independent ledger authority are not established.'
@@ -172,6 +180,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       ]);
     } catch (error) {
       setReconciliationStatus('UNVERIFIED');
+      setPerWalletAudits([]);
       setLastReconciledTime(new Date().toISOString());
       setReconciliationLogs([error instanceof Error ? error.message : 'Authenticated Bitcoin address audit failed.']);
     } finally {
@@ -402,10 +411,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
                 <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Authenticated Wallet Record (Not Double-Entry Verified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
-                  {lastAudit ? (lastAudit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC' : 'Not audited'}
+                  {lastAudit?.expectedLedgerSats === null || !lastAudit ? 'Not available' : (lastAudit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  {lastAudit && btcPriceUsd > 0 ? (lastAudit.expectedLedgerSats / 100_000_000 * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD indicative' : 'No verified price feed or wallet record'}
+                  {lastAudit?.expectedLedgerSats != null && btcPriceUsd > 0 ? (lastAudit.expectedLedgerSats / 100_000_000 * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD indicative' : 'No verified price feed or wallet record'}
                 </span>
               </div>
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
@@ -427,6 +436,45 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 </span>
               </div>
             </div>
+
+            {perWalletAudits.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-mono font-bold text-slate-300">Per-wallet address results</span>
+                  <span className="text-[10px] font-mono text-slate-500">{perWalletAudits.length} registered BTC wallet record(s)</span>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-800">
+                  <table className="w-full text-left text-[10px] font-mono">
+                    <thead className="bg-slate-800 text-slate-400 uppercase">
+                      <tr>
+                        <th className="p-2">Wallet record</th>
+                        <th className="p-2">Bitcoin address</th>
+                        <th className="p-2 text-right">Confirmed UTXOs</th>
+                        <th className="p-2 text-right">Public chain BTC</th>
+                        <th className="p-2 text-right">App record BTC</th>
+                        <th className="p-2">Audit status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {perWalletAudits.map((entry: any) => {
+                        const itemAudit = entry.audit;
+                        return (
+                          <tr key={entry.walletId} className="border-t border-slate-800 text-slate-300">
+                            <td className="p-2 whitespace-nowrap">{entry.walletId}</td>
+                            <td className="p-2 break-all max-w-[240px]">{entry.address}</td>
+                            <td className="p-2 text-right tabular-nums">{itemAudit?.confirmedUtxoCount ?? '—'}</td>
+                            <td className="p-2 text-right tabular-nums">{itemAudit?.confirmedBalanceSats == null ? 'Unavailable' : (itemAudit.confirmedBalanceSats / 100_000_000).toFixed(8)}</td>
+                            <td className="p-2 text-right tabular-nums">{entry.expectedLedgerSats == null ? 'Unavailable' : (entry.expectedLedgerSats / 100_000_000).toFixed(8)}</td>
+                            <td className="p-2 text-amber-300 whitespace-nowrap">{itemAudit?.status || 'UNVERIFIED'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[9px] text-slate-500">One-provider public-chain comparison only. A matching address and app wallet record do not establish private-key control or independent double-entry ledger authority.</p>
+              </div>
+            )}
 
             {/* Audit Log Box */}
             <div className="space-y-2">
