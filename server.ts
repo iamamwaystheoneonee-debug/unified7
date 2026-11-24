@@ -8829,6 +8829,15 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
 });
 
 // Cross-Exchange Asset Synchronization Dispatcher
+app.post('/api/integrations/sync-exchange-assets', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'EXCHANGE_SYNC_ADAPTER_NOT_CONFIGURED',
+    synced: false,
+    message: 'The legacy asset sync endpoint generated synthetic success results. Live exchange account adapters and provider balance reconciliation are required.'
+  });
+});
+
 app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
   const { exchangeIds = ['coinbase', 'kraken'], assetSymbols = ['BTC', 'ETH', 'SOL', 'USDC', 'CAD'] } = req.body || {};
 
@@ -8852,6 +8861,15 @@ app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
 });
 
 // 1-Click Authentication & Handshake Dispatcher API
+app.post('/api/integrations/initiate-auth', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PROVIDER_OAUTH_ADAPTER_NOT_CONFIGURED',
+    connected: false,
+    message: 'The legacy integration handshake generated synthetic tokens and connected states. Provider-specific OAuth or API-key verification must be implemented before an integration can be marked connected.'
+  });
+});
+
 app.post('/api/integrations/initiate-auth', async (req: any, res) => {
   const { appId, environment = 'production', credentials = {} } = req.body || {};
 
@@ -10022,6 +10040,19 @@ let gitRepoConfig = {
 };
 
 // 1. Get SSH Keys and Git Environment Config
+app.use('/api/github', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+  return res.status(503).json({
+    success: false,
+    error: 'GITHUB_APP_ADAPTER_NOT_CONFIGURED',
+    connected: false,
+    pushed: false,
+    message: 'The legacy in-memory GitHub SSH manager and simulated git-push endpoint are disabled. Repository operations must use a verified GitHub App or server-side GitHub API adapter.'
+  });
+});
+
 app.get('/api/github/ssh-keys', async (req: any, res) => {
   const activeKey = githubSshKeysStore.find(k => k.isActive) || githubSshKeysStore[0];
   res.json({
