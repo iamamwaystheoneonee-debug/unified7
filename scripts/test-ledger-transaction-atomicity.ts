@@ -82,7 +82,23 @@ async function main() {
       'rollback must not persist staged writes'
     );
 
-    console.log('Ledger transaction atomicity tests passed.');
+    // An invalid external ciphertext must fail closed without replacing the
+    // last known-good in-memory ledger state.
+    const knownGoodUserIds = db.getState().users.map((user: any) => user.id).sort();
+    fs.writeFileSync(databasePath, 'tampered-encrypted-ledger-payload', 'utf8');
+    const tamperedMtime = new Date(Date.now() + 4000);
+    fs.utimesSync(databasePath, tamperedMtime, tamperedMtime);
+    assert.throws(
+      () => db.getTransaction('trigger-tampered-reload'),
+      /LEDGER_DECRYPTION_FAILED/
+    );
+    assert.deepEqual(
+      db.getState().users.map((user: any) => user.id).sort(),
+      knownGoodUserIds,
+      'failed encrypted reload must preserve the last known-good in-memory state'
+    );
+
+    console.log('Ledger transaction atomicity and encrypted reload tests passed.');
   } finally {
     fs.rmSync(testRoot, { recursive: true, force: true });
   }
