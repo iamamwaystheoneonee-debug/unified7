@@ -1,3 +1,4 @@
+import type { auditBitcoinAddressUtxos } from '../lib/bitcoin-utxo-audit';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ShieldCheck,
