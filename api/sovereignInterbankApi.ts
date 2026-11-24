@@ -247,8 +247,11 @@ sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
     success: true,
     accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
     evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-    bitcoinNativeSegWit: 'bc1q9057184275marcel001',
+    bitcoinNativeSegWit: null,
     supportedNetworks: ['Ethereum Mainnet', 'Arbitrum One', 'Optimism Mainnet', 'Base', 'Bitcoin'],
+    addressSource: 'APPLICATION_CONFIGURATION',
+    externalOwnershipVerified: false,
+    balanceVerified: false,
     status: 'ADDRESS_CONFIGURED_NOT_BALANCE_VERIFIED'
   });
 });
@@ -388,8 +391,8 @@ sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
     success: true,
     isReady: false,
     isConfigured,
-    keyType: 'production_ecdsa',
-    environment: 'PRODUCTION'
+    keyType: 'NOT_VERIFIED',
+    environment: 'CONFIGURATION_ONLY'
   });
 });
 
