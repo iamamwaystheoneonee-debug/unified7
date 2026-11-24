@@ -1157,18 +1157,18 @@ export default function SovereignIntelligenceView({
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Globe className="w-5 h-5 text-amber-500" />
-              <h3 className="text-base font-display font-bold text-white">Swiss Alpine Gold Anchor</h3>
+              <h3 className="text-base font-display font-bold text-white">Tokenized Gold Display</h3>
             </div>
             
             <p className="text-xs text-slate-400 leading-relaxed">
-              Our gold reserve is physically stored in <strong>Z├╝rich private vaults (Swiss Alpine Bunker)</strong>, managed with 100% physically backed tokenized gold certificates. This ensures direct legal claim and physical gold backing.
+              This panel displays XAUT and PAXG token balances recorded by the application. It does not verify physical bullion, bar serials, vault location, issuer backing, or a direct legal claim to specific gold bars.
             </p>
 
             {/* DYNAMIC RESERVES ALLOCATION DISPLAY */}
             <div className="space-y-2 bg-slate-950 p-4 rounded-xl font-mono text-xs text-slate-400 border border-slate-900">
               <div className="flex justify-between items-center pb-1 border-b border-slate-900">
                 <span className="text-[10px] text-slate-500 uppercase tracking-wider font-bold">Reserves Allocation</span>
-                <span className="text-[9px] text-emerald-400 font-bold bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">100% Backed</span>
+                <span className="text-[9px] text-amber-300 font-bold bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20">CUSTODY NOT VERIFIED</span>
               </div>
               
               {(() => {
@@ -1196,16 +1196,16 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div className="h-px bg-slate-900 my-1"></div>
                     <div className="flex justify-between">
-                      <span>Total Gold Weight:</span>
+                      <span>Displayed token units (oz equivalent):</span>
                       <span className="text-white font-bold">{totalOz.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz</span>
                     </div>
                     <div className="flex justify-between">
-                      <span>Vault Location:</span>
-                      <span className="text-white">Zurich (Swiss Alpine Bunker)</span>
+                      <span>Physical vault location:</span>
+                      <span className="text-amber-300">Not independently verified</span>
                     </div>
                     <div className="h-px bg-slate-900 my-1"></div>
                     <div className="flex justify-between text-sm pt-1">
-                      <span className="text-slate-400 font-semibold">Aggregate Value:</span>
+                      <span className="text-slate-400 font-semibold">Estimated display value:</span>
                       <span className="text-amber-500 font-bold">${(totalOz * goldPriceEstimate).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                     </div>
                   </>
@@ -1223,7 +1223,7 @@ export default function SovereignIntelligenceView({
                 <span className="text-[9px] font-mono text-slate-500 font-bold uppercase tracking-wider">30% Advised</span>
               </div>
               <p className="text-[10px] text-slate-400 leading-normal">
-                To mitigate single-issuer risk, the strategic report advises diversifying 30% of tokenized gold holdings into Pax Gold (PAXG), regulated by NYDFS.
+                This is a portfolio allocation scenario only. No issuer subscription, redemption, regulatory approval, or physical gold custody is verified by this application panel.
               </p>
               
               <div className="space-y-2">
