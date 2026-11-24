@@ -328,10 +328,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       <div className="flex border-b border-gray-200 bg-gray-50/80 px-4 py-2 gap-1.5 overflow-x-auto">
         {[
           { id: 'tiers_multisig', label: 'Custody & Multi-Sig (Unconfigured)', icon: Lock },
-          { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
+          { id: 'reconciliation', label: 'Authenticated Address Audit', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
-          { id: 'watchtower', label: '24/7 Watchtower Monitor', icon: BellRing }
+          { id: 'watchtower', label: 'Watchtower (Not Connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -371,7 +371,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         </div>
       )}
 
-      {/* Tab Content 2: On-Chain Ledger Reconciliation */}
+      {/* Tab Content 2: Authenticated Address Audit */}
       {activeTab === 'reconciliation' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
@@ -697,7 +697,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -978,7 +978,7 @@ export default BitcoinSecurityAndReconciliationHub;
             <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
               <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Aggregated Cost Basis</span>
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">Unavailable — no verified acquisition lots</span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -1006,7 +1006,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -1027,7 +1027,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
@@ -1079,7 +1079,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -1210,10 +1210,10 @@ export default BitcoinSecurityAndReconciliationHub;
       <div className="flex border-b border-gray-200 bg-gray-50/80 px-4 py-2 gap-1.5 overflow-x-auto">
         {[
           { id: 'tiers_multisig', label: 'Custody & Multi-Sig (Unconfigured)', icon: Lock },
-          { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
+          { id: 'reconciliation', label: 'Authenticated Address Audit', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
-          { id: 'watchtower', label: '24/7 Watchtower Monitor', icon: BellRing }
+          { id: 'watchtower', label: 'Watchtower (Not Connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1253,7 +1253,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 2: On-Chain Ledger Reconciliation */}
+      {/* Tab Content 2: Authenticated Address Audit */}
       {activeTab === 'reconciliation' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
@@ -1482,7 +1482,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -1510,7 +1510,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -1585,7 +1585,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -1868,7 +1868,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -1896,7 +1896,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -1917,7 +1917,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
@@ -1969,7 +1969,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -2063,7 +2063,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -2091,7 +2091,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -2166,7 +2166,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -2449,7 +2449,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -2477,7 +2477,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -2498,7 +2498,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
@@ -2550,7 +2550,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -2681,10 +2681,10 @@ export default BitcoinSecurityAndReconciliationHub;
       <div className="flex border-b border-gray-200 bg-gray-50/80 px-4 py-2 gap-1.5 overflow-x-auto">
         {[
           { id: 'tiers_multisig', label: 'Custody & Multi-Sig (Unconfigured)', icon: Lock },
-          { id: 'reconciliation', label: 'On-Chain Ledger Reconciliation', icon: RefreshCw },
+          { id: 'reconciliation', label: 'Authenticated Address Audit', icon: RefreshCw },
           { id: 'p2p_withdraw', label: 'Direct P2P Withdrawal', icon: Send },
           { id: 'tax_costbasis', label: 'Tax & Cost Basis Audit', icon: Receipt },
-          { id: 'watchtower', label: '24/7 Watchtower Monitor', icon: BellRing }
+          { id: 'watchtower', label: 'Watchtower (Not Connected)', icon: BellRing }
         ].map((tab) => {
           const IconComp = tab.icon;
           const isActive = activeTab === tab.id;
@@ -2724,7 +2724,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 2: On-Chain Ledger Reconciliation */}
+      {/* Tab Content 2: Authenticated Address Audit */}
       {activeTab === 'reconciliation' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
@@ -2953,7 +2953,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -2981,7 +2981,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -3056,7 +3056,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
@@ -3339,7 +3339,7 @@ export default BitcoinSecurityAndReconciliationHub;
               <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
                 ${(totalCostBasis / 1e6).toFixed(2)}M USD
               </span>
-              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">No verified average acquisition cost</span>
             </div>
 
             <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
@@ -3367,7 +3367,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   <Receipt className="w-4 h-4 text-[#0052FF]" />
                   Acquisition Lots & Capital Gains Accounting Ledger
                 </h4>
-                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+                <p className="text-xs text-gray-500 mt-0.5">No tax-compliant acquisition-lot records are connected</p>
               </div>
 
               <div className="flex items-center gap-2.5">
@@ -3388,7 +3388,7 @@ export default BitcoinSecurityAndReconciliationHub;
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
@@ -3440,7 +3440,7 @@ export default BitcoinSecurityAndReconciliationHub;
         </div>
       )}
 
-      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {/* Tab Content 5: Watchtower (Not Connected) */}
       {activeTab === 'watchtower' && (
         <div className="p-6 space-y-6">
           <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
