@@ -30,6 +30,9 @@ export default function UserProfileHub({ userEmail, userName, marshallConfig }: 
   const coinbaseSyncStatus = usePortfolioStore(state => state.coinbaseSyncStatus);
   const coinbaseSyncAt = usePortfolioStore(state => state.coinbaseSyncAt);
   const coinbaseSyncError = usePortfolioStore(state => state.coinbaseSyncError);
+  const bitcoinSyncStatus = usePortfolioStore(state => state.bitcoinSyncStatus);
+  const bitcoinSyncAt = usePortfolioStore(state => state.bitcoinSyncAt);
+  const bitcoinSyncError = usePortfolioStore(state => state.bitcoinSyncError);
   const activeAddresses = usePortfolioStore(state => state.activeAddresses);
 
   const assets = Object.entries(balances).map(([key, asset]) => ({ key, asset }));
@@ -52,7 +55,7 @@ export default function UserProfileHub({ userEmail, userName, marshallConfig }: 
             <div className="text-[10px] text-amber-700 mt-1">Live-priced balances only; excludes unpriced and stale assets</div>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-6">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="text-xs font-bold text-slate-800">Blockchain RPC</div>
             <div className="mt-2"><SyncBadge status={chainSyncStatus} /></div>
@@ -70,6 +73,12 @@ export default function UserProfileHub({ userEmail, userName, marshallConfig }: 
             <div className="mt-2"><SyncBadge status={coinbaseSyncStatus} /></div>
             <div className="text-[10px] text-slate-500 mt-2">{coinbaseSyncAt ? new Date(coinbaseSyncAt).toLocaleString() : 'No successful read yet'}</div>
             {coinbaseSyncError && <div className="text-[10px] text-amber-700 mt-2">{coinbaseSyncError}</div>}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="text-xs font-bold text-slate-800">Bitcoin mainnet address</div>
+            <div className="mt-2"><SyncBadge status={bitcoinSyncStatus} /></div>
+            <div className="text-[10px] text-slate-500 mt-2">{bitcoinSyncAt ? new Date(bitcoinSyncAt).toLocaleString() : 'No successful read yet'}</div>
+            {bitcoinSyncError && <div className="text-[10px] text-amber-700 mt-2">{bitcoinSyncError}</div>}
           </div>
         </div>
       </section>
@@ -121,6 +130,8 @@ export default function UserProfileHub({ userEmail, userName, marshallConfig }: 
         <h3 className="text-sm font-bold text-slate-900">Wallet and account verification</h3>
         <div className="text-[10px] text-slate-500 uppercase tracking-wider">Configured treasury address</div>
         <div className="font-mono text-xs break-all text-slate-800">{activeAddresses.selectedVault || marshallConfig?.address || 'Not configured'}</div>
+        <div className="text-[10px] text-slate-500 uppercase tracking-wider mt-3">Configured Bitcoin address</div>
+        <div className="font-mono text-xs break-all text-slate-800">{activeAddresses.bitcoin || 'Not configured or not verified'}</div>
         <p className="text-xs text-slate-500">A public blockchain balance read does not prove ownership or private-key control. No private key is displayed or inferred.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <div className="rounded-xl border border-slate-200 bg-white p-3">
