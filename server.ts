@@ -3259,282 +3259,35 @@ app.post('/api/exchanges/secrets', (req, res) => {
  * Signs and broadcasts an ETH/ERC-20 transfer using the server-configured Marshall Private Key.
  * Securely signs the transaction using the user's on-chain keys.
  */
-app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute wallet transfers.' });
-  }
-
-  try {
-    enforceProductionSecretHardening('wallet');
-  } catch (error: any) {
-    return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
-  }
-
-    const { asset, amount, toAddress, note, assetSymbol, recipientAddress, memo } = req.body;
-  const activeToAddress = toAddress || recipientAddress;
-  const activeAsset = String(asset || assetSymbol || '').toUpperCase();
-
-  if (activeAsset === 'BTC') {
-    try {
-      enforceProductionSecretHardening('wallet');
-      const btcResult = await sendBitcoinNative({
-        amountBtc: Number(amount),
-        recipientAddress: String(recipientAddress || toAddress || '').trim(),
-        requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
-      });
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'executed',
-        payload: {
-          action: 'wallet_send',
-          method: 'bitcoin_native',
-          asset: 'BTC',
-          amount: btcResult.amountBtc,
-          feeSats: btcResult.feeSats,
-          fromAddress: btcResult.sourceAddress,
-          toAddress: btcResult.recipientAddress,
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          requestId: String(req.headers['x-request-id'] || ''),
-          userId: req.user.id
-        },
-        result: {
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          feeSats: btcResult.feeSats
-        }
-      });
-      return res.json({
-        success: true,
-        hash: btcResult.txid,
-        asset: 'BTC',
-        amount: btcResult.amountBtc,
-        from: btcResult.sourceAddress,
-        to: btcResult.recipientAddress,
-        feeSats: btcResult.feeSats,
-        network: btcResult.network,
-        message: 'Bitcoin transaction broadcast successfully.',
-        timestamp: new Date().toISOString()
-      });
-    } catch (error: any) {
-      console.error('[BTC_SEND] Bitcoin transaction rejected:', error?.message || error);
-      if (String(error?.message || '').includes('BTC_NATIVE_BROADCAST_BLOCKED')) {
-        return res.status(503).json({
-          success: false,
-          error: 'BTC_NATIVE_BROADCAST_BLOCKED',
-          status: 'NOT_EXECUTED',
-          ledgerChanged: false,
-          externalExecution: false,
-          message: 'Bitcoin broadcast is disabled until required custody and spend controls are implemented.'
-        });
-      }
-      const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
-      return res.status(400).json(sanitized);
-    }
-  }
-
-  if (!activeToAddress || !ethers.isAddress(activeToAddress)) {
-    return res.status(400).json({ error: 'Invalid destination Ethereum address' });
-  }
-  
-  const amountVal = parseFloat(amount);
-  if (isNaN(amountVal) || amountVal <= 0) {
-    return res.status(400).json({ error: 'Invalid transfer amount' });
-  }
-
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  if (!privKey) {
-    return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
-  }
-
-  try {
-    const providerUrl = process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-    const provider = new ethers.JsonRpcProvider(providerUrl);
-    const wallet = new ethers.Wallet(privKey, provider);
-    
-    // Check if the wallet has enough real on-chain balance on Ethereum mainnet
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount);
-    
-    // Check balance before sending to provide friendly and accurate real on-chain error feedback
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
-    }
-
-    // Execute REAL on-chain transaction
-    const tx = await wallet.sendTransaction({
-      to: toAddress,
-      value: amountInWei
-    });
-    const txHash = tx.hash;
-
-    // Apply external blockchain verification
-    const enforcer = createEnforcer('blockchain');
-    const verificationResult = await enforcer.executeBlockchainTransfer(
-      'ethereum',
-      txHash,
-      amount,
-      toAddress,
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      res.json({
-        success: true,
-        hash: txHash,
-        from: wallet.address,
-        to: toAddress,
-        amount,
-        asset: asset || 'ETH',
-        message: 'Transaction verified on blockchain',
-        verification: {
-          verdict: 'PASS',
-          confirmations: verificationResult.externalProof?.confirmations
-        },
-        timestamp: new Date().toISOString()
-      });
-    } else {
-      res.status(202).json({
-        pending: true,
-        hash: txHash,
-        from: wallet.address,
-        to: toAddress,
-        amount,
-        message: 'Awaiting blockchain confirmation',
-        verification: verificationResult.externalProof,
-        timestamp: new Date().toISOString()
-      });
-    }
-  } catch (error: any) {
-    console.error('Failed to sign and broadcast transaction:', error);
-    res.status(500).json({ error: error.message || 'Failed to sign and broadcast transaction' });
-  }
+// Native ETH/ERC-20 and BTC sends are paused until per-user custody,
+// policy-approved signer controls, UTXO/account reservation, idempotency,
+// and atomic post-broadcast ledger reconciliation are implemented.
+app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'NATIVE_WALLET_SEND_CONTROLS_NOT_READY',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No wallet transaction was signed or broadcast. The legacy shared-key send path is disabled pending custody and reconciliation controls.'
+  });
 });
 
 /**
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
  */
-app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: any, res: any) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute settlement broadcasts.' });
-  }
-
-  const { wallets, totalValue, stateHash } = req.body;
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  const providerUrl = 'https://ethereum-rpc.publicnode.com';
-
-  try {
-    const provider = new ethers.JsonRpcProvider(providerUrl, 1, { staticNetwork: true });
-    
-    // Fetch real-time on-chain parameters for proof of live settlement
-    const blockNumber = await provider.getBlockNumber();
-    const latestBlock = await provider.getBlock(blockNumber);
-    const blockHash = latestBlock?.hash || ethers.ZeroHash;
-    const gasPriceResult = await provider.getFeeData();
-    const currentGasPrice = gasPriceResult.gasPrice ? ethers.formatUnits(gasPriceResult.gasPrice, 'gwei') : '25.0';
-
-    if (!privKey) {
-      return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real state anchor execution is required.' });
-    }
-
-    // Execute an actual, live 0-ETH broadcast anchoring the State Hash on the Ethereum blockchain
-    try {
-      const wallet = new ethers.Wallet(privKey, provider);
-      const balanceReport = Array.isArray(wallets) 
-        ? wallets.map((w: any) => `${w.address}:${w.balance}ETH`).join('|') 
-        : '';
-      const payloadStr = `SOVEREIGN-SETTLE:ST:${stateHash || 'UNKNOWN'}:${balanceReport}`;
-      const dataHex = ethers.hexlify(ethers.toUtf8Bytes(payloadStr));
-      
-      const tx = await wallet.sendTransaction({
-        to: wallet.address,
-        value: 0n,
-        data: dataHex
-      });
-
-      // Apply external blockchain verification
-      const enforcer = createEnforcer('blockchain');
-      const verificationResult = await enforcer.executeBlockchainTransfer(
-        'ethereum',
-        tx.hash,
-        '0',
-        wallet.address,
-        req.user.id
-      );
-
-      if (isFinancialOperationVerified(verificationResult)) {
-        return res.json({
-          success: true,
-          hash: tx.hash,
-          blockNumber,
-          blockHash,
-          gasPrice: currentGasPrice,
-          stateHash: stateHash || '0x',
-          isRealBroadcast: true,
-          from: wallet.address,
-          verification: {
-            verdict: verificationResult.verdict,
-            status: verificationResult.externalProof?.status,
-            confirmations: verificationResult.externalProof?.confirmations
-          },
-          message: 'Settlement broadcast verified on blockchain',
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'rejected',
-        payload: {
-          action: 'settlement.broadcast',
-          method: 'wallet_settle_broadcast',
-          stateHash: stateHash || '0x',
-          txHash: tx.hash,
-          userId: req.user.id
-        },
-        result: {
-          rejectedAt: new Date().toISOString(),
-          verification: verificationResult.externalProof
-        }
-      });
-
-      return res.status(202).json({
-        success: false,
-        pending: true,
-        hash: tx.hash,
-        blockNumber,
-        blockHash,
-        gasPrice: currentGasPrice,
-        stateHash: stateHash || '0x',
-        isRealBroadcast: true,
-        from: wallet.address,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status,
-          confirmations: verificationResult.externalProof?.confirmations
-        },
-        message: 'Settlement broadcast pending verification',
-        timestamp: new Date().toISOString()
-      });
-    } catch (broadcastErr: any) {
-      console.error('Real settlement broadcast failed:', broadcastErr);
-      return res.status(500).json({
-        error: `On-chain broadcast failed: ${broadcastErr.message || broadcastErr}`
-      });
-    }
-
-  } catch (error: any) {
-    console.error('Failed to perform settlement anchoring:', error);
-    res.status(500).json({ error: error.message || 'Failed to perform blockchain settlement anchoring' });
-  }
+// Public-chain state anchoring from client-supplied wallet arrays and a shared
+// server key is disabled. Do not publish customer balance data in transaction
+// calldata or claim a portfolio anchor without a verified canonical snapshot.
+app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'PORTFOLIO_ANCHOR_POLICY_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No blockchain anchor was broadcast. A canonical, privacy-reviewed snapshot and dedicated signer policy are required.'
+  });
 });
 
 /**
@@ -3709,161 +3462,17 @@ async function executeHardenedOrder(side: 'BUY' | 'SELL', symbol: string, amount
 /**
  * Synchronize Sovereign Ledger to Coinbase and Kraken systems.
  */
-app.post('/api/exchanges/sync', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { address, balances } = req.body || {};
-    
-    const syncId = 'sync_' + Math.random().toString(36).substring(2, 11);
-    const timestamp = new Date().toISOString();
-
-    // Try to retrieve actual balances if keys are provided
-    let cbBalances: any = null;
-    let krBalances: any = null;
-    let errors: string[] = [];
-
-    const cbCreds = parseCoinbaseCredentials();
-    let cbStatus = 'not_configured';
-
-    if (cbCreds.isValid) {
-      const cbReq = await coinbaseRequest({
-        method: 'GET',
-        path: '/api/v3/brokerage/accounts',
-        keyId: cbCreds.apiKeyId,
-        secretRaw: cbCreds.privateKeyPem
-      });
-      if (cbReq.ok) {
-        cbBalances = cbReq.data;
-        cbStatus = 'connected_live_api';
-      } else {
-        cbBalances = { error: cbReq.error };
-        cbStatus = 'degraded';
-        errors.push(`Coinbase API failed: ${cbReq.error}`);
-      }
-    } else {
-      errors.push(cbCreds.error || 'Coinbase API credentials are not configured.');
-    }
-
-    const krKey = process.env.KRAKEN_API_KEY;
-    const krSecret = process.env.KRAKEN_API_SECRET;
-    let krStatus = 'not_configured';
-
-    if (krKey && krSecret && !krKey.includes('placeholder') && !krSecret.includes('placeholder')) {
-      try {
-        const path = '/0/private/Balance';
-        const nonce = Date.now().toString();
-        const postData = `nonce=${nonce}`;
-        const signature = generateKrakenSignature(path, nonce, postData, krSecret);
-        const response = await fetch(`https://api.kraken.com${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'API-Key': krKey,
-            'API-Sign': signature
-          },
-          body: postData
-        });
-        if (response.ok) {
-          const resJson = await response.json();
-          if (resJson.error && resJson.error.length > 0) {
-            krBalances = { error: resJson.error };
-            krStatus = 'degraded';
-            errors.push(`Kraken API error: ${resJson.error.join(', ')}`);
-          } else {
-            krBalances = resJson;
-            krStatus = 'connected_live_api';
-          }
-        } else {
-          let errData: any = null;
-          try { errData = await response.json(); } catch (pe) {}
-          const errorMsg = errData ? JSON.stringify(errData) : `HTTP status ${response.status}`;
-          krBalances = { error: `Kraken API error: ${errorMsg}` };
-          krStatus = 'degraded';
-          errors.push(`Kraken API failed: ${errorMsg}`);
-        }
-      } catch (e: any) {
-        krBalances = { error: `Kraken connection failure: ${e.message}` };
-        krStatus = 'degraded';
-        errors.push(`Kraken connection failure: ${e.message}`);
-      }
-    } else {
-      errors.push('Kraken API credentials are not configured.');
-    }
-
-    const hasCoinbase = cbCreds.isValid;
-    const hasKraken = !!(krKey && krSecret && !krKey.includes('placeholder') && !krSecret.includes('placeholder'));
-    const hasRealKeys = hasCoinbase || hasKraken;
-    
-    let status = 'FAILED';
-    let message = '';
-    const cbSuccess = hasCoinbase && cbStatus === 'connected_live_api';
-    const krSuccess = hasKraken && krStatus === 'connected_live_api';
-
-    if (!hasCoinbase && !hasKraken) {
-      status = 'FAILED';
-      message = 'Exchange sync inactive. Please configure COINBASE_API_KEY_ID or KRAKEN_API_KEY in your env settings to enable live database synchronization.';
-    } else if (hasCoinbase && hasKraken) {
-      if (cbSuccess && krSuccess) {
-        status = 'SYNCHRONIZED';
-        message = 'Sovereign Treasury ledger completely synced across live Coinbase and Kraken API databases. Asset balances are fully recognized and cleared.';
-      } else if (cbSuccess || krSuccess) {
-        status = 'DEGRADED';
-        message = 'Sovereign Treasury ledger partially synced. Some exchange providers are degraded or failed.';
-      } else {
-        status = 'FAILED';
-        message = 'Failed to sync with live Coinbase and Kraken APIs. All configured exchanges failed.';
-      }
-    } else if (hasCoinbase) {
-      if (cbSuccess) {
-        status = 'SYNCHRONIZED';
-        message = 'Sovereign Treasury ledger completely synced with live Coinbase API. Asset balances are fully recognized and cleared.';
-      } else {
-        status = 'FAILED';
-        message = 'Failed to sync with live Coinbase API.';
-      }
-    } else {
-      if (krSuccess) {
-        status = 'SYNCHRONIZED';
-        message = 'Sovereign Treasury ledger completely synced with live Kraken API. Asset balances are fully recognized and cleared.';
-      } else {
-        status = 'FAILED';
-        message = 'Failed to sync with live Kraken API.';
-      }
-    }
-
-    res.json({
-      success: status !== 'FAILED',
-      syncId,
-      timestamp,
-      status,
-      hasRealKeys,
-      errors: errors.length > 0 ? errors : undefined,
-      liveData: {
-        coinbase: cbBalances,
-        kraken: krBalances
-      },
-      exchanges: {
-        coinbase: {
-          status: cbStatus,
-          endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
-          apiCallSignature: hasCoinbase ? 'jwt_es256_active' : 'inactive',
-          syncedAddress: address || '',
-        },
-        kraken: {
-          status: krStatus,
-          endpoint: 'https://api.kraken.com/0/private/Balance',
-          apiCallSignature: hasKraken ? 'kraken_hmac_sha512_active' : 'inactive',
-          syncedAddress: address || '',
-        }
-      },
-      message
-    });
-  } catch (error: any) {
-    console.error('Critical sync failure:', error);
-    res.status(500).json({
-      success: false,
-      error: `Sync failure: ${error.message}`
-    });
-  }
+// Exchange API keys are platform-level secrets in this legacy route, not
+// verified user-owned accounts. Do not expose their full account balances to
+// every authenticated user or label API connectivity as ledger synchronization.
+app.post('/api/exchanges/sync', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'EXCHANGE_ACCOUNT_OWNERSHIP_NOT_CONFIGURED',
+    ledgerChanged: false,
+    message: 'No exchange balances were retrieved or synchronized for this user.'
+  });
 });
 
 // INTERNAL ADMIN: Immediate exchange sync without strict rate limiter (protected)
@@ -3905,426 +3514,35 @@ app.post('/internal/exchanges/sync', requireAuth, requireMfa, async (req: any, r
  * Live Trade endpoint for Buy and Sell operations.
  * If credentials exist, executes live trades on Coinbase or Kraken.
  */
-app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), async (req: any, res: any) => {
-  try {
-    enforceProductionSecretHardening('exchange');
-  } catch (error: any) {
-    return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
-  }
-
-  const { action, symbol, amount, exchange = 'all', fiat = 'USD', side, assetSymbol } = req.body;
-  const activeSymbol = symbol || assetSymbol;
-  const activeAction = action || side;
-
-  if (!activeSymbol || !amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
-    return res.status(400).json({ error: 'Invalid asset symbol or trade amount.' });
-  }
-
-  const isBuy = activeAction?.toLowerCase() === 'buy';
-  const isSell = activeAction?.toLowerCase() === 'sell';
-  if (!isBuy && !isSell) {
-    return res.status(400).json({ error: 'Action must be "buy" or "sell".' });
-  }
-
-  const targetExchange = exchange.toLowerCase();
-  const results: any = {};
-  let executedReal = false;
-  let orderIdForVerification = '';
-  let verificationExchange = '';
-
-  // 1. Coinbase Execution
-  if (targetExchange === 'coinbase') {
-    const cbKey = process.env.COINBASE_API_KEY_ID;
-    const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-    if (cbKey && cbSecret) {
-      try {
-        const seed = String(req.headers['x-idempotency-key'] || `${req.user.id}:${isBuy ? 'BUY' : 'SELL'}:${activeSymbol}:${amount}:${fiat}`).trim();
-        const price = await getLivePriceUSD(activeSymbol);
-        const calculatedFiatAmount = parseFloat(amount) * price;
-        const tradeSize = isBuy ? calculatedFiatAmount.toFixed(2) : String(amount);
-        const orderResult = await executeCoinbaseOrder(isBuy ? 'BUY' : 'SELL', activeSymbol, tradeSize, fiat, req.user.id, seed);
-        results.coinbase = { success: true, live: true, data: orderResult };
-        executedReal = true;
-        orderIdForVerification = orderResult.id || orderResult.order_id;
-        verificationExchange = 'coinbase';
-      } catch (err: any) {
-        results.coinbase = { success: false, live: true, error: err.message };
-      }
-    } else {
-      return res.status(400).json({ error: 'Coinbase API credentials (COINBASE_API_KEY_ID & COINBASE_API_SECRET_RAW) are not configured.' });
-    }
-  }
-
-  // 2. Kraken Execution
-  if (targetExchange === 'kraken') {
-    const krKey = process.env.KRAKEN_API_KEY;
-    const krSecret = process.env.KRAKEN_API_SECRET;
-    if (krKey && krSecret) {
-      try {
-        const krSeed = String(req.headers['x-idempotency-key'] || `${req.user.id}:${isBuy ? 'BUY' : 'SELL'}:${activeSymbol}:${amount}:${fiat}`).trim();
-        const orderResult = await executeKrakenOrder(isBuy ? 'buy' : 'sell', activeSymbol, amount, fiat, req.user.id, krSeed);
-        results.kraken = { success: true, live: true, data: orderResult };
-        executedReal = true;
-        orderIdForVerification = orderResult.txid || orderResult.id;
-        verificationExchange = 'kraken';
-      } catch (err: any) {
-        results.kraken = { success: false, live: true, error: err.message };
-      }
-    } else {
-      return res.status(400).json({ error: 'Kraken API credentials (KRAKEN_API_KEY & KRAKEN_API_SECRET) are not configured.' });
-    }
-  }
-
-  // 3. Dynamic Hardened Routing (Fallback / Failover)
-  if (targetExchange === 'all') {
-    const cbKey = process.env.COINBASE_API_KEY_ID;
-    const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-    const krKey = process.env.KRAKEN_API_KEY;
-    const krSecret = process.env.KRAKEN_API_SECRET;
-
-    if ((cbKey && cbSecret) || (krKey && krSecret)) {
-      try {
-        const seed = String(req.headers['x-idempotency-key'] || `${req.user.id}:${isBuy ? 'BUY' : 'SELL'}:${activeSymbol}:${amount}:${fiat}`).trim();
-        const orderResult = await executeHardenedOrder(isBuy ? 'BUY' : 'SELL', activeSymbol, amount, fiat, req.user.id, seed);
-        
-        results.routing = { success: true, live: true, data: orderResult };
-        executedReal = true;
-        orderIdForVerification = orderResult.txid || orderResult.id || orderResult.order_id;
-        verificationExchange = orderResult.client_order_id ? 'coinbase' : 'kraken';
-        results[verificationExchange] = { success: true, live: true, data: orderResult };
-      } catch (err: any) {
-        results.routing = { success: false, live: true, error: err.message };
-      }
-    } else {
-      return res.status(400).json({ error: 'No exchange credentials configured for dynamic routing.' });
-    }
-  }
-
-  const bothFailed = (targetExchange === 'all') && !results.coinbase?.success && !results.kraken?.success && !results.routing?.success;
-  if (bothFailed) {
-    const errors = [];
-    if (results.coinbase?.error) errors.push(`Coinbase: ${results.coinbase.error}`);
-    if (results.kraken?.error) errors.push(`Kraken: ${results.kraken.error}`);
-    if (results.routing?.error) errors.push(`Routing: ${results.routing.error}`);
-    return res.status(502).json({
-      error: `Failed to execute real order on exchanges. ${errors.join(' | ')}`
-    });
-  }
-
-  // Apply external verification
-  if (executedReal && orderIdForVerification && verificationExchange) {
-    const enforcer = createEnforcer('exchange');
-    const verificationResult = await enforcer.executeExchangeTrade(
-      verificationExchange,
-      orderIdForVerification,
-      activeSymbol,
-      amount,
-      isBuy ? 'buy' : 'sell',
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      // Record transaction to database
-      try {
-        const txnId = `txn_${crypto.randomUUID()}`;
-
-        let currentPrice = 1.0;
-        try {
-          currentPrice = await getLivePriceUSD(String(symbol).toUpperCase());
-        } catch (e) {
-          console.warn(`[TRADE] Failed to fetch live price for ${symbol}, using $1.00 fallback:`, e);
-        }
-
-        const fiatAmount = parseFloat(amount) * currentPrice;
-        const tradeType = isBuy ? 'BUY' : 'SELL';
-        
-        // Insert transaction record
-        try {
-          db.execute(
-            `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              txnId,
-              req.user.id,
-              tradeType,
-              String(symbol).toUpperCase(),
-              parseFloat(amount),
-              fiatAmount,
-              Date.now(),
-              `${tradeType} ${amount} ${symbol} on ${verificationExchange}`,
-              verificationResult.externalProof?.referenceId || orderIdForVerification,
-              'completed',
-              isSell ? String(symbol).toUpperCase() : fiat,
-              isSell ? fiat : String(symbol).toUpperCase()
-            ]
-          );
-          console.log(`[TRADE] Transaction recorded: ${txnId}`);
-        } catch (txnError: any) {
-          console.error('[TRADE] Transaction insert failed:', txnError?.message);
-        }
-
-        // If selling, update user's cash balance (add proceeds)
-        if (isSell) {
-          try {
-            const userWallets = db.execute(
-              'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
-              [req.user.id, 'USD']
-            ) as any[];
-            
-            if (userWallets.length > 0) {
-              const currentBalance = parseFloat(userWallets[0].balance || 0);
-              const newBalance = currentBalance + fiatAmount;
-              db.execute(
-                'UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?',
-                [newBalance, req.user.id, 'USD']
-              );
-              console.log(`[TRADE] Updated USD balance for user ${req.user.id}: ${newBalance}`);
-            } else {
-              // Create wallet entry if it doesn't exist
-              db.execute(
-                `INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identity_locked, production_mode, blockchain_linked, locked_to_email, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                  `wallet_${crypto.randomUUID()}`,
-                  req.user.id,
-                  'USD',
-                  fiatAmount,
-                  '',
-                  '',
-                  false,
-                  'live',
-                  false,
-                  req.user.email,
-                  new Date().toISOString()
-                ]
-              );
-              console.log(`[TRADE] Created USD wallet for user ${req.user.id} with balance ${fiatAmount}`);
-            }
-          } catch (walletError: any) {
-            console.error('[TRADE] Wallet update failed:', walletError?.message);
-          }
-        }
-
-        // Log audit entry
-        try {
-          db.execute(
-            'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [`audit_${crypto.randomUUID()}`, req.user.id, 'TRADE_EXECUTED', Date.now(), String(req.ip || 'unknown'), 'success', `${tradeType} transaction recorded: ${txnId}`]
-          );
-        } catch (auditError: any) {
-          console.error('[TRADE] Audit log failed:', auditError?.message);
-        }
-      } catch (dbError: any) {
-        console.error('[TRADE] Database operation failed:', dbError?.message);
-      }
-
-      res.json({
-        success: true,
-        action,
-        symbol,
-        amount,
-        timestamp: new Date().toISOString(),
-        executedReal: true,
-        results,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status,
-          orderId: verificationResult.externalProof?.referenceId
-        },
-        message: `Order executed on ${verificationExchange}`
-      });
-    } else {
-      res.status(202).json({
-        success: false,
-        action,
-        symbol,
-        amount,
-        timestamp: new Date().toISOString(),
-        executedReal: true,
-        results,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status,
-          orderId: verificationResult.externalProof?.referenceId
-        },
-        message: 'Order execution pending verification; no success result reported.'
-      });
-    }
-  } else {
-    res.json({
-      success: true,
-      action,
-      symbol,
-      amount,
-      timestamp: new Date().toISOString(),
-      executedReal,
-      results,
-      message: 'Order execution status unavailable'
-    });
-  }
+// Exchange order execution is paused until exchange-account ownership,
+// product/quote validation, durable idempotency, order-fill verification,
+// and atomic per-user double-entry settlement are implemented.
+app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'EXCHANGE_TRADE_RECONCILIATION_NOT_READY',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No Coinbase or Kraken order was submitted. Shared exchange credentials are not an authenticated per-user trading account.'
+  });
 });
 
 /**
  * Swapping assets directly on exchange platforms.
  */
-app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), async (req: any, res: any) => {
-  try {
-    enforceProductionSecretHardening('exchange');
-  } catch (error: any) {
-    return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
-  }
-
-  const { fromAsset, toAsset, amount, exchange = 'all' } = req.body;
-
-  if (!fromAsset || !toAsset || !amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
-    return res.status(400).json({ error: 'Invalid swap parameters.' });
-  }
-
-  const results: any = {};
-  let executedReal = false;
-  const targetExchange = exchange.toLowerCase();
-
-  // 1. Coinbase Execution
-  if (targetExchange === 'coinbase' || targetExchange === 'all') {
-    const cbKey = process.env.COINBASE_API_KEY_ID;
-    const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-    if (cbKey && cbSecret) {
-      try {
-        const sellSeed = String(req.headers['x-idempotency-key'] || `${req.user.id}:SWAP_SELL:${fromAsset}:${amount}:USD`).trim();
-        const priceFrom = await getLivePriceUSD(fromAsset);
-        const usdProceeds = Number(amount) * priceFrom;
-        const buySeed = String(req.headers['x-idempotency-key'] || `${req.user.id}:SWAP_BUY:${toAsset}:${usdProceeds}:USD`).trim();
-        
-        // Sell fromAsset for USD
-        const sellResult = await executeCoinbaseOrder('SELL', fromAsset, amount, 'USD', req.user.id, sellSeed);
-        // Buy toAsset with USD proceeds
-        const buyResult = await executeCoinbaseOrder('BUY', toAsset, String(usdProceeds), 'USD', req.user.id, buySeed);
-        results.coinbase = { success: true, live: true, sell: sellResult, buy: buyResult };
-        executedReal = true;
-      } catch (err: any) {
-        results.coinbase = { success: false, live: true, error: err.message };
-      }
-    } else {
-      if (targetExchange === 'coinbase') {
-        return res.status(400).json({ error: 'Coinbase API credentials (COINBASE_API_KEY_ID & COINBASE_API_SECRET_RAW) are not configured.' });
-      } else {
-        results.coinbase = { success: false, live: false, error: 'Coinbase credentials not configured.' };
-      }
-    }
-  }
-
-  // 2. Kraken Execution
-  if (targetExchange === 'kraken' || targetExchange === 'all') {
-    const krKey = process.env.KRAKEN_API_KEY;
-    const krSecret = process.env.KRAKEN_API_SECRET;
-    if (krKey && krSecret) {
-      try {
-        const sellSeed = String(req.headers['x-idempotency-key'] || `${req.user.id}:SWAP_SELL:${fromAsset}:${amount}:USD`).trim();
-        const priceFrom = await getLivePriceUSD(fromAsset);
-        const priceTo = await getLivePriceUSD(toAsset);
-        const usdProceeds = Number(amount) * priceFrom;
-        const toAssetVolume = usdProceeds / priceTo;
-        const buySeed = String(req.headers['x-idempotency-key'] || `${req.user.id}:SWAP_BUY:${toAsset}:${toAssetVolume}:USD`).trim();
-
-        const sellResult = await executeKrakenOrder('sell', fromAsset, amount, 'USD', req.user.id, sellSeed);
-        const buyResult = await executeKrakenOrder('buy', toAsset, String(toAssetVolume), 'USD', req.user.id, buySeed);
-        results.kraken = { success: true, live: true, sell: sellResult, buy: buyResult };
-        executedReal = true;
-      } catch (err: any) {
-        results.kraken = { success: false, live: true, error: err.message };
-      }
-    } else {
-      if (targetExchange === 'kraken') {
-        return res.status(400).json({ error: 'Kraken API credentials (KRAKEN_API_KEY & KRAKEN_API_SECRET) are not configured.' });
-      } else {
-        results.kraken = { success: false, live: false, error: 'Kraken credentials not configured.' };
-      }
-    }
-  }
-
-  const bothFailed = (targetExchange === 'all') && !results.coinbase?.success && !results.kraken?.success;
-  if (bothFailed) {
-    const errors = [];
-    if (results.coinbase?.error) errors.push(`Coinbase: ${results.coinbase.error}`);
-    if (results.kraken?.error) errors.push(`Kraken: ${results.kraken.error}`);
-    return res.status(502).json({
-      error: `Failed to execute real swap on exchanges. ${errors.join(' | ')}`
-    });
-  }
-
-  // Apply external verification
-  if (executedReal) {
-    const enforcer = createEnforcer('exchange');
-    
-    // Extract real exchange order IDs if available
-    let realExchange = targetExchange === 'all' ? 'coinbase' : targetExchange;
-    let realOrderId = '';
-    
-    if (results.coinbase?.success && results.coinbase.data) {
-      realExchange = 'coinbase';
-      const cbData = results.coinbase.data;
-      realOrderId = cbData.order_id || cbData.id || cbData.order?.order_id || cbData.order?.id || '';
-    } else if (results.kraken?.success && results.kraken.data) {
-      realExchange = 'kraken';
-      const krData = results.kraken.data;
-      realOrderId = krData.result?.txid?.[0] || krData.txid?.[0] || krData.result?.order_id || '';
-    }
-    
-    if (!realOrderId) {
-      realOrderId = 'swap_' + Date.now();
-    }
-
-    // For swap operations, treat as 'buy' since we're buying the target asset
-    const verificationResult = await enforcer.executeExchangeTrade(
-      realExchange,
-      realOrderId,
-      fromAsset + '/' + toAsset,
-      amount,
-      'buy' as const,
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      res.json({
-        success: true,
-        fromAsset,
-        toAsset,
-        amount,
-        timestamp: new Date().toISOString(),
-        executedReal: true,
-        results,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status
-        },
-        message: 'Swap executed on exchange'
-      });
-    } else {
-      res.status(202).json({
-        success: false,
-        fromAsset,
-        toAsset,
-        amount,
-        timestamp: new Date().toISOString(),
-        executedReal: true,
-        results,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status
-        },
-        message: 'Swap pending verification; no success result reported.'
-      });
-    }
-  } else {
-    res.json({
-      success: true,
-      fromAsset,
-      toAsset,
-      amount,
-      timestamp: new Date().toISOString(),
-      executedReal: false,
-      results,
-      message: 'Swap execution incomplete'
-    });
-  }
+// Two-leg exchange swaps can leave an unhedged partial fill. Disable until
+// each leg has provider fill evidence, compensation logic, and atomic ledger
+// reconciliation.
+app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'EXCHANGE_SWAP_ATOMICITY_NOT_READY',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No swap leg was submitted. Atomic two-leg execution and reconciliation are not configured.'
+  });
 });
 
 /**
@@ -4799,88 +4017,18 @@ app.get('/api/exchanges/etransfer/get/:id', requireAuth, requireMfa, (req: any, 
 });
 
 // Directly execute direct deposit / withdrawal from bank portal (Flow B)
-app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, async (req: any, res: any) => {
-  const { bankName, amount, accountName, provider } = req.body || {};
-  const amountNum = Number(amount);
-  if (!bankName || !Number.isFinite(amountNum) || amountNum <= 0) {
-    return res.status(400).json({ error: 'INVALID_BANK_DEPOSIT_REQUEST', message: 'bankName and positive amount are required.' });
-  }
-
-  const selectedProvider = String(provider || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase();
-  if (selectedProvider !== 'coinbase' && selectedProvider !== 'kraken') {
-    return res.status(503).json({ success: false, error: 'EXCHANGE_NOT_CONFIGURED', message: 'Configure Coinbase or Kraken API credentials to process settlement requests.' });
-  }
-
-  try {
-    if (selectedProvider === 'coinbase') {
-      const cbKey = process.env.COINBASE_API_KEY_ID;
-      const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-      if (!cbKey || !cbSecret) {
-        return res.status(503).json({ success: false, error: 'COINBASE_NOT_CONFIGURED', message: 'Coinbase API credentials are required.' });
-      }
-      const path = '/api/v3/brokerage/accounts';
-      const jwt = generateCoinbaseJWT(cbKey, cbSecret, path);
-      const ping = await fetch(`https://api.coinbase.com${path}`, { method: 'GET', headers: { 'Authorization': `Bearer ${jwt}` } });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'COINBASE_CONNECTIVITY_FAILED', message: body || 'Coinbase account connectivity check failed.' });
-      }
-    } else {
-      const krKey = process.env.KRAKEN_API_KEY;
-      const krSecret = process.env.KRAKEN_API_SECRET;
-      if (!krKey || !krSecret) {
-        return res.status(503).json({ success: false, error: 'KRAKEN_NOT_CONFIGURED', message: 'Kraken API credentials are required.' });
-      }
-      const path = '/0/private/Balance';
-      const nonce = Date.now().toString();
-      const postData = `nonce=${nonce}`;
-      const signature = generateKrakenSignature(path, nonce, postData, krSecret);
-      const ping = await fetch(`https://api.kraken.com${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'API-Key': krKey,
-          'API-Sign': signature
-        },
-        body: postData
-      });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'KRAKEN_CONNECTIVITY_FAILED', message: body || 'Kraken account connectivity check failed.' });
-      }
-    }
-
-    const txId = `et_dep_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    await recordLedgerEntry({
-      type: 'transfer',
-      status: 'pending',
-      payload: {
-        action: 'settlement.etransfer.deposit.requested',
-        amount: amountNum,
-        currency: 'CAD',
-        bankName,
-        accountName: accountName || null,
-        provider: selectedProvider,
-        requestId: txId,
-        userId: req.user.id,
-        createdBy: req.user.id
-      },
-      result: {
-        state: 'awaiting_external_settlement',
-        recordedAt: new Date().toISOString()
-      }
-    });
-
-    return res.status(202).json({
-      success: true,
-      txId,
-      provider: selectedProvider,
-      status: 'PENDING_EXTERNAL_SETTLEMENT',
-      message: `Direct deposit request recorded. Complete funding with your ${selectedProvider} + bank rail and then reconcile via sync.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'ETRANSFER_DEPOSIT_REQUEST_FAILED', message: err?.message || 'Failed to record e-transfer deposit request.' });
-  }
+// Direct bank deposit requests are paused until a bank/exchange adapter can
+// create a real funding instruction and persist only encrypted/tokenized bank
+// references. A successful balance ping is not a deposit.
+app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_SUBMITTED',
+    error: 'ETRANSFER_DEPOSIT_ADAPTER_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No deposit instruction was sent and no bank funding was initiated.'
+  });
 });
 
 // Check if an email has Auto-Deposit enabled
@@ -4897,230 +4045,33 @@ app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, 
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
-app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: any, res: any) => {
-  const { id, bankName, bankAccount, securityAnswer, provider } = req.body || {};
-  if (!id || !bankName || !bankAccount || !securityAnswer) {
-    return res.status(400).json({ error: 'INVALID_CLAIM_REQUEST', message: 'id, bankName, bankAccount, and securityAnswer are required.' });
-  }
-
-  const transfers = readETransfers();
-  const tx = transfers[String(id)];
-  if (!tx) {
-    return res.status(404).json({ error: 'ETRANSFER_NOT_FOUND', message: 'e-Transfer reference ID was not found.' });
-  }
-
-  if (tx.createdBy !== req.user.id) {
-    return res.status(403).json({ error: 'ACCESS_DENIED', message: 'You do not have permission to claim this e-transfer.' });
-  }
-
-  const expectedAnswer = String(tx.securityAnswer || '').trim().toLowerCase();
-  if (String(securityAnswer).trim().toLowerCase() !== expectedAnswer) {
-    return res.status(400).json({ error: 'INVALID_SECURITY_ANSWER', message: 'Security answer validation failed.' });
-  }
-
-  const selectedProvider = String(provider || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase();
-  if (selectedProvider !== 'coinbase' && selectedProvider !== 'kraken') {
-    return res.status(503).json({ success: false, error: 'EXCHANGE_NOT_CONFIGURED', message: 'Configure Coinbase or Kraken API credentials to process settlement claims.' });
-  }
-
-  try {
-    if (selectedProvider === 'coinbase') {
-      const cbKey = process.env.COINBASE_API_KEY_ID;
-      const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-      if (!cbKey || !cbSecret) {
-        return res.status(503).json({ success: false, error: 'COINBASE_NOT_CONFIGURED', message: 'Coinbase API credentials are required.' });
-      }
-      const path = '/api/v3/brokerage/accounts';
-      const jwt = generateCoinbaseJWT(cbKey, cbSecret, path);
-      const ping = await fetch(`https://api.coinbase.com${path}`, { method: 'GET', headers: { 'Authorization': `Bearer ${jwt}` } });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'COINBASE_CONNECTIVITY_FAILED', message: body || 'Coinbase account connectivity check failed.' });
-      }
-    } else {
-      const krKey = process.env.KRAKEN_API_KEY;
-      const krSecret = process.env.KRAKEN_API_SECRET;
-      if (!krKey || !krSecret) {
-        return res.status(503).json({ success: false, error: 'KRAKEN_NOT_CONFIGURED', message: 'Kraken API credentials are required.' });
-      }
-      const path = '/0/private/Balance';
-      const nonce = Date.now().toString();
-      const postData = `nonce=${nonce}`;
-      const signature = generateKrakenSignature(path, nonce, postData, krSecret);
-      const ping = await fetch(`https://api.kraken.com${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'API-Key': krKey,
-          'API-Sign': signature
-        },
-        body: postData
-      });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'KRAKEN_CONNECTIVITY_FAILED', message: body || 'Kraken account connectivity check failed.' });
-      }
-    }
-
-    const claimRequestId = `et_claim_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    tx.status = 'pending_external_settlement';
-    tx.claimRequestId = claimRequestId;
-    tx.claimBankName = bankName;
-    tx.claimBankAccount = bankAccount;
-    tx.claimProvider = selectedProvider;
-    tx.claimRequestedAt = new Date().toISOString();
-    transfers[String(id)] = tx;
-    writeETransfers(transfers);
-
-    await recordLedgerEntry({
-      type: 'transfer',
-      status: 'pending',
-      payload: {
-        action: 'settlement.etransfer.claim.requested',
-        transferId: String(id),
-        amount: Number(tx.amount || 0),
-        currency: String(tx.asset || 'CAD'),
-        bankName,
-        bankAccount,
-        provider: selectedProvider,
-        requestId: claimRequestId,
-        userId: req.user.id
-      },
-      result: {
-        state: 'awaiting_external_settlement',
-        recordedAt: new Date().toISOString()
-      }
-    });
-
-    return res.status(202).json({
-      success: true,
-      transferId: String(id),
-      claimRequestId,
-      provider: selectedProvider,
-      status: 'PENDING_EXTERNAL_SETTLEMENT',
-      message: `Claim accepted and queued for external settlement verification via ${selectedProvider}.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'ETRANSFER_CLAIM_REQUEST_FAILED', message: err?.message || 'Failed to submit e-transfer claim request.' });
-  }
+// Claiming an e-transfer requires bank-side ownership/claim confirmation.
+// The legacy route only pinged an exchange balance and stored bank details and
+// security answers locally; it did not claim or settle funds.
+app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_EXECUTED',
+    error: 'ETRANSFER_CLAIM_VERIFICATION_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No e-transfer was claimed. No bank details or security answers were stored by this route.'
+  });
 });
 
 // Create and initiate an e-transfer (Flow A - Outbound)
-app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.ETransferSchema), async (req: any, res: any) => {
-  try {
-    enforceProductionSecretHardening('settlement');
-  } catch (error: any) {
-    return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
-  }
-
-  const { type, asset, amount, email, bankName, bankAccount, source = 'etransfer', securityQuestion, securityAnswer, provider } = req.body;
-
-  const amountNum = Number(amount);
-  if (!type || !asset || !Number.isFinite(amountNum) || amountNum <= 0) {
-    return res.status(400).json({ error: 'INVALID_ETRANSFER_REQUEST', message: 'type, asset, and positive amount are required.' });
-  }
-
-  const selectedProvider = String(provider || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase();
-  if (selectedProvider !== 'coinbase' && selectedProvider !== 'kraken') {
-    return res.status(503).json({ success: false, error: 'EXCHANGE_NOT_CONFIGURED', message: 'Configure Coinbase or Kraken API credentials to process e-transfer requests.' });
-  }
-
-  try {
-    if (selectedProvider === 'coinbase') {
-      const cbKey = process.env.COINBASE_API_KEY_ID;
-      const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-      if (!cbKey || !cbSecret) {
-        return res.status(503).json({ success: false, error: 'COINBASE_NOT_CONFIGURED', message: 'Coinbase API credentials are required.' });
-      }
-      const path = '/api/v3/brokerage/accounts';
-      const jwt = generateCoinbaseJWT(cbKey, cbSecret, path);
-      const ping = await fetch(`https://api.coinbase.com${path}`, { method: 'GET', headers: { 'Authorization': `Bearer ${jwt}` } });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'COINBASE_CONNECTIVITY_FAILED', message: body || 'Coinbase account connectivity check failed.' });
-      }
-    } else {
-      const krKey = process.env.KRAKEN_API_KEY;
-      const krSecret = process.env.KRAKEN_API_SECRET;
-      if (!krKey || !krSecret) {
-        return res.status(503).json({ success: false, error: 'KRAKEN_NOT_CONFIGURED', message: 'Kraken API credentials are required.' });
-      }
-      const path = '/0/private/Balance';
-      const nonce = Date.now().toString();
-      const postData = `nonce=${nonce}`;
-      const signature = generateKrakenSignature(path, nonce, postData, krSecret);
-      const ping = await fetch(`https://api.kraken.com${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'API-Key': krKey,
-          'API-Sign': signature
-        },
-        body: postData
-      });
-      if (!ping.ok) {
-        const body = await ping.text();
-        return res.status(502).json({ success: false, error: 'KRAKEN_CONNECTIVITY_FAILED', message: body || 'Kraken account connectivity check failed.' });
-      }
-    }
-
-    const transferId = `ETF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const requestId = `et_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const recipientEmail = String(email || '').trim().toLowerCase();
-
-    const records = readETransfers();
-    records[transferId] = {
-      id: transferId,
-      type,
-      asset,
-      amount: amountNum,
-      email: recipientEmail,
-      bankName: bankName || null,
-      bankAccount: bankAccount || null,
-      source,
-      securityQuestion: securityQuestion || 'What is the sovereign code?',
-      securityAnswer: securityAnswer || '',
-      provider: selectedProvider,
-      status: 'pending_external_settlement',
-      requestId,
-      createdBy: req.user.id,
-      createdAt: new Date().toISOString()
-    };
-    writeETransfers(records);
-
-    await recordLedgerEntry({
-      type: 'transfer',
-      status: 'pending',
-      payload: {
-        action: `settlement.etransfer.${String(type).toLowerCase()}.requested`,
-        transferId,
-        amount: amountNum,
-        currency: String(asset).toUpperCase(),
-        source,
-        email: recipientEmail || null,
-        bankName: bankName || null,
-        bankAccount: bankAccount || null,
-        provider: selectedProvider,
-        requestId,
-        userId: req.user.id
-      },
-      result: {
-        state: 'awaiting_external_settlement',
-        recordedAt: new Date().toISOString()
-      }
-    });
-
-    return res.status(202).json({
-      success: true,
-      transferId,
-      requestId,
-      provider: selectedProvider,
-      status: 'PENDING_EXTERNAL_SETTLEMENT',
-      message: `e-Transfer request recorded. Complete settlement via your ${selectedProvider} + banking rail, then reconcile state via sync.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'ETRANSFER_REQUEST_FAILED', message: err?.message || 'Failed to create e-transfer request.' });
-  }
+// Outbound e-transfer requests are disabled until a real bank rail can verify
+// the recipient, encrypt bank references, validate security challenges, and
+// return provider-side settlement identifiers.
+app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_SUBMITTED',
+    error: 'ETRANSFER_OUTBOUND_ADAPTER_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No e-transfer was submitted and no recipient banking details were persisted.'
+  });
 });
 
 /**
