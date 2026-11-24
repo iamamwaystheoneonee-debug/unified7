@@ -23,7 +23,7 @@ services:
       - key: BTC_NETWORK
         value: "mainnet"
       - key: BTC_SOURCE_ADDRESS
-        value: "bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u"
+        value: ""
       - key: GOOGLE_PAY_ENV
         value: "PRODUCTION"
     disk:
