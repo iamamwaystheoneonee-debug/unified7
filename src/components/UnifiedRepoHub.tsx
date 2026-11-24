@@ -1037,14 +1037,14 @@ export default function UnifiedRepoHub({
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                Live Portfolio Sync
+                Repository snapshot (not verified)
               </span>
               <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-2xs font-mono border border-blue-400/30">
                 Principal: Marcel Laframboise
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Historical repository claims are not live custody evidence. Import is disabled until balances, addresses, and cash records are independently verified.
             </p>
           </div>
         </div>
@@ -1059,12 +1059,12 @@ export default function UnifiedRepoHub({
               localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
               localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
               localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
+              showToast('Repository snapshot import is disabled until external balances and ownership are verified.', 'info');
             }}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
+            <span>Repository import disabled — evidence required</span>
           </button>
         </div>
       </div>
@@ -1840,7 +1840,7 @@ export default function UnifiedRepoHub({
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                Historical repository asset labels only. No independently verified live balance or cash source is connected.
               </p>
             </div>
 
@@ -1852,12 +1852,12 @@ export default function UnifiedRepoHub({
                   onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
                   localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
                   localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
+                  showToast('Repository snapshot import is disabled until external balances and ownership are verified.', 'info');
                 }}
                 className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
+                <span>Repository import disabled — evidence required</span>
               </button>
 
               <button
