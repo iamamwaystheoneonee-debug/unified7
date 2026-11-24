@@ -15517,6 +15517,7 @@ async function startServer() {
         targetCurrency,
         sourceAmount: amount,
         recipientId,
+        sourceWalletId: wallet.id,
         lifecycle: 'SUBMISSION_PENDING',
         reservedAt: new Date(now).toISOString(),
         providerSettlementConfirmed: false
@@ -15563,7 +15564,8 @@ async function startServer() {
           knownNotSubmitted ? 'failed' : 'pending',
           JSON.stringify({
             provider: 'wise', idempotencyKey, sourceCurrency, targetCurrency, sourceAmount: amount,
-            recipientId, lifecycle, providerError: String(result?.error || 'WISE_SUBMISSION_UNKNOWN').slice(0, 500),
+            recipientId, sourceWalletId: wallet.id, lifecycle,
+            providerError: String(result?.error || 'WISE_SUBMISSION_UNKNOWN').slice(0, 500),
             reservedAt: new Date().toISOString(), refunded: knownNotSubmitted
           }),
           transactionId, userId
@@ -15593,7 +15595,8 @@ async function startServer() {
         'pending',
         JSON.stringify({
           provider: 'wise', idempotencyKey, sourceCurrency, targetCurrency, sourceAmount: amount,
-          recipientId, lifecycle, wiseTransferId: result.transferId, wiseQuoteId: result.quoteId,
+          recipientId, sourceWalletId: wallet.id, lifecycle,
+          wiseTransferId: result.transferId, wiseQuoteId: result.quoteId,
           providerStatus: result.status || 'unknown', fundingStatus: result.fundingStatus || 'unknown',
           fundingError: result.fundingError || null, providerSettlementConfirmed: false
         }),
