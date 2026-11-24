@@ -549,11 +549,11 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(15, 23, 42);
 
       const addressVal = marshallConfig?.address || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
-      const balanceValStr = `${(marshallConfig?.ledgerBalance ?? totalValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+      const balanceValStr = marshallConfig?.ledgerBalance != null ? `${Number(marshallConfig.ledgerBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Not supplied';
       const keyStatusStr = marshallConfig?.hasPrivateKey ? 'Private-key capability flag present locally; not independently verified' : 'No private-key control evidence supplied';
       const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : 'Not recorded';
 
-      doc.text(`ΓÇó Master Vault Address: ${addressVal}`, 15, y);
+      doc.text(`ΓÇó Stored EVM address: ${addressVal || 'Not configured'}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Displayed local ledger valuation: ${balanceValStr}`, 15, y);
       y += 4.5;
@@ -561,7 +561,7 @@ export default function SovereignIntelligenceView({
       y += 4.5;
       doc.text(`ΓÇó Application status field: ${marshallConfig?.status || 'Not supplied'}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Oracle Last Sync Timestamp: ${lastUpdateStr}`, 15, y);
+      doc.text(`ΓÇó Last application record update: ${lastUpdateStr}`, 15, y);
       y += 6;
 
       drawLine(y);
@@ -594,10 +594,14 @@ export default function SovereignIntelligenceView({
       const userWalletsList = wallets && wallets.length > 0 ? wallets : [];
       const printableWallets = [...defaultWalletsList];
       userWalletsList.forEach((w: any) => {
-        if (!printableWallets.some(pw => pw.address.toLowerCase() === w.address.toLowerCase())) {
+        if (typeof w?.address !== 'string' || !w.address.trim()) return;
+        const duplicate = printableWallets.some(pw =>
+          typeof pw?.address === 'string' && pw.address.toLowerCase() === w.address.toLowerCase()
+        );
+        if (!duplicate) {
           printableWallets.push({
-            name: w.name || 'Sovereign Yield Target',
-            chainType: w.chainType || 'EVM',
+            name: w.name || 'Stored wallet record',
+            chainType: w.chainType || 'Unknown',
             address: w.address
           });
         }
