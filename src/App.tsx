@@ -653,7 +653,8 @@ export default function App() {
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
   const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
-  const { balances: storeBalances, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, activeAddresses } = usePortfolioStore();
+  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, activeAddresses } = usePortfolioStore();
+  const netWorthValuationComplete = storeValuationComplete && chainSyncStatus === 'live' && wiseSyncStatus === 'live' && coinbaseSyncStatus === 'live';
 
   useEffect(() => {
     const nextHoldings: Holding[] = [];
