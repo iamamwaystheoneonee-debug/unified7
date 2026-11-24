@@ -34,6 +34,9 @@ export interface OptimizedStore extends PortfolioState {
   bitcoinSyncStatus: 'never' | 'live' | 'unavailable';
   bitcoinSyncAt: number | null;
   bitcoinSyncError: string | null;
+  connectedWalletSyncStatus: 'never' | 'live' | 'unavailable';
+  connectedWalletSyncAt: number | null;
+  connectedWalletSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -61,6 +64,13 @@ export interface OptimizedStore extends PortfolioState {
   syncBalances: (
     newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncConnectedWalletBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    chainId: number,
+    address: string,
+    error?: string | null
   ) => void;
   syncBitcoinBalances: (
     newHoldings: Record<string, RawAssetHolding>,
@@ -135,6 +145,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     bitcoinSyncStatus: 'never',
     bitcoinSyncAt: null,
     bitcoinSyncError: null,
+    connectedWalletSyncStatus: 'never',
+    connectedWalletSyncAt: null,
+    connectedWalletSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -268,6 +281,39 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncConnectedWalletBalances: (newHoldings, status, chainId, address, error = null) => {
+      set((state) => {
+        const prefix = `CONNECTED_EVM_${chainId}_`;
+        const addressChanged = Boolean(state.activeAddresses.connectedWallet && state.activeAddresses.connectedWallet.toLowerCase() !== address.toLowerCase());
+        const isTreasuryAddress = Boolean(state.activeAddresses.selectedVault && state.activeAddresses.selectedVault.toLowerCase() === address.toLowerCase());
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (key.startsWith('CONNECTED_EVM_') && (addressChanged || key.startsWith(prefix))) {
+            if (status === 'live') continue;
+            retained[key] = { ...holding, stale: true };
+            continue;
+          }
+          retained[key] = holding;
+        }
+        const safeNewHoldings = isTreasuryAddress ? {} : newHoldings;
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...safeNewHoldings }
+          : retained;
+        const activeAddresses = { ...state.activeAddresses, connectedWallet: address };
+        const updated = computeUnifiedPortfolioState(mergedHoldings, activeAddresses, state.oraclePrices);
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          activeAddresses,
+          connectedWalletSyncStatus: status,
+          connectedWalletSyncAt: status === 'live' ? Date.now() : state.connectedWalletSyncAt,
+          connectedWalletSyncError: isTreasuryAddress
+            ? 'Connected wallet matches the configured treasury address; duplicate balances are not counted.'
+            : error
         };
       });
     },
