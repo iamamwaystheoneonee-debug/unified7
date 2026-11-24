@@ -170,7 +170,12 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
 }
 
 export async function sendBitcoinNative(request: BitcoinSendRequest, safetyStore: BitcoinSendSafetyStore): Promise<BitcoinSendResult> {
-  if (process.env.BTC_ENABLE_BROADCAST !== 'true') throw new Error('Bitcoin broadcast is disabled.');\n  if (!safetyStore || typeof safetyStore.reserve !== 'function' || typeof safetyStore.markSubmitted !== 'function' || typeof safetyStore.markBroadcastUnknown !== 'function') {\n    throw new Error('Bitcoin broadcast blocked: a durable database-backed idempotency and submission-state adapter is required.');\n  }
+  if (process.env.BTC_ENABLE_BROADCAST !== 'true') throw new Error('Bitcoin broadcast is disabled.');
+  if (!safetyStore || typeof safetyStore.reserve !== 'function' ||
+      typeof safetyStore.markSubmitted !== 'function' ||
+      typeof safetyStore.markBroadcastUnknown !== 'function') {
+    throw new Error('Bitcoin broadcast blocked: a durable database-backed idempotency and submission-state adapter is required.');
+  }
   if (request.confirmBroadcast !== true) throw new Error('Explicit authenticated confirmation of this exact Bitcoin send is required.');
   if (!/^[A-Za-z0-9:_-]{16,128}$/.test(String(request.requestId || ''))) {
     throw new Error('A unique requestId of 16–128 safe characters is required.');
@@ -215,7 +220,8 @@ export async function sendBitcoinNative(request: BitcoinSendRequest, safetyStore
   const psbt = new bitcoin.Psbt({ network });
   for (const utxo of selected) {
     psbt.addInput({
-      hash: utxo.txid, index: utxo.vout,
+      hash: utxo.txid,
+      index: utxo.vout,
       witnessUtxo: { script: derivedPayment.output, value: BigInt(utxo.valueSats) },
     });
   }
@@ -226,11 +232,48 @@ export async function sendBitcoinNative(request: BitcoinSendRequest, safetyStore
 
   for (let index = 0; index < selected.length; index++) psbt.signInput(index, keyPair);
   psbt.finalizeAllInputs();
-  const rawTransactionHex = psbt.extractTransaction().toHex();
-  const txid = await broadcastRawTx(rawTransactionHex);
+  const extracted = psbt.extractTransaction();
+  const expectedTxid = extracted.getId();
+  const rawTransactionHex = extracted.toHex();
+  const fingerprint = createHash('sha256').update(JSON.stringify({
+    network: networkName,
+    sourceAddress,
+    recipientAddress: request.recipientAddress,
+    amountSats: targetSats,
+    feeRate,
+    feeSats,
+    expectedTxid,
+  })).digest('hex');
+
+  // reserve() must be a durable atomic unique-key insert, not an in-memory map.
+  const reserved = await safetyStore.reserve(request.requestId, fingerprint, expectedTxid);
+  if (!reserved) throw new Error('Bitcoin requestId already exists or is in an uncertain state; refusing duplicate broadcast.');
+
+  let txid: string;
+  try {
+    txid = await broadcastRawTx(rawTransactionHex);
+    if (txid.toLowerCase() !== expectedTxid.toLowerCase()) {
+      await safetyStore.markBroadcastUnknown(request.requestId, expectedTxid, 'RPC txid did not match locally computed txid.');
+      throw new Error('Bitcoin Core returned a transaction ID that does not match the locally computed transaction.');
+    }
+    await safetyStore.markSubmitted(request.requestId, txid);
+  } catch (error) {
+    // A timeout can occur after node acceptance. Never retry automatically.
+    await safetyStore.markBroadcastUnknown(
+      request.requestId,
+      expectedTxid,
+      error instanceof Error ? error.message : String(error),
+    );
+    throw error;
+  }
+
   return {
-    txid, sourceAddress, recipientAddress: request.recipientAddress,
-    amountBtc: targetSats / 100_000_000, feeSats, network: networkName,
+    txid,
+    sourceAddress,
+    recipientAddress: request.recipientAddress,
+    amountBtc: targetSats / 100_000_000,
+    feeSats,
+    network: networkName,
     requestId: request.requestId,
   };
 }
