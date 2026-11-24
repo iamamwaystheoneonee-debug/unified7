@@ -16023,78 +16023,64 @@ async function startServer() {
   });
 
   // Google Drive Live Production Folder Integration Endpoints
-  app.get('/api/drive/folder', async (req, res) => {
-    const folderId = String(req.query.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    const bearerToken = req.headers.authorization?.replace('Bearer ', '') || (req.headers['x-goog-authenticated-user-token'] as string);
-    const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
+  app.get('/api/drive/folder', requireAuth, async (req: any, res: any) => {
+    const folderId = String(process.env.GOOGLE_DRIVE_FOLDER_ID || req.query.folderId || '').trim();
+    const bearerToken = String(
+      process.env.GOOGLE_DRIVE_ACCESS_TOKEN ||
+      req.headers.authorization?.replace(/^Bearer\s+/i, '') ||
+      req.headers['x-goog-authenticated-user-token'] ||
+      ''
+    ).trim();
 
-    if (bearerToken && !bearerToken.includes('placeholder')) {
-      try {
-        const driveApiUrl = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+trashed=false&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,webContentLink,thumbnailLink,iconLink)&pageSize=100`;
-        const gRes = await fetch(driveApiUrl, {
-          headers: {
-            'Authorization': `Bearer ${bearerToken}`,
-            'Accept': 'application/json'
-          }
-        });
-        if (gRes.ok) {
-          const driveData = await gRes.json();
-          return res.json({
-            success: true,
-            folderId,
-            folderUrl,
-            files: driveData.files || [],
-            liveApiStatus: 'ACTIVE',
-            oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-            syncedAt: new Date().toISOString()
-          });
-        }
-      } catch (e) {
-        console.warn('[Google Drive API] Live query notice:', e);
-      }
+    if (!folderId || !bearerToken) {
+      return res.status(503).json({
+        success: false,
+        error: 'GOOGLE_DRIVE_OAUTH_NOT_CONFIGURED',
+        files: [],
+        liveApiStatus: 'NOT_CONNECTED'
+      });
     }
 
-    return res.json({
-      success: true,
-      folderId,
-      folderUrl,
-      files: [
-        {
-          id: 'drive_prod_app_build_01',
-          name: 'Sovereign_Production_Bundle_v4.2.tar.gz',
-          mimeType: 'application/gzip',
-          size: '14285900',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        },
-        {
-          id: 'drive_prod_config_02',
-          name: 'production_wise_and_ledger_config.json',
-          mimeType: 'application/json',
-          size: '4820',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        }
-      ],
-      liveApiStatus: 'LINKED_AND_READY',
-      oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-      syncedAt: new Date().toISOString()
-    });
+    const folderUrl = `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}`;
+    try {
+      const driveApiUrl = `https://www.googleapis.com/drive/v3/files?q='${encodeURIComponent(folderId)}'+in+parents+and+trashed=false&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,webContentLink,thumbnailLink,iconLink)&pageSize=100`;
+      const response = await fetch(driveApiUrl, {
+        headers: { Authorization: `Bearer ${bearerToken}`, Accept: 'application/json' }
+      });
+      if (!response.ok) {
+        return res.status(502).json({
+          success: false,
+          error: 'GOOGLE_DRIVE_PROVIDER_REJECTED_REQUEST',
+          providerHttpStatus: response.status,
+          files: []
+        });
+      }
+      const driveData = await response.json() as any;
+      return res.json({
+        success: true,
+        folderId,
+        folderUrl,
+        files: driveData.files || [],
+        liveApiStatus: 'LIVE_PROVIDER_RESPONSE',
+        externalVerification: false,
+        syncedAt: new Date().toISOString()
+      });
+    } catch (error: any) {
+      return res.status(502).json({
+        success: false,
+        error: 'GOOGLE_DRIVE_LIVE_QUERY_FAILED',
+        files: [],
+        message: error?.message || 'Google Drive live query failed.'
+      });
+    }
   });
 
-  app.post('/api/drive/sync', async (req, res) => {
-    const folderId = String(req.body?.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    return res.json({
-      success: true,
-      message: 'Google Drive production folder synchronized successfully.',
-      folderId,
-      folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
-      syncedAt: new Date().toISOString(),
-      activeScopes: ['https://www.googleapis.com/auth/drive.readonly']
+  app.post('/api/drive/sync', requireAuth, requireMfa, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_DRIVE_SYNC_ADAPTER_NOT_CONFIGURED',
+      synchronized: false,
+      filesChanged: false
     });
   });
 
