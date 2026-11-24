@@ -9,6 +9,12 @@ on:
       - main
       - hardening/**
   workflow_dispatch:
+    inputs:
+      run_bitcoin_address_inventory:
+        description: 'Run the read-only two-provider Bitcoin address inventory audit'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -118,3 +124,23 @@ jobs:
           SOVEREIGN_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
           SOVEREIGN_DB_ENCRYPTION_KEY: 'test-only-ledger-encryption-key-32-bytes'
         run: npm run test:auth-api-security
+
+  bitcoin-address-inventory:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_bitcoin_address_inventory }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run read-only two-provider Bitcoin address inventory
+        run: npm run audit:bitcoin-address-inventory
