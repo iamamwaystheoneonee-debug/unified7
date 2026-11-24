@@ -37,6 +37,17 @@ async function main() {
     assert.equal(requestBody.method, 'getblockchaininfo');
     assert.equal(requestAuthorization, `Basic ${Buffer.from('test-user:test-password').toString('base64')}`);
 
+    process.env.BTC_RPC_URL = 'http://rpc.example.com:8332';
+    await assert.rejects(
+      () => callBitcoinRpc('getblockchaininfo'),
+      /only be sent over HTTPS or to a loopback HTTP endpoint/
+    );
+
+    process.env.BTC_RPC_URL = 'https://rpc.example.com:8332';
+    globalThis.fetch = (async () => Response.json({ result: { chain: 'main' }, error: null })) as typeof fetch;
+    assert.equal((await callBitcoinRpc('getblockchaininfo')).chain, 'main');
+
+    process.env.BTC_RPC_URL = 'http://127.0.0.1:18443';
     let broadcastAttempted = false;
     globalThis.fetch = (async () => {
       broadcastAttempted = true;
@@ -61,7 +72,7 @@ async function main() {
       /must be explicitly configured/
     );
 
-    console.log('Bitcoin RPC client tests passed: documented env names, legacy aliases, authenticated read-only request, broadcast rejection, and missing-credential fail-closed behavior.');
+    console.log('Bitcoin RPC client tests passed: documented env names, legacy aliases, authenticated read-only request, HTTPS enforcement, loopback HTTP allowance, broadcast rejection, and missing-credential fail-closed behavior.');
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of envNames) {
