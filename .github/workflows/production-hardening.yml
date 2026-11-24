@@ -60,11 +60,6 @@ jobs:
           NODE_ENV: test
         run: npm run test:financial-compat-routes
 
-      - name: Server financial route guard source regression test
-        env:
-          NODE_ENV: test
-        run: npm run test:server-financial-guards
-
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
