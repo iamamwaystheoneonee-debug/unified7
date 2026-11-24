@@ -60,6 +60,8 @@ interface SovereignIntelligenceViewProps {
   sovereignTokens: any[];
   usdRates: Record<string, number>;
   triggerNotification: (msg: string, type: 'success' | 'error' | 'info') => void;
+  requestSovereignAuthorization: (title: string, description: string, callback: () => void) => Promise<void>;
+  onUpdateTokens?: (newTokens: any[]) => Promise<void>;
   saveAuditLog: (uid: string, action: string, details: string) => Promise<void>;
   activeReconTab?: 'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport';
   setActiveReconTab?: (tab: 'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport') => void;
