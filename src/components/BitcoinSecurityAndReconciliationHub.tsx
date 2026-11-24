@@ -96,7 +96,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [isReconciling, setIsReconciling] = useState(false);
   const [lastReconciledTime, setLastReconciledTime] = useState('Not yet verified');
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
-  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
+  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'ADDRESS_AND_WALLET_RECORD_MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
   const [lastAudit, setLastAudit] = useState<Awaited<ReturnType<typeof auditBitcoinAddressUtxos>> | null>(null);
   const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
     'No independent UTXO audit has been run in this session.',
@@ -154,7 +154,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
       const audit = payload.audit as Awaited<ReturnType<typeof auditBitcoinAddressUtxos>>;
       setLastAudit(audit);
       if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
-      setReconciliationStatus(audit.status);
+      setReconciliationStatus(payload.status === 'ADDRESS_AND_WALLET_RECORD_MATCHED' ? 'ADDRESS_AND_WALLET_RECORD_MATCHED' : audit.status);
       setLastReconciledTime(audit.checkedAt);
       setReconciliationLogs([
         `Authenticated read-only Esplora audit at ${audit.checkedAt}`,
@@ -554,10 +554,393 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
                 <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Authenticated Wallet Record (Not Double-Entry Verified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
-                  {btcBalance.toFixed(8)} BTC
+                  {lastAudit ? (lastAudit.expectedLedgerSats / 100_000_000).toFixed(8) + ' BTC' : 'Not audited'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                  {lastAudit ? '≈ 
+              </div>
+
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Confirmed Address UTXO Sum</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.confirmedBalanceSats === null || !lastAudit ? 'Not audited' : (lastAudit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'}
+                </span>
+                <span className="text-[11px] text-slate-400 mt-1 block">
+                  {lastAudit?.tipHeight ? `Mempool.space block #${lastAudit.tipHeight}` : 'No live block evidence yet'}
+                </span>
+              </div>
+
+              <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance vs Authenticated Wallet Record</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.varianceSats === null || !lastAudit ? 'Not available' : (lastAudit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}
+                </span>
+                <span className="text-[11px] text-slate-300 font-bold mt-1 flex items-center gap-1">
+                  {lastAudit?.status ?? 'UNVERIFIED'} — not an independent ledger reconciliation
+                </span>
+              </div>
+            </div>
+
+            {/* Audit Log Box */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400">
+                <span className="font-mono font-bold text-slate-300">Read-only Address Audit Trail</span>
+                <span>Last updated: {lastReconciledTime}</span>
+              </div>
+              <div className="bg-black/60 rounded-xl p-4 font-mono text-[11px] text-slate-300 space-y-1.5 border border-slate-800">
+                {reconciliationLogs.map((log, idx) => (
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="text-emerald-400">▸</span>
+                    <span>{log}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Read-only Address Audit Evidence */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-slate-400 border-t border-slate-800">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                <span>Registered Wallet Address: <span className="font-mono text-slate-200">{lastAudit?.address || 'Not yet retrieved from authenticated wallet record'}</span></span>
+              </div>
+              <button
+                onClick={() => handleCopy(reconciliationLogs.join('\n'), 'audit-log')}
+                className="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
+              >
+                {copiedText === 'audit-log' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedText === 'audit-log' ? 'Copied Audit Log' : 'Copy Read-only Address Audit Log'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Content 3: Direct P2P Withdrawal */}
+      {activeTab === 'p2p_withdraw' && (
+        <div className="p-6 space-y-6">
+          <div className="max-w-2xl mx-auto bg-slate-50 rounded-2xl border border-gray-200 p-6 space-y-5">
+            <div>
+              <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <Send className="w-4 h-4 text-[#0052FF]" />
+                Direct P2P On-Chain Bitcoin Withdrawal
+              </h3>
+              <p className="text-xs text-gray-500 mt-1">
+                Construct and broadcast signed Bitcoin transactions directly to any Native SegWit (Bech32), Taproot, or Legacy address with live fee rate estimation.
+              </p>
+            </div>
+
+            {withdrawError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-500 shrink-0" />
+                <span>{withdrawError}</span>
+              </div>
+            )}
+
+            {withdrawSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{withdrawSuccess}</span>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Recipient Bitcoin Address
+                </label>
+                <input
+                  type="text"
+                  placeholder="bc1q... or 1... or 3..."
+                  value={withdrawAddress}
+                  onChange={(e) => setWithdrawAddress(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
+                />
+              </div>
+
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-xs font-bold text-gray-700">Amount (BTC)</label>
+                  <span className="text-[11px] text-gray-500 font-mono">
+                    Available Hot Liquidity: <span className="font-bold text-gray-900">{hotBtc.toFixed(4)} BTC</span>
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="0.0001"
+                    placeholder="0.0000"
+                    value={withdrawAmount}
+                    onChange={(e) => setWithdrawAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:outline-hidden focus:border-[#0052FF]"
+                  />
+                  <button
+                    onClick={() => setWithdrawAmount(hotBtc.toFixed(4))}
+                    className="absolute right-2 top-2 text-[10px] font-bold bg-blue-50 text-[#0052FF] px-2 py-1 rounded-md hover:bg-blue-100"
+                  >
+                    MAX HOT
+                  </button>
+                </div>
+                {withdrawAmount && !isNaN(parseFloat(withdrawAmount)) && (
+                  <p className="text-[11px] text-gray-500 mt-1 font-mono">
+                    ≈ ${(parseFloat(withdrawAmount) * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                  </p>
+                )}
+              </div>
+
+              {/* Fee Speed Preset */}
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1.5">Miner Fee Priority Rate</label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { id: 'low', label: 'Economy (~1 hr)', rate: '12 sat/vB', feeUsd: '~$1.80' },
+                    { id: 'med', label: 'Standard (~15 min)', rate: '25 sat/vB', feeUsd: '~$3.75' },
+                    { id: 'high', label: 'Priority (Next Block)', rate: '42 sat/vB', feeUsd: '~$6.30' }
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFeeSpeed(f.id as any)}
+                      className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                        feeSpeed === f.id
+                          ? 'border-[#0052FF] bg-blue-50/60 ring-1 ring-[#0052FF]'
+                          : 'border-gray-200 bg-white hover:bg-gray-50'
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold text-gray-900 block">{f.label}</span>
+                      <span className="text-xs font-mono font-black text-[#0052FF] block mt-0.5">{f.rate}</span>
+                      <span className="text-[10px] text-gray-500 font-mono block">{f.feeUsd}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                id="execute-withdraw-p2p-btn"
+                onClick={handleExecuteWithdrawal}
+                disabled={isBuildingTx}
+                className="w-full py-3 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl font-bold text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                {isBuildingTx ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Signing PSBT & Preparing Relay Broadcast...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    Authorize & Broadcast On-Chain Withdrawal
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Content 4: Tax & Cost Basis Audit */}
+      {activeTab === 'tax_costbasis' && (
+        <div className="p-6 space-y-6">
+          {/* Top Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
+              <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Total Portfolio Value</span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
+                ${(totalPortfolioValue / 1e6).toFixed(2)}M USD
+              </span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">{btcBalance.toFixed(2)} BTC @ ${btcPriceUsd.toLocaleString()}</span>
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-2xl border border-gray-200">
+              <span className="text-[10px] font-mono text-gray-500 uppercase font-bold block">Aggregated Cost Basis</span>
+              <span className="text-lg font-black text-gray-900 font-mono mt-1 block">
+                ${(totalCostBasis / 1e6).toFixed(2)}M USD
+              </span>
+              <span className="text-[10px] text-gray-500 font-mono mt-0.5 block">Avg: $41,958 / BTC</span>
+            </div>
+
+            <div className="p-4 bg-emerald-50/60 rounded-2xl border border-emerald-200">
+              <span className="text-[10px] font-mono text-emerald-800 uppercase font-bold block">Total Unrealized Gains</span>
+              <span className="text-lg font-black text-emerald-700 font-mono mt-1 block">
+                +${(totalUnrealizedGain / 1e6).toFixed(2)}M USD
+              </span>
+              <span className="text-[10px] text-emerald-600 font-bold mt-0.5 block">+134.6% Gain</span>
+            </div>
+
+            <div className="p-4 bg-amber-50/60 rounded-2xl border border-amber-200">
+              <span className="text-[10px] font-mono text-amber-800 uppercase font-bold block">Estimated Tax Reserve ({taxReservePercent}%)</span>
+              <span className="text-lg font-black text-amber-900 font-mono mt-1 block">
+                ${(estimatedTaxReserveUsd / 1e6).toFixed(2)}M USD
+              </span>
+              <span className="text-[10px] text-amber-700 font-bold mt-0.5 block">Recommended Set-Aside</span>
+            </div>
+          </div>
+
+          {/* Acquisition Lots Ledger */}
+          <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs">
+            <div className="p-4 bg-gray-50 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-[#0052FF]" />
+                  Acquisition Lots & Capital Gains Accounting Ledger
+                </h4>
+                <p className="text-xs text-gray-500 mt-0.5">IRS Form 8949 / CRA Schedule 3 Compliant Cost Basis Records</p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <select
+                  value={taxMethod}
+                  onChange={(e) => setTaxMethod(e.target.value as any)}
+                  className="text-xs font-bold bg-white border border-gray-200 rounded-xl px-3 py-1.5 text-gray-800"
+                >
+                  <option value="FIFO">Accounting: FIFO</option>
+                  <option value="LIFO">Accounting: LIFO</option>
+                  <option value="HIFO">Accounting: HIFO</option>
+                </select>
+
+                <button
+                  id="export-tax-pdf-btn"
+                  onClick={handleExportProfessionalPdf}
+                  disabled={isGeneratingPdf}
+                  className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                </button>
+
+                <button
+                  id="export-tax-csv-btn"
+                  onClick={handleExportTaxReport}
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export Tax CSV
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-gray-50 text-gray-500 font-mono text-[10px] uppercase border-b border-gray-200">
+                  <tr>
+                    <th className="py-3 px-4">Lot ID</th>
+                    <th className="py-3 px-4">Acquisition Date</th>
+                    <th className="py-3 px-4 text-right">Amount (BTC)</th>
+                    <th className="py-3 px-4 text-right">Cost / BTC</th>
+                    <th className="py-3 px-4 text-right">Total Cost Basis</th>
+                    <th className="py-3 px-4 text-right">Fair Market Value</th>
+                    <th className="py-3 px-4 text-right">Unrealized Gain</th>
+                    <th className="py-3 px-4 text-center">Holding Period</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 font-mono">
+                  {acquisitionLots.map((lot) => (
+                    <tr key={lot.id} className="hover:bg-gray-50/80 transition-colors">
+                      <td className="py-3 px-4 font-bold text-gray-900">{lot.id}</td>
+                      <td className="py-3 px-4 text-gray-600">{lot.date}</td>
+                      <td className="py-3 px-4 text-right font-bold text-gray-900">{lot.amountBtc.toFixed(2)} BTC</td>
+                      <td className="py-3 px-4 text-right text-gray-600">${lot.costPerBtcUsd.toLocaleString()}</td>
+                      <td className="py-3 px-4 text-right text-gray-700">${lot.totalCostUsd.toLocaleString()}</td>
+                      <td className="py-3 px-4 text-right font-bold text-blue-700">${lot.currentValueUsd.toLocaleString()}</td>
+                      <td className="py-3 px-4 text-right font-bold text-emerald-600">+${lot.unrealizedGainUsd.toLocaleString()}</td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="text-[10px] bg-blue-50 text-blue-800 font-bold px-2 py-0.5 rounded-full border border-blue-200">
+                          {lot.holdingPeriod}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Content 5: 24/7 Watchtower Monitor */}
+      {activeTab === 'watchtower' && (
+        <div className="p-6 space-y-6">
+          <div className="bg-slate-50 rounded-2xl border border-gray-200 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-amber-600" />
+                  Mempool Watchtower & Anomaly Monitor
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Automated network daemon monitoring target address <span className="font-mono text-gray-800">{btcAddress}</span> for mempool events and unexpected UTXO spending.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  Daemon Status: Active 24/7
+                </span>
+                <button
+                  id="simulate-watchtower-alert-btn"
+                  onClick={handleSimulateWatchtowerAlert}
+                  className="px-3 py-1 bg-white hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg border border-gray-200 cursor-pointer shadow-xs"
+                >
+                  Test Inbound Alert
+                </button>
+              </div>
+            </div>
+
+            {/* Configurable Alert Thresholds */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+              <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Outflow Alert Threshold</span>
+                <div className="flex items-center gap-2 mt-1">
+                  <input
+                    type="number"
+                    value={outflowAlertThreshold}
+                    onChange={(e) => setOutflowAlertThreshold(Number(e.target.value))}
+                    className="w-16 px-2 py-1 bg-gray-50 border border-gray-200 rounded text-xs font-mono font-bold"
+                  />
+                  <span className="text-gray-600 font-bold">BTC</span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Mempool Fee Spike Threshold</span>
+                <span className="font-bold text-gray-800 block mt-1">Alert if &gt; 80 sat/vB</span>
+              </div>
+
+              <div className="p-3 bg-white rounded-xl border border-gray-200 text-xs">
+                <span className="text-[10px] text-gray-400 font-mono uppercase font-bold block">Notification Channels</span>
+                <span className="font-bold text-gray-800 block mt-1">Push + Encrypted Email (Active)</span>
+              </div>
+            </div>
+
+            {/* Event Stream */}
+            <div className="space-y-2 pt-2">
+              <span className="text-xs font-bold text-gray-700 block">Recent Watchtower Security Events</span>
+              <div className="space-y-2">
+                {watchtowerEvents.map((evt) => (
+                  <div key={evt.id} className="p-3 bg-white rounded-xl border border-gray-200 flex items-start justify-between gap-3 text-xs">
+                    <div className="flex items-start gap-2.5">
+                      <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                        evt.severity === 'warning' ? 'bg-amber-500' : evt.severity === 'success' ? 'bg-emerald-500' : 'bg-blue-500'
+                      }`} />
+                      <div>
+                        <div className="font-bold text-gray-900">{evt.type}</div>
+                        <div className="text-gray-600 text-[11px] mt-0.5">{evt.details}</div>
+                      </div>
+                    </div>
+                    <span className="text-[10px] text-gray-400 font-mono shrink-0">{evt.time}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default BitcoinSecurityAndReconciliationHub;
+ + ((lastAudit.expectedLedgerSats / 100_000_000) * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' USD' : 'No authenticated wallet-record balance yet'}
                 </span>
               </div>
 
