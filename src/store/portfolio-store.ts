@@ -56,7 +56,8 @@ export interface OptimizedStore extends PortfolioState {
     newHoldings: Record<string, RawAssetHolding>,
     successfulChainIds: number[],
     status: 'live' | 'partial' | 'unavailable',
-    error?: string | null
+    error?: string | null,
+    partialChainIds?: number[]
   ) => void;
   setSyncing: (isSyncing: boolean) => void;
   trackBridgeTransaction: (tx: InFlightBridgeTx) => void;
@@ -278,16 +279,22 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       });
     },
 
-    syncChainBalances: (newHoldings, successfulChainIds, status, error = null) => {
+    syncChainBalances: (newHoldings, successfulChainIds, status, error = null, partialChainIds = []) => {
       set((state) => {
         const successful = new Set(successfulChainIds);
-        const retained = Object.fromEntries(
-          Object.entries(state.rawHoldings).filter(([key]) => {
-            if (!key.startsWith('CHAIN:')) return true;
-            const chainId = Number(key.split(':')[1]);
-            return !successful.has(chainId);
-          })
-        );
+        const partial = new Set(partialChainIds);
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('CHAIN:')) {
+            retained[key] = holding;
+            continue;
+          }
+          const chainId = Number(key.split(':')[1]);
+          if (successful.has(chainId)) continue;
+          retained[key] = status === 'unavailable' || partial.has(chainId)
+            ? { ...holding, stale: true }
+            : holding;
+        }
         const mergedHoldings = { ...retained, ...newHoldings };
         const updated = computeUnifiedPortfolioState(
           mergedHoldings,
@@ -298,7 +305,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           ...updated,
           rawHoldings: mergedHoldings,
           chainSyncStatus: status,
-          chainSyncAt: successfulChainIds.length > 0 ? Date.now() : state.chainSyncAt,
+          chainSyncAt: successfulChainIds.length > 0 || Object.keys(newHoldings).length > 0 ? Date.now() : state.chainSyncAt,
           chainSyncError: error
         };
       });
