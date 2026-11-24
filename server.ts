@@ -9352,6 +9352,14 @@ const getLiveCryptoRates = () => ({
 });
 
 // 1. Google Pay Web API Config
+app.use('/api/wallets', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WALLET_PASS_ISSUER_NOT_CONFIGURED',
+    message: 'Google, Apple, and Samsung wallet pass provisioning is disabled until a verified issuer integration is configured.'
+  });
+});
+
 app.get('/api/wallets/google-pay/config', async (req: any, res) => {
   res.json({
     success: true,
@@ -9394,13 +9402,7 @@ app.get('/api/wallets/google-pay/config', async (req: any, res) => {
 });
 
 // Wallet-pass provisioning requires an authenticated, MFA-verified owner.
-app.use('/api/wallets', requireAuth, requireMfa, (_req: any, res: any) => {
-  return res.status(503).json({
-    success: false,
-    error: 'WALLET_PASS_ISSUER_NOT_CONFIGURED',
-    message: 'Google, Apple, and Samsung wallet pass provisioning is disabled until a verified issuer integration is configured.'
-  });
-});
+
 
 // 2. Google Wallet & Generic Passes Creation API
 app.post('/api/wallets/google-wallet/create-pass', async (req: any, res) => {
