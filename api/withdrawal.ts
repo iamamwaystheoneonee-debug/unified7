@@ -162,6 +162,21 @@ function buildWiseWebhookReplayKeys(payload: WiseWebhookPayload, deliveryId: str
   return keys.filter((value, index, arr) => value && arr.indexOf(value) === index);
 }
 
+function wasWiseWebhookProcessed(replayKeys: string[], deliveryId: string): boolean {
+  try {
+    const auditRows = (db.execute('SELECT * FROM audit_logs') as any[]) || [];
+    return auditRows.some((row) => {
+      if (String(row?.action || '') !== 'WISE_WEBHOOK_PROCESSED') return false;
+      const details = parseTransactionDetails(String(row?.details || ''));
+      if (deliveryId && String(details?.deliveryId || '') === deliveryId) return true;
+      const storedKeys = Array.isArray(details?.replayKeys) ? details.replayKeys.map(String) : [];
+      return replayKeys.some((key) => storedKeys.includes(key));
+    });
+  } catch {
+    return false;
+  }
+}
+
 function parseTransactionDetails(details: string | undefined): any {
   const raw = String(details || '').trim();
   if (!raw) return {};
@@ -709,8 +724,9 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   const eventType = String(payload?.event_type || 'unknown').trim();
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
+  const persistedDuplicate = wasWiseWebhookProcessed(replayKeys, deliveryId);
 
-  if (duplicateKey) {
+  if (duplicateKey || persistedDuplicate) {
     logger.info('Ignoring duplicate Wise webhook delivery', {
       deliveryId,
       eventType,
@@ -730,6 +746,12 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     });
 
     if (isTestNotification) {
+      writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
+        deliveryId: deliveryId || null,
+        eventType,
+        test: true,
+        replayKeys
+      });
       const now = Date.now();
       replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, now));
       return res.status(200).json({ status: 'ok', test: true });
@@ -745,7 +767,8 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
       deliveryId: deliveryId || null,
       eventType,
-      outcome
+      outcome,
+      replayKeys
     });
 
     // Do not poison the replay cache when reconciliation throws: a provider retry
