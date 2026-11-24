@@ -456,45 +456,8 @@ export default function GooglePayAndPassHub({
   };
 
   const handleWriteNfcTag = async () => {
-    if (!('NDEFReader' in window)) {
-      showToast?.('Web NFC API is active in Chrome on Android & PWA mode. Hold an NFC tag near your phone.', 'info');
-      return;
-    }
-
-    try {
-      setIsNfcWriting(true);
-      const ndef = new (window as any).NDEFReader();
-      const payload = JSON.stringify({
-        type: 'sovereign_paydirect_pass',
-        userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-        email: userEmail,
-        merchant: terminalMerchant,
-        amount: terminalAmount,
-        currency: 'USD',
-        wiseAccount: '176576596814061',
-        liveWiseSynced: true,
-        issuer: 'Aegis Sovereign Protocol',
-        timestamp: new Date().toISOString()
-      });
-
-      showToast?.('Hold an NFC tag against the back of your phone to program Sovereign PayDirect...', 'info');
-
-      await ndef.write({
-        records: [
-          {
-            recordType: 'text',
-            data: payload
-          }
-        ]
-      });
-
-      showToast?.(`SUCCESS: Sovereign PayDirect tag written for $${terminalAmount} USD to ${terminalMerchant}!`, 'success');
-    } catch (err: any) {
-      console.warn('[Web NFC Write Error]:', err);
-      showToast?.(`NFC Tag Write Status: ${err.message || err}`, 'info');
-    } finally {
-      setIsNfcWriting(false);
-    }
+    setIsNfcWriting(false);
+    showToast?.('NFC payment-pass provisioning is disabled until a verified provider card token and merchant settlement adapter are connected. No tag was written.', 'error');
   };
 
   const handleInstallPWA = async () => {
