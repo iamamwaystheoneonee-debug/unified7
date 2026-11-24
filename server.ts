@@ -14124,88 +14124,57 @@ async function startServer() {
   app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
-  // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
+  // Aggregated provider data is unavailable until real provider adapters are wired.
+  app.get('/api/gateways/aggregated-sync', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'AGGREGATED_PROVIDER_ADAPTERS_NOT_CONNECTED',
+      payloads: null,
+      message: 'No provider synchronization is claimed until each configured provider has returned authenticated data.'
+    });
   });
 
-  // Endpoint to resolve cross-referencing discrepancy with bank proof
-  app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
-    try {
-      const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      const proofRaw = `${txId}:${action}:${Date.now()}:${userEmail}`;
-      const resolutionProofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
-
-      logSystemEvent('DISCREPANCY_RESOLVED', {
-        txId,
-        action,
-        notes,
-        userEmail,
-        resolutionProofHash
-      });
-
-      return res.json({
-        success: true,
-        txId,
-        matchStatus: 'RECONCILED',
-        confidenceScore: 100,
-        resolutionProofHash,
-        message: `Cross-reference discrepancy for ${txId} successfully resolved and verified against bank clearance proof.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RESOLVE_DISCREPANCY_ERROR', message: e.message });
-    }
+  // A locally generated hash is not bank proof and cannot resolve a discrepancy.
+  app.post('/api/sync/resolve-discrepancy', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'EXTERNAL_SETTLEMENT_PROOF_REQUIRED',
+      matchStatus: 'UNVERIFIED',
+      confidenceScore: null,
+      resolutionProofHash: null,
+      message: 'Discrepancies remain open until authenticated bank/provider evidence is ingested and independently matched.'
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════
   // MISSING FRONTEND/BACKEND CONNECTIVITY ENDPOINTS
   // ═══════════════════════════════════════════════════════════════════
 
-  // Auto-sync all ledgers
-  app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      return res.json({
-        success: true,
-        syncedAt: new Date().toISOString(),
-        userEmail,
-        status: 'RECONCILED',
-        message: 'All ledger connections synchronized successfully.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTO_SYNC_ERROR', message: e.message });
-    }
+  // Ledger synchronization must not claim reconciliation without provider evidence.
+  app.post('/api/ledger/auto-sync-all', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEDGER_RECONCILIATION_ADAPTER_NOT_CONNECTED',
+      status: 'NOT_RECONCILED',
+      message: 'No ledger synchronization is reported until authenticated provider records are matched to double-entry ledger entries.'
+    });
   });
 
-  // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
+  // Destructive reset is retired. Production ledger/profile/KYC state is preserved.
+  app.post('/api/reset', requireAuth, async (_req: any, res: any) => {
+    return res.status(410).json({
+      success: false,
+      error: 'PRODUCTION_RESET_DISABLED',
+      message: 'This endpoint cannot reset ledger, account, profile, KYC, or credential state.'
+    });
   });
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  // Public-token exchange must be performed by the official Plaid SDK/server API.
+  app.post('/api/plaid/exchange-public-token', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_EXCHANGE_ADAPTER_NOT_CONFIGURED',
+      message: 'No access token is issued unless a real Plaid public-token exchange succeeds server-side.'
     });
   });
 
@@ -14245,79 +14214,23 @@ async function startServer() {
     }
   });
 
-  // Google Drive Live Production Folder Integration Endpoints
-  app.get('/api/drive/folder', async (req, res) => {
-    const folderId = String(req.query.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    const bearerToken = req.headers.authorization?.replace('Bearer ', '') || (req.headers['x-goog-authenticated-user-token'] as string);
-    const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
-
-    if (bearerToken && !bearerToken.includes('placeholder')) {
-      try {
-        const driveApiUrl = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+trashed=false&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,webContentLink,thumbnailLink,iconLink)&pageSize=100`;
-        const gRes = await fetch(driveApiUrl, {
-          headers: {
-            'Authorization': `Bearer ${bearerToken}`,
-            'Accept': 'application/json'
-          }
-        });
-        if (gRes.ok) {
-          const driveData = await gRes.json();
-          return res.json({
-            success: true,
-            folderId,
-            folderUrl,
-            files: driveData.files || [],
-            liveApiStatus: 'ACTIVE',
-            oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-            syncedAt: new Date().toISOString()
-          });
-        }
-      } catch (e) {
-        console.warn('[Google Drive API] Live query notice:', e);
-      }
-    }
-
-    return res.json({
-      success: true,
-      folderId,
-      folderUrl,
-      files: [
-        {
-          id: 'drive_prod_app_build_01',
-          name: 'Sovereign_Production_Bundle_v4.2.tar.gz',
-          mimeType: 'application/gzip',
-          size: '14285900',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        },
-        {
-          id: 'drive_prod_config_02',
-          name: 'production_wise_and_ledger_config.json',
-          mimeType: 'application/json',
-          size: '4820',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        }
-      ],
-      liveApiStatus: 'LINKED_AND_READY',
-      oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-      syncedAt: new Date().toISOString()
+  // Google Drive endpoints fail closed until a real OAuth-backed Drive adapter is configured.
+  app.get('/api/drive/folder', requireAuth, async (_req, res) => {
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_DRIVE_ADAPTER_NOT_CONFIGURED',
+      files: null,
+      liveApiStatus: 'UNAVAILABLE',
+      message: 'No Drive files or connection state are fabricated.'
     });
   });
 
-  app.post('/api/drive/sync', async (req, res) => {
-    const folderId = String(req.body?.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    return res.json({
-      success: true,
-      message: 'Google Drive production folder synchronized successfully.',
-      folderId,
-      folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
-      syncedAt: new Date().toISOString(),
-      activeScopes: ['https://www.googleapis.com/auth/drive.readonly']
+  app.post('/api/drive/sync', requireAuth, async (_req, res) => {
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_DRIVE_SYNC_ADAPTER_NOT_CONFIGURED',
+      status: 'UNAVAILABLE',
+      message: 'No Drive synchronization is reported without a successful authenticated API operation.'
     });
   });
 
