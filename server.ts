@@ -14680,6 +14680,8 @@ async function startServer() {
       const qrDataUrl = await generatePassQRCode(passData);
 
       const nowIso = new Date().toISOString();
+      const userKycRows = db.execute('SELECT kycLevel FROM users WHERE id = ?', [userId]) as any[];
+      const storedKycLevel = Number(userKycRows?.[0]?.kycLevel || 0);
 
       // 4. Return Consolidated Account Hub Synchronization Status
       return res.json({
@@ -14687,16 +14689,16 @@ async function startServer() {
         userId: String(userId),
         userEmail,
         userName,
-        kycLevel: 0,
-        kycStatus: 'NOT_VERIFIED',
+        kycLevel: storedKycLevel,
+        kycStatus: storedKycLevel > 0 ? 'LOCAL_PROFILE_RECORD_NOT_EXTERNALLY_VERIFIED' : 'NOT_VERIFIED',
         kycVerified: false,
         kycRegisteredLive: false,
         kycDetails: {
           fullName: userName,
           email: userEmail,
-          tier: 0,
-          tierName: 'Unverified',
-          status: 'NOT_VERIFIED',
+          tier: storedKycLevel,
+          tierName: storedKycLevel > 0 ? `Stored profile level ${storedKycLevel}` : 'Unverified',
+          status: 'LOCAL_PROFILE_RECORD_NOT_EXTERNALLY_VERIFIED',
           verifiedAt: null
         },
         oscLicensing: {
