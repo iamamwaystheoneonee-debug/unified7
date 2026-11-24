@@ -1,4 +1,5 @@
 import { ethers } from 'ethers';
+import * as bitcoin from 'bitcoinjs-lib';
 
 export type YieldAddressType = 'evm' | 'bitcoin' | 'solana' | 'provider-managed' | 'other';
 export type YieldCollectionMode = 'manual' | 'automatic';
@@ -131,7 +132,19 @@ export function validateDestinationAddress(address: string, addressType: YieldAd
   const clean = String(address || '').trim();
   if (!clean) return false;
   if (addressType === 'evm') return ethers.isAddress(clean);
-  if (addressType === 'bitcoin') return /^(bc1|tb1|bcrt1|[13mn2])[a-zA-HJ-NP-Z0-9]{20,90}$/.test(clean);
+  if (addressType === 'bitcoin') {
+    try {
+      bitcoin.address.toOutputScript(clean, bitcoin.networks.bitcoin);
+      return true;
+    } catch {
+      try {
+        bitcoin.address.toOutputScript(clean, bitcoin.networks.testnet);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
   if (addressType === 'solana') return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(clean);
   return clean.length >= 8;
 }
