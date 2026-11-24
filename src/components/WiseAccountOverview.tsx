@@ -76,11 +76,6 @@ export default function WiseAccountOverview({
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  // Real-Time WebSocket State
-  const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'error'>('disconnected');
-  const [wsLastUpdate, setWsLastUpdate] = useState<string | null>(null);
-  const [wsLatency, setWsLatency] = useState<number | null>(null);
-  const [eventCount, setEventCount] = useState<number>(0);
 
   const [overviewData, setOverviewData] = useState<{
     profileName: string;
@@ -278,98 +273,6 @@ export default function WiseAccountOverview({
     fetchLiveBalances(false);
   }, [fetchLiveBalances]);
 
-  // Real-time WebSocket Subscription Effect
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimeout: NodeJS.Timeout | null = null;
-    let pingInterval: NodeJS.Timeout | null = null;
-    let pingStartTime = 0;
-
-    const connectWebSocket = () => {
-      try {
-        setWsStatus('connecting');
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.host}/api/ws/wise`;
-        ws = new WebSocket(wsUrl);
-
-        ws.onopen = () => {
-          setWsStatus('connected');
-          ws?.send(JSON.stringify({ type: 'REQUEST_WISE_BALANCES' }));
-
-          // Latency ping test
-          pingInterval = setInterval(() => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-              pingStartTime = Date.now();
-              ws.send(JSON.stringify({ type: 'PING' }));
-            }
-          }, 15000);
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const parsed = JSON.parse(event.data);
-            if (parsed.type === 'PONG') {
-              if (pingStartTime > 0) {
-                setWsLatency(Date.now() - pingStartTime);
-              }
-            } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
-              const data = parsed.data;
-              if (data && data.success === true && data.source === 'wise_live' && Array.isArray(data.balances)) {
-                setOverviewData({
-                  profileName: typeof data.profileName === 'string' ? data.profileName : '',
-                  businessName: typeof data.businessName === 'string' ? data.businessName : '',
-                  profileId: Number(data.profileIds?.[0] || data.profileId || 0),
-                  accountNumber: '',
-                  routingNumber: '',
-                  bankName: '',
-                  cadBalance: Number(data.cadBalance || 0),
-                  usdBalance: Number(data.usdBalance || 0),
-                  totalUSD: typeof data.totalUSD === 'number' && Number.isFinite(data.totalUSD) ? data.totalUSD : null,
-                  cadToUsdRate: typeof data.cadToUsdRate === 'number' && Number.isFinite(data.cadToUsdRate) ? data.cadToUsdRate : null,
-                  balances: data.balances,
-                  fetchedAt: typeof data.fetchedAt === 'string' ? data.fetchedAt : new Date().toISOString(),
-                  source: 'wise_live'
-                });
-                setWsLastUpdate(new Date().toLocaleTimeString());
-                setEventCount(c => c + 1);
-                setIsLoading(false);
-              }
-            }
-          } catch (e) {
-            console.warn('[WiseWS] Error parsing message:', e);
-          }
-        };
-
-        ws.onerror = () => {
-          setWsStatus('error');
-        };
-
-        ws.onclose = () => {
-          setWsStatus('disconnected');
-          if (pingInterval) clearInterval(pingInterval);
-          reconnectTimeout = setTimeout(() => {
-            connectWebSocket();
-          }, 3500);
-        };
-      } catch (err) {
-        setWsStatus('disconnected');
-        reconnectTimeout = setTimeout(() => {
-          connectWebSocket();
-        }, 5000);
-      }
-    };
-
-    connectWebSocket();
-
-    return () => {
-      if (pingInterval) clearInterval(pingInterval);
-      if (reconnectTimeout) clearTimeout(reconnectTimeout);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
-      }
-    };
-  }, []);
 
   const handleCopy = (val: string, label: string) => {
     navigator.clipboard.writeText(val);
@@ -433,30 +336,9 @@ export default function WiseAccountOverview({
                   </span>
                 )}
 
-                {/* Real-time WebSocket Status Indicator */}
-                {wsStatus === 'connected' && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full border border-emerald-200 shadow-2xs">
-                    <span className="relative flex h-2 w-2">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                    </span>
-                    WebSocket Connected{wsLatency !== null ? ` (${wsLatency}ms)` : ''}
-                  </span>
-                )}
-
-                {wsStatus === 'connecting' && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold bg-amber-50 text-amber-700 px-2.5 py-0.5 rounded-full border border-amber-200">
-                    <RefreshCw className="h-3 w-3 animate-spin text-amber-600" />
-                    Connecting WS...
-                  </span>
-                )}
-
-                {wsStatus === 'disconnected' && (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full border border-slate-200">
-                    <span className="h-2 w-2 rounded-full bg-slate-400"></span>
-                    WebSocket unavailable
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full border border-slate-200">
+                  Authenticated API polling
+                </span>
               </h2>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
                 Provider-reported multi-currency balances. Account identifiers are shown only when returned by Wise.{' '}
@@ -553,18 +435,9 @@ export default function WiseAccountOverview({
         </div>
       </div>
 
-      {/* Real-time WebSocket Stream Metadata Banner */}
       <div className="p-3 bg-slate-900 text-white rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 font-mono text-[11px]">
-          <Activity className="h-4 w-4 text-emerald-400 animate-pulse shrink-0" />
-          <span>
-            Provider sync: <strong className={overviewData.source === 'wise_live' ? 'text-emerald-400' : 'text-amber-300'}>{overviewData.source === 'wise_live' ? 'Last API response received' : 'Not currently verified'}</strong> ({eventCount} WebSocket updates received)
-          </span>
-        </div>
-        <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono">
-          <span>Source: <strong className="text-slate-200">{overviewData.source}</strong></span>
-          <span>Last WebSocket Message: <strong className="text-emerald-300">{wsLastUpdate || 'No WebSocket update'}</strong></span>
-        </div>
+        <span className="font-mono text-[11px]">Wise provider API polling · WebSocket streaming is disabled until authenticated session support is available.</span>
+        <span className="text-[10px] text-slate-400 font-mono">Last provider response: {overviewData.fetchedAt ? new Date(overviewData.fetchedAt).toLocaleString() : 'Not verified'}</span>
       </div>
 
       {/* Intra-Wise Currency Conversion Simulator & Rate Preview */}
