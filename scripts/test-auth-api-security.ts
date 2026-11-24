@@ -224,6 +224,13 @@ async function main() {
     const unauthenticatedRebalancerRes = await fetch(`${base}/api/sovereign/rebalancer/status`);
     assert(unauthenticatedRebalancerRes.status === 401, `Expected rebalancer status to require authentication, got ${unauthenticatedRebalancerRes.status}`);
 
+    const unauthenticatedWalletPassScanRes = await fetch(`${base}/api/sovereign/wallet-pass/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: 'another-user', amount: 1, currency: 'USD' })
+    });
+    assert(unauthenticatedWalletPassScanRes.status === 401, `Expected QR wallet-pass spending to require authentication, got ${unauthenticatedWalletPassScanRes.status}`);
+
     const unauthenticatedRebalanceExecuteRes = await fetch(`${base}/api/sovereign/rebalancer/execute`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -261,7 +268,9 @@ async function main() {
       ['gateway audit stream', '/api/sovereign/universal/audit-report-stream', 'GET'],
       ['Stripe webhook verification placeholder', '/api/sovereign/universal/stripe-webhook-verify', 'POST'],
       ['rebalancer status', '/api/sovereign/rebalancer/status', 'GET'],
-      ['rebalancer execution', '/api/sovereign/rebalancer/execute', 'POST']
+      ['rebalancer execution', '/api/sovereign/rebalancer/execute', 'POST'],
+      ['QR wallet-pass payment', '/api/sovereign/wallet-pass/scan', 'POST'],
+      ['settlement acknowledgement', '/api/sovereign/confirmations/acknowledge', 'POST']
     ] as const) {
       const response = await fetch(`${base}${route}`, {
         method,
