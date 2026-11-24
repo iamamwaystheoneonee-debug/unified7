@@ -1288,9 +1288,12 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    // Never aggregate the entire multi-user wallet table for a caller.
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS' });
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1477,6 +1480,12 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
         error: 'NOT_FOUND',
         message: 'Transaction not found in ledger'
       });
+    }
+
+    // Transaction identifiers are not authorization. Enforce ownership before
+    // returning amount, bank/provider metadata, or transaction details.
+    if (String(txRecord.userId || '') !== String(req.user?.id || '')) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Transaction not found in ledger' });
     }
 
     return res.status(200).json({
