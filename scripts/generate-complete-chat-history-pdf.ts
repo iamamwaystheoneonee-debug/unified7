@@ -11,6 +11,7 @@ const doc = new jsPDF({
   format: 'a4'
 });
 
+// Historical report correction: prior BTC balance/valuation and custody assertions are not current independent evidence.
 const margin = 20;
 let yPosition = 25;
 const pageHeight = 297;
