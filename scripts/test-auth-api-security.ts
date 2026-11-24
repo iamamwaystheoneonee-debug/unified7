@@ -130,6 +130,23 @@ async function main() {
 
     const base = `http://localhost:${testPort}`;
 
+    const unauthenticatedCredentialRead = await fetch(`${base}/api/integrations/credentials`);
+    assert(unauthenticatedCredentialRead.status === 401, `Expected integration credential read to require authentication, got ${unauthenticatedCredentialRead.status}`);
+
+    const unauthenticatedCredentialWrite = await fetch(`${base}/api/integrations/credentials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wiseApiToken: 'attacker-controlled-token' })
+    });
+    assert(unauthenticatedCredentialWrite.status === 401, `Expected integration credential write to require authentication, got ${unauthenticatedCredentialWrite.status}`);
+
+    const unauthenticatedCoinbaseConfig = await fetch(`${base}/api/coinbase/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKeyName: 'attacker-key', privateKey: 'attacker-private-key' })
+    });
+    assert(unauthenticatedCoinbaseConfig.status === 401, `Expected Coinbase credential mutation to require authentication, got ${unauthenticatedCoinbaseConfig.status}`);
+
     const unverifiedExchangeCodeRes = await fetch(`${base}/api/auth/exchange-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -282,6 +299,23 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+
+    const blockedCredentialWrite = await fetch(`${base}/api/integrations/credentials`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ wiseApiToken: 'test-only-token', wiseProfileId: 'test-profile' })
+    });
+    assert(blockedCredentialWrite.status === 503, `Expected credential write to require deployment secret manager, got ${blockedCredentialWrite.status}`);
+    const blockedCredentialBody = await blockedCredentialWrite.json();
+    assert(blockedCredentialBody.persisted === false, 'Blocked credential write must confirm it did not persist secrets.');
+
+    const blockedCoinbaseConfig = await fetch(`${base}/api/coinbase/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ apiKeyName: 'test-only-key', privateKey: 'test-only-private-key' })
+    });
+    assert(blockedCoinbaseConfig.status === 503, `Expected Coinbase config mutation to require deployment secret manager, got ${blockedCoinbaseConfig.status}`);
+
     const unconfiguredWiseOwnerHubRes = await fetch(`${base}/api/withdrawal/wise/hub`, { headers: { cookie } });
     assert(unconfiguredWiseOwnerHubRes.status === 503, `Expected account-wide Wise hub to fail closed without configured owner, got ${unconfiguredWiseOwnerHubRes.status}`);
     const unconfiguredWiseOwnerReconcileRes = await fetch(`${base}/api/withdrawal/wise/reconcile`, { headers: { cookie } });
