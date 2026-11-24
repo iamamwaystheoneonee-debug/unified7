@@ -1856,154 +1856,20 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireLed
  * 1) optional Wise conversion quote to CAD
  * 2) Stripe CAD payout execution
  */
-withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
-  const { txId } = req.params;
-  const userId = String(req.user?.id || '').trim();
-  const { sourceCurrency, transferReference } = req.body || {};
-
-  try {
-    const txn = db.getTransaction(txId);
-    if (!txn) {
-      return res.status(404).json({
-        error: 'NOT_FOUND',
-        message: `Transaction ${txId} not found`
-      });
-    }
-
-    if (String(txn.userId || '') !== userId) {
-      return res.status(403).json({
-        error: 'FORBIDDEN',
-        message: 'Not authorized to access this transaction'
-      });
-    }
-
-    if (String(txn.status || '') !== 'pending') {
-      return res.status(409).json({
-        error: 'CONFLICT',
-        message: `Cannot settle transaction with status: ${txn.status}`
-      });
-    }
-
-    const ledgerAmount = Number(txn.amount || 0);
-    if (!Number.isFinite(ledgerAmount) || ledgerAmount <= 0) {
-      return res.status(400).json({
-        error: 'INVALID_LEDGER_AMOUNT',
-        message: 'Ledger transaction amount is invalid'
-      });
-    }
-
-    const normalizedSourceCurrency = String(sourceCurrency || txn.assetSymbol || 'USD').trim().toUpperCase();
-    const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
-    if (!isUsableStripeKey(stripeKey)) {
-      return res.status(503).json({
-        error: 'STRIPE_NOT_CONFIGURED',
-        message: 'Stripe is not configured or key is invalid on this server'
-      });
-    }
-
-    const stripeDefaultCurrency = await getStripeAccountCurrency(stripeKey);
-    if (stripeDefaultCurrency !== 'cad') {
-      return res.status(422).json({
-        error: 'STRIPE_CAD_REQUIRED',
-        message: `Stripe default currency is ${stripeDefaultCurrency}. CAD settlement requires CAD-enabled Stripe account.`
-      });
-    }
-
-    let payoutCadAmount = ledgerAmount;
-    let conversionQuote: any = null;
-    if (normalizedSourceCurrency !== 'CAD') {
-      if (!wiseApiEngine) {
-        return res.status(503).json({
-          error: 'WISE_UNAVAILABLE',
-          message: 'Wise integration is required for non-CAD settlement conversion'
-        });
-      }
-
-      conversionQuote = await wiseApiEngine.getConversionQuote(normalizedSourceCurrency, 'CAD', ledgerAmount);
-      if (!Number.isFinite(Number(conversionQuote?.targetAmount)) || Number(conversionQuote?.targetAmount) <= 0) {
-        return res.status(422).json({
-          error: 'WISE_CONVERSION_UNAVAILABLE',
-          message: 'Wise did not return a usable CAD conversion quote for this settlement'
-        });
-      }
-      payoutCadAmount = Number(conversionQuote.targetAmount);
-    }
-
-    const resolvedReference = String(transferReference || '').trim() || `Ledger withdrawal ${txId}`;
-    const payout = await createStripeCadPayout(stripeKey, payoutCadAmount, userId, txId, resolvedReference);
-
-    const priorDetailsRaw = String((txn as any).details || '').trim();
-    let priorDetails: any = {};
-    if (priorDetailsRaw) {
-      try {
-        priorDetails = JSON.parse(priorDetailsRaw);
-      } catch {
-        priorDetails = { raw: priorDetailsRaw };
-      }
-    }
-
-    const nextDetails = {
-      ...priorDetails,
-      settlement: {
-        method: 'WISE_QUOTE_PLUS_STRIPE_CAD',
-        sourceCurrency: normalizedSourceCurrency,
-        ledgerAmount,
-        payoutCadAmount,
-        stripePayoutId: payout.payoutId,
-        stripePayoutStatus: payout.payoutStatus,
-        reference: resolvedReference,
-        conversionQuote: conversionQuote
-          ? {
-              quoteId: conversionQuote.quoteId,
-              sourceAmount: conversionQuote.sourceAmount,
-              targetAmount: conversionQuote.targetAmount,
-              rate: conversionQuote.rate
-            }
-          : null,
-        initiatedAt: new Date().toISOString(),
-        externalSettlementConfirmed: false
-      }
-    };
-
-    db.execute(
-      'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
-      ['pending_confirmation', JSON.stringify(nextDetails), txId]
-    );
-
-    return res.status(202).json({
-      success: true,
-      transactionId: txId,
-      status: 'pending_confirmation',
-      settled: false,
-      sourceCurrency: normalizedSourceCurrency,
-      ledgerAmount,
-      payoutCadAmount,
-      stripePayoutId: payout.payoutId,
-      stripePayoutStatus: payout.payoutStatus,
-      conversionQuote: conversionQuote
-        ? {
-            quoteId: conversionQuote.quoteId,
-            sourceAmount: conversionQuote.sourceAmount,
-            targetAmount: conversionQuote.targetAmount,
-            rate: conversionQuote.rate
-          }
-        : null,
-      message: 'CAD payout initiated through Stripe; external settlement is not yet confirmed.'
-    });
-  } catch (err: any) {
-    const rawMessage = String(err?.message || '');
-    if (rawMessage.includes('WISE_CONVERSION_UNAVAILABLE:')) {
-      return res.status(422).json({
-        error: 'WISE_CONVERSION_UNAVAILABLE',
-        message: rawMessage.split('WISE_CONVERSION_UNAVAILABLE:')[1]?.trim() || 'Wise conversion unavailable'
-      });
-    }
-
-    return res.status(err?.status || 500).json({
-      error: 'CAD_SETTLEMENT_FAILED',
-      message: String(err?.message || 'Failed to process CAD settlement')
-    });
-  }
+withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, (_req: any, res: any) => {
+  // Stripe /v1/payouts pays out the Stripe platform's available balance to
+  // its configured external bank account. It is not a per-user beneficiary
+  // payout destination. Do not use the platform payout endpoint to settle a
+  // customer's ledger withdrawal.
+  return res.status(503).json({
+    success: false,
+    error: 'CUSTOMER_BENEFICIARY_PAYOUT_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    settled: false,
+    externalSubmission: false,
+    ledgerChanged: false,
+    message: 'Customer CAD withdrawals require a verified beneficiary-specific payout rail or Stripe Connect destination. The platform default bank payout endpoint is not a customer settlement adapter.'
+  });
 });
 
 /**
