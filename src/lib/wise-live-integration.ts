@@ -624,6 +624,7 @@ export async function getWiseTotalCashUSD(): Promise<{
   cadRate: number;
   eurRate?: number;
   gbpRate?: number;
+  ratesToUSD: Record<string, number>;
   balances: any[];
   accountOwner?: string;
   accountNumber?: string;
@@ -683,6 +684,7 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadRate: fxRates.CAD || 0,
     eurRate: fxRates.EUR || 0,
     gbpRate: fxRates.GBP || 0,
+    ratesToUSD: fxRates,
     balances: balances.map(balance => ({
       ...balance,
       amountString: balance.amount.toFixed(2)
