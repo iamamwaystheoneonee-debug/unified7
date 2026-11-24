@@ -55,7 +55,6 @@ export const AtmOrderRecoveryModal: React.FC<AtmOrderRecoveryModalProps> = ({
   const [customAmount, setCustomAmount] = useState<string>(activeTx?.amount ? activeTx.amount.toString() : initialAmount ? initialAmount.toString() : '');
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
-  const [isVerifyingBlockchain, setIsVerifyingBlockchain] = useState<boolean>(false);
 
   useEffect(() => {
     if (activeTx) {
@@ -299,10 +298,9 @@ ${phoneNumber || emailAddress || 'Localcoin Customer'}`;
                   }
                   window.open(target, '_blank', 'noopener,noreferrer');
                 }}
-                disabled={isVerifyingBlockchain}
                 className="text-[11px] text-slate-300 hover:text-white bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700 flex items-center gap-1"
               >
-                <RefreshCw className={`w-3 h-3 ${isVerifyingBlockchain ? 'animate-spin text-amber-400' : ''}`} />
+                <ExternalLink className="w-3 h-3" />
                 <span>Open Explorer</span>
               </button>
             </div>
