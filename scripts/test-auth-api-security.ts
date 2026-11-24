@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import net from 'net';
 import os from 'os';
 import { generateTotpCode, signSessionToken } from '../src/lib/auth-security.ts';
+import { EncryptedStorage } from '../src/lib/encrypted-db.ts';
 
 const repoRoot = process.cwd();
 // Keep integration-test state isolated from developer and production database files.
@@ -20,6 +21,12 @@ async function getAvailablePort(): Promise<number> {
       server.close(() => resolve(port));
     });
   });
+}
+
+function readTestLedgerState(): any {
+  const encrypted = EncryptedStorage.readEncryptedFile(dbPath, 'abcdefghijklmnopqrstuvwxyzABCDEF');
+  if (!encrypted) throw new Error('Unable to decrypt isolated auth integration-test ledger.');
+  return JSON.parse(encrypted);
 }
 
 function assert(condition: boolean, message: string) {
@@ -191,6 +198,7 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+    const beforeDisabledMoneyOps = readTestLedgerState();
 
     const simulatedOtcTradeRes = await fetch(`${base}/api/sovereign/otc/trade`, {
       method: 'POST',
@@ -256,6 +264,20 @@ async function main() {
     const directDepositBody = await directDepositRes.json();
     assert(directDepositRes.status === 503, `Expected direct deposit to fail closed with 503, got ${directDepositRes.status}`);
     assert(directDepositBody?.ledgerChanged === false, 'Expected disabled direct deposit to leave the ledger unchanged.');
+
+    const afterDisabledMoneyOps = readTestLedgerState();
+    assert(
+      JSON.stringify(afterDisabledMoneyOps.wallets) === JSON.stringify(beforeDisabledMoneyOps.wallets),
+      'Disabled financial routes must not change any wallet balance or wallet record.'
+    );
+    assert(
+      JSON.stringify(afterDisabledMoneyOps.transactions) === JSON.stringify(beforeDisabledMoneyOps.transactions),
+      'Disabled financial routes must not append or modify transactions.'
+    );
+    assert(
+      JSON.stringify(afterDisabledMoneyOps.auditLogs) === JSON.stringify(beforeDisabledMoneyOps.auditLogs),
+      'Disabled financial routes must not append false settlement or execution audit entries.'
+    );
 
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
