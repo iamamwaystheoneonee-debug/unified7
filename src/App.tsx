@@ -4291,7 +4291,14 @@ export default function App() {
               wiseSyncStatus={wiseSyncStatus}
               wiseSyncAt={wiseSyncAt}
               wiseSyncError={wiseSyncError}
+              coinbaseSyncStatus={coinbaseSyncStatus}
+              coinbaseSyncAt={coinbaseSyncAt}
+              coinbaseSyncError={coinbaseSyncError}
+              bitcoinSyncStatus={bitcoinSyncStatus}
+              bitcoinSyncAt={bitcoinSyncAt}
+              bitcoinSyncError={bitcoinSyncError}
               treasuryAddress={activeAddresses.selectedVault}
+              bitcoinAddress={activeAddresses.bitcoin}
               onSaveIntel={async (newIntel) => {
                 setSovIntelState(newIntel);
               }}
