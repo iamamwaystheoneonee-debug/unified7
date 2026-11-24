@@ -1822,9 +1822,9 @@ app.use('/api/admin', strictLimiter);
 app.use('/api/sovereign', requireAuth, sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', requireAuth, blockchainVaultRouter);
 app.use('/api/sovereign/banking', requireAuth, directBankingRouter);
-app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
-app.use('/api/sovereign/universal', universalGatewayRouter);
-app.use('/api/sovereign/rebalancer', rebalancerRouter);
+app.use('/api/sovereign/analytics', requireAuth, treasuryAnalyticsRouter);
+app.use('/api/sovereign/universal', requireAuth, universalGatewayRouter);
+app.use('/api/sovereign/rebalancer', requireAuth, rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
