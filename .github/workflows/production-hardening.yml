@@ -65,6 +65,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:wise-live-data-integrity
 
+      - name: Wise payout route integrity regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:wise-payout-route-integrity
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
