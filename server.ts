@@ -1678,25 +1678,16 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded) {
-    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
+  if (!decoded || !decoded.sid || !decoded.sub || revokedSessions.has(decoded.sid)) {
+    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid, expired, or revoked.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    // If token is cryptographically valid and not expired, recover session in memory
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  // Sessions are server-issued and server-tracked. Do not resurrect an absent
+  // in-memory session from a JWT after logout, process restart, or session loss.
+  const activeSession = activeSessions.get(decoded.sid);
+  if (!activeSession || activeSession.expiresAt < Date.now() || activeSession.userId !== decoded.sub) {
+    activeSessions.delete(decoded.sid);
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The active server session is no longer available.' });
   }
 
   // Authentication must never create or repair account records as a side effect.
@@ -6037,32 +6028,29 @@ function requireAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded || (decoded.sid && revokedSessions.has(decoded.sid))) {
-    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid or expired.' });
+  if (!decoded || !decoded.sid || !decoded.sub || revokedSessions.has(decoded.sid)) {
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid, expired, or revoked.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  // A valid signature is not sufficient after logout or process restart. Require
+  // the matching server-side session and fail closed instead of restoring it.
+  const activeSession = activeSessions.get(decoded.sid);
+  if (!activeSession || activeSession.expiresAt < Date.now() || activeSession.userId !== decoded.sub) {
+    activeSessions.delete(decoded.sid);
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The active server session is no longer available.' });
+  }
+
+  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [decoded.sub]) as any[];
+  if (!Array.isArray(users) || users.length !== 1) {
+    return res.status(401).json({ error: 'AUTHENTICATED_USER_NOT_FOUND' });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: String(users[0].id),
+    email: String(users[0].email || ''),
+    name: String(users[0].name || ''),
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: decoded.mfa === true && activeSession.mfa === true
   };
   next();
 }
