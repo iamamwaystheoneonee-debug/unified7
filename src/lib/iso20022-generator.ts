@@ -15,6 +15,7 @@ export interface Iso20022Pacs008Payload {
   creditorInstitution: string;
   intermediarySwift: string;
   intermediaryBankId: string;
+  intermediaryBankName: string;
   uetr: string;
   pcrn: string;
 }
@@ -62,7 +63,7 @@ export function generateIso20022Pacs008Xml(payload: Iso20022Pacs008Payload): str
           <ClrSysMmbId>
             <MmbId>${escapeXml(payload.intermediaryBankId)}</MmbId>
           </ClrSysMmbId>
-          <Nm>Royal Bank of Canada (Intermediary for Manulife Bank)</Nm>
+          <Nm>${escapeXml(payload.intermediaryBankName)}</Nm>
         </FinInstnId>
       </CdtrAgt>
       <Cdtr>
@@ -73,7 +74,7 @@ export function generateIso20022Pacs008Xml(payload: Iso20022Pacs008Payload): str
           <Othr>
             <Id>${escapeXml(payload.creditorAccount)}</Id>
             <SchmeNm>
-              <Prtry>MANULIFE_PRIMARY_CHEQUING</Prtry>
+              <Prtry>ACCOUNT</Prtry>
             </SchmeNm>
           </Othr>
         </Id>
