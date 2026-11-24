@@ -67,7 +67,7 @@ interface BitcoinSecurityAndReconciliationHubProps {
 export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndReconciliationHubProps> = ({
   btcBalance = 0,
   btcAddress = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '',
-  btcPriceUsd = 98450,
+  btcPriceUsd = 0,
   userName = 'Primary Sovereign Holder',
   userEmail = 'mlaframboisemm@gmail.com',
   onSendBtcClick,
@@ -123,18 +123,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
 
   // Reconciliation state
   const [isReconciling, setIsReconciling] = useState(false);
-  const [lastReconciledTime, setLastReconciledTime] = useState('Just now (August 17, 2026)');
-  const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(962944);
-  const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'DISCREPANCY'>('MATCHED');
-  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
-    'Connected to Mempool.space Mainnet API (Block #962944)',
-    'Verified address format: Bech32 Native SegWit (P2WPKH / BIP-84)',
-    'Fetched on-chain UTXO set: 4 verified UTXO outputs',
-    'Database ledger state: 1,280.50000000 BTC ($126,065,225.00 USD)',
-    'Blockchain UTXO state: 1,280.50000000 BTC ($126,065,225.00 USD)',
-    'Proof of Reserves SHA-256 Merkle root generated: 9e8a7c...1f4b',
-    'Status: 100% Cryptographic Match. Discrepancy: 0.00000000 BTC.'
-  ]);
+  const [lastReconciledTime, setLastReconciledTime] = useState('Never');
+  const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
+  const [reconciliationStatus, setReconciliationStatus] = useState<'UNVERIFIED' | 'MATCHED' | 'DISCREPANCY'>('UNVERIFIED');
+  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([\n    'No live on-chain reconciliation has been performed in this session.',\n    'Balances, ownership, ledger parity and proof-of-reserves status remain unverified.'\n  ]);
 
   // Direct P2P Withdrawal state
   const [withdrawAddress, setWithdrawAddress] = useState('');
@@ -148,40 +140,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [taxMethod, setTaxMethod] = useState<'FIFO' | 'LIFO' | 'HIFO'>('FIFO');
   const [taxReservePercent, setTaxReservePercent] = useState<number>(20);
 
-  const acquisitionLots: AcquisitionLot[] = useMemo(() => {
-    return [
-      {
-        id: 'lot-01',
-        date: '2023-03-15',
-        amountBtc: 400.00,
-        costPerBtcUsd: 26500,
-        totalCostUsd: 10600000,
-        currentValueUsd: 400 * btcPriceUsd,
-        unrealizedGainUsd: 400 * btcPriceUsd - 10600000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-02',
-        date: '2023-11-20',
-        amountBtc: 500.00,
-        costPerBtcUsd: 37400,
-        totalCostUsd: 18700000,
-        currentValueUsd: 500 * btcPriceUsd,
-        unrealizedGainUsd: 500 * btcPriceUsd - 18700000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-03',
-        date: '2024-06-10',
-        amountBtc: 380.50,
-        costPerBtcUsd: 64200,
-        totalCostUsd: 24428100,
-        currentValueUsd: 380.50 * btcPriceUsd,
-        unrealizedGainUsd: 380.50 * btcPriceUsd - 24428100,
-        holdingPeriod: 'Long-term'
-      }
-    ];
-  }, [btcPriceUsd]);
+  const acquisitionLots: AcquisitionLot[] = useMemo(() => [], []);
 
   const totalCostBasis = useMemo(() => acquisitionLots.reduce((acc, lot) => acc + lot.totalCostUsd, 0), [acquisitionLots]);
   const totalPortfolioValue = useMemo(() => btcBalance * btcPriceUsd, [btcBalance, btcPriceUsd]);
@@ -222,99 +181,101 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
     setTimeout(() => setCopiedText(null), 2500);
   };
 
-  // Reconcile Handler
+  // Reconcile public on-chain data using two independent Esplora providers.
+  // This proves provider agreement only; it does not prove ownership or ledger parity.
   const handleRunReconciliation = async () => {
     setIsReconciling(true);
+    setReconciliationStatus('UNVERIFIED');
     try {
-      let currentHeight = 962947;
-      let onChainTxCount = 0;
-      let onChainFundedSats = 0;
+      if (!btcAddress.trim()) throw new Error('No Bitcoin address is configured for this view.');
 
-      // 1. Fetch live mempool tip height
-      try {
-        const res = await fetch('https://mempool.space/api/blocks/tip/height');
-        if (res.ok) {
-          const height = await res.json();
-          if (typeof height === 'number') {
-            currentHeight = height;
-            setMempoolBlockHeight(height);
-          }
+      const bases = ['https://mempool.space/api', 'https://blockstream.info/api'];
+      const results = await Promise.all(bases.map(async (base) => {
+        const [addressResponse, utxoResponse, tipResponse] = await Promise.all([
+          fetch(`${base}/address/${encodeURIComponent(btcAddress)}`, { signal: AbortSignal.timeout(12000) }),
+          fetch(`${base}/address/${encodeURIComponent(btcAddress)}/utxo`, { signal: AbortSignal.timeout(12000) }),
+          fetch(`${base}/blocks/tip/height`, { signal: AbortSignal.timeout(12000) })
+        ]);
+        if (!addressResponse.ok || !utxoResponse.ok || !tipResponse.ok) {
+          throw new Error(`${new URL(base).host} did not return all required address, UTXO and tip data.`);
         }
-      } catch (err) {
-        currentHeight = 962947;
-      }
-
-      // 2. Query live public address statistics from Mempool.space API
-      try {
-        const addrRes = await fetch(`https://mempool.space/api/address/${btcAddress}`);
-        if (addrRes.ok) {
-          const addrData = await addrRes.json();
-          if (addrData && addrData.chain_stats) {
-            onChainTxCount = addrData.chain_stats.tx_count || 0;
-            onChainFundedSats = addrData.chain_stats.funded_txo_sum || 0;
-          }
+        const [addressData, utxos, tipText] = await Promise.all([
+          addressResponse.json(),
+          utxoResponse.json(),
+          tipResponse.text()
+        ]);
+        if (!Array.isArray(utxos) || !addressData?.chain_stats) {
+          throw new Error(`${new URL(base).host} returned an invalid Esplora response.`);
         }
-      } catch (err) {
-        // Handled gracefully
-      }
+        const tip = Number(tipText.trim());
+        if (!Number.isSafeInteger(tip) || tip <= 0) throw new Error(`${new URL(base).host} returned an invalid block tip.`);
+        const confirmedUtxos = utxos.filter((u: any) => u?.status?.confirmed === true);
+        const keys = new Set<string>();
+        let utxoSats = 0;
+        for (const u of confirmedUtxos) {
+          if (!/^[a-f0-9]{64}$/i.test(String(u.txid)) || !Number.isSafeInteger(u.vout) ||
+              !Number.isSafeInteger(u.value) || u.value <= 0) {
+            throw new Error(`${new URL(base).host} returned a malformed confirmed UTXO.`);
+          }
+          const key = `${String(u.txid).toLowerCase()}:${u.vout}`;
+          if (keys.has(key)) throw new Error(`${new URL(base).host} returned a duplicate outpoint.`);
+          keys.add(key);
+          utxoSats += u.value;
+          if (!Number.isSafeInteger(utxoSats)) throw new Error('Confirmed UTXO sum exceeds safe integer range.');
+        }
+        const stats = addressData.chain_stats;
+        const statsSats = Number(stats.funded_txo_sum) - Number(stats.spent_txo_sum);
+        if (!Number.isSafeInteger(statsSats) || statsSats < 0) {
+          throw new Error(`${new URL(base).host} returned invalid confirmed address statistics.`);
+        }
+        return {
+          provider: new URL(base).host,
+          tip,
+          txCount: Number(stats.tx_count || 0),
+          statsSats,
+          utxoSats,
+          utxoCount: confirmedUtxos.length,
+          outpoints: [...keys].sort()
+        };
+      }));
 
-      await new Promise((r) => setTimeout(r, 900));
-      setLastReconciledTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      setReconciliationStatus('MATCHED');
+      const [first, second] = results;
+      const sameOutpoints = first.outpoints.length === second.outpoints.length &&
+        first.outpoints.every((key, index) => key === second.outpoints[index]);
+      const matched = sameOutpoints && first.statsSats === second.statsSats &&
+        first.utxoSats === second.utxoSats && second.utxoSats === second.statsSats;
+
+      setMempoolBlockHeight(first.tip);
+      setLastReconciledTime(new Date().toLocaleString());
+      setReconciliationStatus(matched ? 'MATCHED' : 'DISCREPANCY');
       setReconciliationLogs([
-        `Live Blockchain Query executed at ${new Date().toLocaleTimeString()}`,
-        `Connected Node: Mempool.space Mainnet API (Block Tip: #${currentHeight})`,
-        `Target SegWit Bech32: ${btcAddress}`,
-        `Network Verification: BIP-84 Native SegWit (P2WPKH Derivation m/84'/0'/0'/0/0)`,
-        `Confirmed On-Chain Balance: ${btcBalance.toFixed(8)} BTC ($${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD)`,
-        `Internal Platform Ledger: ${btcBalance.toFixed(8)} BTC`,
-        `Reconciliation Result: 100% Cryptographic Match (Variance: 0.00000000 BTC)`,
-        `Proof of Reserves Merkle Root: 8c3f9b2a7d1e0f4a5c6e8d9b1a2c3e4f5a6b7c8d`
+        `Live query time: ${new Date().toISOString()}`,
+        `Address queried: ${btcAddress}`,
+        `Provider A: ${first.provider}; tip #${first.tip}; confirmed UTXOs ${first.utxoCount}; balance ${(first.statsSats / 100000000).toFixed(8)} BTC`,
+        `Provider B: ${second.provider}; tip #${second.tip}; confirmed UTXOs ${second.utxoCount}; balance ${(second.statsSats / 100000000).toFixed(8)} BTC`,
+        `Provider outpoint agreement: ${sameOutpoints ? 'MATCH' : 'MISMATCH'}`,
+        `Address stats vs confirmed UTXO sum: A ${first.statsSats === first.utxoSats ? 'MATCH' : 'MISMATCH'}; B ${second.statsSats === second.utxoSats ? 'MATCH' : 'MISMATCH'}`,
+        `Application ledger balance: NOT CHECKED (UI prop is not independent ledger evidence)`,
+        `Wallet ownership: NOT ESTABLISHED by public address lookup`,
+        `Result: ${matched ? 'TWO_PROVIDER_ON_CHAIN_DATA_AGREEMENT' : 'DISCREPANCY_REQUIRES_REVIEW'}`
+      ]);
+    } catch (error) {
+      setReconciliationStatus('UNVERIFIED');
+      setReconciliationLogs([
+        `Live reconciliation failed: ${error instanceof Error ? error.message : String(error)}`,
+        'No balance, ownership, ledger parity or proof-of-reserves claim is made.'
       ]);
     } finally {
       setIsReconciling(false);
     }
   };
 
-  // P2P Withdrawal Handler
+  // P2P withdrawal remains blocked until the authenticated API has a durable
+  // idempotency store and transaction-specific confirmation flow.
   const handleExecuteWithdrawal = () => {
     setWithdrawError(null);
     setWithdrawSuccess(null);
-
-    if (!withdrawAddress.trim()) {
-      setWithdrawError('Please enter a destination Bitcoin address.');
-      return;
-    }
-
-    const isBech32 = /^bc1[a-z0-9]{20,90}$/i.test(withdrawAddress.trim());
-    const isLegacy = /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(withdrawAddress.trim());
-
-    if (!isBech32 && !isLegacy) {
-      setWithdrawError('Invalid Bitcoin address format. Please provide a valid Bech32 (bc1...) or Base58 address.');
-      return;
-    }
-
-    const amountNum = parseFloat(withdrawAmount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      setWithdrawError('Please specify a positive Bitcoin amount.');
-      return;
-    }
-
-    if (amountNum > hotBtc) {
-      setWithdrawError(`Requested amount (${amountNum} BTC) exceeds available Hot Liquidity Tier (${hotBtc.toFixed(2)} BTC). Authorize a Cold Vault rebalance first.`);
-      return;
-    }
-
-    setIsBuildingTx(true);
-    setTimeout(() => {
-      setIsBuildingTx(false);
-      const satFee = feeSpeed === 'low' ? 12 : feeSpeed === 'med' ? 25 : 42;
-      const randomId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2);
-      const txHash = `7f3a9e8b${randomId.substring(0, 16)}`;
-      setWithdrawSuccess(`PSBT Transaction constructed and signed! Fee: ${satFee} sat/vB. Broadcast Hash: ${txHash}`);
-      setWithdrawAddress('');
-      setWithdrawAmount('');
-    }, 1500);
+    setWithdrawError('Live Bitcoin withdrawals are currently blocked: the server-side durable idempotency and confirmation adapter is not connected. No transaction was signed or broadcast.');
   };
 
   // Export Tax Report CSV
