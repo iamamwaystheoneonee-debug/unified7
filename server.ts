@@ -13,6 +13,7 @@ import { GoogleGenAI } from '@google/genai';
 // @ts-ignore - ethers v6 has built-in TypeScript support
 import { ethers } from 'ethers';
 import { getBitcoinTransactionStatus, sendBitcoinNative } from './src/lib/bitcoin-native-send.js';
+import { auditBitcoinAddressUtxos } from './src/lib/bitcoin-utxo-audit.js';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
@@ -14184,6 +14185,88 @@ async function startServer() {
       ledgerChanged: false,
       externalExecution: false
     });
+  });
+
+  // Read-only Bitcoin UTXO audit bound to the authenticated user's registered wallet record.
+  // The DB wallet balance is an app-recorded amount, not an independently verified double-entry ledger.
+  app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) => {
+    try {
+      const userId = String(req.user?.id || '').trim();
+      const userEmail = String(req.user?.email || '').trim().toLowerCase();
+      if (!userId || !userEmail) {
+        return res.status(401).json({ success: false, status: 'UNVERIFIED', error: 'AUTHENTICATED_IDENTITY_REQUIRED' });
+      }
+
+      const btcWallets = db.execute(
+        'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [userId, 'BTC']
+      ) as any[];
+
+      if (!Array.isArray(btcWallets) || btcWallets.length !== 1) {
+        return res.status(409).json({
+          success: false,
+          status: 'UNVERIFIED',
+          error: 'BTC_WALLET_NOT_UNAMBIGUOUS',
+          message: 'Exactly one registered BTC wallet record is required. No balance or address was selected.'
+        });
+      }
+
+      const wallet = btcWallets[0];
+      const address = String(wallet.publicAddressBitcoin || '').trim();
+      const walletBalance = Number(wallet.balance);
+      const walletIdentityLocked = wallet.identityLocked === true;
+      const walletLive = wallet.productionMode === 'live';
+      const walletLinked = wallet.blockchainLinked === true;
+      const walletEmail = String(wallet.lockedToEmail || '').trim().toLowerCase();
+
+      if (!address || !Number.isFinite(walletBalance) || walletBalance < 0 ||
+          !walletIdentityLocked || !walletLive || !walletLinked || walletEmail !== userEmail) {
+        return res.status(409).json({
+          success: false,
+          status: 'UNVERIFIED',
+          error: 'BTC_WALLET_RECORD_NOT_ELIGIBLE',
+          message: 'The registered BTC wallet lacks the required address, valid balance, live/locked/link flags, or matching locked account email. No audit comparison was performed.'
+        });
+      }
+
+      const expectedLedgerSats = Math.round(walletBalance * 100_000_000);
+      if (!Number.isSafeInteger(expectedLedgerSats)) {
+        return res.status(409).json({
+          success: false,
+          status: 'UNVERIFIED',
+          error: 'BTC_WALLET_BALANCE_OUT_OF_RANGE',
+          message: 'The recorded BTC balance cannot be represented safely in satoshis.'
+        });
+      }
+
+      const audit = await auditBitcoinAddressUtxos({
+        address,
+        expectedLedgerSats,
+        network: 'mainnet'
+      });
+
+      return res.status(audit.status === 'UNVERIFIED' ? 502 : 200).json({
+        success: audit.status !== 'UNVERIFIED',
+        status: audit.status === 'MATCHED' ? 'ADDRESS_AND_WALLET_RECORD_MATCHED' : audit.status,
+        comparisonSource: 'authenticated_user_wallet_record',
+        ledgerAuthority: 'app_wallet_record_not_independently_verified_double_entry_ledger',
+        walletRecord: {
+          walletId: String(wallet.id || ''),
+          assetSymbol: 'BTC',
+          recordedBalanceSats: expectedLedgerSats,
+          address
+        },
+        audit
+      });
+    } catch (error: any) {
+      console.error('[BITCOIN_AUDIT] Authenticated address audit failed:', error?.message || 'unknown error');
+      return res.status(502).json({
+        success: false,
+        status: 'UNVERIFIED',
+        error: 'BITCOIN_AUDIT_FAILED',
+        message: 'The authenticated Bitcoin address audit could not be completed.'
+      });
+    }
   });
 
   // Sovereign Balance: Get all wallet balances directly from DB
