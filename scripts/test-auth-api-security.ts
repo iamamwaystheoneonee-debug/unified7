@@ -215,6 +215,22 @@ async function main() {
     const unauthenticatedBankStatusRes = await fetch(`${base}/api/sovereign/manulife/account-status`);
     assert(unauthenticatedBankStatusRes.status === 401, `Expected unauthenticated bank account status to be rejected with 401, got ${unauthenticatedBankStatusRes.status}`);
 
+    const unauthenticatedAnalyticsRes = await fetch(`${base}/api/sovereign/analytics/yield-projections`);
+    assert(unauthenticatedAnalyticsRes.status === 401, `Expected treasury analytics to require authentication, got ${unauthenticatedAnalyticsRes.status}`);
+
+    const unauthenticatedGatewayRes = await fetch(`${base}/api/sovereign/universal/gateway-status`);
+    assert(unauthenticatedGatewayRes.status === 401, `Expected universal gateway telemetry to require authentication, got ${unauthenticatedGatewayRes.status}`);
+
+    const unauthenticatedRebalancerRes = await fetch(`${base}/api/sovereign/rebalancer/status`);
+    assert(unauthenticatedRebalancerRes.status === 401, `Expected rebalancer status to require authentication, got ${unauthenticatedRebalancerRes.status}`);
+
+    const unauthenticatedRebalanceExecuteRes = await fetch(`${base}/api/sovereign/rebalancer/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ strategy: 'test' })
+    });
+    assert(unauthenticatedRebalanceExecuteRes.status === 401, `Expected unauthenticated rebalancer execution to require authentication, got ${unauthenticatedRebalanceExecuteRes.status}`);
+
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
@@ -237,6 +253,30 @@ async function main() {
     assert(unconfiguredWiseOwnerReconcileRes.status === 503, `Expected Wise reconciliation view to fail closed without configured owner, got ${unconfiguredWiseOwnerReconcileRes.status}`);
 
     const beforeDisabledMoneyOps = readTestLedgerState();
+
+    for (const [name, route, method] of [
+      ['treasury analytics', '/api/sovereign/analytics/yield-projections', 'GET'],
+      ['gateway status', '/api/sovereign/universal/gateway-status', 'GET'],
+      ['gateway payout webhook', '/api/sovereign/universal/stripe-payout-webhook', 'POST'],
+      ['gateway audit stream', '/api/sovereign/universal/audit-report-stream', 'GET'],
+      ['Stripe webhook verification placeholder', '/api/sovereign/universal/stripe-webhook-verify', 'POST'],
+      ['rebalancer status', '/api/sovereign/rebalancer/status', 'GET'],
+      ['rebalancer execution', '/api/sovereign/rebalancer/execute', 'POST']
+    ] as const) {
+      const response = await fetch(`${base}${route}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', cookie },
+        ...(method === 'POST' ? { body: JSON.stringify({ strategy: 'test', payoutId: 'test-only' }) } : {})
+      });
+      assert(response.status === 503, `Expected ${name} to fail closed with 503, got ${response.status}`);
+    }
+
+    const afterDisabledSensitiveRoutes = readTestLedgerState();
+    assert(
+      JSON.stringify(beforeDisabledMoneyOps) === JSON.stringify(afterDisabledSensitiveRoutes),
+      'Expected disabled gateway/rebalancer endpoints to leave encrypted ledger state unchanged.'
+    );
+
 
     const coinbaseBalancesRes = await fetch(`${base}/api/coinbase/balances`, { headers: { cookie } });
     const coinbaseBalancesBody = await coinbaseBalancesRes.json();
