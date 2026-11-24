@@ -10,8 +10,8 @@ export interface ActiveConnectionTelemetry {
   gatewayName: string;
   connectionType: 'INTERBANK_RTGS' | 'WEB3_RPC' | 'REST_API' | 'WEBHOOK_LISTENER' | 'CARD_NETWORK';
   latencyMs: number;
-  status: 'ONLINE_ACTIVE' | 'CONNECTED_RECONCILED';
-  lastHeartbeat: string;
+  status: 'ONLINE_ACTIVE' | 'CONNECTED_RECONCILED' | 'UNVERIFIED';
+  lastHeartbeat: string | null;
   details: string;
 }
 
