@@ -658,19 +658,19 @@ export default function App() {
 
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
-  useLivePortfolioSync(30000);
-  const { balances: storeBalances, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, activeAddresses } = usePortfolioStore();
+  const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
+  const { balances: storeBalances, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, activeAddresses } = usePortfolioStore();
 
   useEffect(() => {
     const nextHoldings: Holding[] = [];
     const nextSovereignTokens: any[] = [];
+    const wiseAssets: any[] = [];
     Object.entries(storeBalances || {}).forEach(([assetKey, data]: [string, any]) => {
       const amount = Number.parseFloat(String(data.balanceFormatted || '').replace(/,/g, ''));
-      const isWise = assetKey.startsWith('WISE_');
-      const isChain = assetKey.startsWith('CHAIN:');
       if (!Number.isFinite(amount)) return;
 
       nextSovereignTokens.push({
+        id: data.id || assetKey,
         symbol: data.symbol,
         name: data.name,
         balance: data.balanceFormatted,
@@ -681,20 +681,48 @@ export default function App() {
         walletAddress: data.depositAddress || null
       });
 
-      if (isWise || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
-      if (isChain) {
+      if (assetKey.startsWith('WISE_')) {
+        wiseAssets.push({ currency: data.symbol, amount, priceUsd: data.priceUsd, fiatValue: data.fiatValue, valuationAvailable: data.valuationAvailable, dataStatus: data.dataStatus });
+        return;
+      }
+      if (assetKey === 'COINBASE_USD' || assetKey === 'USD' || assetKey === 'STRIPE_USD') return;
+      if (assetKey.startsWith('CHAIN:') || assetKey.startsWith('COINBASE_')) {
         nextHoldings.push({
           symbol: data.symbol,
           amount,
           avgBuyPrice: Number(data.priceUsd || 0),
           network: data.network,
           dataStatus: data.dataStatus
-        } as Holding);
+        });
       }
     });
     setHoldings(nextHoldings);
     setSovereignTokens(nextSovereignTokens);
-  }, [storeBalances]);
+
+    if (wiseSyncStatus === 'live') {
+      const currencyTotal = (currency: string) => wiseAssets.filter(asset => asset.currency === currency).reduce((sum, asset) => sum + asset.amount, 0);
+      const knownValue = wiseAssets.filter(asset => asset.valuationAvailable).reduce((sum, asset) => sum + Number(asset.fiatValue || 0), 0);
+      const valuationComplete = wiseAssets.every(asset => asset.valuationAvailable);
+      setWiseLiveBalance({
+        cadBalance: currencyTotal('CAD'),
+        usdBalance: currencyTotal('USD'),
+        totalUSD: valuationComplete ? knownValue : null,
+        balances: wiseAssets.map(asset => ({ currency: asset.currency, amount: asset.amount })),
+        ratesToUSD: {},
+        valuationStatus: valuationComplete ? 'COMPLETE' : 'PARTIAL_FX_UNAVAILABLE',
+        fetchedAt: wiseSyncAt ? new Date(wiseSyncAt).toISOString() : new Date().toISOString()
+      });
+    } else {
+      setWiseLiveBalance(null);
+    }
+
+    const coinbaseCash = storeBalances?.COINBASE_USD;
+    if (coinbaseSyncStatus === 'live' && coinbaseCash?.dataStatus === 'LIVE') {
+      setUsdBalance(Number.parseFloat(String(coinbaseCash.balanceFormatted || '0').replace(/,/g, '')) || 0);
+    } else {
+      setUsdBalance(0);
+    }
+  }, [storeBalances, wiseSyncStatus, wiseSyncAt, coinbaseSyncStatus]);
   const [sovVerifyAction, setSovVerifyAction] = useState<{
     callback: () => void;
     title: string;
@@ -988,145 +1016,9 @@ export default function App() {
     showToast('Session expired. Please sign in again.', 'info');
   };
 
-  const syncWiseLiveBalance = async () => {
-    try {
-      const res = await fetch(buildApiUrl('/api/wise/balances'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.success === true && data?.source === 'wise_live' && Array.isArray(data.balances)) {
-          setWiseLiveBalance({
-            cadBalance: Number(data.cadBalance || 0),
-            usdBalance: Number(data.usdBalance || 0),
-            totalUSD: typeof data.totalUSD === 'number' ? data.totalUSD : null,
-            balances: data.balances,
-            ratesToUSD: data.ratesToUSD || {},
-            valuationStatus: data.valuationStatus || 'PARTIAL_FX_UNAVAILABLE',
-            fetchedAt: data.fetchedAt || new Date().toISOString()
-          });
-        } else {
-          setWiseLiveBalance(null);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to sync Wise live balance:', e);
-    }
-  };
-
   const syncCoinbaseBalances = async () => {
-    if (!hasSessionToken()) {
-      return;
-    }
-
-    try {
-      syncWiseLiveBalance();
-      const configRes = await fetch(buildApiUrl('/api/coinbase/config'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
-      });
-      if (configRes.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      if (!configRes.ok) return;
-
-      const configContentType = configRes.headers.get('content-type') || '';
-      if (!configContentType.includes('application/json')) return;
-
-      hasLoggedBalanceSyncError.current = false;
-      const config = await configRes.json();
-      
-      const isReal = config.mode === 'real';
-      setRealCoinbaseMode(isReal);
-      setIsStripeConfigured(!!config.stripeConfigured);
-
-      setIsRefreshingReal(true);
-      const balRes = await fetch(buildApiUrl('/api/coinbase/balances'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
-      });
-      if (balRes.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-
-      const balContentType = balRes.headers.get('content-type') || '';
-      if (balRes.ok && balContentType.includes('application/json')) {
-        const balData = await balRes.json();
-        const activeEmail = userEmail || localStorage.getItem('cb_auth_email') || '';
-
-        // Truth-Preserving Merger: Only update if holdings are found in the live scan
-        if (balData.holdings && balData.holdings.length > 0) {
-          setHoldings(prev => {
-            const next = [...prev];
-            balData.holdings.forEach((h: Holding) => {
-              const idx = next.findIndex(p => p.symbol === h.symbol);
-              if (idx > -1) {
-                // If live is 0, but previous is large, preserve previous (Ground Truth)
-                if (h.amount > 0 || next[idx].amount < 1) {
-                  next[idx] = { ...next[idx], amount: h.amount };
-                }
-              } else if (h.amount > 0) {
-                next.push(h);
-              }
-            });
-            return mergePublishedBitcoinHolding(next);
-          });
-        }
-
-        if (!config.stripeConfigured && typeof balData.usdBalance === 'number') {
-          if (balData.usdBalance > 0) {
-            setUsdBalance(balData.usdBalance);
-          } else {
-            // Guard: Preserve existing non-zero cash balance
-            setUsdBalance((prev) => (prev > 0 ? prev : balData.usdBalance));
-          }
-        }
-        if (balData.transactions) {
-          setTransactions((prev) => {
-            const map = new Map<string, Transaction>();
-            balData.transactions.forEach((tx: Transaction) => map.set(tx.id, tx));
-            prev.forEach((tx: Transaction) => {
-              if (!map.has(tx.id)) {
-                map.set(tx.id, tx);
-              }
-            });
-            return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
-          });
-        }
-        if (config.stripeConfigured) {
-          await fetchStripeBalance(true);
-        }
-        if (isReal) {
-          showToast('Synchronized portfolios live with Coinbase Brokerage ledger!', 'success');
-        }
-      } else {
-        let reason = '';
-        if (balContentType.includes('application/json')) {
-          try {
-            const errorData = await balRes.json();
-            reason = String(errorData?.error || errorData?.message || '');
-          } catch {
-            // Keep empty reason when body is not JSON.
-          }
-        }
-
-        if (reason.includes('COINBASE_NOT_CONFIGURED')) {
-          setRealCoinbaseMode(false);
-        } else if (isReal) {
-          showToast('Failed to sync portfolios from live brokerage backend.', 'error');
-        }
-      }
-    } catch (e) {
-      if ((import.meta as any).env?.DEV && !hasLoggedBalanceSyncError.current) {
-        console.debug('[Balance Sync] Offline or background network notice:', e);
-        hasLoggedBalanceSyncError.current = true;
-      }
-    } finally {
-      setIsRefreshingReal(false);
-    }
+    if (!hasSessionToken()) return;
+    await refreshLivePortfolio();
   };
 
   // Sync to LocalStorage on modifications using debounced sync utility
@@ -1136,20 +1028,6 @@ export default function App() {
       debouncedStorageSetItem(getUserScopedStorageKey(userEmail, 'cb_coins'), JSON.stringify(coins), 300);
     }
   }, [coins, isAuthenticated, userEmail]);
-
-  useEffect(() => {
-    debouncedStorageSetItem('cb_holdings', JSON.stringify(holdings), 300);
-    if (isAuthenticated && userEmail) {
-      debouncedStorageSetItem(getUserScopedStorageKey(userEmail, 'cb_holdings'), JSON.stringify(holdings), 300);
-    }
-  }, [holdings, isAuthenticated, userEmail]);
-
-  useEffect(() => {
-    debouncedStorageSetItem('cb_usd_balance', usdBalance.toString(), 300);
-    if (isAuthenticated && userEmail) {
-      debouncedStorageSetItem(getUserScopedStorageKey(userEmail, 'cb_usd_balance'), usdBalance.toString(), 300);
-    }
-  }, [usdBalance, isAuthenticated, userEmail]);
 
   useEffect(() => {
     debouncedStorageSetItem('cb_transactions', JSON.stringify(transactions), 300);
