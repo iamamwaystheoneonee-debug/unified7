@@ -132,3 +132,13 @@ The following narrow changes are now staged in `server.ts` (not deployed):
 - Main `requireAuth` still reconstructs missing in-memory sessions from a valid JWT and uses the token's `mfa` claim. Review session revocation, active-session ownership, MFA freshness/step-up and cross-process session persistence before declaring session controls production-grade.
 - `getTokenFromRequest` intentionally rejects Authorization bearer tokens in production and expects the cookie-based session; preserve this contract when reconciling the separate withdrawal router.
 - Secret bootstrap can skip unresolved secret manager values and proceed in standby mode. Confirm the production money-moving routes remain disabled when required secrets are absent; do not change or rotate existing secrets as part of this audit.
+
+
+## Additional ledger and settlement safeguards staged
+
+- Normal ledger startup no longer synthesizes an owner identity or bank-account record. The prior startup path could create a Manulife-labelled account with a hardcoded CAD 120,450 balance and bank coordinates. That is not bank-originated evidence. This change stops future automatic synthesis; it does not delete or rewrite any existing persisted records.
+- Ledger normalization no longer invents an identity record from an orphaned wallet. Orphan references must be surfaced and reconciled through an explicit audited process.
+- The universal settlement callback is now fail-closed with HTTP 503 until a provider-specific adapter exists. It no longer accepts caller-selected settlement status, fabricates PCRN/UETR/bank confirmation references, writes a synthetic completed status, or sends a settlement-confirmation email.
+- Required future provider adapter contract: native signature verification, bounded timestamp/replay protection, idempotent provider event ID, exact transaction/beneficiary/amount/currency matching, authenticated provider-side lifecycle state, and auditable reconciliation. A locally generated HMAC is not proof of bank confirmation.
+
+These are intentionally fail-closed changes. Real bank callbacks remain unavailable until the corresponding provider's documented authentication and event contract is implemented and tested.
