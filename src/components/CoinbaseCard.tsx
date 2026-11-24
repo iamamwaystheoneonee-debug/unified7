@@ -2,7 +2,7 @@ import React from 'react';
 import { CreditCard, ShieldAlert } from 'lucide-react';
 import { usePortfolioStore } from '../store/portfolio-store';
 
-export default function CoinbaseCard() {
+export default function CoinbaseCard(_props: Record<string, any>) {
   const balances = usePortfolioStore(state => state.balances);
   const status = usePortfolioStore(state => state.coinbaseSyncStatus);
   const lastSync = usePortfolioStore(state => state.coinbaseSyncAt);
