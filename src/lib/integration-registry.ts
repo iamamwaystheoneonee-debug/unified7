@@ -109,13 +109,13 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
   },
   {
     id: 'bitcoin_segwit_node',
-    name: 'Bitcoin Native SegWit Core Node (bc1q905718...)',
+    name: 'Bitcoin mainnet public-address integration (read-only)',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['VITE_MARSHALL_BTC_ADDRESS'],
-    capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Address: bc1q9057184275marcel001. Native SegWit BIP 84 Bech32 address.'
+    requiredEnvKeys: [],
+    capabilities: ['Public address statistics lookup', 'Confirmed UTXO comparison'] ,
+    status: 'UNVERIFIED',
+    details: 'No canonical user Bitcoin address or signing/RPC connection is configured in this registry. Public-chain lookup does not prove ownership.'
   },
   {
     id: 'kiln_staking_validator',
