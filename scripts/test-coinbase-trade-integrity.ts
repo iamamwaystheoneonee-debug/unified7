@@ -30,6 +30,17 @@ assert.ok(route.includes('filledSize'));
 assert.ok(route.includes('filledValue'));
 assert.ok(route.includes('FULL_FILL_VERIFIED'));
 assert.ok(route.includes('ORDER_OPEN_OR_PARTIALLY_FILLED'));
+assert.ok(route.includes('sourceWalletId'));
+assert.ok(route.includes('targetWalletId'));
+
+const statusRoute = section(server, "app.get('/api/coinbase/order/:id'", "app.post('/api/coinbase/send'");
+assert.ok(statusRoute.includes("WHERE user_id = ? AND type IN ('BUY', 'SELL')"));
+assert.ok(statusRoute.includes('COINBASE_ORDER_NOT_FOUND'));
+assert.ok(statusRoute.includes('terminalNoFill'));
+assert.ok(statusRoute.includes('terminalPartialFill'));
+assert.ok(statusRoute.includes('PARTIAL_FILL_SETTLED'));
+assert.ok(statusRoute.includes('reservationReleased'));
+assert.ok(!statusRoute.includes("proof?.status || 'unknown').toUpperCase()"), 'Provider lookup failures must not be mistaken for terminal provider order states');
 assert.ok(!route.includes('tradeIdempotencyCache'));
 assert.ok(!route.includes("status: 'completed'"));
 assert.ok(!route.includes('Math.max(0'));
