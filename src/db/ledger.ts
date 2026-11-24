@@ -593,7 +593,8 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot !== null) {
       throw new Error('A database transaction is already in progress.');
     }
-    // Deep clone state
+    this.reloadFromDiskIfNeeded();
+    // Deep clone state. All writes during the transaction target this snapshot.
     this.transactionSnapshot = JSON.parse(JSON.stringify(this.state));
     console.log('[LEDGER DATABASE] Transaction started. Snapshot created.');
   }
@@ -602,8 +603,24 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+
+    // Promote the staged state before persisting it. The previous implementation
+    // discarded the snapshot and saved the old state, silently losing transaction
+    // writes. Restore the in-memory state if persistence fails so callers can
+    // explicitly retry or roll back rather than observing a false commit.
+    const previousState = this.state;
+    const committedState = this.transactionSnapshot;
+    this.state = committedState;
     this.transactionSnapshot = null;
-    this.save();
+
+    try {
+      this.save();
+    } catch (error) {
+      this.state = previousState;
+      this.transactionSnapshot = committedState;
+      throw error;
+    }
+
     console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
   }
 
