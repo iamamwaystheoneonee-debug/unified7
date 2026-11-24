@@ -396,23 +396,30 @@ customRouter.post('/api/coinbase/deposit', (req, res) => {
 });
 
 // POST /api/coinbase/withdraw
-customRouter.post('/api/coinbase/withdraw', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully withdrew $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-wth-${Date.now()}`
+// This legacy compatibility route has no authenticated provider settlement adapter.
+// Never manufacture a successful withdrawal or transaction reference.
+customRouter.post('/api/coinbase/withdraw', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_WITHDRAWAL_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'Withdrawal is unavailable: no authenticated Coinbase settlement adapter is connected to this route.'
   });
 });
 
 // POST /api/coinbase/send
-customRouter.post('/api/coinbase/send', (req, res) => {
-  const { recipient = 'External Wallet', amount = 10, asset = 'USD' } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully transferred ${amount} ${asset} to ${recipient}`,
-    txId: `cb-snd-${Date.now()}`
+// This legacy compatibility route has no authenticated provider settlement adapter.
+// Never manufacture a successful transfer or transaction reference.
+customRouter.post('/api/coinbase/send', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_SEND_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'Transfer is unavailable: no authenticated Coinbase settlement adapter is connected to this route.'
   });
 });
 
