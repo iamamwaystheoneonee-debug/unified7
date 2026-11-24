@@ -218,6 +218,13 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
 }
 
 export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<BitcoinSendResult> {
+  // Fail closed: this module currently uses a single WIF key and does not yet
+  // enforce a multisig descriptor, independently verify every prevout, reserve
+  // UTXOs atomically, or persist requestId-based idempotency and settlement state.
+  // Do not permit a production broadcast merely because an environment flag is set.
+  void request;
+  throw new Error('BTC_NATIVE_BROADCAST_BLOCKED: secure multisig signing, prevout verification, UTXO reservation, durable idempotency, and confirmation tracking are not implemented in this path.');
+
   if (process.env.BTC_ENABLE_BROADCAST !== 'true') {
     throw new Error('Bitcoin broadcast is disabled. Set BTC_ENABLE_BROADCAST=true in environment.');
   }
