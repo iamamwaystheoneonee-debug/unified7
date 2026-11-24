@@ -147,6 +147,20 @@ async function main() {
     });
     assert(unauthenticatedCoinbaseConfig.status === 401, `Expected Coinbase credential mutation to require authentication, got ${unauthenticatedCoinbaseConfig.status}`);
 
+    const unauthenticatedFakeGitPush = await fetch(`${base}/api/github/git-push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ branch: 'main', commitMessage: 'test' })
+    });
+    assert(unauthenticatedFakeGitPush.status === 401, `Expected GitHub operations to require authentication, got ${unauthenticatedFakeGitPush.status}`);
+
+    const unauthenticatedFakeIntegrationSync = await fetch(`${base}/api/integrations/sync-exchange-assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ exchangeIds: ['coinbase'] })
+    });
+    assert(unauthenticatedFakeIntegrationSync.status === 401, `Expected exchange sync to require authentication, got ${unauthenticatedFakeIntegrationSync.status}`);
+
     const unverifiedExchangeCodeRes = await fetch(`${base}/api/auth/exchange-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -315,6 +329,33 @@ async function main() {
       body: JSON.stringify({ apiKeyName: 'test-only-key', privateKey: 'test-only-private-key' })
     });
     assert(blockedCoinbaseConfig.status === 503, `Expected Coinbase config mutation to require deployment secret manager, got ${blockedCoinbaseConfig.status}`);
+
+    const blockedFakeGitPush = await fetch(`${base}/api/github/git-push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ branch: 'main', commitMessage: 'fake-push-test' })
+    });
+    assert(blockedFakeGitPush.status === 503, `Expected fake GitHub push to fail closed with 503, got ${blockedFakeGitPush.status}`);
+    const blockedFakeGitPushBody = await blockedFakeGitPush.json();
+    assert(blockedFakeGitPushBody.pushed === false, 'Disabled GitHub push must not claim a push occurred.');
+
+    const blockedFakeIntegrationSync = await fetch(`${base}/api/integrations/sync-exchange-assets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ exchangeIds: ['coinbase'] })
+    });
+    assert(blockedFakeIntegrationSync.status === 503, `Expected synthetic exchange sync to fail closed with 503, got ${blockedFakeIntegrationSync.status}`);
+    const blockedFakeIntegrationSyncBody = await blockedFakeIntegrationSync.json();
+    assert(blockedFakeIntegrationSyncBody.synced === false, 'Disabled exchange sync must not claim provider synchronization.');
+
+    const blockedFakeProviderAuth = await fetch(`${base}/api/integrations/initiate-auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ appId: 'app-coinbase-exchange', credentials: {} })
+    });
+    assert(blockedFakeProviderAuth.status === 503, `Expected synthetic provider auth to fail closed with 503, got ${blockedFakeProviderAuth.status}`);
+    const blockedFakeProviderAuthBody = await blockedFakeProviderAuth.json();
+    assert(blockedFakeProviderAuthBody.connected === false, 'Disabled provider handshake must not claim an integration is connected.');
 
     const unconfiguredWiseOwnerHubRes = await fetch(`${base}/api/withdrawal/wise/hub`, { headers: { cookie } });
     assert(unconfiguredWiseOwnerHubRes.status === 503, `Expected account-wide Wise hub to fail closed without configured owner, got ${unconfiguredWiseOwnerHubRes.status}`);
