@@ -2035,40 +2035,26 @@ app.get('/api/health', (req, res) => {
 // SOVEREIGN SHADOW LAYERS: JURISDICTIONAL FAILOVER & PRIVATE RPC
 // ============================================================================
 
-app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
-  const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-  res.json({
-    primary: { provider: 'Render', region: 'Oregon, US', status: 'ACTIVE' },
-    secondary: { provider: 'CloudSigma', region: 'Zurich, CH', status: 'STANDBY', latency: '6ms' },
-    tertiary: { provider: 'Exoscale', region: 'Singapore, SG', status: 'STANDBY', latency: '14ms' },
+app.get('/api/sovereign/failover/status', requireAuth, (_req: any, res: any) => {
+  return res.json({
+    status: 'UNVERIFIED',
+    primary: { provider: 'Render', status: 'CONTROL_PLANE_NOT_QUERIED' },
+    secondary: { provider: null, status: 'NOT_CONFIGURED' },
+    tertiary: { provider: null, status: 'NOT_CONFIGURED' },
     rpcNodes: {
-      ethereum: process.env.PRIVATE_RPC_ETH ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)',
-      bitcoin: process.env.PRIVATE_RPC_BTC ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)'
+      ethereum: process.env.PRIVATE_RPC_ETH ? 'CONFIGURED_NOT_HEALTH_CHECKED' : 'PUBLIC_RPC_FALLBACK',
+      bitcoin: process.env.PRIVATE_RPC_BTC ? 'CONFIGURED_NOT_HEALTH_CHECKED' : 'NO_PRIVATE_RPC_CONFIGURED'
     },
-    otcDesk: { provider: 'B2C2 / Cumberland', status: 'CONNECTED', activeRails: ['USD', 'CAD', 'ETH', 'BTC'] }
+    otcDesk: { provider: null, status: 'NOT_CONNECTED', activeRails: [] }
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'OTC_EXECUTION_ADAPTER_NOT_CONNECTED',
+    message: 'No OTC quote or trade was executed. No institutional liquidity provider is connected to this route.'
+  });
 });
 
 // ============================================================================
@@ -2076,43 +2062,25 @@ app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, r
 // ============================================================================
 
 const INTERAC_BANKS = [
-  { id: 'manulife', name: 'Manulife Bank', transit: '05261', inst: '540', account: '****8920' },
-  { id: 'rbc', name: 'Royal Bank of Canada', transit: '00012', inst: '003', account: '****4920' },
-  { id: 'td', name: 'TD Canada Trust', transit: '00001', inst: '004', account: '****1182' },
-  { id: 'scotia', name: 'Scotiabank', transit: '00002', inst: '002', account: '****7734' },
-  { id: 'bmo', name: 'Bank of Montreal', transit: '00003', inst: '001', account: '****2940' },
-  { id: 'cibc', name: 'CIBC', transit: '00004', inst: '010', account: '****5510' },
-  { id: 'tangerine', name: 'Tangerine Bank', transit: '00005', inst: '614', account: '****8294' }
+  { id: 'manulife', name: 'Manulife Bank', providerStatus: 'NOT_CONNECTED' },
+  { id: 'rbc', name: 'Royal Bank of Canada', providerStatus: 'NOT_CONNECTED' },
+  { id: 'td', name: 'TD Canada Trust', providerStatus: 'NOT_CONNECTED' },
+  { id: 'scotia', name: 'Scotiabank', providerStatus: 'NOT_CONNECTED' },
+  { id: 'bmo', name: 'Bank of Montreal', providerStatus: 'NOT_CONNECTED' },
+  { id: 'cibc', name: 'CIBC', providerStatus: 'NOT_CONNECTED' },
+  { id: 'tangerine', name: 'Tangerine Bank', providerStatus: 'NOT_CONNECTED' }
 ];
 
 app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
   res.json({ success: true, banks: INTERAC_BANKS });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
-    const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
-
-    // ATOMIC LIQUIDATION LOGIC
-    const amountUsd = amountCad / 1.38;
-    const selectedAsset = amountUsd < 5000 ? 'USDF' : 'ETH';
-
-    console.log(`[INTERAC HUB] Atomic e-Transfer to ${bank.name}: CA$${amountCad}`);
-    const txId = `interac_hub_${crypto.randomBytes(12).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      transactionId: txId,
-      amountCad,
-      bankName: bank.name,
-      liquidatedAsset: selectedAsset,
-      status: 'SENT_INSTANT',
-      message: `CA$${amountCad} successfully moved to ${bank.name} account ${bank.account} via Interac Hub.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'INTERAC_HUB_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'INTERAC_PAYMENT_ADAPTER_NOT_CONNECTED',
+    message: 'No Interac transfer was sent. No bank account, FX rate, asset liquidation, or settlement status was assumed.'
+  });
 });
 
 // ============================================================================
