@@ -725,20 +725,20 @@ export default function SovereignIntelligenceView({
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
               </span>
-              <span className="text-[10px] font-mono text-amber-500 uppercase tracking-widest font-bold">Marshall institutional Sync</span>
+              <span className="text-[10px] font-mono text-amber-500 uppercase tracking-widest font-bold">Application snapshot — external status not verified</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight flex items-center gap-2">
               <BrainCircuit className="w-8 h-8 text-amber-500" />
               Sovereign Intelligence Report
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-              Balance sheet optimization, liquid yield staking metrics, tokenized real-world assets, gold reserves, and active multi-sig cryptographic governance.
+              Application-recorded portfolio inputs, provider snapshots, and evidence status. External custody, staking, settlement, and signing controls are not verified by this view.
             </p>
           </div>
 
           <div className="bg-slate-950/80 border border-slate-800 p-4 rounded-2xl flex flex-col items-end shrink-0 min-w-[200px]">
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Baseline Valuation</span>
-            <span className="text-xl font-bold text-white font-mono mt-0.5">$697,449,955.00</span>
+            <span className="text-[10px] font-mono text-slate-500 uppercase">Baseline valuation</span>
+            <span className="text-xl font-bold text-amber-300 font-mono mt-0.5">Not independently verified</span>
             <div className="h-px bg-slate-800 w-full my-2"></div>
             <span className="text-[10px] font-mono text-slate-500 uppercase">Displayed Portfolio Estimate</span>
             <span className="text-xl font-bold text-amber-500 font-mono mt-0.5">${totalLivePortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -753,7 +753,7 @@ export default function SovereignIntelligenceView({
             <Coins className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">ETH Liquid Staking</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">App-recorded staked ETH</span>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-xl font-bold text-white font-mono">{sovIntelState.stakedEth.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">ETH</span>
@@ -767,7 +767,7 @@ export default function SovereignIntelligenceView({
             <Database className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Treasury RWAs</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">App-recorded RWA allocation</span>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-xl font-bold text-white font-mono">${sovIntelState.rwaAllocated.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">USDF</span>
@@ -781,7 +781,7 @@ export default function SovereignIntelligenceView({
             <Activity className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Total Programmatic Yield</span>
+            <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Illustrative annualized yield estimate</span>
             <div className="flex items-baseline gap-1.5 mt-1">
               <span className="text-xl font-bold text-emerald-400 font-mono">${totalAnnualYield.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
               <span className="text-xs text-slate-400 font-mono">USD/Yr</span>
