@@ -86,7 +86,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [showDescriptorModal, setShowDescriptorModal] = useState(false);
 
   // Metal Backups
-  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([]);
+  const metalLocations: MetalBackupLocation[] = [];
 
   // Reconciliation state
   const [isReconciling, setIsReconciling] = useState(false);
@@ -123,7 +123,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   // Watchtower state
   const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([]);
+  const watchtowerEvents: Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }> = [];
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
