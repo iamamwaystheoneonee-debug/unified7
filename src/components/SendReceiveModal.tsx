@@ -309,53 +309,7 @@ export default function SendReceiveModal({
           ) : action === 'send' ? (
             /* SEND CRYPTO PANEL */
             <div className="space-y-4">
-              {/* Configured Active Localcoin ATM Order Presets */}
-              <div className="p-3.5 bg-gradient-to-r from-amber-950 via-slate-900 to-slate-950 text-white rounded-2xl border border-amber-500/40 shadow-sm space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <span className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-pulse" />
-                    <span className="text-xs font-black text-amber-300 uppercase tracking-wide">
-                      Active ATM Order: RGVTQ6
-                    </span>
-                  </div>
-                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-2 py-0.5 rounded border border-emerald-500/30">
-                    $995 CAD e-Transfer
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-300 font-mono flex items-center justify-between">
-                  <span>Target: <strong className="text-white">0.01039642 BTC</strong></span>
-                  <span className="text-emerald-400 font-bold">Payment Requested</span>
-                </div>
-                <div className="text-[10px] font-mono text-emerald-300 truncate bg-slate-950/80 p-1.5 rounded-lg border border-slate-800 select-all">
-                  bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSendSymbol('BTC');
-                      setIsFiat(false);
-                      setSendAmount('0.01039642');
-                      setRecipient('bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd');
-                    }}
-                    className="py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-[11px] rounded-lg transition-all cursor-pointer text-center"
-                  >
-                    1-Click Load RGVTQ6 ($995)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSendSymbol('BTC');
-                      setIsFiat(false);
-                      setSendAmount('0.00108546');
-                      setRecipient('bc1q6v3yhrhkulnxlrq4m2ksr75lzr8z70rlft0e5u');
-                    }}
-                    className="py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] rounded-lg border border-slate-700 transition-all cursor-pointer text-center"
-                  >
-                    Load RXBYQQ ($100)
-                  </button>
-                </div>
-              </div>
+              {/* Removed unverified hardcoded ATM payment presets. */}
 
               {/* Asset selection */}
               <div className="space-y-1.5">
