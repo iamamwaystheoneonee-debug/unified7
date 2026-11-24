@@ -295,21 +295,21 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   Institutional Bitcoin Vault & Watchtower
                 </h2>
                 <p className="text-xs text-slate-300">
-                  Cold storage tiering, on-chain ledger reconciliation, multisig policies, and 24/7 mempool monitoring
+                  Allocation planning, public-chain address comparison, and explicit custody / monitoring integration status
                 </p>
               </div>
             </div>
             
             <div className="flex flex-wrap items-center gap-2.5 mt-3">
-              <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
+              <span className="bg-slate-700/60 text-slate-200 border border-slate-600 text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 App-reported BTC balance (not independently verified): {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
               </span>
               <span className="bg-blue-500/20 text-blue-300 border border-blue-500/40 text-[11px] font-mono font-bold px-3 py-1 rounded-full">
-                ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                {btcPriceUsd > 0 ? `≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD` : 'USD valuation unavailable'}
               </span>
               <span className="bg-slate-800 text-slate-300 text-[11px] font-mono px-3 py-1 rounded-full border border-slate-700">
-                Block #{mempoolBlockHeight}
+                {mempoolBlockHeight > 0 ? `Block #${mempoolBlockHeight}` : 'Block tip not queried'}
               </span>
             </div>
           </div>
@@ -415,13 +415,13 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               <div className="flex justify-between text-xs font-mono pt-1">
                 <div className="text-blue-900 font-bold flex items-center gap-1.5">
                   <div className="w-2.5 h-2.5 rounded-full bg-blue-700" />
-                  <span>Deep Cold Vault: {coldBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
+                  <span>Illustrative cold allocation: {coldBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
+                  <span className="text-gray-500">{btcPriceUsd > 0 ? `(${((coldBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)` : '(USD unavailable)'}</span>
                 </div>
                 <div className="text-amber-700 font-bold flex items-center gap-1.5">
                   <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                  <span>Hot Liquidity: {hotBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
-                  <span className="text-gray-500">(${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)</span>
+                  <span>Illustrative hot allocation: {hotBtc.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} BTC</span>
+                  <span className="text-gray-500">{btcPriceUsd > 0 ? `(${((hotBtc * btcPriceUsd) / 1e6).toFixed(2)}M USD)` : '(USD unavailable)'}</span>
                 </div>
               </div>
             </div>
@@ -536,7 +536,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Proof of Reserves Engine</span>
+                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Public-chain comparison (not proof of reserves)</span>
                 <h3 className="text-lg font-black text-white flex items-center gap-2 mt-0.5">
                   Platform Ledger ↔ Public Blockchain Reconciliation
                 </h3>
@@ -627,10 +627,10 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div>
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                 <Send className="w-4 h-4 text-[#0052FF]" />
-                Direct P2P On-Chain Bitcoin Withdrawal
+                Bitcoin withdrawal — blocked pending safety controls
               </h3>
               <p className="text-xs text-gray-500 mt-1">
-                Construct and broadcast signed Bitcoin transactions directly to any Native SegWit (Bech32), Taproot, or Legacy address with live fee rate estimation.
+                No live Bitcoin send adapter is enabled. This form does not sign or broadcast transactions until durable idempotency, authenticated confirmation, and recovery controls are connected.
               </p>
             </div>
 
