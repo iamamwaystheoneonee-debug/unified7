@@ -1819,7 +1819,7 @@ app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 app.use('/api/sovereign', sovereignInterbankRouter);
-app.use('/api/sovereign/blockchain', blockchainVaultRouter);
+app.use('/api/sovereign/blockchain', requireAuth, blockchainVaultRouter);
 app.use('/api/sovereign/banking', directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
