@@ -911,22 +911,7 @@ withdrawalRouter.post('/wise/reconcile', (_req: any, res: any) => {
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = {
-  id: 'card_wise_mastercard_9924',
-  last4: '9924',
-  brand: 'Mastercard',
-  type: 'Virtual Business',
-  status: 'ACTIVE',
-  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-  expiry: '11/29',
-  limits: {
-    dailyTotal: { limit: 50000.00, spent: 213.00 },
-    dailyContactless: { limit: 10000.00, spent: 42.50 },
-    dailyAtm: { limit: 5000.00, spent: 0.00 },
-    monthlyTotal: { limit: 250000.00, spent: 213.00 },
-    singleTransaction: { limit: 25000.00, spent: 78.50 }
-  }
-};
+
 
 withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
   return res.status(503).json({
