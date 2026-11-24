@@ -172,23 +172,22 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
   const safeBatchSize = Math.max(1, Math.min(Math.trunc(batchSize), 100));
   const db = getPool();
   let processed = 0, failed = 0, skipped = 0;
+  const registeredProviders = [...webhookHandlers.keys()];
+  const seenIds: string[] = [];
+  if (registeredProviders.length === 0) return { processed, failed, skipped };
   for (let index = 0; index < safeBatchSize; index++) {
     const client = await db.connect();
     let row: any;
     try {
       await client.query('BEGIN');
       const selected = await client.query(
-        `SELECT id, provider, event_id, event_type, payload FROM integration_webhook_inbox WHERE state IN ('received','failed') AND attempts < 8 ORDER BY received_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`
-      );
+        `SELECT id, provider, event_id, event_type, payload FROM integration_webhook_inbox WHERE state IN ('received','failed') AND attempts < 8 AND provider = ANY($1::text[]) AND NOT (id = ANY($2::bigint[])) ORDER BY received_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`
+      , [registeredProviders, seenIds]);
       row = selected.rows[0];
       if (!row) { await client.query('COMMIT'); break; }
       const handler = webhookHandlers.get(String(row.provider).toLowerCase());
-      if (!handler) {
-        skipped++;
-        await client.query(`UPDATE integration_webhook_inbox SET last_error = $1 WHERE id = $2`, ['No provider-specific event handler is registered.', row.id]);
-        await client.query('COMMIT');
-        continue;
-      }
+      if (!handler) { skipped++; await client.query('COMMIT'); continue; }
+      seenIds.push(String(row.id));
       await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id]);
       await client.query('COMMIT');
     } catch (error) {
