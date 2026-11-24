@@ -539,6 +539,28 @@ async function main() {
       `Expected private receipt endpoint to require authentication, got ${privateReceiptUnauthenticated.status}`
     );
 
+    const unverifiedWiseWebhook = await fetch(`${base}/api/webhooks/wise`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_type: 'balances#credit',
+        data: { profile_id: 'attacker-controlled-profile', currency: 'USD', amount: { value: 999999, currency: 'USD' } }
+      })
+    });
+    assert(unverifiedWiseWebhook.status === 503, `Expected unverified Wise webhook to fail closed with 503, got ${unverifiedWiseWebhook.status}`);
+    const unverifiedWiseBody = await unverifiedWiseWebhook.json();
+    assert(unverifiedWiseBody.balanceUpdated === false, 'Unverified Wise webhook must not change balances.');
+    assert(unverifiedWiseBody.ledgerChanged === false, 'Unverified Wise webhook must not change the ledger.');
+
+    const unverifiedTransakWebhook = await fetch(`${base}/api/webhooks/transak`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'ORDER_COMPLETED', data: { amount: 999999, userId: 'attacker-controlled-user' } })
+    });
+    assert(unverifiedTransakWebhook.status === 503, `Expected unverified Transak webhook to fail closed with 503, got ${unverifiedTransakWebhook.status}`);
+    const unverifiedTransakBody = await unverifiedTransakWebhook.json();
+    assert(unverifiedTransakBody.ledgerChanged === false, 'Unverified Transak webhook must not change the ledger.');
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {
