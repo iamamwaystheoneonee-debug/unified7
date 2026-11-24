@@ -11154,8 +11154,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, (_req: 
   });
 });
 
-// Callback endpoint banks will redirect to after authorization
-// Callback endpoint banks will redirect to after authorization
+// Bank callback endpoint is disabled until issuer and state validation are configured.
 app.get('/api/withdraw/callback', (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
@@ -13964,7 +13963,6 @@ app.post('/api/wise/payout', requireAuth, requireMfa, (_req: any, res: any) => {
   });
 });
 
-  // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
   // A Wise account total is not automatically the authenticated user's app wallet
 // balance. Disable balance overwrite until ownership mapping and reconciliation
 // invariants are verified.
