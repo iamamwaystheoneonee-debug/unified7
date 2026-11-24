@@ -317,3 +317,12 @@ Applied to `api/withdrawal.ts`:
 - Wise `outgoing_payment_sent` is retained as `processing`, not mapped to terminal completion. It indicates provider dispatch, not independently verified beneficiary-bank credit. Only explicit provider terminal states currently map to completed; a bank-originated final-credit adapter remains required.
 
 **Verification status:** source edits committed; no CI run or runtime test has yet been observed for these commits. No production balances, credentials, KYC state, ledger data, or funds were modified.
+
+
+## Remediation commit cc767aa — duplicate crypto payout route cleanup
+
+- `api/withdrawal.ts` contained eight registrations for the same `POST /crypto-payout/:txId` route. The first registration used the safer `pending_confirmation` response; seven later copies still set the local status to `settled` immediately after dispatch.
+- Removed the seven duplicate registrations and retained the single first registration. The endpoint now has one unambiguous handler and does not report settlement merely because dispatch returned.
+- Static source check after edit: exactly one registration remains.
+
+**Verification status:** static source check only. No TypeScript build, test suite, CI workflow, provider call, or production deployment has been executed/observed for this commit.
