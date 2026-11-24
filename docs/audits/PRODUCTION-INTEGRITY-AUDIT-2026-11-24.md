@@ -354,3 +354,13 @@ Applied to `api/withdrawal.ts`:
 
 
 - Added an isolated encrypted-ledger transaction atomicity regression test covering commit persistence and rollback non-persistence; the dedicated hardening workflow now runs it alongside bootstrap and auth integration tests.
+
+
+## Remediation commits 8061071, 6d0afef, efefc35, c2bb7e8, 20f6237 — settlement finality and crypto payout input validation
+
+- Wise provider-side states `completed`, `settled`, and `outgoing_payment_sent` now remain `processing` for outbound withdrawals. They are recorded as provider lifecycle evidence, not treated as independent destination-bank credit. A destination-bank confirmation adapter is still required to set final completion.
+- Stripe crypto payout dispatch now rejects non-positive/non-finite amounts, unsupported networks, malformed EVM wallet addresses, missing Stripe financial-account configuration, and invalid cent precision before making a provider request.
+- Stripe payout response must contain a provider payout resource ID. Missing transaction hashes remain absent; no synthetic hash is produced. Wallet destination details are no longer written to console logs by this adapter.
+- Added `test:stripe-crypto-validation` to test invalid inputs do not call the provider, valid response mapping, missing hash handling, and missing payout ID handling. Added the test to the branch CI workflow.
+
+**Verification status:** source, test script, npm script, and workflow wiring were checked in GitHub. The test has not yet been executed here; no passing CI result or live provider payout is claimed.
