@@ -34,7 +34,7 @@ describe('integration adapters and webhook ingress', () => {
   });
 
   it('rejects an invalid HMAC signature', async () => {
-    process.env.WISE_WEBHOOK_SECRET = 'test-only-secret';
+    process.env.TEST_PROVIDER_WEBHOOK_SECRET = 'test-only-secret';
     const app = express();
     app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
     app.use('/', integrationsWebhookRouter);
@@ -52,7 +52,7 @@ describe('integration adapters and webhook ingress', () => {
       });
       expect(response.status).toBe(401);
     } finally {
-      delete process.env.WISE_WEBHOOK_SECRET;
+      delete process.env.TEST_PROVIDER_WEBHOOK_SECRET;
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     }
   });
