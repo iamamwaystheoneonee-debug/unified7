@@ -1892,92 +1892,70 @@ export default function SovereignIntelligenceView({
 
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* COINBASE CUSTODY RECONCILIATION */}
               <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-xs font-sans">C</div>
                     <div>
-                      <h4 className="text-xs font-bold text-white uppercase">Coinbase Institutional Custody</h4>
-                      <p className="text-[10px] font-mono text-slate-500">Oracle Sync Engine</p>
+                      <h4 className="text-xs font-bold text-white uppercase">Coinbase API Snapshot</h4>
+                      <p className="text-[10px] font-mono text-slate-500">Provider response only — not custody proof</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase font-bold">
-                    RECONCILED & RECOGNIZED
+                  <span className="text-[9px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 uppercase font-bold">
+                    {unifiedSyncData?.providers?.coinbase?.connected ? 'API RESPONSE RECEIVED' : 'NOT VERIFIED'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Dual-signed Coinbase Prime API links match offline ledger assets with cold-storage accounts on-chain. Read-only API keys are managed using ephemeral secure sessions.
+                  Values below are shown only when returned by the authenticated Coinbase API snapshot. An exchange API response does not prove segregated cold custody, private-key control, or on-chain reserves.
                 </p>
                 <div className="space-y-2 bg-slate-900/40 p-3 rounded-lg font-mono text-[10px] text-slate-400 border border-slate-900">
                   <div className="flex justify-between">
-                    <span>Reconciliation Certificate Hash:</span>
-                    <span className="text-slate-300 font-bold text-[9px] sm:text-[10px] break-all">{marshallConfig?.address ? `${ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address)).substring(2, 42)}` : '0x...'}</span>
+                    <span>API connection:</span>
+                    <span className="text-slate-300 font-bold">{unifiedSyncData?.providers?.coinbase?.connected ? 'Connected response' : 'Not verified'}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Coinbase Cold-Wallet Audited ETH:</span>
-                    <span className="text-white font-bold">{totalEthAvailable.toLocaleString()} ETH</span>
+                    <span>Reported USD balance:</span>
+                    <span className="text-white font-bold">{unifiedSyncData?.balances?.coinbaseUsd != null ? `$${Number(unifiedSyncData.balances.coinbaseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Coinbase Audited POL (ex-MATIC):</span>
-                    <span className="text-white font-bold">{totalPolAvailable.toLocaleString()} POL</span>
+                    <span>Reported crypto valuation:</span>
+                    <span className="text-white font-bold">{unifiedSyncData?.balances?.coinbaseCryptoUsd != null ? `$${Number(unifiedSyncData.balances.coinbaseCryptoUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : 'Not returned'}</span>
                   </div>
                   <div className="flex justify-between border-t border-slate-800 pt-1.5 mt-1">
-                    <span>Total Coinbase Reconciled Value:</span>
-                    <span className="text-amber-400 font-bold">${((totalEthAvailable * ethPrice) + (totalPolAvailable * polPrice)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-[9px]">
-                    <span>Asset Status Recognition:</span>
-                    <span className="text-emerald-400 font-bold">100% Matching (0% Discrepancy)</span>
-                  </div>
-                  <div className="flex justify-between text-[9px]">
-                    <span>Last Sync Oracle Timestamp:</span>
-                    <span className="text-slate-300">2026-06-26 12:00 UTC</span>
+                    <span>Cold custody proof:</span>
+                    <span className="text-amber-300 font-bold">Not supplied</span>
                   </div>
                 </div>
               </div>
 
-              {/* KRAKEN CUSTODY RECONCILIATION */}
               <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 bg-purple-600 rounded-lg flex items-center justify-center font-bold text-white text-xs font-sans">K</div>
                     <div>
-                      <h4 className="text-xs font-bold text-white uppercase">Kraken Institutional Sync</h4>
-                      <p className="text-[10px] font-mono text-slate-500">Cryptographic Proof-of-Reserves</p>
+                      <h4 className="text-xs font-bold text-white uppercase">Kraken Provider Status</h4>
+                      <p className="text-[10px] font-mono text-slate-500">No authenticated response attached</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase font-bold">
-                    RECONCILED & RECOGNIZED
+                  <span className="text-[9px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 uppercase font-bold">
+                    NOT CONFIGURED / NOT VERIFIED
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Kraken's official Proof of Reserves Merkle-tree validation confirms absolute custodial holdings. Your assets are mapped directly against the public Merkle tree.
+                  No authenticated Kraken balance response or independently checkable Kraken proof-of-reserves artifact is present in the current provider snapshot. No Kraken custody or collateralization claim is made.
                 </p>
                 <div className="space-y-2 bg-slate-900/40 p-3 rounded-lg font-mono text-[10px] text-slate-400 border border-slate-900">
-                  <div className="flex justify-between text-slate-400">
-                    <span>Merkle Tree Root Signature:</span>
-                    <span className="text-slate-300 font-bold text-[9px] sm:text-[10px] break-all">{marshallConfig?.address ? `${ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'rev')).substring(2, 42)}` : '0x...'}</span>
+                  <div className="flex justify-between">
+                    <span>Provider balance:</span>
+                    <span className="text-slate-300 font-bold">Not retrieved</span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Kraken Insured Custody ETH Value:</span>
-                    <span className="text-white font-bold">${(totalEthAvailable * ethPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
+                  <div className="flex justify-between">
+                    <span>Merkle proof:</span>
+                    <span className="text-slate-300 font-bold">Not supplied</span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
-                    <span>Kraken Insured Custody POL Value:</span>
-                    <span className="text-white font-bold">${(totalPolAvailable * polPrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 border-t border-slate-800 pt-1.5 mt-1">
-                    <span>Total Kraken Reconciled Value:</span>
-                    <span className="text-amber-400 font-bold">${((totalEthAvailable * ethPrice) + (totalPolAvailable * polPrice)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[9px]">
-                    <span>Reserve Coverage Ratio:</span>
-                    <span className="text-emerald-400 font-bold">100% Fully Collateralized</span>
-                  </div>
-                  <div className="flex justify-between text-slate-400 text-[9px]">
-                    <span>Proof of Reserves Audit ID:</span>
-                    <span className="text-slate-300">KR-POR-2026-626</span>
+                  <div className="flex justify-between border-t border-slate-800 pt-1.5 mt-1">
+                    <span>Custody reconciliation:</span>
+                    <span className="text-amber-300 font-bold">Not verified</span>
                   </div>
                 </div>
               </div>
@@ -1990,7 +1968,7 @@ export default function SovereignIntelligenceView({
                   How Your Assets are Synced in Real Time
                 </h5>
                 <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Our system combines JSON-RPC nodes with institutional WebSocket feeds. This ensures the 116,998.23 ETH native balance is locked, verified, and safely available within the core ledger at all times, independent of local connection state.
+                  The dashboard requests snapshots from configured providers. A successful API response is not proof of private-key control, segregated custody, proof of reserves, or settlement. Providers with no authenticated response remain explicitly unavailable.
                 </p>
               </div>
             </div>
