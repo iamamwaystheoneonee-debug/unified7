@@ -3,7 +3,9 @@
 ## API surface
 
 - `GET /api/integrations/status` — authenticated + MFA; reports adapter configuration, read-only connectivity checks where implemented (Wise, Stripe, Coinbase, EVM RPC), and whether the durable inbox schema is initialized.
-- `POST /api/integrations/webhooks/:provider` — public provider callback; requires the raw JSON body and an HMAC-SHA256 signature in `X-Webhook-Signature: sha256=<hex>` (or `X-Provider-Signature`). The provider secret is `<PROVIDER>_WEBHOOK_SECRET`, uppercased with non-alphanumeric characters replaced by underscores.
+- `POST /api/integrations/webhooks/:provider` — public HMAC-SHA256 callback ingress for providers whose documented signature scheme is HMAC-SHA256. Wise and Stripe are deliberately rejected here and must use their provider-native verification paths.
+- Wise currently has a separate RSA-verified receiver at `POST /api/withdrawal/wise/webhooks`; it is not yet connected to the durable PostgreSQL inbox.
+- Stripe must use Stripe SDK signature verification against the exact raw body; the generic HMAC route will not accept Stripe events.
 - `POST /api/integrations/internal-events` — authenticated + MFA; dispatches only to an explicitly registered internal event handler.
 - `POST /api/integrations/worker/process` — worker endpoint protected by `Authorization: Bearer <INTEGRATION_WORKER_TOKEN>`; processes durable inbox events only when a provider-specific handler has been registered.
 
@@ -23,7 +25,7 @@ Do not copy secrets into source control, logs, PDFs, or chat. Configure them dir
 - The inbox worker uses row locks with SKIP LOCKED, bounded retries, and explicit processed/failed states.
 - Provider-specific handlers must independently validate event schemas, verify provider state through the provider API where appropriate, and be idempotent by provider + event ID before changing any financial state.
 - No built-in handler currently credits/debits balances or executes transfers. Unhandled events remain unprocessed.
-- The generic HMAC verifier is an adapter contract, not a claim that every provider uses HMAC-SHA256. Stripe's signed webhook format and any Wise/JWS-specific signature scheme require provider-native verification before production activation.
+- The generic HMAC verifier is an adapter contract, not a claim that every provider uses HMAC-SHA256. Wise is rejected by this generic route and continues to use the existing RSA-verified route (which still needs durable inbox integration). Stripe is rejected until its endpoint uses Stripe SDK signature verification against the raw request body.
 
 ## Adapter inventory
 
