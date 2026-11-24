@@ -3329,15 +3329,15 @@ export default function SovereignIntelligenceView({
                       <span className="text-[9px] text-slate-500 uppercase font-bold">{t.name}</span>
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-mono font-black text-white">{t.balance} {t.symbol}</span>
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                        <AlertTriangle className="w-3 h-3 text-amber-400" />
                       </div>
                     </div>
                   ))}
                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
                     <span className="text-[9px] text-slate-500 uppercase font-bold">Evidence status</span>
-                    <div className="flex items-center justify-between text-[10px] font-bold text-emerald-400">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-amber-400">
                       <span>NOT VERIFIED</span>
-                      <ShieldCheck className="w-3 h-3" />
+                      <AlertTriangle className="w-3 h-3" />
                     </div>
                   </div>
                 </div>
@@ -3401,16 +3401,16 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <UserPlus className="w-6 h-6 text-blue-400" />
-                    <h3 className="text-base font-extrabold text-white tracking-tight">Sovereign KYC/AML Passport & Source of Wealth</h3>
+                    <h3 className="text-base font-extrabold text-white tracking-tight">KYC/AML record status — not pre-cleared</h3>
                   </div>
                   <p className="text-xs text-slate-400 max-w-2xl">
-                    Pre-cleared institutional identity profile. Automatically broadcast Source of Wealth (SoW) metadata to banks and exchanges to ensure "No Questions Asked" transaction settlement.
+                    This panel does not establish KYC approval, regulatory pre-clearance, or bank acceptance. No identity or source-of-wealth information is transmitted automatically from this view.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    PRE-CLEARED STATUS
+                    NOT VERIFIED — NO PROVIDER CONFIRMATION
                   </span>
                 </div>
               </div>
@@ -3419,27 +3419,27 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-blue-400" />
-                    Verified Identity Pouch
+                    Stored KYC metadata (not verified)
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[10px]">
                     <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
                       <span className="text-slate-500 block">PASSPORT / ID</span>
-                      <span className="text-white font-bold block mt-1">Ontario Photo Card</span>
-                      <span className="text-emerald-400 block truncate">457-XQ28-47707</span>
+                      <span className="text-amber-300 font-bold block mt-1">Document type not verified</span>
+                      <span className="text-slate-400 block truncate">Sensitive ID value not displayed</span>
                     </div>
                     <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
                       <span className="text-slate-500 block">REF (DD/REF)</span>
-                      <span className="text-white font-bold block mt-1">KE4724209</span>
-                      <span className="text-emerald-400 block">Γ£ô Valid thru 2029</span>
+                      <span className="text-amber-300 font-bold block mt-1">Reference not supplied</span>
+                      <span className="text-slate-400 block">Expiry not verified</span>
                     </div>
                   </div>
 
                   <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-800 space-y-2">
                     <span className="text-xs font-bold text-white block uppercase">Source of Wealth (SoW) Declaration</span>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
-                      Origin: Early technology divestment and atomic on-chain yield accumulation.<br/>
-                      Total Audited Position: $4,135,384,937.92 USD<br/>
-                      Verified by: Autonomous Grounded Truth Protocol / Android Studio Integrity.
+                      Source-of-wealth narrative: Not independently verified.<br/>
+                      Total audited position: Not established.<br/>
+                      Reviewer / evidence source: Not supplied.
                     </p>
                   </div>
                 </div>
