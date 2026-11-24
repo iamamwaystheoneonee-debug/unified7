@@ -80,6 +80,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:unified-provider-snapshot
 
+      - name: Exchange provider fill verification regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:exchange-fill-verification
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
