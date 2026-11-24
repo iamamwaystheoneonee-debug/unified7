@@ -2,7 +2,7 @@
 
 ## API surface
 
-- `GET /api/integrations/status` — authenticated + MFA; reports adapter configuration and whether the durable inbox schema is initialized.
+- `GET /api/integrations/status` — authenticated + MFA; reports adapter configuration, read-only connectivity checks where implemented (Wise, Stripe, Coinbase, EVM RPC), and whether the durable inbox schema is initialized.
 - `POST /api/integrations/webhooks/:provider` — public provider callback; requires the raw JSON body and an HMAC-SHA256 signature in `X-Webhook-Signature: sha256=<hex>` (or `X-Provider-Signature`). The provider secret is `<PROVIDER>_WEBHOOK_SECRET`, uppercased with non-alphanumeric characters replaced by underscores.
 - `POST /api/integrations/internal-events` — authenticated + MFA; dispatches only to an explicitly registered internal event handler.
 - `POST /api/integrations/worker/process` — worker endpoint protected by `Authorization: Bearer <INTEGRATION_WORKER_TOKEN>`; processes durable inbox events only when a provider-specific handler has been registered.
