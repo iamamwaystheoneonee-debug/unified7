@@ -696,35 +696,34 @@ export async function getWiseTotalCashUSD(): Promise<{
   proofDocument?: any;
 }> {
   const balances = await fetchWiseLiveBalances();
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
-
-  let cadBalance = 0;
-  let usdBalance = 0;
-  let eurBalance = 0;
-  let gbpBalance = 0;
-  let totalUSD = 0;
-
-  if (balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  const totals = new Map<string, number>();
+  for (const balance of balances) {
+    const currency = String(balance.currency || '').toUpperCase();
+    const amount = Number(balance.amount);
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) {
+      throw new Error('Wise returned a malformed balance record; refusing to aggregate it.');
     }
+    totals.set(currency, (totals.get(currency) || 0) + amount);
+  }
+
+  const usdBalance = totals.get('USD') || 0;
+  const cadBalance = totals.get('CAD') || 0;
+  const eurBalance = totals.get('EUR') || 0;
+  const gbpBalance = totals.get('GBP') || 0;
+  let totalUSD = usdBalance;
+  let cadRate = 0;
+  let eurRate = 0;
+  let gbpRate = 0;
+
+  // Request live FX only for currencies present in the authenticated provider
+  // snapshot. No hardcoded rate or stale fallback is permitted.
+  for (const [currency, amount] of totals.entries()) {
+    if (currency === 'USD' || amount === 0) continue;
+    const rate = await getWiseExchangeRate(currency, 'USD');
+    totalUSD += amount * rate;
+    if (currency === 'CAD') cadRate = rate;
+    if (currency === 'EUR') eurRate = rate;
+    if (currency === 'GBP') gbpRate = rate;
   }
 
   return {
@@ -737,12 +736,12 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
+    cadRate,
+    eurRate,
+    gbpRate,
+    balances: balances.map(balance => ({
+      ...balance,
+      amountString: Number(balance.amount).toFixed(2)
     })),
     proofDocument: null
   };
