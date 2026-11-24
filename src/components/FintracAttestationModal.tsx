@@ -46,13 +46,13 @@ export default function FintracAttestationModal({
     try {
       const payload = {
         "@context": "https://www.fintrac-canafe.gc.ca/standards/reporting/v2",
-        "reportType": "LVCTR_EFTR_COMBINED_BATCH",
+        "reportType": "INTERNAL_UNVERIFIED_DRAFT",
         "statutoryAuthority": "Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)",
         "reportingEntity": {
-          "legalName": "Coinbase Canada Inc. / Sovereign Treasury Services",
-          "msbRegistrationNumber": "M20938472",
-          "jurisdiction": "Canada / Federal",
-          "operatingAddress": "Bay Adelaide Centre, East Tower, 22 Adelaide St W, Toronto, ON M5H 4E3"
+          "legalName": "UNIFIED7 internal application record — not a reporting entity attestation",
+          "msbRegistrationNumber": null,
+          "jurisdiction": "NOT_ESTABLISHED",
+          "operatingAddress": null
         },
         "submissionMetadata": {
           "generatedAt": nowIso,
@@ -70,10 +70,10 @@ export default function FintracAttestationModal({
             "iso20022Standard": "pacs.002.001.10 / pacs.008.001.08",
             "clearingNetwork": "Payments Canada Lynx RTGS / CAAPC",
             "clearingRule": "Payments Canada Rule L1",
-            "settlementStatus": "ACSC",
-            "settlementStatusDescription": "Accepted Settlement Completed on Central Bank Ledger",
-            "grossSettlementAmountCad": 1403380.00,
-            "instructedAmountUsd": 1000000.00,
+            "settlementStatus": "UNVERIFIED",
+            "settlementStatusDescription": "Internal application record only; receiving-bank confirmation is not attached.",
+            "grossSettlementAmountCad": null,
+            "instructedAmountUsd": null,
             "originator": {
               "legalName": "Marcel William Joey Laframboise",
               "identifier": "whenwerisee@gmail.com",
@@ -260,7 +260,7 @@ export default function FintracAttestationModal({
                 <div>
                   <div className="font-bold text-gray-900">TRACE-CA-540-05012-1815740-1M</div>
                   <div className="text-[10px] text-gray-500">Lynx: LYNX20260922MNLF0092147</div>
-                  <div className="text-[10px] text-emerald-600 font-bold">Status: ACSC (Settled)</div>
+                  <div className="text-[10px] text-emerald-600 font-bold">Status: UNVERIFIED — bank confirmation required</div>
                 </div>
                 <div>
                   <div className="font-bold text-gray-900 font-sans">Marcel William Joey Laframboise</div>
@@ -272,8 +272,8 @@ export default function FintracAttestationModal({
                   <div className="text-[10px] text-gray-500">Rule L1 Priority Queue</div>
                 </div>
                 <div className="text-right">
-                  <div className="text-base font-black text-emerald-700">$1,403,380.00 CAD</div>
-                  <div className="text-[10px] text-gray-500">($1,000,000.00 USD @ 1.403380)</div>
+                  <div className="text-base font-black text-amber-700">Reported amount — not verified</div>
+                  <div className="text-[10px] text-gray-500">No external bank confirmation attached</div>
                 </div>
               </div>
             </div>
