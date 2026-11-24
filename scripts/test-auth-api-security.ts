@@ -516,6 +516,29 @@ async function main() {
     assert(unverifiedInteracBody.ledgerChanged === false, 'Unverified Interac webhook must explicitly confirm no ledger mutation.');
     assert(unverifiedInteracBody.externalSettlementVerified === false, 'Unverified Interac webhook must not claim external settlement.');
 
+    const fakeSettlementAck = await fetch(`${base}/api/sovereign/confirmations/acknowledge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        txId: 'unverified-settlement-test',
+        receivingPartyName: 'Test Recipient',
+        receivingPartyEmail: 'recipient@example.invalid',
+        amount: 5000000,
+        currency: 'CAD',
+        channel: 'LYNX_RTGS'
+      })
+    });
+    assert(fakeSettlementAck.status === 503, `Expected fabricated settlement acknowledgement to be disabled with 503, got ${fakeSettlementAck.status}`);
+    const fakeSettlementAckBody = await fakeSettlementAck.json();
+    assert(fakeSettlementAckBody.ledgerChanged === false, 'Unverified settlement acknowledgement must not mutate the ledger.');
+    assert(fakeSettlementAckBody.externalSettlementVerified === false, 'Unverified settlement acknowledgement must not claim external bank proof.');
+
+    const privateReceiptUnauthenticated = await fetch(`${base}/api/sovereign/confirmations/receipt/unverified-settlement-test`);
+    assert(
+      [401, 403].includes(privateReceiptUnauthenticated.status),
+      `Expected private receipt endpoint to require authentication, got ${privateReceiptUnauthenticated.status}`
+    );
+
     console.log('Auth API security integration tests passed.');
   } finally {
     if (serverProc && !serverProc.killed) {
