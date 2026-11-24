@@ -10767,159 +10767,323 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
 });
 
 app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async (req: any, res) => {
-  const { side, symbol, amount, fiatAmount, targetSymbol, targetAmount } = req.body;
-  const normalizedSide = String(side || '').toUpperCase();
-  if (normalizedSide !== 'BUY' && normalizedSide !== 'SELL' && normalizedSide !== 'CONVERT') {
-    return res.status(400).json({ error: 'INVALID_ORDER_SIDE', message: 'side must be BUY, SELL, or CONVERT.' });
+  const userId = String(req.user?.id || '');
+  const normalizedSide = String(req.body?.side || '').toUpperCase();
+  const cleanSymbol = String(req.body?.symbol || 'BTC').toUpperCase();
+  const amountNum = Number(req.body?.amount);
+  const fiatNum = Number(req.body?.fiatAmount);
+  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || '').trim();
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED' });
+  if (String(process.env.COINBASE_OWNER_USER_ID || '') !== userId) {
+    return res.status(403).json({
+      error: 'COINBASE_ACCOUNT_OWNERSHIP_NOT_MAPPED',
+      status: 'NOT_SUBMITTED',
+      message: 'The configured Coinbase account is not explicitly mapped to this user. No order was submitted.'
+    });
+  }
+  if (!uuidPattern.test(idempotencyKey)) {
+    return res.status(400).json({ error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Supply a stable UUID X-Idempotency-Key for Coinbase order retries.' });
+  }
+  if (normalizedSide !== 'BUY' && normalizedSide !== 'SELL') {
+    return res.status(400).json({
+      error: 'UNSUPPORTED_ORDER_SIDE',
+      message: 'This route supports live BUY and SELL orders. CONVERT requires a separate provider conversion adapter and is not submitted as a trade.'
+    });
+  }
+  if (!/^[A-Z0-9]{2,12}$/.test(cleanSymbol) || !Number.isFinite(amountNum) || amountNum <= 0 ||
+      !Number.isFinite(fiatNum) || fiatNum <= 0 || Math.round(fiatNum * 100) !== fiatNum * 100) {
+    return res.status(400).json({ error: 'INVALID_ORDER_AMOUNT_OR_SYMBOL' });
   }
 
-  const amountNum = Number(amount);
-  const fiatNum = Number(fiatAmount);
-  if (!Number.isFinite(amountNum) || amountNum <= 0 || !Number.isFinite(fiatNum) || fiatNum <= 0) {
-    return res.status(400).json({ error: 'INVALID_ORDER_AMOUNT', message: 'amount and fiatAmount must be positive numbers.' });
+  const sourceCurrency = normalizedSide === 'BUY' ? 'USD' : cleanSymbol;
+  const targetCurrency = normalizedSide === 'BUY' ? cleanSymbol : 'USD';
+  const reservedAmount = normalizedSide === 'BUY' ? fiatNum : amountNum;
+  const transactionId = `coinbase_trade_${idempotencyKey}`;
+  let sourceWalletId = '';
+  let targetWalletId = '';
+
+  // Reserve the exact source amount before submitting the provider order.
+  // Durable transaction ID + provider client_order_id make retries idempotent.
+  try {
+    db.begin();
+    const existing = db.execute(
+      'SELECT * FROM transactions WHERE id = ? OR hash = ?',
+      [transactionId, idempotencyKey]
+    ) as any[];
+    if (existing.length > 0) {
+      const prior = existing.find((row: any) => String(row.user_id || row.userId || '') === userId);
+      db.rollback();
+      if (!prior) return res.status(409).json({ error: 'IDEMPOTENCY_KEY_CONFLICT' });
+      let priorDetails: any = {};
+      try { priorDetails = typeof prior.details === 'string' ? JSON.parse(prior.details) : (prior.details || {}); } catch {}
+      if (String(priorDetails.symbol || '').toUpperCase() !== cleanSymbol ||
+          String(priorDetails.side || '').toUpperCase() !== normalizedSide ||
+          Number(priorDetails.requestedAmount) !== amountNum ||
+          Number(priorDetails.requestedFiatAmount) !== fiatNum) {
+        return res.status(409).json({ error: 'IDEMPOTENCY_KEY_REUSED', message: 'This key was already used with different order parameters.' });
+      }
+      return res.status(202).json({
+        success: true,
+        status: String(prior.status || 'pending').toUpperCase(),
+        transactionId: prior.id,
+        providerOrderId: priorDetails.providerOrderId || null,
+        idempotentReplay: true,
+        message: 'Existing Coinbase order state returned. No second order was submitted.'
+      });
+    }
+
+    const sourceWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [userId, sourceCurrency]
+    ) as any[];
+    const targetWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [userId, targetCurrency]
+    ) as any[];
+    if (sourceWallets.length !== 1 || targetWallets.length !== 1) {
+      db.rollback();
+      return res.status(409).json({
+        error: 'TRADE_WALLETS_NOT_UNAMBIGUOUS',
+        message: `Exactly one existing ${sourceCurrency} source wallet and one ${targetCurrency} destination wallet are required. No wallet was created.`
+      });
+    }
+
+    const currentSourceBalance = Number(sourceWallets[0].balance || 0);
+    if (!Number.isFinite(currentSourceBalance) || currentSourceBalance < reservedAmount) {
+      db.rollback();
+      return res.status(400).json({
+        error: 'INSUFFICIENT_SOURCE_BALANCE',
+        currency: sourceCurrency,
+        available: Number.isFinite(currentSourceBalance) ? currentSourceBalance : null,
+        required: reservedAmount
+      });
+    }
+
+    sourceWalletId = String(sourceWallets[0].id);
+    targetWalletId = String(targetWallets[0].id);
+    db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [
+      Number((currentSourceBalance - reservedAmount).toFixed(sourceCurrency === 'USD' ? 2 : 12)),
+      sourceWalletId
+    ]);
+    const details = {
+      provider: 'coinbase',
+      side: normalizedSide,
+      symbol: cleanSymbol,
+      sourceCurrency,
+      targetCurrency,
+      requestedAmount: amountNum,
+      requestedFiatAmount: fiatNum,
+      reservedCurrency: sourceCurrency,
+      reservedAmount,
+      idempotencyKey,
+      lifecycle: 'SUBMISSION_PENDING',
+      providerSettlementConfirmed: false
+    };
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [transactionId, userId, normalizedSide, cleanSymbol, amountNum, fiatNum, Date.now(), JSON.stringify(details), idempotencyKey, 'pending', sourceCurrency, targetCurrency]
+    );
+    db.commit();
+  } catch (reservationError: any) {
+    try { db.rollback(); } catch {}
+    console.error('[COINBASE_TRADE] Source reservation failed:', reservationError?.message || reservationError);
+    return res.status(500).json({ error: 'TRADE_RESERVATION_FAILED', message: 'No Coinbase order was submitted because the local source reservation did not commit.' });
   }
 
-  const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || `trade-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`).trim();
-
-  const existing = tradeIdempotencyCache.get(idempotencyKey);
-  if (existing && existing.expiresAt > Date.now()) {
-    return res.status(existing.statusCode).json(existing.body);
+  let orderResult: any;
+  try {
+    orderResult = await executeCoinbaseOrder(
+      normalizedSide as 'BUY' | 'SELL',
+      cleanSymbol,
+      normalizedSide === 'BUY' ? String(fiatNum) : String(amountNum),
+      'USD',
+      userId,
+      idempotencyKey
+    );
+  } catch (providerError: any) {
+    const message = String(providerError?.message || 'COINBASE_ORDER_ERROR');
+    const knownRejected = /Coinbase API error \((400|401|403|404|422|429)\)/.test(message);
+    try {
+      db.begin();
+      if (knownRejected) {
+        const wallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [sourceWalletId, userId]) as any[];
+        if (wallets.length === 1) {
+          const current = Number(wallets[0].balance || 0);
+          db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [
+            Number((current + reservedAmount).toFixed(sourceCurrency === 'USD' ? 2 : 12)),
+            sourceWalletId
+          ]);
+        }
+      }
+      db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+        knownRejected ? 'failed' : 'pending',
+        JSON.stringify({
+          provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
+          requestedAmount: amountNum, requestedFiatAmount: fiatNum, idempotencyKey,
+          reservedCurrency: sourceCurrency, reservedAmount,
+          lifecycle: knownRejected ? 'PROVIDER_REJECTED_REFUNDED' : 'SUBMISSION_UNKNOWN',
+          providerError: message.slice(0, 500), reservationReleased: knownRejected
+        }),
+        transactionId, userId
+      ]);
+      db.commit();
+    } catch (stateError: any) {
+      try { db.rollback(); } catch {}
+      console.error('[COINBASE_TRADE] Provider error state persistence failed:', stateError?.message || stateError);
+    }
+    return res.status(knownRejected ? 502 : 202).json({
+      success: false,
+      status: knownRejected ? 'FAILED_REFUNDED' : 'SUBMISSION_UNKNOWN',
+      transactionId,
+      error: message,
+      externalExecution: knownRejected ? false : 'UNKNOWN',
+      message: knownRejected
+        ? 'Coinbase rejected the order; the reserved source balance was released.'
+        : 'Coinbase submission outcome is uncertain. The source amount remains reserved; retry only with the same idempotency key after reconciliation.'
+    });
   }
 
-  const cleanSymbol = String(symbol || 'BTC').toUpperCase();
-  const cleanTargetSymbol = String(targetSymbol || 'ETH').toUpperCase();
-  const userId = req.user.id;
+  const providerOrderId = String(orderResult?.order_id || orderResult?.id || '');
+  if (!providerOrderId) {
+    db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+      'pending',
+      JSON.stringify({
+        provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
+        requestedAmount: amountNum, requestedFiatAmount: fiatNum, idempotencyKey,
+        reservedCurrency: sourceCurrency, reservedAmount,
+        lifecycle: 'PROVIDER_RESPONSE_MISSING_ORDER_ID'
+      }),
+      transactionId, userId
+    ]);
+    return res.status(202).json({
+      success: false, status: 'SUBMISSION_UNKNOWN', transactionId,
+      message: 'Coinbase returned no authoritative order ID. The source balance remains reserved pending provider reconciliation.'
+    });
+  }
+
+  const verification = await createEnforcer('exchange').executeExchangeTrade(
+    'coinbase', providerOrderId, cleanSymbol,
+    String(normalizedSide === 'BUY' ? amountNum : amountNum),
+    normalizedSide.toLowerCase() as 'buy' | 'sell',
+    userId
+  );
+  const proof = verification.externalProof;
+  const proofOrder = proof?.rawResponse?.order || {};
+  const filledSize = Number(proof?.rawResponse?.filledSize ?? proofOrder.filled_size ?? 0);
+  const filledValue = Number(proof?.rawResponse?.filledValue ?? proofOrder.filled_value ?? proofOrder.total_value ?? 0);
+
+  if (!isFinancialOperationVerified(verification) ||
+      !Number.isFinite(filledSize) || filledSize <= 0 ||
+      !Number.isFinite(filledValue) || filledValue <= 0) {
+    const lifecycle = proof?.status === 'pending' ? 'ORDER_OPEN_OR_PARTIALLY_FILLED' : 'ORDER_REQUIRES_RECONCILIATION';
+    db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+      'pending',
+      JSON.stringify({
+        provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
+        requestedAmount: amountNum, requestedFiatAmount: fiatNum, idempotencyKey,
+        reservedCurrency: sourceCurrency, reservedAmount, providerOrderId,
+        providerStatus: proof?.rawResponse?.orderStatus || proof?.status || 'unknown',
+        filledSize: Number.isFinite(filledSize) ? filledSize : null,
+        filledValue: Number.isFinite(filledValue) ? filledValue : null,
+        lifecycle, providerSettlementConfirmed: false
+      }),
+      transactionId, userId
+    ]);
+    return res.status(202).json({
+      success: true,
+      status: lifecycle,
+      transactionId,
+      orderId: providerOrderId,
+      verification: proof,
+      sourceAmountReserved: reservedAmount,
+      settlementConfirmed: false,
+      message: 'Coinbase order exists but is not fully filled. The source amount remains reserved; destination balance is not credited until full-fill evidence is verified.'
+    });
+  }
+
+  const actualSourceSpend = normalizedSide === 'BUY' ? filledValue : filledSize;
+  if (actualSourceSpend > reservedAmount + 1e-8) {
+    return res.status(202).json({
+      success: true,
+      status: 'FILLED_AMOUNT_EXCEEDS_RESERVED_AMOUNT',
+      transactionId,
+      orderId: providerOrderId,
+      verification: proof,
+      message: 'Coinbase reports a fill larger than the local reservation. No destination credit was posted; manual reconciliation is required.'
+    });
+  }
+
+  const releaseAmount = Math.max(0, reservedAmount - actualSourceSpend);
+  try {
+    db.begin();
+    const sourceWallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [sourceWalletId, userId]) as any[];
+    const targetWallets = db.execute('SELECT * FROM wallets WHERE id = ? AND user_id = ?', [targetWalletId, userId]) as any[];
+    if (sourceWallets.length !== 1 || targetWallets.length !== 1) {
+      throw new Error('Source or destination wallet changed during provider execution.');
+    }
+    const currentSourceBalance = Number(sourceWallets[0].balance || 0);
+    const currentTargetBalance = Number(targetWallets[0].balance || 0);
+    if (!Number.isFinite(currentSourceBalance) || !Number.isFinite(currentTargetBalance)) {
+      throw new Error('Wallet balance became invalid during provider execution.');
+    }
+    const nextSourceBalance = Number((currentSourceBalance + releaseAmount).toFixed(sourceCurrency === 'USD' ? 2 : 12));
+    const nextTargetBalance = Number((currentTargetBalance + (normalizedSide === 'BUY' ? filledSize : filledValue)).toFixed(targetCurrency === 'USD' ? 2 : 12));
+    db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextSourceBalance, sourceWalletId]);
+    db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextTargetBalance, targetWalletId]);
+    const finalDetails = {
+      provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
+      idempotencyKey, providerOrderId, lifecycle: 'FULL_FILL_VERIFIED',
+      requestedAmount: amountNum, requestedFiatAmount: fiatNum,
+      filledSize, filledValue, reservedCurrency: sourceCurrency, reservedAmount,
+      releasedReservation: releaseAmount, providerStatus: 'FILLED',
+      providerSettlementConfirmed: true, providerEvidence: proof?.rawResponse
+    };
+    db.execute(
+      'UPDATE transactions SET amount = ?, fiat_amount = ?, details = ?, hash = ?, status = ?, ledger_debit = ?, ledger_credit = ? WHERE id = ? AND user_id = ?',
+      [filledSize, filledValue, JSON.stringify(finalDetails), providerOrderId, 'completed', sourceCurrency, targetCurrency, transactionId, userId]
+    );
+    db.commit();
+  } catch (settlementError: any) {
+    try { db.rollback(); } catch {}
+    console.error('[COINBASE_TRADE] Verified provider fill needs local reconciliation:', settlementError?.message || settlementError);
+    return res.status(202).json({
+      success: true,
+      status: 'PROVIDER_FILLED_LOCAL_RECONCILIATION_REQUIRED',
+      transactionId,
+      orderId: providerOrderId,
+      verification: proof,
+      message: 'Coinbase confirmed the full fill, but the local ledger update did not commit. The source reservation remains; reconcile this same order before any retry.'
+    });
+  }
 
   try {
-    // If live Coinbase credentials are provided, validate order execution with Coinbase
-    let liveOrderId: string | null = null;
-    const cbKey = process.env.COINBASE_API_KEY_ID;
-    const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-    if (cbKey && cbSecret && (normalizedSide === 'BUY' || normalizedSide === 'SELL')) {
-      const idempotencySeed = String(idempotencyKey || `${req.user.id}:${normalizedSide}:${cleanSymbol}:${String(amountNum)}:${String(fiatNum)}`).trim();
-      const tradeSize = normalizedSide === 'BUY' ? String(fiatNum) : String(amountNum);
-      const orderResult = await executeCoinbaseOrder(normalizedSide as 'BUY' | 'SELL', cleanSymbol, tradeSize, 'USD', req.user.id, idempotencySeed);
-      if (orderResult?.id || orderResult?.order_id) {
-        liveOrderId = orderResult.id || orderResult.order_id;
-      }
-    }
-
-    if (liveOrderId == null) { return res.status(503).json({ error: 'LIVE_TRADE_UNAVAILABLE', message: 'No authoritative Coinbase order was created; no trade, balance, or ledger success was recorded.' }); }
-    // 1. Check & update user's SQLite wallets table
-    const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[]) || [];
-    let usdWallet = wallets.find((w: any) => w.assetSymbol === 'USD');
-    let currentUsdBalance = usdWallet ? Number(usdWallet.balance || 0) : 0;
-
-    let sourceWallet = wallets.find((w: any) => w.assetSymbol === cleanSymbol);
-    let currentSourceBalance = sourceWallet ? Number(sourceWallet.balance || 0) : 0;
-
-    let targetWallet = normalizedSide === 'CONVERT' ? wallets.find((w: any) => w.assetSymbol === cleanTargetSymbol) : null;
-    let currentTargetBalance = targetWallet ? Number(targetWallet.balance || 0) : 0;
-
-    // Execute state balance modifications in database
-    if (normalizedSide === 'BUY') {
-      const nextUsd = Math.max(0, currentUsdBalance - fiatNum);
-      const nextSource = currentSourceBalance + amountNum;
-
-    } else if (normalizedSide === 'SELL') {
-      const nextSource = Math.max(0, currentSourceBalance - amountNum);
-      const nextUsd = currentUsdBalance + fiatNum;
-
-    } else if (normalizedSide === 'CONVERT') {
-      const nextSource = Math.max(0, currentSourceBalance - amountNum);
-      const resolvedTargetAmount = targetAmount ? Number(targetAmount) : amountNum;
-      const nextTarget = currentTargetBalance + resolvedTargetAmount;
-
-    }
-
-    // 2. Generate transaction record
-    const generatedTxId = liveOrderId;
-    const generatedHash = null;
-    const txDetails = normalizedSide === 'BUY'
-      ? `Bought ${amountNum.toFixed(6)} ${cleanSymbol} with USD Cash Balance`
-      : normalizedSide === 'SELL'
-      ? `Sold ${amountNum.toFixed(6)} ${cleanSymbol} to USD Cash Balance`
-      : `Converted ${amountNum.toFixed(6)} ${cleanSymbol} into ${cleanTargetSymbol}`;
-
-    const txRecord = {
-      id: generatedTxId,
-      userId,
-      type: normalizedSide,
-      assetSymbol: normalizedSide === 'CONVERT' ? `${cleanSymbol} → ${cleanTargetSymbol}` : cleanSymbol,
-      amount: amountNum,
-      fiatAmount: fiatNum,
-      timestamp: Date.now(),
-      details: txDetails,
-      hash: generatedHash,
-      status: 'completed',
-      ledgerDebit: normalizedSide === 'BUY' ? 'USD' : cleanSymbol,
-      ledgerCredit: normalizedSide === 'BUY' ? cleanSymbol : normalizedSide === 'SELL' ? 'USD' : cleanTargetSymbol
-    };
-
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txRecord.id,
-          txRecord.userId,
-          txRecord.type,
-          txRecord.assetSymbol,
-          txRecord.amount,
-          txRecord.fiatAmount,
-          txRecord.timestamp,
-          txRecord.details,
-          txRecord.hash,
-          txRecord.status,
-          txRecord.ledgerDebit,
-          txRecord.ledgerCredit
-        ]
-      );
-    } catch (insertTxErr) {
-      console.warn('[TRADE] DB transaction insertion note:', insertTxErr);
-    }
-
-    // 3. Record in ledger.json
     await recordLedgerEntry({
-      type: normalizedSide === 'CONVERT' ? 'convert' : 'exchange_trade',
+      type: 'exchange_trade',
       status: 'executed',
       payload: {
-        action: normalizedSide.toLowerCase(),
-        userId: req.user.id,
-        symbol: cleanSymbol,
-        currency: cleanSymbol,
-        fromSymbol: cleanSymbol,
-        toSymbol: cleanTargetSymbol,
-        targetSymbol: cleanTargetSymbol,
-        targetAmount: targetAmount ? Number(targetAmount) : amountNum,
-        amount: amountNum,
-        price: fiatNum / amountNum,
-        fiatAmount: fiatNum,
-        exchange: 'sovereign_vault',
-        orderId: generatedTxId,
-        idempotencyKey,
-        details: txDetails
+        userId, provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
+        filledSize, filledValue, orderId: providerOrderId, idempotencyKey
       },
-      result: {
-        success: true,
-        live: true,
-        txHash: generatedHash
-      }
+      result: { success: true, verified: true, providerStatus: 'FILLED', referenceId: providerOrderId }
     });
-
-    const body = {
-      success: true,
-      message: `${normalizedSide} trade for ${amountNum.toFixed(6)} ${cleanSymbol} submitted to Coinbase and recorded pending provider reconciliation.`,
-      orderId: generatedTxId,
-      transaction: txRecord
-    };
-
-    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 200, body, expiresAt: Date.now() + 10 * 60 * 1000 });
-    return res.json(body);
-  } catch (err: any) {
-    const body = { error: 'COINBASE_API_ERROR', message: err?.message || 'Failed to execute Coinbase trade.' };
-    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 400, body, expiresAt: Date.now() + 60 * 1000 });
-    return res.status(400).json(body);
+  } catch (auditError: any) {
+    console.error('[COINBASE_TRADE] Audit journal append failed:', auditError?.message || auditError);
   }
+
+  return res.json({
+    success: true,
+    status: 'FILLED',
+    transactionId,
+    orderId: providerOrderId,
+    filledSize,
+    filledValue,
+    sourceCurrency,
+    destinationCurrency: targetCurrency,
+    verification: proof,
+    message: 'Coinbase full fill independently verified and applied to the user wallets.'
+  });
 });
 
 app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
