@@ -169,67 +169,33 @@ export function getChainRpcs(chain: ChainType): string[] {
  * Fetch live USD rates from CryptoCompare's free multi-price API via server proxy.
  */
 export async function fetchLiveExchangeRates(): Promise<Record<string, number>> {
-  const isProd = (import.meta as any).env?.PROD === true;
-  const fallbacks = {
-    BTC: 60000,
-    ETH: 3300,
-    SOL: 150,
-    POL: 0.50,
-    BNB: 580,
-    LEO: 5.80,
-    USDC: 1.00,
-    PEPE: 0.000012,
-    SHIB: 0.000018,
-    LINK: 15.00,
-    XAUT: 2350.00,
-    LIF3: 0.012,
-    MXNT: 0.055,
-    HYPE: 4.50,
-    USDF: 1.00,
-    USDT0: 1.00,
-    USDCAD: 1.3650
-  };
-
   try {
-    const res = await fetch('/api/prices');
+    const res = await fetch('/api/prices', { headers: { Accept: 'application/json' } });
     if (!res.ok) {
-      if ((import.meta as any).env?.DEV) {
-        console.warn('Price API returned non-ok status:', res.status);
-      }
-      return fallbacks;
+      throw new Error(`PRICE_PROVIDER_HTTP_${res.status}`);
     }
-    const contentType = res.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
-      if ((import.meta as any).env?.DEV) {
-        console.warn('Price API returned non-JSON content-type:', contentType);
-      }
-      return fallbacks;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('PRICE_PROVIDER_INVALID_CONTENT_TYPE');
     }
     const data = await res.json();
-    return {
-      BTC: data.BTC?.USD || 64200.00,
-      ETH: data.ETH?.USD || 3350.00,
-      SOL: data.SOL?.USD || 145.00,
-      POL: data.POL?.USD || 0.52,
-      BNB: data.BNB?.USD || 575.00,
-      LEO: data.LEO?.USD || 5.85,
-      USDC: data.USDC?.USD || 1.00,
-      PEPE: data.PEPE?.USD || 0.0000125,
-      SHIB: data.SHIB?.USD || 0.0000185,
-      LINK: data.LINK?.USD || 15.20,
-      XAUT: data.XAUT?.USD || 2350.00,
-      LIF3: data.LIF3?.USD || 0.012,
-      MXNT: data.MXNT?.USD || 0.055,
-      HYPE: data.HYPE?.USD || 4.50,
-      USDF: 1.00,
-      USDT0: 1.00,
-      USDCAD: data.USDCAD?.USD || 1.3650
-    };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error('PRICE_PROVIDER_INVALID_RESPONSE');
+    }
+
+    const prices: Record<string, number> = {};
+    for (const [symbol, quote] of Object.entries(data as Record<string, any>)) {
+      const value = Number(quote?.USD);
+      if (/^[A-Z0-9]{2,12}$/.test(symbol) && Number.isFinite(value) && value > 0) {
+        prices[symbol] = value;
+      }
+    }
+    return prices;
   } catch (error) {
     if ((import.meta as any).env?.DEV) {
-      console.warn('Unable to retrieve live exchange rates, defaulting to internal reference pricing:', error);
+      console.warn('Live price provider unavailable; asset valuations remain unpriced:', error);
     }
-    return fallbacks;
+    return {};
   }
 }
 
