@@ -23,7 +23,7 @@ assert.ok(payout.includes('WISE_OWNER_USER_ID'));
 assert.ok(payout.includes('WISE_PROFILE_OWNERSHIP_NOT_MAPPED'));
 assert.ok(payout.includes('X-Idempotency-Key'));
 assert.ok(payout.includes('uuidPattern.test(idempotencyKey)'));
-assert.ok(payout.includes('db.begin()'));
+assert.ok(payout.includes('db.beginTransaction()'));
 assert.ok(payout.includes('db.commit()'));
 assert.ok(payout.includes("SELECT * FROM transactions WHERE id = ? OR hash = ?"));
 assert.ok(payout.includes('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?'));
