@@ -608,7 +608,8 @@ export default function SendReceiveModal({
                   <button
                     onClick={handleCopyAddress}
                     className="p-1.5 bg-white hover:bg-gray-100 rounded-lg text-gray-600 hover:text-gray-900 transition-all border border-gray-200 cursor-pointer shadow-2xs"
-                    title="Copy wallet address"\n                    disabled={!getWalletAddress(receiveSymbol)}
+                    title="Copy wallet address"
+                    disabled={!getWalletAddress(receiveSymbol)}
                   >
                     {copied ? <span className="text-[10px] text-emerald-600 font-bold px-1">Copied!</span> : <Copy className="h-4 w-4" />}
                   </button>
