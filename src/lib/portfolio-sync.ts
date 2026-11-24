@@ -6,7 +6,18 @@
  * Raw token units are computed with decimal strings/BigInt, not floating point.
  */
 
+export interface RawAssetHolding {
+  amount: number | string;
+  depositAddress?: string;
+  ticker?: string;
+  name?: string;
+  decimals?: number;
+  network?: string;
+  priceUsd?: number;
+}
+
 export interface AssetBalance {
+  id: string;
   symbol: string;
   name: string;
   decimals: number;
@@ -43,6 +54,9 @@ export interface OracleMeta {
 
 export const DEFAULT_ORACLE_PRICES: Record<string, OracleMeta> = {
   BTC: { name: 'Bitcoin', priceUsd: 0, change24h: 0, decimals: 8, network: 'Bitcoin' },
+  OP: { name: 'Optimism', priceUsd: 0, change24h: 0, decimals: 18, network: 'Optimism' },
+  ARB: { name: 'Arbitrum', priceUsd: 0, change24h: 0, decimals: 18, network: 'Arbitrum' },
+  BNB: { name: 'BNB', priceUsd: 0, change24h: 0, decimals: 18, network: 'BNB Smart Chain' },
   ETH: { name: 'Ethereum', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
   SOL: { name: 'Solana', priceUsd: 0, change24h: 0, decimals: 9, network: 'Solana' },
   USDC: { name: 'USD Coin', priceUsd: 0, change24h: 0, decimals: 6, network: 'Ethereum / Base' },
@@ -90,7 +104,7 @@ function toTokenUnits(input: number | string, decimals: number): { raw: string; 
 }
 
 export function computeUnifiedPortfolioState(
-  rawHoldings: Record<string, { amount: number | string; depositAddress?: string }>,
+  rawHoldings: Record<string, RawAssetHolding>,
   activeAddresses: {
     connectedWallet?: string | null;
     selectedVault?: string | null;
@@ -103,16 +117,17 @@ export function computeUnifiedPortfolioState(
   let totalNetWorthFiat = 0;
 
   for (const [symbol, holding] of Object.entries(rawHoldings)) {
-    const meta: OracleMeta = DEFAULT_ORACLE_PRICES[symbol] || {
-      name: symbol,
+    const displaySymbol = holding?.ticker || symbol;
+    const meta: OracleMeta = DEFAULT_ORACLE_PRICES[displaySymbol] || {
+      name: displaySymbol,
       priceUsd: 0,
       change24h: 0,
       decimals: 18,
       network: 'EVM'
     };
-    const decimals = Math.max(0, Math.min(Number.isInteger(meta.decimals) ? meta.decimals : 18, 36));
+    const decimals = Math.max(0, Math.min(Number.isInteger(holding?.decimals) ? Number(holding?.decimals) : meta.decimals, 36));
     const tokenUnits = toTokenUnits(holding?.amount ?? 0, decimals);
-    const candidatePrice = customPrices?.[symbol] ?? meta.priceUsd;
+    const candidatePrice = customPrices?.[symbol] ?? holding?.priceUsd ?? meta.priceUsd;
     const safePrice = Number.isFinite(Number(candidatePrice)) && Number(candidatePrice) > 0
       ? Number(candidatePrice)
       : 0;
@@ -124,8 +139,9 @@ export function computeUnifiedPortfolioState(
     if (valuationAvailable && Number.isFinite(fiatValue)) totalNetWorthFiat += fiatValue;
 
     balances[symbol] = {
-      symbol,
-      name: meta.name || symbol,
+      id: symbol,
+      symbol: displaySymbol,
+      name: holding?.name || meta.name || displaySymbol,
       decimals,
       balanceRaw: tokenUnits?.raw ?? '',
       balanceFormatted: tokenUnits?.formatted ?? 'Unavailable',
@@ -133,7 +149,7 @@ export function computeUnifiedPortfolioState(
       fiatValue: Number.isFinite(fiatValue) ? fiatValue : 0,
       valuationAvailable: valuationAvailable && Number.isFinite(fiatValue),
       change24h: Number.isFinite(meta.change24h) ? meta.change24h : 0,
-      network: meta.network || 'EVM',
+      network: holding?.network || meta.network || 'EVM',
       depositAddress: holding?.depositAddress
     };
   }
