@@ -609,14 +609,8 @@ export default function App() {
   });
 
   // Sovereign/Unified Finance State
-  const [sovereignTokens, setSovereignTokens] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_sovereign_tokens');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    // No local fallback may be represented as a live wallet balance.
-    return [];
-  });
+  // Historical browser cache is preserved in localStorage but not loaded as live holdings.
+  const [sovereignTokens, setSovereignTokens] = useState<any[]>([]);
 
   const [sovIntelState, setSovIntelState] = useState<{
     stakedEth: number;
