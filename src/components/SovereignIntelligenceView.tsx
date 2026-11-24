@@ -12,7 +12,6 @@ import {
   ArrowRight, 
   Lock, 
   Settings, 
-  Layers, 
   Globe, 
   RefreshCw, 
   Sliders, 
@@ -31,7 +30,6 @@ import {
   Zap,
   UserPlus,
   Landmark,
-  ShieldAlert
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
