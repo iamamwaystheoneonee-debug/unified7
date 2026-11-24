@@ -10737,11 +10737,16 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
     const data = result.data as any;
     const accounts = data?.accounts || [];
     const holdings = accounts
-      .filter((acc: any) => parseFloat(acc?.available_balance?.value || '0') > 0)
+      .filter((acc: any) =>
+        String(acc?.currency || '').toUpperCase() !== 'USD' &&
+        Number.isFinite(Number(acc?.available_balance?.value)) &&
+        Number(acc.available_balance.value) > 0
+      )
       .map((acc: any) => ({
-        symbol: acc.currency,
-        amount: parseFloat(acc.available_balance.value),
-        avgBuyPrice: 0
+        symbol: String(acc.currency).toUpperCase(),
+        name: String(acc.name || acc.currency).trim(),
+        amount: String(acc.available_balance.value),
+        decimals: 18
       }));
 
     const usdAccount = accounts.find((acc: any) => acc.currency === 'USD');
