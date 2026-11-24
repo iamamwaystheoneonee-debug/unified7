@@ -18,6 +18,10 @@ interface SovereignIntelligenceViewProps {
   bitcoinSyncAt?: number | null;
   bitcoinSyncError?: string | null;
   bitcoinAddress?: string | null;
+  connectedWalletSyncStatus?: 'never' | 'live' | 'unavailable';
+  connectedWalletSyncAt?: number | null;
+  connectedWalletSyncError?: string | null;
+  connectedWalletAddress?: string | null;
   treasuryAddress?: string | null;
   [key: string]: any;
 }
@@ -54,6 +58,10 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
     bitcoinSyncAt = null,
     bitcoinSyncError = null,
     bitcoinAddress = null,
+    connectedWalletSyncStatus = 'never',
+    connectedWalletSyncAt = null,
+    connectedWalletSyncError = null,
+    connectedWalletAddress = null,
     treasuryAddress = null
   } = props;
 
@@ -78,7 +86,7 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 mt-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3 mt-6">
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-300 font-bold">EVM blockchain RPC</span>
@@ -111,6 +119,15 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
             <p className="text-[11px] text-slate-500 mt-2">Last successful read: {formatTime(bitcoinSyncAt)}</p>
             {bitcoinAddress && <p className="text-[10px] text-slate-500 mt-2 break-all">{bitcoinAddress}</p>}
             {bitcoinSyncError && <p className="text-[11px] text-amber-300 mt-2">{bitcoinSyncError}</p>}
+          </div>
+          <div className="rounded-xl bg-slate-900 border border-slate-800 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-slate-300 font-bold">External wallet</span>
+              <StatusPill status={connectedWalletSyncStatus} />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">Last successful read: {formatTime(connectedWalletSyncAt)}</p>
+            {connectedWalletAddress && <p className="text-[10px] text-slate-500 mt-2 break-all">{connectedWalletAddress}</p>}
+            {connectedWalletSyncError && <p className="text-[11px] text-amber-300 mt-2">{connectedWalletSyncError}</p>}
           </div>
         </div>
 
