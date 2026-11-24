@@ -276,3 +276,80 @@ blockchainVaultRouter.post('/verify-tx', (req, res) => {
     verifiedAt: null
   });
 });
+
+
+/**
+ * Read-only Bitcoin mainnet balance for an explicitly configured address.
+ * No wallet identity or balance is inferred from local ledger records.
+ */
+blockchainVaultRouter.get('/bitcoin-summary', async (_req: any, res: any) => {
+  const address = String(
+    process.env.MARSHALL_BTC_ADDRESS ||
+    process.env.BTC_WALLET_ADDRESS ||
+    process.env.VITE_MARSHALL_BTC_ADDRESS ||
+    ''
+  ).trim();
+
+  const validBitcoinAddress =
+    /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/i.test(address);
+
+  if (!address || !validBitcoinAddress) {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      error: address ? 'BITCOIN_ADDRESS_INVALID' : 'BITCOIN_ADDRESS_NOT_CONFIGURED',
+      message: 'A valid Bitcoin mainnet address must be explicitly configured before an on-chain balance can be queried.'
+    });
+  }
+
+  const providers = [
+    `https://mempool.space/api/address/${encodeURIComponent(address)}`,
+    `https://blockstream.info/api/address/${encodeURIComponent(address)}`
+  ];
+  let lastError: unknown = null;
+
+  for (const url of providers) {
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error(`BITCOIN_PROVIDER_HTTP_${response.status}`);
+      const data: any = await response.json();
+      const chain = data?.chain_stats;
+      const mempool = data?.mempool_stats || {};
+      if (!chain || !Number.isFinite(Number(chain.funded_txo_sum)) || !Number.isFinite(Number(chain.spent_txo_sum))) {
+        throw new Error('BITCOIN_PROVIDER_INVALID_ADDRESS_RESPONSE');
+      }
+
+      const confirmedSats = BigInt(String(chain.funded_txo_sum)) - BigInt(String(chain.spent_txo_sum));
+      const pendingSats = BigInt(String(mempool.funded_txo_sum || 0)) - BigInt(String(mempool.spent_txo_sum || 0));
+      if (confirmedSats < 0n) throw new Error('BITCOIN_PROVIDER_NEGATIVE_BALANCE');
+
+      return res.json({
+        success: true,
+        status: 'LIVE',
+        source: url.includes('mempool.space') ? 'mempool.space' : 'blockstream.info',
+        network: 'Bitcoin Mainnet',
+        address,
+        balanceSats: confirmedSats.toString(),
+        amount: (Number(confirmedSats) / 100000000).toFixed(8),
+        pendingSats: pendingSats.toString(),
+        pendingAmount: (Number(pendingSats) / 100000000).toFixed(8),
+        confirmedTxCount: Number(chain.tx_count || 0),
+        pendingTxCount: Number(mempool.tx_count || 0),
+        fetchedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  console.error('[Bitcoin RPC] All public address providers failed:', lastError);
+  return res.status(502).json({
+    success: false,
+    status: 'UNAVAILABLE',
+    error: 'BITCOIN_PROVIDER_UNAVAILABLE',
+    message: 'Bitcoin balance could not be verified from the configured public address providers.'
+  });
+});
