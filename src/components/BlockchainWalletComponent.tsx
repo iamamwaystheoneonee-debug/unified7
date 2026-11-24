@@ -163,7 +163,7 @@ export interface BlockchainWalletComponentProps {
   rpcUrl?: string;
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
-  onSyncBalances?: (balances: TokenBalance[], ethBalance: string) => void;
+  onSyncBalances?: (balances: TokenBalance[], nativeBalance: string, network: NetworkConfig, walletAddress: string) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
   className?: string;
@@ -430,7 +430,7 @@ export default function BlockchainWalletComponent({
 
       // Callback to parent if provided
       if (onSyncBalances) {
-        onSyncBalances(results, nativeBalanceFormatted);
+        onSyncBalances(results, nativeBalanceFormatted, selectedNetwork, walletAddress);
       }
 
     } catch (err: any) {
