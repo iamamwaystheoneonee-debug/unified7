@@ -43,11 +43,11 @@ blockchainVaultRouter.post('/verify-tx', (req, res) => {
   const hash = String(txHash || '').trim();
   const requestedNetwork = String(network || '').trim();
 
-  if (!/^0x[a-fA-F0-9]{64}$/.test(hash)) {
+  if (!hash || hash.length > 256) {
     return res.status(400).json({
       success: false,
-      status: 'INVALID_HASH_FORMAT',
-      txHash: hash || null,
+      status: 'INVALID_TRANSACTION_REFERENCE',
+      txHash: null,
       network: requestedNetwork || null,
       verifiedOnChain: false
     });
