@@ -5150,32 +5150,33 @@ app.post('/api/gemini/insights', requireAuth, requireMfa, async (req: any, res: 
       }
 
       // Read extra sovereign intel parameters if present
-      const intel = req.body.sovereignIntel || {};
-      const stakedEthStr = intel.stakedEth !== undefined ? `${intel.stakedEth.toLocaleString()} ETH staked on ${intel.stakingProvider || 'Kiln/Figment'}` : '10,000 ETH staked';
-      const rwaAllocatedStr = intel.rwaAllocated !== undefined ? `$${intel.rwaAllocated.toLocaleString()} USDF allocated in ${intel.rwaInstrument || 'BlackRock BUIDL'}` : '$45,000,000 USDF allocated in RWA';
-      const multiSigStatusStr = intel.multiSigStatus || 'SECURED';
-      const timelockStr = intel.timelockDelay !== undefined ? `${intel.timelockDelay} hours` : '48 hours';
-      const nodesOnlineStr = intel.nodesOnline !== undefined ? `${intel.nodesOnline} global validation nodes active` : '5 global nodes active';
+      // Request-body portfolio and governance values are untrusted input.
+      // They are not provider confirmations, custody attestations, or live ledger evidence.
+      const stakedEthStr = 'Not independently verified by a connected staking provider';
+      const rwaAllocatedStr = 'Not independently verified by a custodian or token registry';
+      const multiSigStatusStr = 'Not independently attested';
+      const timelockStr = 'Not independently verified';
+      const nodesOnlineStr = 'Not independently health-checked';
 
-      prompt = `You are a world-class Sovereign Wealth Portfolio Strategist. Analyze the following live digital treasury assets and structural configurations belonging to "Marcel" (Marshall Sovereign Wealth Terminal Principal):
+      prompt = `You are a financial portfolio analyst. Analyze the following user-submitted asset data. It has not been independently verified by the application:
 
-**Live Holdings & Valuations:**
+**User-submitted Holdings (not independently verified):**
 ${sovereignSummary}
 
-**Active Sovereign Configurations & On-Chain Yield Status:**
+**Staking, RWA and governance evidence status:**
 - Staking Status: ${stakedEthStr}
 - Real-World Asset (RWA) Treasuries Allocation: ${rwaAllocatedStr}
-- Governance Gateways: 4-of-7 multi-sig threshold consensus [Current Status: ${multiSigStatusStr}]
-- Execution Delay Guard: Timelock delay configured to ${timelockStr}
+- Governance Gateways: ${multiSigStatusStr}
+- Execution Delay Guard: ${timelockStr}
 - Bare-Metal Node Coverage: ${nodesOnlineStr}
 
 Provide an incredibly sophisticated, analytical, and objective financial intelligence report containing:
-1. **Capital Preservation & Yield Strategies**: Recommend how a sovereign treasury of this scale can utilize low-risk yielding strategies (like liquid staking ETH, stablecoin yield vaults) without introducing protocol smart-contract risk. Specifically comment on their current live allocation of ${stakedEthStr} and RWA holdings of ${rwaAllocatedStr}.
-2. **Gold & Inflation Hedging**: Analyze the role of Tether Gold (XAUT) or Pax Gold (PAXG) in hedging systemic fiat and sovereign currency risk. Comment on their current rebalanced allocations.
+1. **Capital Preservation & Yield Strategies**: Recommend how a portfolio of the supplied size can evaluate low-risk yielding strategies (like liquid staking ETH, stablecoin yield vaults) without introducing protocol smart-contract risk. Do not assume any current staking or RWA allocation; state clearly that both remain unverified unless external evidence is supplied.
+2. **Gold & Inflation Hedging**: Analyze the role of Tether Gold (XAUT) or Pax Gold (PAXG) in hedging systemic fiat and sovereign currency risk. Do not infer any current allocation from this prompt.
 3. **Liquidity & Token Distribution**: Comment on the distribution between high-liquidity blue chips (ETH, USDC) and smaller capitalization positions (LIF3, HYPE, LEO).
 4. **Sovereign Security Posture**: Advise on hardware-security modules (HSMs), multi-signature governance (specifically referencing the 4-of-7 quorum and emergency key shard recovery setup), and geo-distributed cold storage backups.
 
-Keep the tone highly refined, elegant, authoritative, and completely serious (no casual colloquialisms). Use clean and crisp Markdown formatting. Ensure no mocked or placeholder statements are used—base your recommendations directly on the provided data.`;
+Keep the tone highly refined, elegant, authoritative, and completely serious (no casual colloquialisms). Use clean and crisp Markdown formatting. Clearly distinguish user-submitted figures from independently verified provider data, and do not present any user-submitted balance as a confirmed asset.`;
 
       if (userQuery) {
         prompt += `\n\n**IMPORTANT SPECIFIC PRINCIPAL QUERY:**\nMarcel has queried the system with this specific instruction. You MUST prioritize answering this exact query fully and integrate it comprehensively into your financial intelligence report:\n"${userQuery}"`;
