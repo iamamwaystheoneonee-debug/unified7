@@ -558,7 +558,7 @@ export default function BitcoinAtmHub({
                 <div>
                   <div className="flex items-center space-x-2">
                     <h4 className="text-sm font-black text-white">Reported Order: RGVTQ6 (Localcoin Interac e-Transfer)</h4>
-                    <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold px-2 py-0.5 rounded border border-emerald-500/40">
+                    <span className="bg-amber-500/10 text-amber-300 text-[10px] font-extrabold px-2 py-0.5 rounded border border-amber-500/30">
                       UNVERIFIED LOCAL RECORD
                     </span>
                   </div>
