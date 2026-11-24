@@ -85,6 +85,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:exchange-fill-verification
 
+      - name: Coinbase trade reservation and fill reconciliation regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:coinbase-trade-integrity
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
