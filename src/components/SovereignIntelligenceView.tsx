@@ -127,7 +127,7 @@ export default function SovereignIntelligenceView(props: SovereignIntelligenceVi
                       {asset?.dataStatus || 'UNVERIFIED'}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-[10px] text-slate-500 break-all">{asset?.contractAddress || (asset?.chainType === 'Wise Banking' ? 'Provider account' : 'Native asset')}</td>
+                  <td className="px-4 py-3 font-mono text-[10px] text-slate-500 break-all">{asset?.contractAddress || (asset?.chainType === 'Wise Banking' || asset?.chainType === 'Coinbase' ? 'Provider account' : 'Native asset')}</td>
                 </tr>
               ))}
               {assets.length === 0 && (
