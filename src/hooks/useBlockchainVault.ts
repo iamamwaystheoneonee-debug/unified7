@@ -3,7 +3,8 @@ import { useState, useEffect } from 'react';
 export interface BlockchainVaultSummary {
   accountHolder: string;
   evmMasterVault: string;
-  bitcoinNativeSegWit: string;
+  bitcoinNativeSegWit: string | null;
+  bitcoinStatus: 'UNVERIFIED_NO_VALIDATED_ADDRESS' | string;
   reconciledNetWorthUsd: number;
   assets: Array<{
     symbol: string;
