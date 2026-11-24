@@ -282,7 +282,7 @@ export default function SovereignIntelligenceView({
     ? totalUsdfAvailable - sovIntelState.rwaAllocated
     : totalUsdfAvailable;
 
-  // Calculate live portfolio values
+  // Calculate a displayed estimate; priceFallback values are not live market quotes.
   const getLiveValuation = () => {
     let sum = 0;
     sovereignTokens.forEach(token => {
@@ -757,7 +757,7 @@ export default function SovereignIntelligenceView({
             <span className="text-[10px] font-mono text-slate-500 uppercase">Baseline Valuation</span>
             <span className="text-xl font-bold text-white font-mono mt-0.5">$697,449,955.00</span>
             <div className="h-px bg-slate-800 w-full my-2"></div>
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Live Market Valuation</span>
+            <span className="text-[10px] font-mono text-slate-500 uppercase">Displayed Portfolio Estimate</span>
             <span className="text-xl font-bold text-amber-500 font-mono mt-0.5">${totalLivePortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
           </div>
         </div>
