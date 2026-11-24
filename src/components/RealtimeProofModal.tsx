@@ -149,7 +149,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         const hash = ethers.keccak256(textBytes);
         recovered = ethers.recoverAddress(hash, verifySigInput);
       }
-      const expected = signatureResult ? signatureResult.signer : primaryAddress;
+      const expected = primaryAddress || signatureResult?.signer || '';
       const matches = recovered.toLowerCase() === expected.toLowerCase();
 
       setVerifyResult({
