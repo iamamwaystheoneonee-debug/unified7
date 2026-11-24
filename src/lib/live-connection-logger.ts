@@ -63,12 +63,12 @@ export const LIVE_GATEWAYS_TELEMETRY: ActiveConnectionTelemetry[] = [
   },
   {
     gatewayId: 'gate_bitcoin_segwit_06',
-    gatewayName: 'Bitcoin Native SegWit Core Node (bc1q9057184275marcel001)',
+    gatewayName: 'Bitcoin mainnet address / RPC integration (not configured)',
     connectionType: 'WEB3_RPC',
     latencyMs: 16,
-    status: 'ONLINE_ACTIVE',
-    lastHeartbeat: new Date().toISOString(),
-    details: 'Native SegWit Bech32 (BIP 84) consensus node connected with Mempool.space indexing.'
+    status: 'UNVERIFIED',
+    lastHeartbeat: null,
+    details: 'No verified Bitcoin Core node or wallet ownership attestation is connected. Public address lookup alone does not prove custody.'
   },
   {
     gatewayId: 'gate_visa_mc_deck_07',
