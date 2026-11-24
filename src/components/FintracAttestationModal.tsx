@@ -46,20 +46,25 @@ export default function FintracAttestationModal({
     try {
       const payload = {
         "@context": "https://www.fintrac-canafe.gc.ca/standards/reporting/v2",
-        "reportType": "LVCTR_EFTR_COMBINED_BATCH",
+        "reportType": "UNIFIED7_INTERNAL_DRAFT_ONLY", 
+        "documentIssuer": "UNIFIED7 application — not a reporting entity or statutory submission", 
+        "evidenceClass": "UNVERIFIED_LOCAL_APPLICATION_CLAIMS", 
         "statutoryAuthority": "Proceeds of Crime (Money Laundering) and Terrorist Financing Act (PCMLTFA)",
         "reportingEntity": {
-          "legalName": "Coinbase Canada Inc. / Sovereign Treasury Services",
-          "msbRegistrationNumber": "M20938472",
-          "jurisdiction": "Canada / Federal",
-          "operatingAddress": "Bay Adelaide Centre, East Tower, 22 Adelaide St W, Toronto, ON M5H 4E3"
+          "legalName": null,
+          "msbRegistrationNumber": null,
+          "jurisdiction": "NOT_VERIFIED",
+          "operatingAddress": null
         },
+        "reportedCounterpartyClaim": "Coinbase Canada Inc. / Sovereign Treasury Services — not independently verified", 
         "submissionMetadata": {
           "generatedAt": nowIso,
-          "merkleSolvencyRoot": merkleRoot,
-          "documentDigestSha256": lastDigest || "0x98f4e21a88b1390d45bf8021da34e9124401ba681b942dc3815049bba34181ad",
-          "ecdsaSignatureAuthority": signingAuthority,
-          "interbankExchangeRateSource": "Bank of Canada Valet API (FXUSDCAD)",
+          "applicationSuppliedMerkleField": merkleRoot || null,
+          "externalMerkleProofVerified": false,
+          "documentDigestSha256": lastDigest || null,
+          "signaturePresent": false,
+          "configuredAuthorityAddress": signingAuthority || null,
+          "interbankExchangeRateSource": "NOT_VERIFIED", 
           "appliedUsdCadRate": usdCadRate
         },
         "largeValueSchedules": [
@@ -70,24 +75,26 @@ export default function FintracAttestationModal({
             "iso20022Standard": "pacs.002.001.10 / pacs.008.001.08",
             "clearingNetwork": "Payments Canada Lynx RTGS / CAAPC",
             "clearingRule": "Payments Canada Rule L1",
-            "settlementStatus": "ACSC",
-            "settlementStatusDescription": "Accepted Settlement Completed on Central Bank Ledger",
+            "settlementStatus": "UNVERIFIED",
+            "settlementStatusDescription": "No independent bank or Payments Canada confirmation is attached", 
             "grossSettlementAmountCad": 1403380.00,
             "instructedAmountUsd": 1000000.00,
+            "evidenceClass": "HISTORICAL_APPLICATION_CLAIM_NOT_EXTERNALLY_CONFIRMED", 
             "originator": {
               "legalName": "Marcel William Joey Laframboise",
-              "identifier": "whenwerisee@gmail.com",
-              "institution": "Wise US Inc. (ACH: 084009519)",
-              "accountNumber": "176576596814061",
-              "evmAuthorityAddress": signingAuthority
+              "identifier": null,
+              "institution": "Wise US Inc. — reported counterparty claim, not independently confirmed",
+              "accountNumber": null,
+              "associatedEvmAddressClaim": signingAuthority || null
             },
             "beneficiary": {
               "legalName": "Marcel William Joey Laframboise",
               "financialInstitutionName": "Manulife Bank of Canada",
               "institutionNumber": "0540",
               "transitNumber": "05012",
-              "accountNumber": "1815740",
-              "clearingSystemId": "CAAPC"
+              "accountNumber": null,
+              "clearingSystemId": "CAAPC",
+              "evidenceClass": "HISTORICAL_APPLICATION_CLAIM_NOT_EXTERNALLY_CONFIRMED"
             }
           },
           {
@@ -98,7 +105,7 @@ export default function FintracAttestationModal({
             "custodyProviderClaim": "Coinbase Custody Trust Company LLC",
             "reportedVaultAddress": "bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd",
             "verificationStatus": "UNVERIFIED",
-            "reason": "No valid Bitcoin address, provider-issued custody statement, or independently reproducible transaction/UTXO evidence supplied.",
+            "reason": "The address checksum is valid, but no independently reproducible UTXO balance, ownership signature, or provider-issued custody statement is attached.", 
             "externalCustodyConfirmation": false,
             "onChainBalanceVerified": false
           },
@@ -111,12 +118,13 @@ export default function FintracAttestationModal({
             "custodyProvider": "Coinbase Custody Trust Company LLC",
             "custodialVaultAddress": signingAuthority,
             "settlementLayer": "Ethereum L1 Mainnet (Slot #918231)",
-            "status": "ACSC - Finalized on Beacon Chain"
+            "status": "UNVERIFIED — no independent validator or provider confirmation attached"
           }
         ],
         "cryptographicAttestation": {
-          "signatureAlgorithm": "ECDSA-SECP256K1-SHA256",
-          "attestationStatus": "LOCAL_DRAFT_NOT_SUBMITTED_OR_STATUTORILY_VERIFIED",
+          "signatureAlgorithm": null,
+          "signaturePresent": false,
+          "attestationStatus": "LOCAL_DRAFT_NOT_SUBMITTED_OR_STATUTORILY_VERIFIED", 
           "antiMoneyLaunderingCompliance": "NOT_SCREENED_OR_FILED"
         }
       };
@@ -126,7 +134,7 @@ export default function FintracAttestationModal({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.setAttribute('href', url);
-      link.setAttribute('download', `FINTRAC-CANAFE-Batch-Payload-${nowIso.slice(0, 10)}.json`);
+      link.setAttribute('download', `UNIFIED7-Internal-Draft-${nowIso.slice(0, 10)}.json`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -217,7 +225,7 @@ export default function FintracAttestationModal({
                 DRAFT ONLY — NOT SUBMITTED OR VERIFIED
               </div>
               <div>Date: <strong>{certDate}</strong></div>
-              <div>Doc Ref: <span className="font-bold">FINTRAC-CA-2026-0922-92147</span></div>
+              <div>Doc Ref: <span className="font-bold">UNIFIED7-LOCAL-DRAFT-2026</span></div>
             </div>
           </div>
 
@@ -318,15 +326,15 @@ export default function FintracAttestationModal({
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div>
                 <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block">
-                  CRYPTOGRAPHIC PROOF-OF-SOLVENCY MERKLE ROOT
+                  APPLICATION-SUPPLIED HASH FIELD — NOT EXTERNAL PROOF
                 </span>
                 <span className="font-mono text-xs font-bold text-blue-700 break-all select-all">
                   {merkleRoot}
                 </span>
               </div>
               <div className="flex items-center gap-2 font-mono text-xs bg-gray-100 px-3 py-1.5 rounded-lg border border-gray-200 shrink-0">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span className="font-bold text-gray-800">ECDSA-SECP256K1 VALIDATED</span>
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span className="font-bold text-gray-800">SIGNATURE NOT VERIFIED</span>
               </div>
             </div>
 
@@ -334,13 +342,13 @@ export default function FintracAttestationModal({
               <div>
                 <span className="text-gray-400 text-[10px] uppercase font-bold block">Document Digest (SHA-256):</span>
                 <span className="text-gray-800 break-all select-all">
-                  {lastDigest || '0x98f4e21a88b1390d45bf8021da34e9124401ba681b942dc3815049bba34181ad'}
+                  {lastDigest || 'Not generated'}
                 </span>
               </div>
 
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-gray-400 text-[10px] uppercase font-bold">Signing Authority Public Key:</span>
+                  <span className="text-gray-400 text-[10px] uppercase font-bold">Configured authority address (not signature proof):</span>
                   <button
                     onClick={handleCopyAuthority}
                     className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 cursor-pointer"
@@ -360,13 +368,13 @@ export default function FintracAttestationModal({
               <div className="border-t border-gray-400 pt-3">
                 <p className="font-bold text-sm text-gray-900">Chief Compliance Officer</p>
                 <p className="text-xs text-gray-500">UNIFIED7 internal draft • Not a regulatory filing or third-party attestation</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Attested on Central Repository</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">Status: Not attested</p>
               </div>
 
               <div className="border-t border-gray-400 pt-3">
-                <p className="font-bold text-sm text-gray-900">Lead Independent Auditor</p>
-                <p className="text-xs text-gray-500">Deloitte & Touche LLP &bull; SOC 2 Type II Practice Group</p>
-                <p className="text-[10px] font-mono text-gray-400 mt-1">Audit Protocol: AICPA Trust Services Criteria</p>
+                <p className="font-bold text-sm text-gray-900">Independent auditor</p>
+                <p className="text-xs text-gray-500">Not supplied or independently confirmed</p>
+                <p className="text-[10px] font-mono text-gray-400 mt-1">No audit opinion attached</p>
               </div>
             </div>
           </div>
@@ -377,7 +385,7 @@ export default function FintracAttestationModal({
         <div className="print:hidden bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
           <span className="text-xs text-gray-500 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Statutorily compliant under PCMLTFA Part 1 and FINTRAC guidelines.</span>
+            <span>Internal draft only — no FINTRAC filing or compliance determination is established.</span>
           </span>
 
           <div className="flex items-center space-x-2">
@@ -386,7 +394,7 @@ export default function FintracAttestationModal({
               className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4 text-white" />
-              <span>Print Certificate</span>
+              <span>Print Draft Summary</span>
             </button>
             <button
               onClick={onClose}
