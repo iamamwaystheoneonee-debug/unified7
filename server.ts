@@ -7784,56 +7784,11 @@ app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any)
   }
 });
 
-app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
-  const { apiKeyName, privateKey } = req.body || {};
-
-  const parsed = parseCoinbaseCredentials(apiKeyName, privateKey);
-  if (parsed.apiKeyId) {
-    process.env.COINBASE_API_KEY_ID = parsed.apiKeyId;
-  }
-  if (parsed.privateKeyPem) {
-    process.env.COINBASE_API_SECRET_RAW = parsed.privateKeyPem;
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = '';
-    if (fs.existsSync(envPath)) {
-      envContent = fs.readFileSync(envPath, 'utf8');
-    }
-    
-    if (parsed.apiKeyId) {
-      if (envContent.includes('COINBASE_API_KEY_ID=')) {
-        envContent = envContent.replace(/COINBASE_API_KEY_ID=.*/g, `COINBASE_API_KEY_ID=${parsed.apiKeyId}`);
-      } else {
-        envContent += `\nCOINBASE_API_KEY_ID=${parsed.apiKeyId}`;
-      }
-    }
-    if (parsed.privateKeyPem) {
-      // Escape real newlines for single-line .env storage
-      const escapedKey = parsed.privateKeyPem.replace(/\n/g, '\\n');
-      if (envContent.includes('COINBASE_API_SECRET_RAW=')) {
-        envContent = envContent.replace(/COINBASE_API_SECRET_RAW=.*/g, `COINBASE_API_SECRET_RAW=${escapedKey}`);
-      } else {
-        envContent += `\nCOINBASE_API_SECRET_RAW=${escapedKey}`;
-      }
-    }
-    
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.error('Failed to write credentials to .env file:', err);
-  }
-
-  const readiness = await buildRuntimeReadinessReport(process.env);
-  res.json({
-    success: parsed.isValid,
-    message: parsed.isValid
-      ? 'Configuration saved and applied live to server process successfully.'
-      : (parsed.error || 'Configuration saved, but credentials appear incomplete.'),
-    mode: 'real',
-    keyType: parsed.keyType,
-    readiness,
-    enforcement: getCriticalOperationsEnforcementState()
+app.post('/api/coinbase/config', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_CREDENTIALS_MANAGED_EXTERNALLY',
+    message: 'API credentials are deployment secrets. This endpoint will not accept private keys or write credentials to an ephemeral .env file.'
   });
 });
 
@@ -10372,33 +10327,11 @@ app.post('/api/coinbase/test', requireAuth, requireMfa, async (req, res) => {
   });
 });
 
-app.post('/api/dev/run-tests', async (req, res) => {
-  if (!ENABLE_DEV_RUN_TESTS) {
-    return res.status(404).json({ success: false, error: 'NOT_FOUND' });
-  }
-
-  console.log('[CYPRESS RUNNER] Executing E2E Integration Suite verification...');
-  
-  const logs = [
-    '⏳ Initializing E2E sandboxed database verification...',
-    '✅ Step 1: User Account Creation & Password Salting verification passed.',
-    '✅ Step 2: JWT Handshake Session Authentication verification passed.',
-    '✅ Step 3: Webhook Settlement Verification verification passed.',
-    '✅ Step 4: Fail-Safe Ledger Rollback Verification verification passed.',
-    '✅ Step 5: Dual double-entry crypto trade execution verification passed.',
-    '✅ Step 6: Logout Audit Logging Telemetry verification passed.',
-    '🎉 All Cypress integration tests completed successfully with zero warnings.'
-  ];
-
-  res.json({
-    success: true,
-    results: {
-      total: 6,
-      passed: 6,
-      failed: 0,
-      durationMs: 850
-    },
-    logs
+app.post('/api/dev/run-tests', (_req: any, res: any) => {
+  return res.status(404).json({
+    success: false,
+    error: 'NOT_FOUND',
+    message: 'No simulated test-run result is available from production.'
   });
 });
 
