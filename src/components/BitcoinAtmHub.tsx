@@ -600,10 +600,10 @@ export default function BitcoinAtmHub({
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Localcoin Receiving Address</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-emerald-300 text-[11px] select-all">
-                    bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
+Bitcoin receiving address not configured or validated
                   </span>
                   <a
-                    href="https://mempool.space/address/bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd"
+                    href="https://mempool.space/"
                     target="_blank"
                     rel="noreferrer"
                     className="text-[10px] text-amber-400 hover:text-amber-300 underline font-mono flex items-center gap-0.5"
