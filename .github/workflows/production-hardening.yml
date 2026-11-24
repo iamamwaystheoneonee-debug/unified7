@@ -44,6 +44,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:stripe-crypto-validation
 
+      - name: Stripe deposit finality and audit preservation regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:stripe-deposit-finality
+
       - name: Ledger transaction commit and rollback regression test
         env:
           NODE_ENV: test
