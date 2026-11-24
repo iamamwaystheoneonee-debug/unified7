@@ -209,3 +209,9 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - The router's internal auth helper no longer verifies arbitrary bearer JWTs or reconstructs user identity. It accepts only the trusted `req.user` and session ID already populated by the main server middleware.
 - Regression tests now assert that unauthenticated withdrawal disbursement and ledger-balance endpoints return HTTP 401.
 - The Wise webhook remains publicly reachable only so its own RSA signature and replay-protection logic can authenticate provider deliveries.
+
+
+## Ledger environment initialization ordering
+
+- The ledger module now loads the normal dotenv file and the configured/default credentials file before deriving `SOVEREIGN_DB_FILE_PATH` or reading the encryption key. This addresses ESM import ordering: the ledger is imported before the body of `server.ts`, so a later `dotenv.config()` in the server cannot configure the database module retroactively.
+- Production still needs the encryption key injected into the process environment or credentials file before startup. A GCP Secret Manager-only key is not available to this synchronous ledger constructor before secrets-manager startup; this remains a deployment prerequisite until database initialization is made asynchronous.
