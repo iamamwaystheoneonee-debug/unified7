@@ -6,7 +6,6 @@ import {
   Download,
   Share2,
   ExternalLink,
-  ShieldCheck,
   Smartphone,
   CheckCircle2,
   FileCode2,
@@ -44,9 +43,9 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
 
   // Safe formatting helpers to avoid runtime crashes on invalid/string timestamps or null amounts
   const safeTimestamp = (() => {
-    if (!transaction.timestamp) return Date.now();
+    if (!transaction.timestamp) return 0;
     const parsed = typeof transaction.timestamp === 'number' ? transaction.timestamp : Date.parse(String(transaction.timestamp));
-    return isNaN(parsed) ? Date.now() : parsed;
+    return isNaN(parsed) ? 0 : parsed;
   })();
 
   const safeAmount = typeof transaction.amount === 'number' && !isNaN(transaction.amount) ? transaction.amount : 0;
@@ -255,13 +254,12 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
               <div className="flex items-center space-x-2 text-xs text-slate-400 font-mono">
                 <span>≈ ${safeFiatAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} USD</span>
                 <span>•</span>
-                <span className="text-slate-400">{formattedDate}</span>
+                <span className="text-slate-400">{transaction.timestamp ? formattedDate : 'Timestamp not recorded'}</span>
               </div>
             </div>
 
             <div className="text-right">
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">
-                <ShieldCheck className="w-3.5 h-3.5" />
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700 font-mono">
                 {transaction.status || 'Status unverified'}
               </span>
               <span className="block text-[10px] text-slate-400 font-mono mt-1">
@@ -339,7 +337,7 @@ export const TransactionQrModal: React.FC<TransactionQrModalProps> = ({
               <p className="text-xs font-semibold text-slate-300 flex items-center justify-center gap-1.5">
                 <Smartphone className="w-4 h-4 text-blue-400" />
                 {qrMode === 'verify-url'
-                  ? 'Point secondary phone camera at this QR code to verify details'
+                  ? 'Open this local record link; it does not independently verify the transaction'
                   : qrMode === 'crypto-uri'
                   ? `Standard ${transaction.assetSymbol} wallet protocol URI`
                    : 'Unsigned local record summary; no independent proof is included'}
