@@ -56,9 +56,9 @@ async function main() {
     EncryptedStorage.writeEncryptedFile(databasePath, JSON.stringify(externallyUpdatedState), encryptionKey);
     const futureMtime = new Date(Date.now() + 2000);
     fs.utimesSync(databasePath, futureMtime, futureMtime);
-    db.getTransaction('missing-transaction-to-trigger-reload');
+    const reloadedState = db.getState();
     assert.equal(
-      db.getState().users.some((user: any) => user.id === 'external-process-user'),
+      reloadedState.users.some((user: any) => user.id === 'external-process-user'),
       true,
       'reload must decrypt externally updated encrypted ledger files'
     );
