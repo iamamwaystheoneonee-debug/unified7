@@ -242,3 +242,15 @@ These changes deliberately make some UI/API paths report unavailable until genui
 - The Render deploy handler previously enclosed a large block of unrelated API route registrations. Those routes are now registered at module startup, and the deploy handler is declared after them. Deployment requires an admin session, MFA, configured Render hook material and an actual successful Render response containing a deployment ID; synthetic deployment IDs and no-hook success responses were removed.
 - The early Wise/Coinbase balance handlers shadowed later provider-backed routes. The duplicate handlers were removed. Wise balances now return only a non-empty live Wise API response or an explicit error. Coinbase balances use the authenticated user's actual Coinbase accounts when provider authentication succeeds; if it fails or is not configured, the response is explicitly local-ledger-only and does not add Stripe, Wise, RPC or synthetic gateway adjustments.
 - A synthetic Manulife Interac endpoint that inserted a completed transaction with hardcoded account details was disabled behind authenticated session/MFA and now returns HTTP 503 without changing the ledger.
+
+
+## Additional provider and destructive-operation safeguards
+
+- Wise deposit, transfer-from-sovereign-cash and reconciliation routes previously returned synthetic completed/reconciled results. They now require MFA and fail closed with HTTP 503 without ledger mutation.
+- Wise hub configuration no longer claims account ownership, KYC, OSC licensing or deposit/specie insurance based on hardcoded profile values or API token presence.
+- Stripe Canada wire instructions and wire-notification endpoints no longer publish unverified bank coordinates or create synthetic pending deposit references. They fail closed until a verified Stripe/bank adapter is configured.
+- Plaid public-token exchange no longer manufactures an access token. It requires authentication and returns unavailable until a real Plaid token-exchange adapter is implemented.
+- Legacy Coinbase55 endpoints no longer infer KYC status from Wise balance availability or expose global transaction history.
+- Google Drive folder listing no longer returns fabricated production files when OAuth is absent; it requires authentication and an actual Drive API response. Drive sync no longer reports success without an implemented sync adapter.
+- Ledger auto-sync no longer reports a successful sync without executing provider adapters. The destructive reset endpoint is now authenticated, MFA-gated, admin-only and permanently disabled with HTTP 410; it does not change the ledger.
+- Auth API integration tests cover Wise/Stripe/Drive unavailable paths, protected Plaid/Stripe endpoints and the disabled reset operation.
