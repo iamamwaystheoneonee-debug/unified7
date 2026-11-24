@@ -125,7 +125,7 @@ export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<voi
                       </div>
                       <div>
                         <div className="font-semibold text-white font-sans text-sm">{asset.name}</div>
-                        <div className="text-[11px] text-slate-500 font-sans">{asset.network}</div>
+                        <div className="text-[11px] text-slate-500 font-sans">{asset.network} · {asset.dataStatus === "LIVE" ? "Live RPC" : asset.dataStatus === "STALE" ? "Last known" : "Unverified"}</div>
                       </div>
                     </div>
                   </td>
