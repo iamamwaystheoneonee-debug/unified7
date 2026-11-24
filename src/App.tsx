@@ -652,7 +652,7 @@ export default function App() {
   // --- Global Portfolio Store Synchronization ---
   // The authenticated read-only provider sync runs at App scope, not only on a dashboard tab.
   const { refetchNow: refreshLivePortfolio } = useLivePortfolioSync(30000);
-  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, bitcoinSyncStatus, bitcoinSyncAt, bitcoinSyncError, activeAddresses } = usePortfolioStore();
+  const { balances: storeBalances, valuationComplete: storeValuationComplete, chainSyncStatus, chainSyncAt, chainSyncError, wiseSyncStatus, wiseSyncAt, wiseSyncError, coinbaseSyncStatus, coinbaseSyncAt, coinbaseSyncError, bitcoinSyncStatus, bitcoinSyncAt, bitcoinSyncError, activeAddresses, syncConnectedWalletBalances, setActiveAddresses } = usePortfolioStore();
   const netWorthValuationComplete = storeValuationComplete && chainSyncStatus === 'live' && wiseSyncStatus === 'live' && coinbaseSyncStatus === 'live' && bitcoinSyncStatus === 'live';
 
   useEffect(() => {
@@ -2335,79 +2335,51 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((scannedBalances: any[], ethBal: string) => {
-    setHoldings(prev => {
-      const nextHoldings = [...prev];
-
-      // Update ETH balance
-      const ethIdx = nextHoldings.findIndex(h => h.symbol === 'ETH');
-      const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-      const ethAmount = parseFloat(ethBal);
-      if (ethIdx > -1) {
-        nextHoldings[ethIdx] = { ...nextHoldings[ethIdx], amount: ethAmount };
-      } else {
-        nextHoldings.push({ symbol: 'ETH', amount: ethAmount, avgBuyPrice: ethPrice });
+  const handleSyncBlockchainBalances = useCallback((
+    scannedBalances: any[],
+    nativeBalance: string,
+    network: { chainId: number; name: string; symbol: string },
+    address: string
+  ) => {
+    if (!network?.chainId || !address) return;
+    const verifiedAt = new Date().toISOString();
+    const nativePrice = Number(coins.find(coin => coin.symbol === network.symbol)?.price || 0);
+    const newHoldings: Record<string, any> = {
+      [`CONNECTED_EVM_${network.chainId}_${network.symbol}_NATIVE`]: {
+        amount: String(nativeBalance),
+        ticker: network.symbol,
+        name: network.name,
+        decimals: 18,
+        network: `Connected wallet · ${network.name}`,
+        depositAddress: address,
+        verifiedAt,
+        stale: false,
+        ...(nativePrice > 0 ? { priceUsd: nativePrice } : {})
       }
+    };
 
-      // Update scanned token balances
-      scannedBalances.forEach(token => {
-        const idx = nextHoldings.findIndex(h => h.symbol === token.symbol);
-        const liveAmt = parseFloat(token.balanceFormatted.replace(/,/g, ''));
+    for (const token of Array.isArray(scannedBalances) ? scannedBalances : []) {
+      const symbol = String(token?.symbol || '').toUpperCase();
+      const amount = String(token?.balanceFormatted || '');
+      if (!symbol || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(amount) || !token?.contractAddress) continue;
+      const price = Number(token.unitPriceUsd || 0);
+      const contractAddress = String(token.contractAddress).toLowerCase();
+      newHoldings[`CONNECTED_EVM_${network.chainId}_${symbol}_${contractAddress}`] = {
+        amount,
+        ticker: symbol,
+        name: String(token.name || symbol),
+        decimals: Number(token.decimals || 18),
+        network: `Connected wallet · ${network.name}`,
+        depositAddress: address,
+        contractAddress,
+        verifiedAt,
+        stale: false,
+        ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
+      };
+    }
 
-        if (idx > -1) {
-          // Truth-Preserving Guard: Never overwrite a massive baseline with zero unless verified.
-          const currentAmt = nextHoldings[idx].amount;
-          if (liveAmt > 0 || currentAmt < 1) {
-            nextHoldings[idx] = { ...nextHoldings[idx], amount: liveAmt };
-          }
-        } else if (liveAmt > 0) {
-          nextHoldings.push({
-            symbol: token.symbol,
-            amount: liveAmt,
-            avgBuyPrice: token.unitPriceUsd
-          });
-        }
-      });
-
-      return nextHoldings;
-    });
-
-    // Update Sovereign Intelligence tokens for yield calculations
-    setSovereignTokens(prev => {
-       const updated = [...prev];
-
-       // Sync ETH
-       const sEthIdx = updated.findIndex(t => t.symbol === 'ETH');
-       if (sEthIdx > -1) {
-         updated[sEthIdx] = { ...updated[sEthIdx], balance: ethBal };
-       }
-
-       // Sync others
-       scannedBalances.forEach(token => {
-         const idx = updated.findIndex(t => t.symbol === token.symbol);
-         if (idx > -1) {
-           updated[idx] = {
-             ...updated[idx],
-             balance: token.balanceFormatted.replace(/,/g, ''),
-             usdValue: token.fiatValueUsd.toString()
-           };
-         }
-       });
-       return updated;
-    });
-
-    // Update net worth and marshall config to stay in sync
-    const totalTokenUsd = scannedBalances.reduce((acc, t) => acc + (t.fiatValueUsd || 0), 0);
-    const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-    const totalUsd = (parseFloat(ethBal) * ethPrice) + totalTokenUsd + liveCashBalance;
-
-    setMarshallConfig(prev => ({
-      ...prev,
-      ledgerBalance: totalUsd,
-      baseline: totalUsd,
-      lastUpdate: new Date().toISOString()
-    }));
-  }, [coins, liveCashBalance]);
+    syncConnectedWalletBalances(newHoldings, 'live', network.chainId, address);
+  }, [coins, syncConnectedWalletBalances]);
 
   // --- Filtering assets table inside trade tab ---
   const filteredCoinsTable = useMemo(() => {
@@ -3327,11 +3299,10 @@ export default function App() {
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onAddressChange={(newAddr) => {
-                  setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
+                  setActiveAddresses({ connectedWallet: newAddr });
                 }}
                 onTransactionSuccess={(txHash) => {
-                  showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
-                  syncCoinbaseBalances(); // Refresh ledger after success
+                  showToast(`Transaction confirmed by the connected wallet network: ${txHash.slice(0, 10)}...`, 'success');
                 }}
               />
             </ErrorBoundary>
