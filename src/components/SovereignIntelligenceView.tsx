@@ -2767,81 +2767,81 @@ export default function SovereignIntelligenceView({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Globe className="w-5 h-5 text-amber-500" />
-                  <h4 className="text-sm font-display font-bold text-white uppercase">Swiss Gold Legal Compliance & Physical Certificates</h4>
+                  <h4 className="text-sm font-display font-bold text-white uppercase">Tokenized Gold Evidence Status</h4>
                 </div>
                 <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded border border-emerald-500/20 font-bold">
-                  100% REGULATORY SECURED
+                  UNVERIFIED — NO CUSTODY RECORD
                 </span>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Your <strong>{goldOz.toLocaleString()} troy ounces</strong> of tokenized gold are backed 1:1 by real, physical fine gold bars stored deep within the secure Swiss Alpine Bunker in Zurich, Switzerland. Each Tether Gold (XAUT) token carries a direct legal property claim on a specific, serial-numbered physical gold bar.
+                The application currently displays <strong>{goldOz.toLocaleString()} token units / oz-equivalent</strong>. No physical bar inventory, vault statement, issuer attestation, legal title, or direct redemption agreement is attached here.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Physical Vault Details</div>
+                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Physical custody evidence</div>
                   <div className="flex justify-between">
-                    <span>Swiss Vault Operator:</span>
-                    <span className="text-white font-bold">Z├╝rcher Kantonalbank</span>
+                    <span>Vault operator:</span>
+                    <span className="text-amber-300 font-bold">Not supplied</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Audit Registry ID:</span>
-                    <span className="text-white">CH-ZH-XAUT-9022</span>
+                    <span>Audit registry:</span>
+                    <span className="text-amber-300">Not supplied</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Physical Bar Serials:</span>
-                    <span className="text-white">CH-80029 to CH-83149</span>
+                    <span>Physical bar serials:</span>
+                    <span className="text-amber-300">Not supplied</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Storage Class:</span>
-                    <span className="text-white">Military Grade bunker</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Legal Backing Certificates</div>
-                  <div className="flex justify-between">
-                    <span>Custodian Auditor:</span>
-                    <span className="text-white font-bold">Inspectorate Int'l</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Swiss FinSA Status:</span>
-                    <span className="text-emerald-400 font-bold">Compliant & Approved</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Owner Property Claim:</span>
-                    <span className="text-white">Direct Allocated Title</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Redemption Facility:</span>
-                    <span className="text-emerald-400">Physical Switzerland Pickup</span>
+                    <span>Storage class:</span>
+                    <span className="text-amber-300">Not verified</span>
                   </div>
                 </div>
 
                 <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Cryptographic Backing Proof</div>
+                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Issuer and legal evidence</div>
+                  <div className="flex justify-between">
+                    <span>Custodian / auditor:</span>
+                    <span className="text-amber-300 font-bold">Not supplied</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Regulatory status:</span>
+                    <span className="text-amber-300 font-bold">Not independently verified</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Property title:</span>
+                    <span className="text-amber-300">Not established</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Physical redemption:</span>
+                    <span className="text-amber-300">No agreement supplied</span>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
+                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Token reference (not custody proof)</div>
                   <div className="flex justify-between">
                     <span>Smart Contract Token:</span>
                     <span className="text-white">XAUT (Ethereum Mainnet)</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Tether Gold Address:</span>
-                    <span className="text-slate-300">0x61...8359</span>
+                    <span>Verified token contract:</span>
+                    <span className="text-amber-300">Not supplied</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Collateral Ratio:</span>
-                    <span className="text-emerald-400 font-bold">1.0000000 (1:1 backing)</span>
+                    <span>Collateral ratio:</span>
+                    <span className="text-amber-300 font-bold">Not verified</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>Oracle Gold Spot:</span>
+                    <span>Displayed price estimate:</span>
                     <span className="text-amber-500 font-bold">${goldPriceEstimate.toLocaleString()} / oz</span>
                   </div>
                 </div>
               </div>
 
               <div className="p-3.5 bg-slate-900/20 border border-slate-900 rounded-lg text-[11px] leading-relaxed text-slate-400">
-                <span className="font-bold text-white block mb-1 uppercase">Legal Gold Title & Physical Redemption Rights</span>
-                Our Swiss vault accounts guarantee direct legal title to your fine gold bars. Tether Gold (XAUT) holders possess the absolute contractual right to request physical delivery of their allocated gold (bars matching their token holdings) to any address in Switzerland or pick it up directly from the secure Swiss private vaults.
+                <span className="font-bold text-white block mb-1 uppercase">Legal title and redemption evidence</span>
+                No direct legal title, allocated-bar ownership, or physical redemption right is established by the application data. Obtain and verify issuer and custodian documents before relying on any physical-gold claim.
               </div>
             </div>
           </div>
