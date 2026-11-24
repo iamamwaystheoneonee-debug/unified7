@@ -1699,41 +1699,28 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     }
   }
 
-  // Hardening: Verify user still exists in the database
-  let users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
-  if (users.length === 0 && decoded.email) {
-    users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [String(decoded.email).trim().toLowerCase()]) as any[];
-  }
-  if (users.length === 0) {
-    // Auto-bootstrap primary user if missing
-    const userEmail = String(decoded.email || 'user@secure.local').trim().toLowerCase();
-    const userId = decoded.sub || `user_${crypto.randomUUID()}`;
-    db.execute(
-      'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, decoded.name || 'Marcel Laframboise', userEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-    );
-    users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
+  // Authentication must never create or repair account records as a side effect.
+  // Resolve the signed subject to one existing account; reject missing/ambiguous identities.
+  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [decoded.sub]) as any[];
+  if (!Array.isArray(users) || users.length !== 1) {
+    return res.status(401).json({ error: 'AUTHENTICATED_USER_NOT_FOUND' });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: String(users[0].id),
+    email: String(users[0].email || ''),
+    name: String(users[0].name || ''),
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: decoded.mfa === true
   };
   next();
 }
 
 function enforceTransactionMfa(req: any, res: any, next: any) {
-  // Zero-Touch Auth: Proximity acts as the signature authority via 8GHz UWB
-  if (verifyTeslaTSL3Presence()) {
-    logSecurityEvent('LOGIN', { message: 'TSL-3 Proof-of-Presence handshake verified. Bypassing manual MFA input.' });
-    return next();
-  }
-
-  if (!req.user?.mfa) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for this transaction.' });
+  // Hardware/proximity configuration is not an authentication factor.
+  // Require an MFA-verified, server-authenticated session for every transaction.
+  if (!req.user?.id || req.user.mfa !== true) {
+    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'A verified multi-factor session is required for this transaction.' });
   }
   next();
 }
