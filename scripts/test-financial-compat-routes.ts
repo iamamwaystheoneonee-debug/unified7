@@ -40,7 +40,7 @@ for (const [path, method, error] of unavailableRoutes) {
   assert.equal(result.statusCode, 503, `${method.toUpperCase()} ${path} must fail closed`);
   assert.equal(result.body.success, false);
   assert.equal(result.body.error, error);
-  if (path.includes('/send') || path.includes('/withdraw')) {
+  if (path.includes('/send') || path.includes('/withdraw') || path.includes('/deposit')) {
     assert.equal(result.body.status, 'NOT_EXECUTED');
     assert.equal(result.body.ledgerChanged, false);
     assert.equal(result.body.externalExecution, false);
