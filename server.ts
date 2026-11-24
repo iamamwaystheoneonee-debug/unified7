@@ -7877,7 +7877,7 @@ app.use('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res
 
 app.get('/api/integrations/credentials', async (req: any, res) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
-  const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
+  const wiseProfileId = process.env.WISE_PROFILE_ID || process.env.WISE_PERSONAL_PROFILE_ID || '';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
   const plaidSecret = process.env.PLAID_SECRET || '';
   const plaidEnv = process.env.PLAID_ENV || 'sandbox';
