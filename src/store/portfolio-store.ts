@@ -28,6 +28,9 @@ export interface OptimizedStore extends PortfolioState {
   wiseSyncStatus: 'never' | 'live' | 'unavailable';
   wiseSyncAt: number | null;
   wiseSyncError: string | null;
+  coinbaseSyncStatus: 'never' | 'live' | 'unavailable';
+  coinbaseSyncAt: number | null;
+  coinbaseSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -54,6 +57,11 @@ export interface OptimizedStore extends PortfolioState {
   syncBalances: (
     newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncCoinbaseBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    error?: string | null
   ) => void;
   syncWiseBalances: (
     newHoldings: Record<string, RawAssetHolding>,
@@ -118,6 +126,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     wiseSyncStatus: 'never',
     wiseSyncAt: null,
     wiseSyncError: null,
+    coinbaseSyncStatus: 'never',
+    coinbaseSyncAt: null,
+    coinbaseSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -286,6 +297,35 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncCoinbaseBalances: (newHoldings, status, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('COINBASE_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          coinbaseSyncStatus: status,
+          coinbaseSyncAt: status === 'live' ? Date.now() : state.coinbaseSyncAt,
+          coinbaseSyncError: error
         };
       });
     },
