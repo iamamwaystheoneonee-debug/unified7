@@ -6295,8 +6295,15 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 // Transaction tracking writes and settlement acceleration are disabled until
 // provider-originated transaction identities and finality are independently verified.
 app.use('/api/transactions', requireAuth, (req: any, res: any, next: any) => {
+  const route = String(req.path || '');
+  if (route === '/status') {
+    return res.status(503).json({
+      success: false,
+      error: 'USER_SCOPED_TRANSACTION_STATUS_NOT_CONFIGURED',
+      message: 'Transaction status is unavailable until every lookup is scoped to the authenticated owner's ledger records.'
+    });
+  }
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(req.method || '').toUpperCase())) {
-    const route = String(req.path || '');
     if (route === '/track' || route === '/speed-up') {
       return res.status(503).json({
         success: false,
@@ -9387,7 +9394,13 @@ app.get('/api/wallets/google-pay/config', async (req: any, res) => {
 });
 
 // Wallet-pass provisioning requires an authenticated, MFA-verified owner.
-app.use('/api/wallets', requireAuth, requireMfa);
+app.use('/api/wallets', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WALLET_PASS_ISSUER_NOT_CONFIGURED',
+    message: 'Google, Apple, and Samsung wallet pass provisioning is disabled until a verified issuer integration is configured.'
+  });
+});
 
 // 2. Google Wallet & Generic Passes Creation API
 app.post('/api/wallets/google-wallet/create-pass', async (req: any, res) => {
@@ -12459,7 +12472,18 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 
 // Plaid account-linking operations must run only in an authenticated,
 // MFA-verified user session. Provider account ownership must be checked separately.
-app.use('/api/plaid', requireAuth, requireMfa);
+app.use('/api/plaid', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_PROVIDER_ADAPTER_NOT_CONFIGURED',
+    message: 'Plaid account linking and bank-account operations are disabled until real provider token exchange, account ownership binding, and durable credential storage are configured.'
+  });
+});
+
+// Stripe payment and payout endpoints require a verified MFA session.
+// Individual money-moving routes remain subject to their own provider and
+// settlement checks; this middleware does not itself authorize a payment.
+app.use('/api/stripe', requireAuth, requireMfa);
 
 // Plaid Link & Stripe Integration Endpoints
 app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
