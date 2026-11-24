@@ -1,3 +1,5 @@
+import * as bitcoin from 'bitcoinjs-lib';
+
 export interface ValidationRule {
   type: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'email' | 'uuid' | 'address' | 'decimal';
   required?: boolean;
@@ -103,8 +105,19 @@ class InputValidator {
         }
         // Ethereum address or Bitcoin address
         const ethRegex = /^0x[a-fA-F0-9]{40}$/;
-        const btcRegex = /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$|^bc1[a-z0-9]{39,59}$/;
-        if (!ethRegex.test(value) && !btcRegex.test(value)) {
+        let validBitcoinAddress = false;
+        try {
+          bitcoin.address.toOutputScript(value, bitcoin.networks.bitcoin);
+          validBitcoinAddress = true;
+        } catch {
+          try {
+            bitcoin.address.toOutputScript(value, bitcoin.networks.testnet);
+            validBitcoinAddress = true;
+          } catch {
+            validBitcoinAddress = false;
+          }
+        }
+        if (!ethRegex.test(value) && !validBitcoinAddress) {
           return `${fieldName} must be a valid blockchain address`;
         }
         break;
