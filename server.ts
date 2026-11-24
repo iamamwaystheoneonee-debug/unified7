@@ -13,7 +13,7 @@ import { GoogleGenAI } from '@google/genai';
 // @ts-ignore - ethers v6 has built-in TypeScript support
 import { ethers } from 'ethers';
 import { getBitcoinTransactionStatus, sendBitcoinNative } from './src/lib/bitcoin-native-send.js';
-import { auditBitcoinAddressUtxos } from './src/lib/bitcoin-utxo-audit.js';
+import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
@@ -14839,15 +14839,6 @@ async function startServer() {
           message: 'No BTC wallet records are registered to this authenticated account. No address or balance was inferred.'
         });
       }
-
-      const btcBalanceToSats = (value: unknown): number | null => {
-        const amount = Number(value);
-        if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER / 100_000_000) return null;
-        const fixed = amount.toFixed(8);
-        if (Math.abs(amount - Number(fixed)) > 1e-12) return null;
-        const sats = BigInt(fixed.replace('.', ''));
-        return sats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sats) : null;
-      };
 
       const seenAddresses = new Set<string>();
       const walletEntries: Array<{ walletId: string; address: string; expectedLedgerSats: number }> = [];
