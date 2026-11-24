@@ -617,7 +617,7 @@ export default function App() {
       if (saved) return JSON.parse(saved);
     } catch {}
     return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
+      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00', custodyModel: 'INTERNAL_SOVEREIGN_VAULT_REPORTED', verificationStatus: 'UNVERIFIED_PENDING_ADDRESS_AND_UTXO_RECONCILIATION', source: 'HISTORICAL_APPLICATION_RECORD' },
       { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
       { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
       { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
