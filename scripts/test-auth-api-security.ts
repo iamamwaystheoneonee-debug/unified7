@@ -211,6 +211,15 @@ async function main() {
     const anonymousLedger = await fetch(`${base}/api/withdrawal/ledger/balance`);
     assert(anonymousLedger.status === 401, `Expected anonymous ledger read 401, got ${anonymousLedger.status}`);
 
+    const anonymousWise = await fetch(`${base}/api/wise/balances`);
+    assert(anonymousWise.status === 401, `Expected anonymous Wise balance read 401, got ${anonymousWise.status}`);
+
+    const anonymousCoinbase = await fetch(`${base}/api/coinbase/balances`);
+    assert(anonymousCoinbase.status === 401, `Expected anonymous Coinbase balance read 401, got ${anonymousCoinbase.status}`);
+
+    const anonymousBlockchain = await fetch(`${base}/api/sovereign/blockchain/vault-summary`);
+    assert(anonymousBlockchain.status === 401, `Expected anonymous blockchain portfolio read 401, got ${anonymousBlockchain.status}`);
+
     // An authenticated MFA session must still receive an explicit unavailable
     // response rather than a fabricated bank authorization or ledger credit.
     const initiateWithSession = await fetch(`${base}/api/withdrawal/initiate`, {
