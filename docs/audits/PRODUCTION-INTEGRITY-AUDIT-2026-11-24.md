@@ -351,3 +351,6 @@ Applied to `api/withdrawal.ts`:
 
 - Added the regression test to `.github/workflows/production-hardening.yml` so the branch validation job runs it after TypeScript validation.
 - The workflow is configured to run on pushes to the hardening branch and pull requests targeting `main`. The GitHub workflow-run lookup returned no run for the latest workflow commit at audit time; execution remains unverified.
+
+
+- Added an isolated encrypted-ledger transaction atomicity regression test covering commit persistence and rollback non-persistence; the dedicated hardening workflow now runs it alongside bootstrap and auth integration tests.
