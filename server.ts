@@ -12,7 +12,7 @@ import { spawn } from 'child_process';
 import { GoogleGenAI } from '@google/genai';
 // @ts-ignore - ethers v6 has built-in TypeScript support
 import { ethers } from 'ethers';
-import { getBitcoinTransactionStatus, sendBitcoinNative } from './src/lib/bitcoin-native-send.js';
+import { getBitcoinTransactionStatus } from './src/lib/bitcoin-native-send.js';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
@@ -3274,52 +3274,15 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
   const activeAsset = String(asset || assetSymbol || '').toUpperCase();
 
   if (activeAsset === 'BTC') {
-    try {
-      enforceProductionSecretHardening('wallet');
-      const btcResult = await sendBitcoinNative({
-        amountBtc: Number(amount),
-        recipientAddress: String(recipientAddress || toAddress || '').trim(),
-        requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
-      });
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'executed',
-        payload: {
-          action: 'wallet_send',
-          method: 'bitcoin_native',
-          asset: 'BTC',
-          amount: btcResult.amountBtc,
-          feeSats: btcResult.feeSats,
-          fromAddress: btcResult.sourceAddress,
-          toAddress: btcResult.recipientAddress,
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          requestId: String(req.headers['x-request-id'] || ''),
-          userId: req.user.id
-        },
-        result: {
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          feeSats: btcResult.feeSats
-        }
-      });
-      return res.json({
-        success: true,
-        hash: btcResult.txid,
-        asset: 'BTC',
-        amount: btcResult.amountBtc,
-        from: btcResult.sourceAddress,
-        to: btcResult.recipientAddress,
-        feeSats: btcResult.feeSats,
-        network: btcResult.network,
-        message: 'Bitcoin transaction broadcast successfully.',
-        timestamp: new Date().toISOString()
-      });
-    } catch (error: any) {
-      console.error('[BTC_SEND] Bitcoin transaction rejected:', error?.message || error);
-      const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
-      return res.status(400).json(sanitized);
-    }
+    // Deliberately fail closed until the durable DB-backed idempotency adapter,
+    // exact-transaction confirmation flow, and broadcast recovery worker exist.
+    // Do not sign or broadcast from the legacy request handler.
+    return res.status(503).json({
+      success: false,
+      error: 'BTC_SEND_SAFETY_GATE_NOT_IMPLEMENTED',
+      message: 'Bitcoin withdrawals are temporarily blocked. The current application ledger does not provide a proven atomic, durable Bitcoin send-idempotency store and broadcast-recovery state machine. No transaction was signed or broadcast.',
+      evidenceStatus: 'BLOCKED_PENDING_PRODUCTION_SAFETY_INTEGRATION'
+    });
   }
 
   if (!activeToAddress || !ethers.isAddress(activeToAddress)) {
@@ -6414,10 +6377,14 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
     const hasBitcoinCustodyConfig = Boolean(
       process.env.BTC_ENABLE_BROADCAST === 'true' &&
       process.env.BTC_RPC_URL &&
+      process.env.BTC_RPC_USER &&
+      process.env.BTC_RPC_PASSWORD &&
       process.env.BTC_SIGNING_WIF &&
       process.env.BTC_SOURCE_ADDRESS
     );
-    const canUseBitcoinNativeSend = hasBitcoinCustodyConfig && isAdminRequest(req);
+    // Credentials alone are not production readiness: no durable Bitcoin send
+    // idempotency adapter/recovery worker is currently wired into this route.
+    const canUseBitcoinNativeSend = false;
     const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
     const hasKraken = Boolean(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET);
     const hasExchange = hasCoinbase || hasKraken;
@@ -6443,11 +6410,9 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
       },
       bitcoinNativeSend: {
         spendable: canUseBitcoinNativeSend,
-        reason: canUseBitcoinNativeSend
-          ? 'Bitcoin RPC, signing key, source address, and explicit broadcast enablement are configured.'
-          : !hasBitcoinCustodyConfig
-            ? 'BTC_ENABLE_BROADCAST, BTC_RPC_URL, BTC_SIGNING_WIF, and BTC_SOURCE_ADDRESS are required.'
-            : 'This account is not authorized for Bitcoin wallet send operations.'
+        reason: !hasBitcoinCustodyConfig
+          ? 'Bitcoin RPC credentials, signing key, source address, and explicit broadcast enablement are required.'
+          : 'Bitcoin send remains blocked until a durable atomic idempotency store and broadcast-recovery state machine are implemented and tested.'
       },
       exchangeTradeAndSwap: {
         spendable: hasExchange,
