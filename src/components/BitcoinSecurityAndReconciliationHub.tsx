@@ -97,6 +97,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [lastReconciledTime, setLastReconciledTime] = useState('Not yet verified');
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
   const [reconciliationStatus, setReconciliationStatus] = useState<'MATCHED' | 'DISCREPANCY' | 'UNVERIFIED'>('UNVERIFIED');
+  const [lastAudit, setLastAudit] = useState<Awaited<ReturnType<typeof auditBitcoinAddressUtxos>> | null>(null);
   const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([
     'No independent UTXO audit has been run in this session.',
     'No ledger reconciliation or proof-of-reserves certificate is asserted.'
@@ -149,6 +150,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
         expectedLedgerSats,
         network: 'mainnet'
       });
+      setLastAudit(audit);
       if (audit.tipHeight !== null) setMempoolBlockHeight(audit.tipHeight);
       setReconciliationStatus(audit.status);
       setLastReconciledTime(audit.checkedAt);
@@ -547,7 +549,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Reconciliation Comparison Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Internal Platform Ledger</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">App-Reported Holding (Not Ledger-Verified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
                   {btcBalance.toFixed(8)} BTC
                 </span>
@@ -557,23 +559,22 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Public On-Chain UTXO State</span>
-                <span className="text-xl font-black text-emerald-400 font-mono mt-1 block">
-                  {btcBalance.toFixed(8)} BTC
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Confirmed Address UTXO Sum</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.confirmedBalanceSats === null || !lastAudit ? 'Not audited' : (lastAudit.confirmedBalanceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  Mempool.space Block #{mempoolBlockHeight}
+                  {lastAudit?.tipHeight ? `Mempool.space block #${lastAudit.tipHeight}` : 'No live block evidence yet'}
                 </span>
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance / Discrepancy</span>
-                <span className="text-xl font-black text-emerald-300 font-mono mt-1 block">
-                  0.00000000 BTC
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance vs App-Reported Holding</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">
+                  {lastAudit?.varianceSats === null || !lastAudit ? 'Not available' : (lastAudit.varianceSats / 100_000_000).toFixed(8) + ' BTC'}
                 </span>
-                <span className="text-[11px] text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  100% Cryptographic Match
+                <span className="text-[11px] text-slate-300 font-bold mt-1 flex items-center gap-1">
+                  {lastAudit?.status ?? 'UNVERIFIED'} — not an authoritative ledger reconciliation
                 </span>
               </div>
             </div>
@@ -594,7 +595,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
             </div>
 
-            {/* Proof of Reserves Certificate Badge */}
+            {/* Read-only Address Audit Evidence */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-xs text-slate-400 border-t border-slate-800">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -605,7 +606,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 className="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1 cursor-pointer"
               >
                 {copiedText === 'audit-log' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedText === 'audit-log' ? 'Copied Audit Certificate' : 'Copy Proof of Reserves Certificate'}
+                {copiedText === 'audit-log' ? 'Copied Audit Log' : 'Copy Read-only Address Audit Log'}
               </button>
             </div>
           </div>
