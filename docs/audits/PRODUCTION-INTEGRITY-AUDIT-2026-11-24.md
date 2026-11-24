@@ -390,3 +390,14 @@ Applied to `api/withdrawal.ts`:
 
 
 - Follow-up: `getState()` now invokes the same safe reload check, so callers using the common state accessor also observe a newer externally written encrypted file. During an active transaction the staged snapshot remains authoritative and is not overwritten by a disk reload. The regression test now exercises this public accessor directly.
+
+
+## Remediation commits 289d2fa and 3307fa9 — withdrawal idempotency lifecycle
+
+- Tightened idempotency key validation to 8–255 characters and require an authenticated user before creating a scoped entry.
+- Expanded the request fingerprint to include HTTP method, route, query parameters, and body. A reused key with changed request semantics is rejected with HTTP 409.
+- Added response-finish/connection-close cleanup for entries still marked `in_progress`, preventing an exception path that closes without JSON from stranding a key for the full 24-hour TTL.
+- Extended the authentication API integration test for exact replay, changed-payload conflict, and too-short key rejection on the crypto-withdrawal route.
+
+**Remaining limitation:** the idempotency and Wise webhook replay stores are still process-local Maps. These changes do not provide cross-instance or restart durability. Do not treat the current implementation as safe for horizontally scaled financial dispatch until a shared atomic store (e.g. PostgreSQL unique constraints/transactions or Redis SET NX plus ownership-safe completion) is implemented and exercised.
+**Verification status:** source and tests committed; no CI run or live payout is claimed.
