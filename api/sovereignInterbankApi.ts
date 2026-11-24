@@ -74,20 +74,17 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
     });
   }
 
-  const amountCad = Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0));
+  const amount = Math.abs(Number(foundTx.amount || 0));
   const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : null;
 
   return res.json({
     success: true,
     lynxPcrn: pcrn,
     network: 'Payments Canada Lynx Wholesale RTGS',
-    amountCad,
-    amountUsd: amountCad / 1.3622,
-    beneficiary: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    manulifeAccount: '1815740 (Transit 05012 | Inst 540)',
-    intermediaryBank: 'Royal Bank of Canada (ROYCCAT2 / 00300002 / 1183326)',
-    settlementStatus: 'LOCAL_LEDGER_' + String(foundTx.status || 'RECORDED').toUpperCase(),
-    verifiedAt: timestamp,
+    amount,
+    assetSymbol: String(foundTx.asset_symbol || foundTx.assetSymbol || ''),
+    localLedgerStatus: String(foundTx.status || 'RECORDED'),
+    recordedAt: timestamp,
     source: 'LOCAL_LEDGER_ONLY',
     externalVerification: false
   });
