@@ -15806,44 +15806,48 @@ async function startServer() {
   const buildWiseReconciliationSnapshot = async (req: any, res: any) => {
     const userId = String(req.user?.id || '');
     if (!userId) return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
+    if (!isProviderMappedToUser('wise', userId)) {
+      return res.status(403).json({
+        error: 'WISE_OWNER_MAPPING_REQUIRED',
+        message: 'Verify and bind a Wise profile to this app user before retrieving provider balances.'
+      });
+    }
 
     try {
+      const wiseConnection = db.getProviderConnection('wise');
+      const wiseProfileId = Number(
+        wiseConnection?.userId === userId
+          ? wiseConnection.externalAccountRef
+          : (process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_PROFILE_ID || 0)
+      );
+      if (!Number.isSafeInteger(wiseProfileId) || wiseProfileId <= 0) {
+        return res.status(503).json({ error: 'WISE_PROFILE_SCOPE_REQUIRED', message: 'A verified Wise profile ID is required for this user.' });
+      }
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD();
+      const wiseData = await getWiseTotalCashUSD(wiseProfileId);
       const wallets = db.execute(
         'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
         [userId, 'USD']
       ) as any[];
-      const profileIds = Array.from(new Set(
-        (wiseData.balances || []).map((balance: any) => Number(balance.profileId)).filter((id: number) => Number.isSafeInteger(id) && id > 0)
-      ));
-      const ownerMapped = isProviderMappedToUser('wise', userId);
-      const singleProfileScope = profileIds.length === 1;
-      const comparable = ownerMapped && singleProfileScope && wallets.length === 1;
+      const profileIds = [wiseProfileId];
+      const singleProfileScope = true;
+      const comparable = singleProfileScope && wallets.length === 1;
       const appBalance = wallets.length === 1 ? Number(wallets[0].balance || 0) : null;
       const variance = comparable && Number.isFinite(appBalance)
         ? Number((appBalance! - Number(wiseData.totalUSD || 0)).toFixed(2))
         : null;
 
       logSystemEvent('WISE_RECONCILIATION_SNAPSHOT', {
-        userId,
-        profileCount: profileIds.length,
-        ownerMapped,
-        walletCount: wallets.length,
-        comparable,
-        variance
+        userId, profileId: wiseProfileId, walletCount: wallets.length, comparable, variance
       });
 
       return res.json({
         success: true,
-        status: !ownerMapped ? 'OWNER_MAPPING_REQUIRED' :
-          !singleProfileScope ? 'MULTIPLE_WISE_PROFILES_REQUIRE_SCOPING' :
-          wallets.length !== 1 ? 'UNAMBIGUOUS_APP_WALLET_REQUIRED' :
-          variance === 0 ? 'MATCH' : 'DISCREPANCY',
+        status: !comparable ? 'UNAMBIGUOUS_APP_WALLET_REQUIRED' : variance === 0 ? 'MATCH' : 'DISCREPANCY',
         provider: 'wise',
         providerSource: 'AUTHENTICATED_WISE_API',
         profileIds,
-        ownerMappingVerified: ownerMapped,
+        ownerMappingVerified: true,
         comparisonAvailable: comparable,
         appUsdBalance: appBalance,
         wiseUsdEquivalent: comparable ? Number(wiseData.totalUSD.toFixed(2)) : null,
@@ -15853,8 +15857,8 @@ async function startServer() {
         walletCreated: false,
         reconciliationApplied: false,
         message: comparable
-          ? 'Live Wise balances were compared with the existing USD wallet. No balance or ledger entry was changed.'
-          : 'Live Wise balances were retrieved, but user/profile ownership or wallet scope is not proven. Values are shown separately; no wallet or ledger was changed.',
+          ? 'The verified Wise profile was compared with the existing USD wallet. This is a read-only variance report; no balance or ledger entry was changed.'
+          : 'Live Wise balances were retrieved for the verified profile, but the app USD wallet is not unambiguous. No wallet or ledger was changed.',
         fetchedAt: new Date().toISOString()
       });
     } catch (error: any) {
