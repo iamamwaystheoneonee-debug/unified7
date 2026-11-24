@@ -28,7 +28,3 @@ services:
       name: ledger-db-volume
       mountPath: /data
       sizeGB: 1
-    disk:
-      name: ledger-db-volume
-      mountPath: /data
-      sizeGB: 1
