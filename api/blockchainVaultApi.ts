@@ -27,7 +27,7 @@ const ERC20_CANDIDATES: Record<number, Array<{ symbol: string; name: string; add
     { symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F' },
     // This address is retained as an app-registry candidate only. It is accepted
     // as USDF only if the live contract returns symbol() === "USDF".
-    { symbol: 'USDF', name: 'USDF (contract metadata pending issuer verification)', address: '0x2a2a71c7656ec7ab88b098defb751b7401b5f6d8' }
+
   ],
   10: [
     { symbol: 'OP', name: 'Optimism', address: '0x4200000000000000000000000000000000000042' }
