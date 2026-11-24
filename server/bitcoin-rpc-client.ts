@@ -34,6 +34,22 @@ export function getBitcoinRpcConfig(): BitcoinRpcConfig {
   };
 }
 
+function assertSecureRpcUrl(rawUrl: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Bitcoin RPC URL must be a valid HTTPS URL or a loopback HTTP URL.');
+  }
+  const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopbackHosts.has(parsed.hostname))) {
+    throw new Error('Bitcoin RPC credentials may only be sent over HTTPS or to a loopback HTTP endpoint.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Bitcoin RPC credentials must be supplied through the dedicated environment variables, not embedded in the URL.');
+  }
+}
+
 export async function callBitcoinRpc(method: string, params: any[] = []): Promise<any> {
   if (!READ_ONLY_METHODS.has(method)) {
     throw new Error(`Bitcoin RPC method "${method}" is not permitted by the read-only client.`);
@@ -44,7 +60,7 @@ export async function callBitcoinRpc(method: string, params: any[] = []): Promis
     throw new Error('BTC_RPC_URL, BTC_RPC_USER, and BTC_RPC_PASSWORD (or legacy BITCOIN_RPC_* aliases) must be explicitly configured.');
   }
 
-  const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
+  assertSecureRpcUrl(config.url);\n\n  const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
   const res = await fetch(config.url, {
     method: 'POST',
     headers: {
