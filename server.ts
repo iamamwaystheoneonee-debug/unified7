@@ -10971,13 +10971,15 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   }
 
   const providerOrderId = String(orderResult?.order_id || orderResult?.id || '');
+  const clientOrderId = String(orderResult?.client_order_id || '');
   if (!providerOrderId) {
     db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
       'pending',
       JSON.stringify({
         provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
         requestedAmount: amountNum, requestedFiatAmount: fiatNum, idempotencyKey,
-        reservedCurrency: sourceCurrency, reservedAmount,
+        reservedCurrency: sourceCurrency, reservedAmount, sourceWalletId, targetWalletId,
+        clientOrderId,
         lifecycle: 'PROVIDER_RESPONSE_MISSING_ORDER_ID'
       }),
       transactionId, userId
@@ -11059,7 +11061,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
     db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextTargetBalance, targetWalletId]);
     const finalDetails = {
       provider: 'coinbase', side: normalizedSide, symbol: cleanSymbol,
-      idempotencyKey, providerOrderId, lifecycle: 'FULL_FILL_VERIFIED',
+      idempotencyKey, providerOrderId, clientOrderId, lifecycle: 'FULL_FILL_VERIFIED',
       requestedAmount: amountNum, requestedFiatAmount: fiatNum,
       filledSize, filledValue, reservedCurrency: sourceCurrency, reservedAmount, sourceWalletId, targetWalletId,
       releasedReservation: releaseAmount, providerStatus: 'FILLED',
