@@ -1796,7 +1796,7 @@ export default function SovereignIntelligenceView({
                         return true;
                       })
                       .map((tx: any) => {
-                        const isReconciled = tx.matchStatus === 'RECONCILED';
+                        const isReconciled = tx.matchStatus === 'RECONCILED' && tx.evidenceClass === 'EXTERNAL_PROVIDER_CONFIRMED' && Boolean(tx.externalTxId) && tx.externalAmount != null;
                         const isPending = tx.matchStatus === 'PENDING_CLEARANCE';
                         const isDiscrepancy = tx.matchStatus === 'DISCREPANCY';
 
