@@ -14135,30 +14135,39 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
-  app.post('/api/sovereign/confirmations/acknowledge', async (req: any, res: any) => {
-    try {
-      const ack = await processReceivingPartyConfirmation(req.body || {});
-      return res.json({ success: true, ack });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'CONFIRMATION_ACK_ERROR', message: e.message });
-    }
+  // Receiving-party acknowledgements are disabled until a signed external
+  // confirmation can be independently verified and bound to the ledger transaction.
+  app.post('/api/sovereign/confirmations/acknowledge', (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'EXTERNAL_SETTLEMENT_CONFIRMATION_NOT_CONFIGURED',
+      status: 'NOT_VERIFIED',
+      ledgerChanged: false,
+      externalSettlementVerified: false
+    });
   });
 
-  // GET /api/sovereign/confirmations/receipt/:txId — Delivery & Receipt Verification Proof
-  app.get('/api/sovereign/confirmations/receipt/:txId', async (req: any, res: any) => {
+  // Receipt details are private and may only be read by the owner of the
+  // matching ledger transaction. A local audit row is not bank-credit proof.
+  app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, async (req: any, res: any) => {
     try {
       const { txId } = req.params;
+      const transaction = db.getTransaction(String(txId || ''));
+      if (!transaction || String(transaction.userId || '') !== String(req.user?.id || '')) {
+        return res.status(404).json({ error: 'NOT_FOUND' });
+      }
       const logs = db.execute('SELECT * FROM audit_logs WHERE id = ?', [`ack_${txId}`]) as any[];
       return res.json({
         success: true,
         txId,
         acknowledged: logs.length > 0,
         proofDetails: logs[0] || null,
+        externalSettlementVerified: false,
+        evidenceClass: 'LOCAL_AUDIT_RECORD_ONLY',
         verifiedAt: new Date().toISOString()
       });
     } catch (e: any) {
-      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR', message: e.message });
+      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR' });
     }
   });
 
