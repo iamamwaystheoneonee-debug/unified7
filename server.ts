@@ -16257,14 +16257,14 @@ async function startServer() {
       ) as any[];
       const crossReferencedTransactions = dbTransactions.slice(0, 15).map((transaction: any, index: number) => ({
         id: `local_tx_${transaction.id || index}`,
-        date: new Date(transaction.timestamp || Date.now()).toISOString(),
+        date: transaction.timestamp ? new Date(transaction.timestamp).toISOString() : null,
         ledgerRef: `DB-TX-${String(transaction.id).slice(0, 8)}`,
         description: transaction.details || `Local ledger entry (${transaction.type || 'TRANSFER'})`,
         providerLabel: 'Unverified local record',
         category: transaction.type || 'Ledger Movement',
-        internalAmount: Number(transaction.fiat_amount || transaction.amount || 0),
+        internalAmount: transaction.fiat_amount ?? transaction.amount ?? null,
         externalAmount: null,
-        currency: transaction.asset_symbol || 'USD',
+        currency: transaction.asset_symbol || 'UNKNOWN',
         externalTxId: null,
         matchStatus: 'NOT_CROSS_REFERENCED',
         confidenceScore: null,
