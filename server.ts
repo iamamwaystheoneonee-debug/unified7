@@ -2887,13 +2887,13 @@ app.get('/api/verification/report', requireAuth, requireMfa, (req: any, res: any
       totalTests: allAuditRows.length,
       finalStatus,
       notes: [
-        'Verification report derived from recorded audit log entries and live hardware telemetry.',
-        'Counts reflect current persisted runtime data and 100% on-chain grounded truth.',
+        'Verification report derived from recorded audit log entries; no UWB hardware attestation adapter is configured.',
+        'Internal test counts are not proof of external settlement or on-chain ownership; external verification requires provider or chain evidence.',
         'High-value operations require authenticated sessions and MFA; hardware attestation is not configured.'
       ],
       safetyChecks: {
         'No self-coded PRODUCTION READY': 'ENFORCED',
-        'UWB Proximity Gating (8GHz)': 'ACTIVE',
+        'UWB Proximity Gating (8GHz)': 'NOT_CONFIGURED',
         'Grounded Truth On-Chain Sync': 'ENFORCED',
         'MFA Signing Authority': 'ACTIVE'
       }
