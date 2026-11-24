@@ -554,24 +554,28 @@ export async function executeWisePayout(params: {
 }): Promise<WiseTransferResult> {
   const token = getToken();
   if (!token) {
-    return { success: false, error: 'WISE_API_TOKEN not configured' };
+    return { success: false, stage: 'QUOTE', error: 'WISE_API_TOKEN not configured' };
   }
 
-  const profileId = getPersonalProfileId();
   const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference, idempotencyKey } = params;
   if (!Number.isSafeInteger(recipientId) || recipientId <= 0) {
-    return { success: false, error: 'A verified Wise recipient ID is required.' };
+    return { success: false, stage: 'QUOTE', error: 'A verified Wise recipient ID is required.' };
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
-    return { success: false, error: 'A UUID X-Idempotency-Key is required for Wise transfer creation.' };
+    return { success: false, stage: 'QUOTE', error: 'A UUID X-Idempotency-Key is required for Wise transfer creation.' };
   }
 
   let stage: 'QUOTE' | 'TRANSFER_SUBMISSION' | 'FUNDING' = 'QUOTE';
   try {
+    const profileId = getPersonalProfileId();
     // Step 1: Create quote
     const { quoteId, targetAmount, fee, rate } = await createWiseQuote(
       profileId, sourceCurrency, targetCurrency, sourceAmount
     );
+    if (!quoteId || !Number.isFinite(targetAmount) || targetAmount <= 0 ||
+        !Number.isFinite(rate) || rate <= 0 || !Number.isFinite(fee) || fee < 0) {
+      throw new Error('Wise returned an incomplete or invalid transfer quote.');
+    }
 
     // Step 2: Create transfer with a stable provider idempotency identity.
     stage = 'TRANSFER_SUBMISSION';
