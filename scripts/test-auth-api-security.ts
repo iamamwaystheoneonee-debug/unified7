@@ -180,6 +180,15 @@ async function main() {
     });
     assert(unauthenticatedSendRes.status === 401, `Expected unauthenticated wallet send to be rejected with 401, got ${unauthenticatedSendRes.status}`);
 
+    const unauthenticatedWiseBalancesRes = await fetch(`${base}/api/wise/balances`);
+    assert(unauthenticatedWiseBalancesRes.status === 401, `Expected Wise balances to require authentication, got ${unauthenticatedWiseBalancesRes.status}`);
+
+    const unauthenticatedCoinbaseBalancesRes = await fetch(`${base}/api/coinbase/balances`);
+    assert(unauthenticatedCoinbaseBalancesRes.status === 401, `Expected Coinbase balances to require authentication, got ${unauthenticatedCoinbaseBalancesRes.status}`);
+
+    const missingWireRecordRes = await fetch(`${base}/verify-wire/no-such-local-reference`);
+    assert(missingWireRecordRes.status === 404, `Expected unknown wire reference to return 404, got ${missingWireRecordRes.status}`);
+
     const unauthenticatedGooglePayConfigRes = await fetch(`${base}/api/sovereign/googlepay/config`);
     assert(unauthenticatedGooglePayConfigRes.status === 401, `Expected Google Pay configuration to require authentication, got ${unauthenticatedGooglePayConfigRes.status}`);
 
@@ -203,6 +212,9 @@ async function main() {
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
     const beforeDisabledMoneyOps = readTestLedgerState();
+
+    const coinbaseBalancesRes = await fetch(`${base}/api/coinbase/balances`, { headers: { cookie } });
+    assert(coinbaseBalancesRes.status === 503, `Expected unconfigured Coinbase balances to fail closed with 503, got ${coinbaseBalancesRes.status}`);
 
     const googlePayProcessRes = await fetch(`${base}/api/sovereign/googlepay/process`, {
       method: 'POST',
