@@ -13047,6 +13047,20 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
   }
 });
 
+// Customer withdrawals must use a beneficiary-specific payout destination.
+// The legacy handler can auto-top-up Stripe and fall back to unrelated exchange
+// liquidity; it is not safe to expose as a customer payout API.
+app.post('/api/stripe/payout', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'CUSTOMER_BENEFICIARY_PAYOUT_ADAPTER_NOT_CONFIGURED',
+    status: 'NOT_SUBMITTED',
+    externalSubmission: false,
+    ledgerChanged: false,
+    message: 'Customer payouts are disabled until a verified beneficiary-specific payout rail, explicit funding source, and independent settlement reconciliation are configured.'
+  });
+});
+
 app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
@@ -13739,130 +13753,41 @@ async function handleStripeWebhookRequest(req: any, res: any) {
       console.log('[STRIPE WEBHOOK] balance.available triggered. Initiating background balance aggregation...');
       await syncAllStripeBalances();
       await runAsymmetricForensicAudit();
-    } else if (event.type === 'payout.paid') {
+    } else if (event.type === 'payout.paid' || event.type === 'payout.failed') {
       const payout = event.data?.object;
       if (payout) {
-        const amountNum = Number((payout.amount || 0) / 100);
-        const currency = String(payout.currency || 'usd').toUpperCase();
         const payoutId = String(payout.id || '').trim();
-        console.log(`[STRIPE WEBHOOK] payout.paid event received. Payout ID: ${payoutId}, Amount: $${amountNum} ${currency}`);
-
-        // 1. Sync live Stripe balances
+        const amount = Number(payout.amount || 0) / 100;
+        const currency = String(payout.currency || '').trim().toUpperCase();
+        // A Stripe platform payout event is not proof that an individual
+        // customer's beneficiary bank account was credited. Keep it as a
+        // provider-signed audit fact only; never mark a customer SEND as
+        // completed, create a synthetic system customer ledger entry, or
+        // issue a wallet refund based on a platform-level payout event.
+        db.execute(
+          'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [
+            `audit_${crypto.randomUUID()}`,
+            'system:stripe',
+            'STRIPE_PLATFORM_PAYOUT_EVENT_RECEIVED',
+            Date.now(),
+            String(req.ip || 'stripe-webhook'),
+            'pending',
+            JSON.stringify({
+              eventId: String(event.id || ''),
+              eventType: String(event.type || ''),
+              payoutId,
+              amount: Number.isFinite(amount) ? amount : null,
+              currency: currency || null,
+              destinationId: String(payout.destination || '') || null,
+              customerLedgerReconciled: false,
+              beneficiaryCreditConfirmed: false
+            })
+          ]
+        );
         await syncAllStripeBalances();
-
-        let userId = String(payout.metadata?.userId || '').trim();
-
-        // 2. Mark pending database transaction as completed
-        if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
-          const matchedTx = txRows.find((t: any) => {
-            try {
-              const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
-            } catch {
-              return false;
-            }
-          });
-
-          if (matchedTx) {
-            try {
-              if (!userId) {
-                userId = String(matchedTx.user_id || matchedTx.userId || '').trim();
-              }
-              const details = JSON.parse(matchedTx.details || '{}');
-              const settledDetails = {
-                ...details,
-                payout_status: 'PAYOUT_EXECUTED',
-                settledAt: new Date().toISOString(),
-                stripeEventType: 'payout.paid'
-              };
-              db.execute("UPDATE transactions SET status = 'completed', details = ? WHERE id = ?", [JSON.stringify(settledDetails), matchedTx.id]);
-            } catch (parseErr) {
-              console.warn('[STRIPE WEBHOOK] Could not update pending payout status:', parseErr);
-            }
-          }
-        }
-
-        // 3. Record verified payout entry in sovereign encrypted ledger
-        try {
-          await recordLedgerEntry({
-            type: 'transfer',
-            status: 'executed',
-            payload: {
-              action: 'stripe.payout.settled',
-              stripePayoutId: payoutId,
-              amount: amountNum,
-              currency,
-              destination: payout.destination || 'bank_account',
-              userId: userId || 'system_stripe_payout',
-              arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000).toISOString() : new Date().toISOString()
-            },
-            result: {
-              success: true,
-              stripePayoutId: payoutId,
-              settledAt: new Date().toISOString(),
-              stripeAvailableBalanceUsd: GLOBAL_STRIPE_BALANCE.available
-            }
-          });
-          console.log(`[STRIPE WEBHOOK] Internal ledger updated successfully for payout ${payoutId}.`);
-        } catch (ledgerErr: any) {
-          console.warn('[STRIPE WEBHOOK] Ledger entry record note:', ledgerErr?.message);
-        }
-      }
-    } else if (event.type === 'payout.failed') {
-      const payout = event.data?.object;
-      if (payout) {
-        const payoutId = String(payout.id || '').trim();
-        const amountNum = Number((payout.amount || 0) / 100);
-        const metaUserId = String(payout.metadata?.userId || '').trim();
-
-        console.warn(`[STRIPE WEBHOOK] payout.failed detected for payout ${payoutId}. Returning funds to ledger wallet.`);
-
-        if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
-          const matchedTx = txRows.find((t: any) => {
-            try {
-              const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
-            } catch {
-              return false;
-            }
-          });
-
-          if (matchedTx) {
-            const txAmount = Number(matchedTx.amount || 0);
-            const refundUserId = String(matchedTx.user_id || matchedTx.userId || metaUserId).trim();
-
-            db.beginTransaction();
-            try {
-              const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [refundUserId, 'USD']) as any[];
-              if (walletRows && walletRows.length > 0) {
-                const current = Number(walletRows[0].balance || 0);
-                const refunded = Number((current + txAmount).toFixed(2));
-              }
-
-              const details = JSON.parse(matchedTx.details || '{}');
-              const failedDetails = {
-                ...details,
-                payout_status: 'PAYOUT_FAILED',
-                failedAt: new Date().toISOString(),
-                stripeEventType: 'payout.failed',
-                failureCode: String(payout.failure_code || ''),
-                failureMessage: String(payout.failure_message || '')
-              };
-              db.execute("UPDATE transactions SET status = 'failed', details = ? WHERE id = ?", [JSON.stringify(failedDetails), matchedTx.id]);
-
-              db.commit();
-            } catch (failureErr) {
-              try {
-                db.rollback();
-              } catch (rollbackErr) {
-                console.error('[STRIPE WEBHOOK] Failed to rollback payout.failed reconciliation:', rollbackErr);
-              }
-              throw failureErr;
-            }
-          }
-        }
+        await runAsymmetricForensicAudit();
+        console.log(`[STRIPE WEBHOOK] Recorded signed platform payout event ${payoutId} for treasury reconciliation only; customer ledger was not changed.`);
       }
     } else if (event.type.startsWith('customer.subscription.') || event.type.startsWith('invoice.')) {
       console.log(`[STRIPE WEBHOOK] Subscription/Invoice lifecycle event: ${event.type}`);
