@@ -193,6 +193,12 @@ function mergeTransactionDetails(txId: string, nextStatus: 'pending' | 'complete
     throw new Error(`Transaction not found: ${txId}`);
   }
 
+  const currentStatus = String(txn.status || '').trim().toLowerCase();
+  const terminalStatuses = new Set(['completed', 'failed', 'settled']);
+  if (terminalStatuses.has(currentStatus) && currentStatus !== nextStatus) {
+    throw new Error(`Invalid terminal settlement transition for ${txId}: ${currentStatus} -> ${nextStatus}`);
+  }
+
   const currentDetails = parseTransactionDetails(txn.details);
   const mergedDetails = {
     ...currentDetails,
@@ -213,13 +219,40 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   }
 
   const matches = (db.execute('SELECT * FROM transactions') as any[])
-    .filter((tx) => String(tx?.wiseTransferId || '').trim() === transferId);
+    .filter((tx) => {
+      const details = parseTransactionDetails(String(tx?.details || ''));
+      const storedTransferId = tx?.wiseTransferId || details?.wiseTransferId || details?.settlement?.wiseTransferId;
+      return String(storedTransferId || '').trim() === transferId;
+    });
 
   if (matches.length !== 1) {
     return { reason: matches.length === 0 ? 'transfer_not_found' : 'transfer_match_not_unique' };
   }
 
   const tx = matches[0];
+  const currentStatus = String(tx.status || '').trim().toLowerCase();
+  if (['completed', 'failed', 'settled'].includes(currentStatus)) {
+    return {
+      matchedTxId: String(tx.id),
+      nextStatus: currentStatus,
+      reason: 'transaction_already_terminal'
+    };
+  }
+  if (!['pending', 'processing'].includes(currentStatus)) {
+    return { matchedTxId: String(tx.id), reason: 'transaction_not_in_reconcilable_state' };
+  }
+
+  const resource = payload?.data?.resource || {};
+  const providerAmount = Number(resource?.sourceAmount?.value || resource?.source_amount?.value || 0);
+  const providerCurrency = String(resource?.sourceAmount?.currency || resource?.source_amount?.currency || '').trim().toUpperCase();
+  if (providerAmount > 0 && Math.abs(providerAmount - Number(tx.amount || 0)) > 0.000001) {
+    return { matchedTxId: String(tx.id), reason: 'provider_amount_mismatch' };
+  }
+  const ledgerCurrency = String(tx.assetSymbol || tx.asset_symbol || '').trim().toUpperCase();
+  if (providerCurrency && ledgerCurrency && providerCurrency !== ledgerCurrency) {
+    return { matchedTxId: String(tx.id), reason: 'provider_currency_mismatch' };
+  }
+
   const rawState = String(
     payload?.data?.current_state
     || payload?.data?.status
@@ -287,7 +320,7 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
     .filter((tx) => String(tx?.type || '') === 'WISE_WITHDRAWAL')
     .filter((tx) => ['pending', 'processing'].includes(String(tx?.status || '')))
     .filter((tx) => Math.abs(Number(tx?.amount || 0) - amountValue) < 0.000001)
-    .filter((tx) => String(tx?.assetSymbol || '').trim().toUpperCase() === currency)
+    .filter((tx) => String(tx?.assetSymbol || tx?.asset_symbol || '').trim().toUpperCase() === currency)
     .filter((tx) => {
       const details = parseTransactionDetails(String(tx?.details || ''));
       return String(details?.transferReference || '').trim() === reference;
