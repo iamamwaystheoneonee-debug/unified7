@@ -15284,13 +15284,9 @@ async function startServer() {
       if (bankAccounts && bankAccounts.length > 0) {
         plaidUsd = bankAccounts.reduce((sum: number, b: any) => sum + Number(b.balance || 0), 0);
         plaidConnected = true;
-      } else {
-        const plaidClientId = process.env.PLAID_CLIENT_ID;
-        if (plaidClientId) {
-          plaidUsd = 50000.00;
-          plaidConnected = true;
-        }
       }
+      // A configured Plaid client ID is not evidence of linked accounts or balances.
+      // Without authenticated account records, report zero retrieved balance and disconnected state.
 
       // 5. TOTAL CENTRALIZED LEDGER CALCULATION & RECONCILIATION
       const totalCashUsd = (wiseData.totalUSD || coinbaseUsdWallet) + stripeUsd + plaidUsd;
