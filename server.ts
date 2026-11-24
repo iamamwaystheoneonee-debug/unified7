@@ -5997,14 +5997,12 @@ function requireKyc(minLevel = 2) {
 
 function isAdminRequest(req: any): boolean {
   const email = String(req.user?.email || '').trim().toLowerCase();
-  if (email === 'mlaframboisemm@gmail.com' || email === 'whenwerisee@gmail.com' || email === 'iamamwaystheoneone@gmail.com') {
-    return true;
-  }
   const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
   if (configured.length > 0) {
     const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
-    return allowed.includes(email);
+    return Boolean(email) && allowed.includes(email);
   }
+  // Production must fail closed when no deployment-managed admin allowlist exists.
   return !IS_PRODUCTION;
 }
 
@@ -12896,6 +12894,9 @@ app.post('/api/stripe/confirm-payment-intent', requireAuth, async (req: any, res
 });
 
 app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Platform-wide Stripe balance is restricted to configured administrators.' });
+  }
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     let treasuryExternalUsd = 0;
@@ -13000,6 +13001,9 @@ app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
 });
 
 app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Platform-wide Stripe synchronization is restricted to configured administrators.' });
+  }
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   try {
     if (stripeKey && !stripeKey.includes('placeholder')) {
