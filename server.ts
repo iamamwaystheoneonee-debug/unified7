@@ -13608,19 +13608,19 @@ async function handleStripeWebhookRequest(req: any, res: any) {
     } else if (event.type === 'payment_intent.succeeded') {
       const pi = event.data?.object;
       const piId = String(pi?.id || '').trim();
-      const amountUsd = Number((pi?.amount_received || pi?.amount || 0) / 100);
-      const currency = String(pi?.currency || 'usd').toUpperCase();
-      const userId = String(pi?.metadata?.userId || pi?.metadata?.ledger_user_id || 'system_stripe_client').trim();
-
-      console.log(`[STRIPE WEBHOOK] PaymentIntent succeeded: ${piId} ($${amountUsd} ${currency}) for user ${userId}`);
-      
-      // Update transaction status if exists
-      if (piId) {
-        const txRows = db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ?', [piId, piId]) as any[];
-        if (txRows.length > 0) {
-          db.execute("UPDATE transactions SET status = 'completed' WHERE hash = ? OR id = ?", [piId, piId]);
-        }
+      if (!piId) {
+        throw new Error('Verified Stripe PaymentIntent event is missing its provider ID.');
       }
+
+      // Use the same ownership, amount, wallet, and atomic-posting checks as
+      // the authenticated finalizer. Never mark an arbitrary matching row
+      // completed without reconciling the provider-confirmed amount.
+      const depositResult = await finalizeStripePaymentIntent({
+        paymentIntentId: piId,
+        stripeKey,
+        paymentIntentJson: pi
+      });
+      console.log(`[STRIPE WEBHOOK] Verified PaymentIntent deposit reconciled: ${piId}; alreadyProcessed=${depositResult.alreadyProcessed === true}`);
 
       await syncAllStripeBalances();
       await runAsymmetricForensicAudit();
@@ -13773,9 +13773,15 @@ async function handleStripeWebhookRequest(req: any, res: any) {
     }
   } catch (err: any) {
     console.error(`[STRIPE WEBHOOK] Error processing webhook event ${event.type}:`, err);
+    // Return a non-2xx response so Stripe retries transient failures instead
+    // of permanently acknowledging an event that was not reconciled.
+    return res.status(500).json({
+      received: false,
+      error: 'STRIPE_WEBHOOK_PROCESSING_FAILED'
+    });
   }
 
-  res.json({ received: true });
+  return res.json({ received: true });
 }
 
 // Mount Stripe webhook handlers on standard and multi-path routes
