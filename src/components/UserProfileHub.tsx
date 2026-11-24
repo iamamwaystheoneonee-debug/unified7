@@ -125,7 +125,7 @@ export default function UserProfileHub({ userEmail, userName, marshallConfig }: 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
           <div className="rounded-xl border border-slate-200 bg-white p-3">
             <div className="text-xs font-bold text-slate-800">KYC / identity status</div>
-            <div className="text-xs text-amber-700 mt-2">Not verified through a connected KYC provider</div>
+            <div className="text-xs text-amber-700 mt-2">Not independently queried by a connected KYC provider</div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-3">
             <div className="text-xs font-bold text-slate-800">Bank account and settlement status</div>
