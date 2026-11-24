@@ -3400,6 +3400,17 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       });
     }
 
+    const signerOwners = db.execute(
+      'SELECT user_id FROM wallets WHERE asset_symbol = ? AND lower(public_address_ethereum) = lower(?)',
+      ['ETH', wallet.address]
+    ) as any[];
+    if (signerOwners.length !== 1 || String(signerOwners[0].user_id || '') !== String(req.user.id)) {
+      return res.status(409).json({
+        error: 'ETH_SIGNER_NOT_EXCLUSIVELY_OWNED',
+        message: 'The signing address must map to exactly one registered user. No transaction was signed.'
+      });
+    }
+
     // A failed RPC balance read is an error, never a zero-balance fallback.
     let balance: bigint;
     try {
