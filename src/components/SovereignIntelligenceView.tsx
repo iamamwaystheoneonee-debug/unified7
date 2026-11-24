@@ -1395,7 +1395,7 @@ export default function SovereignIntelligenceView({
               <h2 className="text-lg font-display font-bold text-white uppercase tracking-wider">Sovereign Audit, Reconciliations & Certifications</h2>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Cryptographically verified asset proofs, institutional cold-storage reconciliations, and regulatory compliance certificates.
+              Local portfolio records and provider snapshots. External custody, settlement, and regulatory evidence remains unverified unless independently attached.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -1404,7 +1404,7 @@ export default function SovereignIntelligenceView({
               className="px-3.5 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-amber-500 bg-amber-500/10 hover:bg-amber-500 hover:text-slate-950 border border-amber-500/30 hover:border-amber-500 rounded-xl transition flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/5 active:scale-95 shrink-0"
             >
               <FileText className="w-3.5 h-3.5" />
-              Export PDF Audit
+              Export Local Snapshot PDF
             </button>
             <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-850 gap-1 overflow-x-auto">
               <button id="recon-tab-unified" onClick={() => setActiveReconTab('unified')} className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${activeReconTab === 'unified' ? 'bg-amber-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'}`}><RefreshCw className={`w-3.5 h-3.5 ${isSyncingUnified ? 'animate-spin text-cyan-400' : 'text-emerald-400'}`} />Unified Sync</button>
@@ -2248,14 +2248,13 @@ export default function SovereignIntelligenceView({
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-extrabold text-white tracking-tight">Wise Sovereign Accounts Hub</h3>
-                      <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded-full flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping" />
-                        CONNECTED & VERIFIED
+                      <h3 className="text-base font-extrabold text-white tracking-tight">Wise Provider Snapshot</h3>
+                      <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded-full flex items-center gap-1">
+                        {unifiedSyncData?.providers?.wise?.connected ? 'AUTHENTICATED API RESPONSE' : 'NOT VERIFIED'}
                       </span>
                     </div>
                     <p className="text-xs font-mono text-slate-400 mt-0.5">
-                      Wise Profile: <span className="text-cyan-400 font-bold">sovereigns</span> | Profile ID: <span className="text-white font-bold">101924589</span> | Hub ID: <span className="text-slate-300 font-bold">hub101924589</span>
+                      Wise profile ID: <span className="text-white font-bold">{unifiedSyncData?.providers?.wise?.profileIds?.[0] || 'Not returned'}</span> | Profile ownership / permissions not independently verified
                     </p>
                   </div>
                 </div>
