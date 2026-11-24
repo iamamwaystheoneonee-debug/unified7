@@ -11140,11 +11140,16 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     let details: any = {};
     try { details = typeof transaction.details === 'string' ? JSON.parse(transaction.details) : (transaction.details || {}); } catch {}
     if (String(transaction.status || '').toLowerCase() === 'completed' &&
-        details.lifecycle === 'FULL_FILL_VERIFIED') {
+        ['FULL_FILL_VERIFIED', 'PARTIAL_FILL_SETTLED'].includes(String(details.lifecycle || ''))) {
       return res.json({
-        success: true, status: 'FILLED', transactionId: transaction.id,
-        orderId: providerOrderId, filledSize: details.filledSize, filledValue: details.filledValue,
-        alreadyReconciled: true, beneficiaryCreditVerified: false
+        success: true,
+        status: details.lifecycle === 'PARTIAL_FILL_SETTLED' ? 'PARTIALLY_FILLED' : 'FILLED',
+        transactionId: transaction.id,
+        orderId: providerOrderId,
+        filledSize: details.filledSize,
+        filledValue: details.filledValue,
+        alreadyReconciled: true,
+        beneficiaryCreditVerified: false
       });
     }
 
@@ -11166,10 +11171,67 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     const filledSize = Number(proof?.rawResponse?.filledSize ?? proof?.rawResponse?.order?.filled_size ?? 0);
     const filledValue = Number(proof?.rawResponse?.filledValue ?? proof?.rawResponse?.order?.filled_value ?? 0);
 
-    if (!isFinancialOperationVerified(verification) ||
-        !Number.isFinite(filledSize) || filledSize <= 0 ||
-        !Number.isFinite(filledValue) || filledValue <= 0) {
-      details.providerStatus = proof?.rawResponse?.orderStatus || proof?.status || 'unknown';
+    const providerStatus = String(proof?.rawResponse?.orderStatus || proof?.status || 'unknown').toUpperCase();
+    const hasFill = Number.isFinite(filledSize) && filledSize > 0 &&
+      Number.isFinite(filledValue) && filledValue > 0;
+    const fullyVerified = isFinancialOperationVerified(verification) && hasFill;
+    const terminalNoFill = ['CANCELLED', 'EXPIRED', 'REJECTED', 'FAILED'].includes(providerStatus) && !hasFill;
+    const terminalPartialFill = ['CANCELLED', 'EXPIRED'].includes(providerStatus) && hasFill;
+
+    const sourceWalletId = String(details.sourceWalletId || '');
+    const targetWalletId = String(details.targetWalletId || '');
+    const reservedAmount = Number(details.reservedAmount);
+    const sourceCurrency = String(details.reservedCurrency || '').toUpperCase();
+
+    if (terminalNoFill) {
+      if (!sourceWalletId || !Number.isFinite(reservedAmount) || reservedAmount <= 0) {
+        return res.status(202).json({
+          success: false, status: 'FAILED_REFUND_REQUIRES_RECONCILIATION',
+          transactionId: transaction.id, orderId: providerOrderId,
+          message: 'Coinbase reports a terminal order with no fill, but the original source reservation cannot be safely released automatically.'
+        });
+      }
+      if (!details.reservationReleased) {
+        db.begin();
+        try {
+          const sourceWallets = db.execute(
+            'SELECT * FROM wallets WHERE id = ? AND user_id = ?',
+            [sourceWalletId, userId]
+          ) as any[];
+          if (sourceWallets.length !== 1) throw new Error('Reserved source wallet is not uniquely owned.');
+          const currentSource = Number(sourceWallets[0].balance || 0);
+          if (!Number.isFinite(currentSource)) throw new Error('Reserved source wallet balance is invalid.');
+          db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [
+            Number((currentSource + reservedAmount).toFixed(sourceCurrency === 'USD' ? 2 : 12)),
+            sourceWalletId
+          ]);
+          details.reservationReleased = true;
+          details.reservationReleasedAt = new Date().toISOString();
+          details.lifecycle = 'PROVIDER_TERMINAL_NO_FILL_REFUNDED';
+          details.providerStatus = providerStatus;
+          details.providerSettlementConfirmed = false;
+          db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [
+            'failed', JSON.stringify(details), transaction.id, userId
+          ]);
+          db.commit();
+        } catch (refundError: any) {
+          try { db.rollback(); } catch {}
+          return res.status(202).json({
+            success: false, status: 'FAILED_REFUND_REQUIRES_RECONCILIATION',
+            transactionId: transaction.id, orderId: providerOrderId,
+            message: refundError?.message || 'Unable to release the reservation safely.'
+          });
+        }
+      }
+      return res.json({
+        success: true, status: 'CANCELLED_REFUNDED',
+        transactionId: transaction.id, orderId: providerOrderId,
+        reservationReleased: true
+      });
+    }
+
+    if (!fullyVerified && !terminalPartialFill) {
+      details.providerStatus = providerStatus;
       details.filledSize = Number.isFinite(filledSize) ? filledSize : null;
       details.filledValue = Number.isFinite(filledValue) ? filledValue : null;
       details.lastProviderCheckAt = new Date().toISOString();
@@ -11179,17 +11241,12 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       return res.status(202).json({
         success: true, status: 'PENDING_PROVIDER_FILL',
         transactionId: transaction.id, orderId: providerOrderId,
-        providerStatus: details.providerStatus,
+        providerStatus,
         filledSize: details.filledSize, filledValue: details.filledValue,
         sourceAmountReserved: details.reservedAmount,
-        message: 'Coinbase has not provided full-fill evidence. The existing source reservation remains; no destination credit was applied.'
+        message: 'Coinbase has not provided terminal full-fill or partial-fill evidence. The source reservation remains; no destination credit was applied.'
       });
     }
-
-    const sourceWalletId = String(details.sourceWalletId || '');
-    const targetWalletId = String(details.targetWalletId || '');
-    const reservedAmount = Number(details.reservedAmount);
-    const sourceCurrency = String(details.reservedCurrency || '').toUpperCase();
     const actualSourceSpend = side === 'BUY' ? filledValue : filledSize;
     if (!sourceWalletId || !targetWalletId || !Number.isFinite(reservedAmount) ||
         reservedAmount <= 0 || actualSourceSpend > reservedAmount + 1e-8) {
@@ -11233,12 +11290,13 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
       const nextTarget = Number((currentTarget + creditedAmount).toFixed(targetCurrency === 'USD' ? 2 : 12));
       db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextSource, sourceWalletId]);
       db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [nextTarget, targetWalletId]);
-      details.lifecycle = 'FULL_FILL_VERIFIED';
-      details.providerStatus = 'FILLED';
+      details.lifecycle = fullyVerified ? 'FULL_FILL_VERIFIED' : 'PARTIAL_FILL_SETTLED';
+      details.providerStatus = providerStatus;
       details.filledSize = filledSize;
       details.filledValue = filledValue;
       details.releasedReservation = releaseAmount;
       details.providerSettlementConfirmed = true;
+      details.partialFill = !fullyVerified;
       details.beneficiaryCreditVerified = false;
       details.providerEvidence = proof?.rawResponse;
       details.lastProviderCheckAt = new Date().toISOString();
@@ -11269,7 +11327,7 @@ app.get('/api/coinbase/order/:id', requireAuth, requireMfa, async (req: any, res
     }
 
     return res.json({
-      success: true, status: 'FILLED', transactionId: transaction.id,
+      success: true, status: fullyVerified ? 'FILLED' : 'PARTIALLY_FILLED', transactionId: transaction.id,
       orderId: providerOrderId, filledSize, filledValue,
       localWalletsUpdated: true, beneficiaryCreditVerified: false
     });
