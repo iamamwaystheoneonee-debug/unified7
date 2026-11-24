@@ -1268,67 +1268,67 @@ export default function SovereignIntelligenceView({
           </button>
         </div>
 
-        {/* 4-OF-7 CRYPTOGRAPHIC GOVERNANCE */}
+        {/* UNVERIFIED MULTISIG CONFIGURATION */}
         <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl space-y-4 flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-center gap-2">
               <Lock className="w-5 h-5 text-amber-500" />
-              <h3 className="text-base font-display font-bold text-white">4-of-7 Quorum Governance</h3>
+              <h3 className="text-base font-display font-bold text-white">Historical 4-of-7 configuration (unverified)</h3>
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Ledger adjustments and key reconstructions require approval from a threshold of <strong>at least 4 of 7 distributed geographic signatory nodes</strong>. Each node operates an independent Level 4 HSM or Fireblocks MPC enclave.
+              The local application contains a 4-of-7 setting and the participant labels below. No signer identity, live node health, HSM attestation, MPC key-share inventory, or transaction-level quorum enforcement has been independently verified.
             </p>
 
             <div className="space-y-2 font-mono text-[9.5px]">
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   ZURICH ALPINE VAULT HSM
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   SINGAPORE BULLION HSM
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   LONDON OFFICE (MPC)
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   PRINCIPAL MARCEL KEY
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   DEPUTY CIO SECURITY KEY
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500 shrink-0"></span>
                   SOVEREIGN LEGAL COUNSEL
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-emerald-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
-                  CAYMAN TRUST ROTATION
+                  SEVENTH PARTICIPANT — LOCAL LABEL
                 </span>
-                <span className="text-amber-500 font-bold uppercase shrink-0">{sovIntelState.multiSigStatus}</span>
+                <span className="text-amber-500 font-bold uppercase shrink-0">Local status field: {sovIntelState.multiSigStatus}</span>
               </div>
             </div>
           </div>
