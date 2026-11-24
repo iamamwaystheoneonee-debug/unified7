@@ -88,38 +88,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [showDescriptorModal, setShowDescriptorModal] = useState(false);
 
   // Metal Backups
-  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([
-    {
-      id: 'loc-1',
-      name: 'Primary Institutional Bank Safety Vault',
-      type: 'CRYPTOTAG Titanium',
-      location: 'Depository Vault Box #408, Geneva / Zurich',
-      lastAudited: 'August 14, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CH-8829-99X',
-      notes: 'Contains Seed Shamir Shard A (Air-gapped titanium punch plate)'
-    },
-    {
-      id: 'loc-2',
-      name: 'Sovereign Physical Home Vault',
-      type: 'Coldcard Stainless',
-      location: 'Class 5 Fireproof & Waterproof Safe, Primary Residence',
-      lastAudited: 'August 16, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-NA-4410-02A',
-      notes: 'Contains Seed Shamir Shard B + Coldcard Mk4 Hardware backup'
-    },
-    {
-      id: 'loc-3',
-      name: 'Offsite Family Trustee Depository',
-      type: 'Steel Capsule',
-      location: 'Licensed Legal Escrow Safe Deposit, Vancouver',
-      lastAudited: 'July 28, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CA-1029-77B',
-      notes: 'Contains Seed Shamir Shard C (Recovery Escrow Protocol)'
-    }
-  ]);
+  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([]);
 
   // Reconciliation state
   const [isReconciling, setIsReconciling] = useState(false);
@@ -148,31 +117,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const estimatedTaxReserveUsd = useMemo(() => (totalUnrealizedGain * taxReservePercent) / 100, [totalUnrealizedGain, taxReservePercent]);
 
   // Watchtower state
-  const [watchtowerActive, setWatchtowerActive] = useState(true);
+  const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([
-    {
-      id: 'wt-01',
-      time: '10 mins ago',
-      type: 'Mempool Mempool Polling Check',
-      details: 'Address bc1qz8w...5u scanned across 14,800 network nodes. 0 pending mempool transactions.',
-      severity: 'success'
-    },
-    {
-      id: 'wt-02',
-      time: '1 hour ago',
-      type: 'Block Confirmation Tip',
-      details: 'New Bitcoin block #962944 mined. Zero balance divergence detected.',
-      severity: 'info'
-    },
-    {
-      id: 'wt-03',
-      time: '6 hours ago',
-      type: 'Sovereign Proof Validation',
-      details: 'BIP-84 cryptographic keypath integrity verified without key exposure.',
-      severity: 'info'
-    }
-  ]);
+  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([]);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
@@ -375,7 +322,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             <div className="flex flex-wrap items-center gap-2.5 mt-3">
               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                Verified Mainnet Ledger: {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
+                App-reported BTC balance (not independently verified): {btcBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} BTC
               </span>
               <span className="bg-blue-500/20 text-blue-300 border border-blue-500/40 text-[11px] font-mono font-bold px-3 py-1 rounded-full">
                 ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
@@ -523,7 +470,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   Multi-Signature Policy (BIP-48 / P2WSH)
                 </h4>
                 <span className="text-xs bg-amber-50 text-amber-700 border border-amber-200 font-bold px-2 py-0.5 rounded-md">
-                  Active Quorum: {multisigQuorum.replace('_', '-')}
+                  Selected quorum (not verified on-chain): {multisigQuorum.replace('_', '-')}
                 </span>
               </div>
 
