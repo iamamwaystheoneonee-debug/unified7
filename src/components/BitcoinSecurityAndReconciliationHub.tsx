@@ -650,20 +650,22 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                 <button
                   id="export-tax-pdf-btn"
                   onClick={handleExportProfessionalPdf}
-                  disabled={isGeneratingPdf}
+                  disabled={true}
                   className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  <span>{isGeneratingPdf ? 'Generating...' : 'Official PDF Statement'}</span>
+                  <span>{isGeneratingPdf ? 'Generating...' : 'PDF Disabled — Pending Evidence'}</span>
                 </button>
 
                 <button
                   id="export-tax-csv-btn"
                   onClick={handleExportTaxReport}
-                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  disabled={true}
+                  title="Disabled until verified acquisition lots are connected"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-not-allowed disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Export Tax CSV
+                  Tax CSV Disabled — No Verified Lots
                 </button>
               </div>
             </div>
