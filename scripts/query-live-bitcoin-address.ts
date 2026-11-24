@@ -39,15 +39,16 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 async function queryProvider(provider: string, baseUrl: string, address: string): Promise<ProviderResult> {
+  const apiRoot = baseUrl.replace(/\\/+$/, '');
   const [tipText, utxos] = await Promise.all([
-    fetch(new URL('/blocks/tip/height', baseUrl), {
+    fetch(`${apiRoot}/blocks/tip/height`, {
       headers: { accept: 'text/plain' },
       signal: AbortSignal.timeout(12_000),
     }).then(async response => {
       if (!response.ok) throw new Error(`${provider} tip HTTP ${response.status}`);
       return response.text();
     }),
-    fetchJson<EsploraUtxo[]>(new URL(`/address/${encodeURIComponent(address)}/utxo`, baseUrl).toString()),
+    fetchJson<EsploraUtxo[]>(`${apiRoot}/address/${encodeURIComponent(address)}/utxo`),
   ]);
   const tipHeight = Number(tipText.trim());
   if (!Number.isSafeInteger(tipHeight) || tipHeight <= 0) throw new Error(`${provider} returned an invalid tip height`);
@@ -62,7 +63,13 @@ async function queryProvider(provider: string, baseUrl: string, address: string)
 }
 
 function outpointMap(items: EsploraUtxo[]): Map<string, EsploraUtxo> {
-  return new Map(items.map(item => [`${item.txid.toLowerCase()}:${item.vout}`, item]));
+  const result = new Map<string, EsploraUtxo>();
+  for (const item of items) {
+    const key = `${item.txid.toLowerCase()}:${item.vout}`;
+    if (result.has(key)) throw new Error(`Duplicate UTXO outpoint returned by provider: ${key}`);
+    result.set(key, item);
+  }
+  return result;
 }
 
 async function main(): Promise<void> {
