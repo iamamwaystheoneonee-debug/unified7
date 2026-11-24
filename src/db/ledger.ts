@@ -1143,8 +1143,31 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-    this.state = this.normalizeState(JSON.parse(fileContent));
+    const rawContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const trimmedContent = rawContent.trim();
+    const looksLikeLegacyPlaintextJson = trimmedContent.startsWith('{') || trimmedContent.startsWith('[');
+    let fileContent: string;
+
+    if (looksLikeLegacyPlaintextJson) {
+      // Preserve the existing legacy read-only compatibility path.
+      fileContent = rawContent;
+    } else {
+      const encryptionKey = this.getConfiguredEncryptionKey();
+      if (!encryptionKey) {
+        throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted database changed on disk but no supported encryption key is configured.');
+      }
+      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      if (!decrypted) {
+        throw new Error('LEDGER_DECRYPTION_FAILED: changed encrypted database could not be authenticated and decrypted. Existing in-memory state was preserved.');
+      }
+      fileContent = decrypted;
+    }
+
+    // Parse and normalize before replacing the live in-memory state. Any
+    // decryption, parsing, or validation error leaves the current state intact.
+    const parsedState = JSON.parse(fileContent);
+    const normalizedState = this.normalizeState(parsedState);
+    this.state = normalizedState;
     this.lastLoadedAt = stats.mtimeMs;
   }
 
