@@ -1190,25 +1190,21 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireLedg
 
     // Execute Wise direct debit transfer
     const directDebitExecution = await wiseApiEngine.executeDirectDebit(txId, wisePayload);
-    const wiseTransferId = String((directDebitExecution as any)?.transferId || directDebitExecution);
-    const payInMethod = String((directDebitExecution as any)?.payInMethod || 'DIRECT_DEBIT').toUpperCase();
+    const wiseTransferId = String((directDebitExecution as any)?.transferId || '').trim();
+    const payInMethod = String((directDebitExecution as any)?.payInMethod || '').trim().toUpperCase();
+    if (!wiseTransferId || payInMethod !== 'DIRECT_DEBIT') {
+      throw new Error('WISE_EXECUTION_RESULT_INVALID: Wise did not return a verified transfer ID and the explicitly requested DIRECT_DEBIT rail.');
+    }
 
-    // Update ledger transaction with Wise transfer metadata
-    db.execute(
-      `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-      [
-        'processing',
-        JSON.stringify({
-          wiseTransferId,
-          wisePayInMethod: payInMethod,
-          bankRouting,
-          bankAccount,
-          recipientName,
-          transferReference: String(transferReference || '').trim() || undefined
-        }),
-        txId
-      ]
-    );
+    // Preserve existing transaction evidence and record the provider transfer
+    // as processing only; Wise sending is not beneficiary-bank settlement.
+    mergeTransactionDetails(txId, 'processing', {
+      wiseTransferId,
+      wisePayInMethod: payInMethod,
+      transferReference: String(transferReference || '').trim() || undefined,
+      wiseRecipientSubmittedAt: new Date().toISOString(),
+      externalSettlementConfirmed: false
+    });
 
     logger.info('Direct debit initiated successfully', {
       txId,
@@ -1731,16 +1727,21 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireLed
       bankDetails,
       String(transferReference || '').trim() || undefined
     );
-    const wiseTransferId = String((outboundExecution as any)?.transferId || outboundExecution);
-    const payInMethod = String((outboundExecution as any)?.payInMethod || 'BALANCE').toUpperCase();
+    const wiseTransferId = String((outboundExecution as any)?.transferId || '').trim();
+    const payInMethod = String((outboundExecution as any)?.payInMethod || '').trim().toUpperCase();
+    if (!wiseTransferId || payInMethod !== 'BALANCE') {
+      throw new Error('WISE_EXECUTION_RESULT_INVALID: Wise did not return a verified transfer ID funded from the explicitly requested Wise balance.');
+    }
 
-    // Update transaction with transfer details
-    db.updateTransaction(txId, {
+    // Keep provider initiation non-terminal and preserve the original ledger
+    // details. Never replace a beneficiary credit with a provider send status.
+    mergeTransactionDetails(txId, 'processing', {
       wiseTransferId,
-      status: 'processing',
-      recipientName,
-      bankRouting: bankDetails.routingNumber,
-      bankAccount: bankDetails.accountNumber
+      wisePayInMethod: payInMethod,
+      recipientName: String(recipientName).trim(),
+      transferReference: String(transferReference || '').trim() || undefined,
+      wiseRecipientSubmittedAt: new Date().toISOString(),
+      externalSettlementConfirmed: false
     });
 
     logger.info('Outbound transfer initiated successfully', {
