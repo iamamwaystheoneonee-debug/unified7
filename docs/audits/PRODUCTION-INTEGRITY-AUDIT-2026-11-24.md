@@ -118,3 +118,17 @@ This finding supersedes any assumption that a route is protected merely because 
 - A validly signed token with a subject not present in the database must not create an account as a side effect of authentication. Reject the session and require a separate, audited account-provisioning flow. Do not modify existing users, profile locks or KYC state during remediation.
 
 **Validation note:** These are source findings. The updated security integration test has not yet run successfully in CI. The workflow run associated with the latest PR head reported `startup_failure` and returned no jobs; no passing build or test result is claimed.
+
+
+## Transaction middleware remediation staged on the hardening branch
+
+The following narrow changes are now staged in `server.ts` (not deployed):
+- Removed the UWB environment-flag shortcut from transaction MFA. A proximity/configuration flag is not a cryptographic or user-verified MFA factor.
+- Transaction authentication now requires the signed JWT subject to match exactly one existing `users.id` record. It no longer falls back to an email lookup and no longer inserts a user during authentication.
+- The middleware sets `req.user` from the matched database record, not token-supplied display fields.
+- Added an integration assertion that an unauthenticated `POST /api/wallet/send` is rejected before the route handler.
+
+### Further review required
+- Main `requireAuth` still reconstructs missing in-memory sessions from a valid JWT and uses the token's `mfa` claim. Review session revocation, active-session ownership, MFA freshness/step-up and cross-process session persistence before declaring session controls production-grade.
+- `getTokenFromRequest` intentionally rejects Authorization bearer tokens in production and expects the cookie-based session; preserve this contract when reconciling the separate withdrawal router.
+- Secret bootstrap can skip unresolved secret manager values and proceed in standby mode. Confirm the production money-moving routes remain disabled when required secrets are absent; do not change or rotate existing secrets as part of this audit.
