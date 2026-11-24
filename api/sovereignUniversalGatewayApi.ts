@@ -54,49 +54,11 @@ universalGatewayRouter.get('/gateway-status', (_req, res) => {
  * POST /api/sovereign/universal/stripe-payout-webhook
  * Universal Payout Webhook Handler for Stripe Treasury & Crypto Payouts
  */
-universalGatewayRouter.post('/stripe-payout-webhook', async (req, res) => {
-  const { payoutId, amountUsd, recipientEmail, status } = req.body || {};
-  const amount = Number(amountUsd || 0);
-
-  if (!payoutId) {
-    return res.status(400).json({ error: 'MISSING_PAYOUT_ID', message: 'payoutId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-
-  try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `webhook_payout_${Date.now()}`,
-        'user_marcel_main',
-        'STRIPE_CRYPTO_PAYOUT_WEBHOOK_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        status || 'PAID_SETTLED',
-        `Processed universal payout webhook ${payoutId} for USD $${amount.toFixed(2)}. Status: ${status || 'PAID_SETTLED'}.`
-      ]
-    );
-
-    await sendServerlessEmail({
-      category: 'TRANSACTION_RECEIPT',
-      recipientEmail: recipientEmail || 'mlaframboisemm@gmail.com',
-      recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      subject: `[PAYOUT SETTLED] Universal Payout ${payoutId} — USD $${amount.toLocaleString()}`,
-      title: 'Universal Payout Webhook Confirmation',
-      bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nUniversal payout webhook ${payoutId} has been successfully processed and settled.\n\nAmount: USD $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nStatus: ${status || 'PAID_SETTLED'}\nTimestamp: ${timestamp}`,
-      metadata: { payoutId, amountUsd: amount, timestamp }
-    });
-  } catch {
-    // Non-fatal if email/db is locked
-  }
-
-  return res.json({
-    success: true,
-    payoutId,
-    status: status || 'PAID_SETTLED',
-    amountUsd: amount,
-    message: `Universal payout webhook ${payoutId} processed successfully.`
+universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
+  return res.status(410).json({
+    success: false,
+    error: 'UNVERIFIED_LEGACY_WEBHOOK_DISABLED',
+    message: 'This legacy endpoint accepted caller-supplied payout statuses without provider signature verification. No payout, balance, email, or ledger state was changed. Use a provider-native signed webhook and verified settlement handler.'
   });
 });
 
