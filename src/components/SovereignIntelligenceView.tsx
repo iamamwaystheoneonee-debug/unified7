@@ -3169,13 +3169,13 @@ export default function SovereignIntelligenceView({
                     <h3 className="text-base font-extrabold text-white tracking-tight">OSC Dealer Licensing & Insurance Protection Umbrella</h3>
                   </div>
                   <p className="text-xs text-slate-400 max-w-2xl">
-                    Official regulatory registration under the Ontario Securities Commission (OSC) Exempt Market Dealer framework, paired with Canadian Investor Protection Fund (CIPF) $1,000,000 CAD account guarantees and $250,000,000 USD Lloyd's specie cold storage insurance.
+                    No OSC registration, CIPF coverage, CDIC pass-through coverage, or Lloyd's specie insurance evidence is attached to this application. These protections must not be represented as active without direct confirmation from the relevant regulator, member institution, and insurer.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-                    OSC LICENSE #OSC-EMD-784920
+                    NO REGISTRATION NUMBER VERIFIED
                   </span>
                 </div>
               </div>
@@ -3191,19 +3191,19 @@ export default function SovereignIntelligenceView({
                 <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 space-y-2">
                   <span className="text-[10px] font-mono font-bold uppercase text-slate-400 block">Registration Category</span>
                   <p className="text-sm font-bold text-blue-300">Exempt Market Dealer (EMD)</p>
-                  <span className="text-[10px] font-mono text-emerald-400 block">Status: Active & In Good Standing</span>
+                  <span className="text-[10px] font-mono text-amber-300 block">Status: Not independently verified</span>
                 </div>
 
                 <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 space-y-2">
                   <span className="text-[10px] font-mono font-bold uppercase text-slate-400 block">Certified Principal Officer</span>
-                  <p className="text-sm font-bold text-white">Marcel Laframboise</p>
-                  <span className="text-[10px] font-mono text-slate-400 truncate block">mlaframboisemm@gmail.com</span>
+                  <p className="text-sm font-bold text-white">{user?.name || 'Not supplied'}</p>
+                  <span className="text-[10px] font-mono text-amber-300 truncate block">Identity / officer registration not verified</span>
                 </div>
 
                 <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-800 space-y-2">
                   <span className="text-[10px] font-mono font-bold uppercase text-slate-400 block">Registered Physical Address</span>
-                  <p className="text-xs font-bold text-slate-200">475 Albert St, Oshawa, ON</p>
-                  <span className="text-[10px] font-mono text-slate-400 block">Postal Code: L1H 4S7, Canada</span>
+                  <p className="text-xs font-bold text-amber-300">Not independently verified</p>
+                  <span className="text-[10px] font-mono text-slate-400 block">No regulator registry evidence attached</span>
                 </div>
               </div>
 
@@ -3211,7 +3211,7 @@ export default function SovereignIntelligenceView({
               <div className="space-y-4 pt-2">
                 <h4 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  Guaranteed Insurance & Investor Protection Frameworks
+                  Insurance and investor-protection evidence (not confirmed)
                 </h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -3219,13 +3219,13 @@ export default function SovereignIntelligenceView({
                   <div className="bg-gradient-to-br from-slate-900 via-indigo-950/60 to-slate-900 p-5 rounded-xl border border-indigo-500/30 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-indigo-300 font-mono uppercase">CIPF Coverage</span>
-                      <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">$1,000,000 CAD</span>
+                      <span className="text-[9px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-bold">NOT ESTABLISHED</span>
                     </div>
                     <p className="text-xs text-slate-300 font-sans">
-                      Protected by the <strong>Canadian Investor Protection Fund (CIPF)</strong>. Covers up to $1,000,000 CAD per eligible account in the event of insolvency or custody clearing failure.
+                      CIPF protection is limited to eligible claims at member firms and is not a general guarantee of crypto assets or all balances. No CIPF member-dealer relationship or account-specific coverage confirmation is attached.
                     </p>
                     <div className="text-[10px] font-mono text-indigo-400/80 pt-1 border-t border-slate-800">
-                      CIRO / CIPF Member Dealer Partner
+                      Member-dealer relationship: not verified
                     </div>
                   </div>
 
@@ -3233,13 +3233,13 @@ export default function SovereignIntelligenceView({
                   <div className="bg-gradient-to-br from-slate-900 via-emerald-950/60 to-slate-900 p-5 rounded-xl border border-emerald-500/30 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-emerald-300 font-mono uppercase">CDIC Fiat Protection</span>
-                      <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-bold">$100,000 CAD</span>
+                      <span className="text-[9px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-bold">NOT ESTABLISHED</span>
                     </div>
                     <p className="text-xs text-slate-300 font-sans">
-                      Fiat bank settlement accounts maintained via Canadian charter financial institutions qualify for <strong>Canadian Deposit Insurance Corporation (CDIC)</strong> pass-through protection.
+                      CDIC coverage depends on eligible deposits held at member institutions and account ownership/category rules. No pass-through arrangement or account-specific CDIC coverage is established by this app.
                     </p>
                     <div className="text-[10px] font-mono text-emerald-400/80 pt-1 border-t border-slate-800">
-                      Wise / CAD Clearing Bank Settlement
+                      Bank membership and pass-through status: not verified
                     </div>
                   </div>
 
@@ -3247,13 +3247,13 @@ export default function SovereignIntelligenceView({
                   <div className="bg-gradient-to-br from-slate-900 via-amber-950/60 to-slate-900 p-5 rounded-xl border border-amber-500/30 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-amber-300 font-mono uppercase">Lloyd's Specie Policy</span>
-                      <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-bold">$250,000,000 USD</span>
+                      <span className="text-[9px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 font-bold">NO POLICY SUPPLIED</span>
                     </div>
                     <p className="text-xs text-slate-300 font-sans">
-                      Digital asset cold-storage keys in Swiss Alpine deep-underground vaults are fully underwritten by <strong>Lloyd's of London Specie Custody Insurance</strong> against physical theft, damage, or compromise.
+                      No Lloyd's specie policy, named insured, covered vault schedule, exclusions, or insurer confirmation is attached. No insurance coverage is claimed by this application.
                     </p>
                     <div className="text-[10px] font-mono text-amber-400/80 pt-1 border-t border-slate-800">
-                      Underwriter: Lloyd's Syndicate #1986
+                      Underwriter / syndicate: not verified
                     </div>
                   </div>
                 </div>
@@ -3262,16 +3262,16 @@ export default function SovereignIntelligenceView({
               {/* ACTION BUTTON */}
               <div className="pt-4 border-t border-slate-900 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="text-xs text-slate-400 font-mono">
-                  Principal: <strong className="text-white">Marcel Laframboise</strong> ΓÇó Oshawa, Ontario ΓÇó Verified Live
+                  Application user: <strong className="text-white">{user?.name || 'Not supplied'}</strong> • Regulatory identity and address not independently verified
                 </div>
                 <button
                   onClick={() => {
-                    triggerNotification('OSC Dealer Licensing & CIPF Insurance audit footprint re-verified with OSC registry node!', 'success');
+                    triggerNotification('No regulator or insurer verification connector is configured. No registry or insurance check was performed.', 'error');
                   }}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-mono font-bold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition cursor-pointer flex items-center gap-2"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  RE-VERIFY OSC REGISTRY FOOTPRINT
+                  Verification unavailable — evidence required
                 </button>
               </div>
             </div>
