@@ -179,36 +179,28 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
+const PUBLISHED_BTC_BALANCE = 0;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
 function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
+  // Historical/local holdings are never augmented with report-only balances.
+  return [...(holdings || [])];
 }
 
 const DEFAULT_COIN_LIST: Coin[] = [
-  buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
-  buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
-  buildCoinFromLive('USDC', 1.00, 3, 'USD Coin', '#2775CA'),
-  buildCoinFromLive('SOL', 145.00, 4, 'Solana', '#14F195'),
-  buildCoinFromLive('CADC', 0.74, 5, 'CAD Coin', '#D8232A'),
-  buildCoinFromLive('XRP', 2.35, 6, 'XRP Ledger', '#23292F'),
-  buildCoinFromLive('DOGE', 0.28, 7, 'Dogecoin', '#C2A633'),
-  buildCoinFromLive('ADA', 0.85, 8, 'Cardano', '#0033AD'),
-  buildCoinFromLive('AVAX', 38.20, 9, 'Avalanche', '#E84142'),
-  buildCoinFromLive('LINK', 18.50, 10, 'Chainlink', '#375BD2'),
+  buildCoinFromLive('BTC', 0, 1, 'Bitcoin', '#F7931A'),
+  buildCoinFromLive('ETH', 0, 2, 'Ethereum', '#627EEA'),
+  buildCoinFromLive('USDC', 0, 3, 'USD Coin', '#2775CA'),
+  buildCoinFromLive('SOL', 0, 4, 'Solana', '#14F195'),
+  buildCoinFromLive('CADC', 0, 5, 'CAD Coin', '#D8232A'),
+  buildCoinFromLive('XRP', 0, 6, 'XRP Ledger', '#23292F'),
+  buildCoinFromLive('DOGE', 0, 7, 'Dogecoin', '#C2A633'),
+  buildCoinFromLive('ADA', 0, 8, 'Cardano', '#0033AD'),
+  buildCoinFromLive('AVAX', 0, 9, 'Avalanche', '#E84142'),
+  buildCoinFromLive('LINK', 0, 10, 'Chainlink', '#375BD2'),
 ];
 
 export default function App() {
@@ -245,10 +237,15 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((c: any) => {
-            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
+            const base = buildCoinFromLive(c?.symbol || 'BTC', 0, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
             return {
               ...base,
               ...c,
+              price: 0,
+              change24h: 0,
+              volume24h: 0,
+              marketCap: 0,
+              sparkline: [],
               history1D: Array.isArray(c?.history1D) && c.history1D.length > 0 ? c.history1D : base.history1D,
               history1W: Array.isArray(c?.history1W) && c.history1W.length > 0 ? c.history1W : base.history1W,
               history1M: Array.isArray(c?.history1M) && c.history1M.length > 0 ? c.history1M : base.history1M,
@@ -263,32 +260,9 @@ export default function App() {
     return DEFAULT_COIN_LIST;
   });
 
-  const [holdings, setHoldings] = useState<Holding[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_holdings');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
-        }
-      }
-      return DEFAULT_HOLDINGS;
-    } catch {
-      return DEFAULT_HOLDINGS;
-    }
-  });
+  const [holdings, setHoldings] = useState<Holding[]>(DEFAULT_HOLDINGS);
 
-  const [usdBalance, setUsdBalance] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('cb_usd_balance');
-      if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
-        return parseFloat(saved);
-      }
-      return DEFAULT_USD_BALANCE;
-    } catch {
-      return DEFAULT_USD_BALANCE;
-    }
-  });
+  const [usdBalance, setUsdBalance] = useState<number>(0);
 
   const [transactions, setTransactions] = useState<Transaction[]>(() => {
     try {
@@ -493,26 +467,16 @@ export default function App() {
   const [wiseLiveBalance, setWiseLiveBalance] = useState<{
     cadBalance: number;
     usdBalance: number;
-    totalUSD: number;
+    totalUSD: number | null;
     profileName?: string;
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
-  });
+    balances: any[];
+    ratesToUSD?: Record<string, number>;
+    valuationStatus?: string;
+    fetchedAt?: string;
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -709,34 +673,15 @@ export default function App() {
 
     return {
       address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      ledgerBalance: 4135384937.92,
-      baseline: 4135384937.92,
-      hasPrivateKey: true,
-      lastUpdate: new Date().toISOString(),
-      status: 'STABLE'
+      ledgerBalance: null,
+      baseline: null,
+      hasPrivateKey: false,
+      lastUpdate: null,
+      status: 'UNVERIFIED_READ_ONLY_ADDRESS'
     };
   });
 
-  const [sovereignIntel, setSovereignIntel] = useState<any>(() => {
-    return {
-      stakedEth: 10000,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 48,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 5,
-      autoYieldEnabled: true,
-      targetYieldAddress: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '100% Verified',
-      yieldHistory: []
-    };
-  });
+
 
   const [showSovVerifyModal, setShowSovVerifyModal] = useState(false);
 
@@ -917,7 +862,7 @@ export default function App() {
     if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
       setUsdBalance(Number(scopedUsdBalance));
     } else {
-      setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
+      setUsdBalance(0);
     }
 
     try {
@@ -1101,18 +1046,18 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && typeof data.totalUSD === 'number') {
-          const wiseObj = {
-            cadBalance: data.cadBalance || 0,
-            usdBalance: data.usdBalance || 0,
-            totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || 'Marcel laframboise',
-            accountNumber: data.accountNumber || '176576596814061',
-            routingNumber: data.routingNumber || '084009519',
-            bankName: data.bankName || 'Wise US Inc (Wilmington, DE, USA)'
-          };
-          setWiseLiveBalance(wiseObj);
-          localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
+        if (data?.success === true && data?.source === 'wise_live' && Array.isArray(data.balances)) {
+          setWiseLiveBalance({
+            cadBalance: Number(data.cadBalance || 0),
+            usdBalance: Number(data.usdBalance || 0),
+            totalUSD: typeof data.totalUSD === 'number' ? data.totalUSD : null,
+            balances: data.balances,
+            ratesToUSD: data.ratesToUSD || {},
+            valuationStatus: data.valuationStatus || 'PARTIAL_FX_UNAVAILABLE',
+            fetchedAt: data.fetchedAt || new Date().toISOString()
+          });
+        } else {
+          setWiseLiveBalance(null);
         }
       }
     } catch (e) {
@@ -1940,7 +1885,7 @@ export default function App() {
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
+      const coinPrice = (coin && coin.price > 0) ? coin.price : 0;
       return sum + (hold.amount * coinPrice);
     }, 0);
   }, [holdings, coins]);
@@ -2001,10 +1946,10 @@ export default function App() {
     Array.from(consolidatedMap.values()).forEach((hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) || 
         DEFAULT_COIN_LIST.find((c) => c && c.symbol === hold.symbol) ||
-        buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
+        buildCoinFromLive(hold.symbol, 0, 1, hold.symbol, '#F7931A');
       
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
+      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0;
       const assetVal = assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
@@ -3554,7 +3499,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}
@@ -4478,15 +4423,13 @@ export default function App() {
 
             <ErrorBoundary name="SovereignIntelligenceView">
             <SovereignIntelligenceView 
-              user={{ uid: userEmail || 'cb_user_id', email: userEmail || 'user@secure.local', displayName: userName }}
+              user={{ uid: userEmail || '', email: userEmail || '', displayName: userName }}
               sovIntelState={sovIntelState}
               onSaveIntel={async (newIntel) => {
                 setSovIntelState(newIntel);
               }}
               sovereignTokens={sovereignTokens}
-              usdRates={{
-                BTC: 98450.00, ETH: 2474.83, SOL: 145.00, POL: 0.52, BNB: 575.00, USDF: 1.00, XAUT: 2350.00, LEO: 5.85, OP: 1.42, ARB: 0.58
-              }}
+              usdRates={{}}
               requestSovereignAuthorization={requestSovereignAuthorization}
               triggerNotification={triggerNotification}
               saveAuditLog={async (uid, action, details) => {
@@ -4500,7 +4443,7 @@ export default function App() {
               wallets={[
                 { walletId: 'sovereign-hub-cash', name: 'Sovereign Hub USD Deposit Account', address: '', chainType: 'Wise live account (provider connection required)' },
                 { walletId: 'marshall-main', name: 'Marshall Sovereign Treasury', address: marshallConfig?.address || '', chainType: 'Ethereum provider connection required' },
-                { walletId: 'yield-vault', name: 'Sovereign Yield Destination', address: marshallConfig?.address || '0x0364981E458b8C6960B49994b1087e466Ef2c412', chainType: 'Primary Reward Sink' }
+                { walletId: 'yield-vault', name: 'Sovereign Yield Destination', address: '', chainType: 'Not configured or verified' }
               ]}
               marshallConfig={marshallConfig}
               onCreateYieldWallet={handleCreateYieldWallet}
