@@ -344,7 +344,10 @@ export async function executeCoinbaseOrder(
     throw new Error(`Coinbase order execution failed: ${result.error || result.rawText}`);
   }
 
-  return result.data;
+  return {
+    ...(result.data && typeof result.data === 'object' ? result.data : { providerResponse: result.data }),
+    client_order_id: (result.data as any)?.client_order_id || clientOrderId
+  };
 }
 
 /**
