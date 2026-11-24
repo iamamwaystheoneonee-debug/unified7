@@ -571,6 +571,21 @@ export async function executeWisePayout(params: {
   let stage: 'QUOTE' | 'TRANSFER_SUBMISSION' | 'FUNDING' = 'QUOTE';
   try {
     const profileId = getPersonalProfileId();
+    const balances = await fetchWiseLiveBalances();
+    const availableSourceBalance = balances
+      .filter(balance => balance.profileId === profileId && String(balance.currency).toUpperCase() === sourceCurrency.toUpperCase())
+      .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
+    if (!Number.isFinite(availableSourceBalance) || availableSourceBalance < sourceAmount) {
+      return {
+        success: false,
+        stage: 'QUOTE',
+        error: 'WISE_PROFILE_INSUFFICIENT_BALANCE',
+        availableBalance: availableSourceBalance,
+        requiredAmount: sourceAmount,
+        currency: sourceCurrency
+      } as WiseTransferResult;
+    }
+
     // Step 1: Create quote
     const { quoteId, targetAmount, fee, rate } = await createWiseQuote(
       profileId, sourceCurrency, targetCurrency, sourceAmount
