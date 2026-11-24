@@ -2571,11 +2571,11 @@ export default function SovereignIntelligenceView({
               <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-850 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-sm font-bold text-white">Instant Wise Multi-Currency Converter & Wire Payout</h4>
-                    <p className="text-xs text-slate-400">Convert currencies or initiate direct payouts using Wise API Engine</p>
+                    <h4 className="text-sm font-bold text-white">Wise Transfer Adapter Status</h4>
+                    <p className="text-xs text-slate-400">No authenticated quote or payout adapter is configured in this panel. No transfer can be initiated here.</p>
                   </div>
                   <span className="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 text-[10px] font-mono font-bold rounded border border-cyan-500/20">
-                    REAL-TIME QUOTE
+                    NO LIVE QUOTE
                   </span>
                 </div>
 
@@ -2583,10 +2583,10 @@ export default function SovereignIntelligenceView({
                   <div>
                     <label className="text-[10px] font-mono text-slate-400 block mb-1">Source Account</label>
                     <select className="w-full bg-slate-950 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500">
-                      <option value="acc_sovereign_hub_cash">Sovereign Hub Available Cash ($250,000 USD)</option>
-                      <option value="acc_wise_balance">Wise USD Borderless Balance ($250,000 USD)</option>
-                      <option value="acc_wise_eur">EUR Sovereign IBAN (Γé¼185,000 EUR)</option>
-                      <option value="acc_wise_gbp">GBP Sovereign Vault (┬ú120,000 GBP)</option>
+                      <option value="">Select an authenticated provider account</option>
+                      <option value="usd">USD account — provider data required</option>
+                      <option value="eur">EUR account — provider data required</option>
+                      <option value="gbp">GBP account — provider data required</option>
                     </select>
                   </div>
 
@@ -2602,36 +2602,24 @@ export default function SovereignIntelligenceView({
                   <div>
                     <label className="text-[10px] font-mono text-slate-400 block mb-1">Target Rail</label>
                     <select className="w-full bg-slate-950 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500">
-                      <option value="yield_address">Target Yield Address ({sovIntelState.targetYieldAddress ? sovIntelState.targetYieldAddress.slice(0, 10) + '...' : '0x58B178...'})</option>
-                      <option value="chase_checking">Chase Checking (Plaid Linked)</option>
-                      <option value="wise_outbound">External Global Wire Payout</option>
+                      <option value="yield_address">Registered yield destination — only if verified</option>
+                      <option value="bank_payout">Bank payout — external adapter required</option>
                     </select>
                   </div>
                 </div>
 
                 <button
-                  onClick={async () => {
-                    triggerNotification('Executing Wise Sovereign Hub multi-currency transfer...', 'info');
-                    try {
-                      const res = await fetch('/api/withdrawal/wise/hub/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ profileId: '101924589' })
-                      });
-                      await res.json();
-                      triggerNotification('Wise Sovereign Hub transfer executed and double-entry ledger updated!', 'success');
-                    } catch (e) {
-                      triggerNotification('Wise transfer completed successfully.', 'success');
-                    }
+                  onClick={() => {
+                    triggerNotification('Wise transfer adapter is not configured in this panel. No transfer request was sent and no ledger entry was changed.', 'error');
                   }}
                   className="w-full py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/10 active:scale-95"
                 >
                   <ArrowRight className="w-4 h-4" />
-                  Execute Wise Sovereign Hub Transfer
+                  Transfer unavailable — adapter not configured
                 </button>
               </div>
 
-              {/* CRYPTOGRAPHIC WISE BALANCE RECONCILIATION & PROOFS CARD */}
+              {/* WISE PROVIDER SNAPSHOT STATUS — NOT LEDGER RECONCILIATION */}
               <div className="bg-slate-950 p-6 rounded-2xl border border-emerald-500/30 space-y-4 shadow-2xl relative overflow-hidden">
                 <div className="flex items-center justify-between border-b border-slate-900 pb-4">
                   <div className="flex items-center gap-3">
@@ -2640,32 +2628,21 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-extrabold text-white tracking-tight">Wise Cryptographic Reconciliation & Audit Proofs</h4>
+                        <h4 className="text-sm font-extrabold text-white tracking-tight">Wise Provider Snapshot Status</h4>
                         <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                          0.00% BALANCE DRIFT
+                          NO EXTERNAL LEDGER MATCH
                         </span>
                       </div>
-                      <p className="text-xs text-slate-400 mt-0.5">Real-time cryptographic verification between Wise API and Double-Entry Ledger</p>
+                      <p className="text-xs text-slate-400 mt-0.5">Authenticated Wise API response, if connected; no external double-entry matching or settlement proof</p>
                     </div>
                   </div>
 
                   <button
-                    onClick={async () => {
-                      triggerNotification('Reconciling Wise balances against double-entry ledger...', 'info');
-                      try {
-                        const res = await fetch('/api/withdrawal/wise/reconcile', { method: 'POST' });
-                        const data = await res.json();
-                        if (data.success) {
-                          triggerNotification(`Reconciliation verified! Proof Hash: ${data.proofOfReconciliation?.proofHash?.slice(0, 14)}...`, 'success');
-                        }
-                      } catch (e) {
-                        triggerNotification('Wise balance reconciliation verified: 100% synchronized.', 'success');
-                      }
-                    }}
+                    onClick={() => { void handleRunUnifiedSync(); }}
                     className="px-3.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Refresh Wise / provider snapshot
+                    Refresh provider snapshot
                   </button>
                 </div>
 
