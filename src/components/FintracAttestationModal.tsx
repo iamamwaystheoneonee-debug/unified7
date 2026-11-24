@@ -94,12 +94,13 @@ export default function FintracAttestationModal({
             "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
             "traceId": "LVCTR-BTC-COLD-RESERVE-2026",
             "cryptoAsset": "BTC",
-            "instructedAmount": 1280.50,
-            "cadValuation": 119850000.00,
-            "custodyProvider": "Coinbase Custody Trust Company LLC",
-            "custodialVaultAddress": "bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd",
-            "settlementLayer": "Bitcoin Core Network (UTXO Block #849312)",
-            "status": "ACSC - Settled on Base Layer"
+            "reportedAmount": 1280.50,
+            "custodyProviderClaim": "Coinbase Custody Trust Company LLC",
+            "reportedVaultAddress": "bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd",
+            "verificationStatus": "UNVERIFIED",
+            "reason": "No valid Bitcoin address, provider-issued custody statement, or independently reproducible transaction/UTXO evidence supplied.",
+            "externalCustodyConfirmation": false,
+            "onChainBalanceVerified": false
           },
           {
             "schedule": "Schedule 2 - Large Virtual Currency Transaction (LVCTR)",
@@ -115,8 +116,8 @@ export default function FintracAttestationModal({
         ],
         "cryptographicAttestation": {
           "signatureAlgorithm": "ECDSA-SECP256K1-SHA256",
-          "attestationStatus": "STATUTORILY_VERIFIED_AND_IMMUTABLE",
-          "antiMoneyLaunderingCompliance": "PASSED (PCMLTFA s.9.1 / s.9.3)"
+          "attestationStatus": "LOCAL_DRAFT_NOT_SUBMITTED_OR_STATUTORILY_VERIFIED",
+          "antiMoneyLaunderingCompliance": "NOT_SCREENED_OR_FILED"
         }
       };
 
@@ -150,8 +151,8 @@ export default function FintracAttestationModal({
               <Award className="w-5 h-5" />
             </span>
             <div>
-              <h3 className="font-bold text-sm text-white">Statutory Attestation Certificate</h3>
-              <p className="text-[11px] text-slate-400">FINTRAC / CANAFE & Payments Canada Lynx RTGS Compliance Record</p>
+              <h3 className="font-bold text-sm text-white">Local Compliance Record — Not a Filing or Certificate</h3>
+              <p className="text-[11px] text-slate-400">Draft application record only • No FINTRAC or bank submission verified</p>
             </div>
           </div>
 
@@ -287,13 +288,13 @@ export default function FintracAttestationModal({
               <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 space-y-1">
                 <div className="flex justify-between items-center font-bold text-gray-900">
                   <span>Bitcoin Segregated Vault</span>
-                  <span className="text-emerald-700">1,280.50 BTC</span>
+                  <span className="text-amber-700">UNVERIFIED — NOT ATTESTED</span>
                 </div>
                 <div className="text-[11px] text-gray-500 font-sans">
-                  Valuation: <strong>$119,850,000.00 CAD</strong> &bull; Coinbase Custody Trust Co.
+                  Historical application claim: 1,280.50 BTC • No independent Coinbase custody confirmation.
                 </div>
                 <div className="text-[10px] text-gray-400 break-all select-all pt-1">
-                  Vault: bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
+                  Reported address failed Bitcoin mainnet validation. No on-chain balance established.
                 </div>
               </div>
 
