@@ -46,7 +46,6 @@ import AtmOrderRecoveryModal from './components/AtmOrderRecoveryModal';
 import { parseQrOrDeepLink, ParsedQrResult } from './lib/qrProtocolParser';
 import { SettlementConfirmationDialog, SettlementConfirmationData } from './components/SettlementConfirmationDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
 import { debouncedStorageSetItem } from './lib/sync-to-storage';
 import { SecretsManagerView } from './components/SecretsManagerView';
 import ServerlessEmailHub from './components/ServerlessEmailHub';
@@ -144,18 +143,13 @@ function getUserScopedStorageKey(email: string, key: string): string {
  * Format balance based on user citizenship
  * Converts USD to CAD if citizenship is 'CA'
  */
-function formatBalanceByCurrency(usdAmount: number, citizenship: string, rate: number = DEFAULT_USD_CAD_RATE): number {
-  if (citizenship === 'CA' || citizenship === 'Canada') {
-    return convertUsdToCad(usdAmount, rate);
-  }
+function formatBalanceByCurrency(usdAmount: number, _citizenship: string): number {
+  // Net worth remains in USD until a current provider FX quote is available.
   return usdAmount;
 }
 
-/**
- * Get currency symbol based on citizenship
- */
-function getCurrencySymbol(citizenship: string): string {
-  return (citizenship === 'CA' || citizenship === 'Canada') ? 'CAD' : 'USD';
+function getCurrencySymbol(_citizenship: string): string {
+  return 'USD';
 }
 
 function buildCoinFromLive(symbol: string, usd: number, popularity: number, name?: string, color?: string): Coin {
@@ -2668,9 +2662,9 @@ export default function App() {
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                           Total Net Worth ({getCurrencySymbol(citizenship)})
                         </span>
-                        <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
+                        <span className={`px-2.5 py-0.5 text-[10px] font-black rounded-full border flex items-center gap-1 ${netWorthValuationComplete ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${netWorthValuationComplete ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                          {netWorthValuationComplete ? 'ALL CONNECTED SOURCES VERIFIED' : 'PARTIAL SOURCE COVERAGE'}
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
@@ -2680,16 +2674,8 @@ export default function App() {
                         </span>
                       </div>
 
-                      {/* Manulife Bank Interbank Routing Status */}
-                      <div className="mt-3 flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
-                          <Landmark className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Primary Clearing Bank: <strong>Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)</strong></span>
-                        </span>
-                        <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
-                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Intermediary SWIFT: <strong>ROYCCAT2 (RBC 200 Bay St)</strong></span>
-                        </span>
+                      <div className="mt-3 text-[11px] text-amber-700 bg-amber-50 px-3 py-2 rounded-lg border border-amber-200">
+                        Bank and interbank settlement connections are not currently verified by provider confirmation.
                       </div>
                     </div>
 
@@ -2760,7 +2746,7 @@ export default function App() {
                       <span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span>
                     </div>
                     <span className="text-xs text-gray-400 font-semibold">
-                      All-Time Yield: <strong className="text-emerald-600">+14.2%</strong>
+                      Yield status: <strong className="text-amber-600">Not verified</strong>
                     </span>
                   </div>
 
