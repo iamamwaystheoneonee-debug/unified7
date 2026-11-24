@@ -89,38 +89,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [showDescriptorModal, setShowDescriptorModal] = useState(false);
 
   // Metal Backups
-  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([
-    {
-      id: 'loc-1',
-      name: 'Primary Institutional Bank Safety Vault',
-      type: 'CRYPTOTAG Titanium',
-      location: 'Depository Vault Box #408, Geneva / Zurich',
-      lastAudited: 'August 14, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CH-8829-99X',
-      notes: 'Contains Seed Shamir Shard A (Air-gapped titanium punch plate)'
-    },
-    {
-      id: 'loc-2',
-      name: 'Sovereign Physical Home Vault',
-      type: 'Coldcard Stainless',
-      location: 'Class 5 Fireproof & Waterproof Safe, Primary Residence',
-      lastAudited: 'August 16, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-NA-4410-02A',
-      notes: 'Contains Seed Shamir Shard B + Coldcard Mk4 Hardware backup'
-    },
-    {
-      id: 'loc-3',
-      name: 'Offsite Family Trustee Depository',
-      type: 'Steel Capsule',
-      location: 'Licensed Legal Escrow Safe Deposit, Vancouver',
-      lastAudited: 'July 28, 2026',
-      status: 'VERIFIED',
-      tamperSealId: 'SEAL-CA-1029-77B',
-      notes: 'Contains Seed Shamir Shard C (Recovery Escrow Protocol)'
-    }
-  ]);
+  // No physical backup locations are asserted without operator-supplied audit evidence.
+  const [metalLocations, setMetalLocations] = useState<MetalBackupLocation[]>([]);
 
   // Reconciliation state
   const [isReconciling, setIsReconciling] = useState(false);
@@ -144,40 +114,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [taxMethod, setTaxMethod] = useState<'FIFO' | 'LIFO' | 'HIFO'>('FIFO');
   const [taxReservePercent, setTaxReservePercent] = useState<number>(20);
 
-  const acquisitionLots: AcquisitionLot[] = useMemo(() => {
-    return [
-      {
-        id: 'lot-01',
-        date: '2023-03-15',
-        amountBtc: 400.00,
-        costPerBtcUsd: 26500,
-        totalCostUsd: 10600000,
-        currentValueUsd: 400 * btcPriceUsd,
-        unrealizedGainUsd: 400 * btcPriceUsd - 10600000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-02',
-        date: '2023-11-20',
-        amountBtc: 500.00,
-        costPerBtcUsd: 37400,
-        totalCostUsd: 18700000,
-        currentValueUsd: 500 * btcPriceUsd,
-        unrealizedGainUsd: 500 * btcPriceUsd - 18700000,
-        holdingPeriod: 'Long-term'
-      },
-      {
-        id: 'lot-03',
-        date: '2024-06-10',
-        amountBtc: 380.50,
-        costPerBtcUsd: 64200,
-        totalCostUsd: 24428100,
-        currentValueUsd: 380.50 * btcPriceUsd,
-        unrealizedGainUsd: 380.50 * btcPriceUsd - 24428100,
-        holdingPeriod: 'Long-term'
-      }
-    ];
-  }, [btcPriceUsd]);
+  // Tax lots must come from verified transaction/acquisition records, not UI fixtures.
+  const acquisitionLots: AcquisitionLot[] = useMemo(() => [], []);
 
   const totalCostBasis = useMemo(() => acquisitionLots.reduce((acc, lot) => acc + lot.totalCostUsd, 0), [acquisitionLots]);
   const totalPortfolioValue = useMemo(() => btcBalance * btcPriceUsd, [btcBalance, btcPriceUsd]);
@@ -185,31 +123,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const estimatedTaxReserveUsd = useMemo(() => (totalUnrealizedGain * taxReservePercent) / 100, [totalUnrealizedGain, taxReservePercent]);
 
   // Watchtower state
-  const [watchtowerActive, setWatchtowerActive] = useState(true);
+  const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([
-    {
-      id: 'wt-01',
-      time: '10 mins ago',
-      type: 'Mempool Mempool Polling Check',
-      details: 'Address bc1qz8w...5u scanned across 14,800 network nodes. 0 pending mempool transactions.',
-      severity: 'success'
-    },
-    {
-      id: 'wt-02',
-      time: '1 hour ago',
-      type: 'Block Confirmation Tip',
-      details: 'New Bitcoin block #962944 mined. Zero balance divergence detected.',
-      severity: 'info'
-    },
-    {
-      id: 'wt-03',
-      time: '6 hours ago',
-      type: 'Sovereign Proof Validation',
-      details: 'BIP-84 cryptographic keypath integrity verified without key exposure.',
-      severity: 'info'
-    }
-  ]);
+  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>(([]);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
