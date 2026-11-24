@@ -126,7 +126,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   // Watchtower state
   const [watchtowerActive, setWatchtowerActive] = useState(false);
   const [outflowAlertThreshold, setOutflowAlertThreshold] = useState<number>(5.0);
-  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>(([]);
+  const [watchtowerEvents, setWatchtowerEvents] = useState<Array<{ id: string; time: string; type: string; details: string; severity: 'info' | 'warning' | 'success' }>>([]);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
@@ -381,9 +381,9 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
           <div className="bg-slate-900 text-white rounded-2xl p-6 border border-slate-800 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
               <div>
-                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Proof of Reserves Engine</span>
+                <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block font-bold">Read-only UTXO Audit</span>
                 <h3 className="text-lg font-black text-white flex items-center gap-2 mt-0.5">
-                  Platform Ledger ↔ Public Blockchain Reconciliation
+                  Authenticated Wallet Record ↔ Public Blockchain UTXO Comparison
                 </h3>
               </div>
               <button
@@ -718,8 +718,8 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] bg-emerald-100 text-emerald-800 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[11px] bg-slate-200 text-slate-700 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-slate-500" />
                   Daemon Status: Not Connected
                 </span>
                 <button
