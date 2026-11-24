@@ -439,3 +439,13 @@ Applied to `api/withdrawal.ts`:
 
 **Important remaining limits:** the ledger is still file-backed and its transaction coordination is process-local. The Stripe provider-reference guard is not yet a cross-process unique constraint; horizontally scaled concurrent webhook/finalizer calls remain a blocker until a durable shared database uniqueness/locking design is implemented. The relational wallet/transaction commit and separate encrypted audit journal are not one atomic cross-store transaction. Stripe payment success is not proof that a beneficiary bank account was credited; records explicitly retain `externalBankCreditVerified: false`.
 **Verification status:** code, test, package script, workflow, and audit documentation committed. No test execution or passing CI run is claimed. No production deploy, live payment, or asset movement was performed.
+
+
+### Stripe deposit creation follow-up — commit 4854c0d and regression commit 636f037
+
+- Removed client-supplied `fxRate` from Checkout and PaymentIntent creation; the server now uses its configured `DEFAULT_USD_CAD_RATE` rather than allowing a caller to choose the conversion rate.
+- PaymentIntent creation now rejects non-CAD currency and requires a positive CAD amount with no more than two decimal places.
+- Checkout redirect URLs now derive from server-side `PUBLIC_APP_URL` (HTTPS required), not a caller-supplied `origin`, reducing open-redirect/phishing exposure.
+- Extended the Stripe structural regression test to assert these constraints.
+
+**Remaining FX limitation:** `DEFAULT_USD_CAD_RATE` is a server-controlled configured/default rate, not independently verified real-time FX. A production deposit flow should source and persist a timestamped trusted quote (provider, rate, quote ID, expiry) and bind that quote to the payment before enabling production CAD-to-USD conversion.
