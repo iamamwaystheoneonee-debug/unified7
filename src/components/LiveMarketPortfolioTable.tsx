@@ -10,9 +10,8 @@ import {
   Wallet 
 } from 'lucide-react';
 import { usePortfolioStore } from '../store/portfolio-store';
-import { useLivePortfolioSync } from '../hooks/useLivePortfolioSync';
 
-export const LiveMarketPortfolioTable: React.FC = () => {
+export const LiveMarketPortfolioTable: React.FC<{ refetchNow?: () => Promise<void> }> = ({ refetchNow }) => {
   const balances = usePortfolioStore((state) => state.balances);
   const totalNetWorthFiat = usePortfolioStore((state) => state.totalNetWorthFiat);
   const valuationComplete = usePortfolioStore((state) => state.valuationComplete);
@@ -20,7 +19,6 @@ export const LiveMarketPortfolioTable: React.FC = () => {
   const isSyncing = usePortfolioStore((state) => state.isSyncing);
   const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
 
-  const { refetchNow } = useLivePortfolioSync(25000);
   const [copiedSymbol, setCopiedSymbol] = useState<string | null>(null);
 
   const handleCopyAddress = (symbol: string, address?: string) => {
@@ -67,7 +65,7 @@ export const LiveMarketPortfolioTable: React.FC = () => {
           </div>
 
           <button
-            onClick={() => refetchNow()}
+            onClick={() => { void refetchNow?.(); }}
             disabled={isSyncing}
             className="p-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 hover:text-white rounded-lg border border-slate-700 transition"
             title="Force Price Oracle Sync"
