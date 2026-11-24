@@ -84,7 +84,31 @@ async function main() {
   assert.equal(duplicate.status, 'UNVERIFIED');
   assert.match(duplicate.errors.join(' '), /Duplicate outpoint/);
 
-  console.log('Bitcoin UTXO audit tests passed: MATCHED, ledger discrepancy, provider discrepancy, malformed outpoint, duplicate outpoint.');
+  const invalidHistoricalAddresses = [
+    'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u',
+    'bc1q9rny26szrgl26u64mdg0cuhvpt2p77jwh792ka'
+  ];
+  for (const invalidAddress of invalidHistoricalAddresses) {
+    const rejected = await auditBitcoinAddressUtxos({
+      address: invalidAddress,
+      expectedLedgerSats: 0,
+      fetcher: (async () => { throw new Error('Network must not be reached for an invalid address.'); }) as typeof fetch
+    });
+    assert.equal(rejected.status, 'UNVERIFIED');
+    assert.match(rejected.errors.join(' '), /address|checksum|bech32|network/i);
+    assert.doesNotMatch(rejected.errors.join(' '), /Network must not be reached/);
+  }
+
+  const namedU6Wallet = await auditBitcoinAddressUtxos({
+    address: 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd',
+    expectedLedgerSats: 0,
+    fetcher: (async () => new Response('provider unavailable', { status: 503 })) as typeof fetch
+  });
+  assert.equal(namedU6Wallet.status, 'UNVERIFIED');
+  assert.match(namedU6Wallet.errors.join(' '), /Esplora tip height request failed/);
+  assert.doesNotMatch(namedU6Wallet.errors.join(' '), /Invalid address|Invalid checksum/i);
+
+  console.log('Bitcoin UTXO audit tests passed: matched UTXOs, ledger/provider discrepancies, malformed and duplicate outpoints, invalid historical address rejection, and valid named-address parsing.');
 }
 
 main().catch((error) => {
