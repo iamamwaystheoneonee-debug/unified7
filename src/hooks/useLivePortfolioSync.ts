@@ -1,13 +1,29 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { usePortfolioStore } from '../store/portfolio-store';
 
+type ProviderHolding = {
+  amount: string;
+  depositAddress?: string;
+  ticker: string;
+  name: string;
+  decimals: number;
+  network: string;
+  priceUsd?: number;
+  verifiedAt?: string;
+  stale?: boolean;
+};
+
 /**
- * Reads the configured treasury address through the authenticated server-side
- * RPC aggregator. It does not require a browser wallet extension and never
- * substitutes a hardcoded client-side balance.
+ * Synchronizes two independent authoritative sources:
+ * - configured EVM treasury address via read-only RPC
+ * - all authorized Wise profiles/currency balances via authenticated Wise API
+ *
+ * No browser wallet extension, synthetic account, cached balance or local
+ * ledger fallback is used as a source of current holdings.
  */
 export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncChainBalances = usePortfolioStore((state) => state.syncChainBalances);
+  const syncWiseBalances = usePortfolioStore((state) => state.syncWiseBalances);
   const setActiveAddresses = usePortfolioStore((state) => state.setActiveAddresses);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -15,92 +31,131 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const fetchLiveBalances = useCallback(async () => {
     if (typeof window === 'undefined') return;
 
+    const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+    const authHeaders = {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    };
+
+    setSyncing(true);
     try {
-      setSyncing(true);
-      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-      const response = await fetch('/api/sovereign/blockchain/vault-summary', {
-        method: 'GET',
-        credentials: 'same-origin',
-        headers: {
-          Accept: 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        signal: AbortSignal.timeout(25000)
-      });
-
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data?.success !== true || !Array.isArray(data.assets)) {
-        syncChainBalances({}, [], 'unavailable', String(data?.message || data?.error || `Vault RPC read failed (${response.status})`));
-        return;
-      }
-
-      const pricesResponse = await fetch('/api/prices', {
+      const pricesPromise = fetch('/api/prices', {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(8000)
-      }).catch(() => null);
-      const pricesData = pricesResponse?.ok ? await pricesResponse.json().catch(() => ({})) : {};
+      }).then(async response => response.ok ? response.json() : {}).catch(() => ({}));
 
-      const completeChainIds = Array.isArray(data.successfulChainIds)
-        ? data.successfulChainIds.map(Number).filter((id: number) => Number.isInteger(id) && id > 0)
-        : [];
-      const holdings: Record<string, {
-        amount: string;
-        depositAddress: string;
-        ticker: string;
-        name: string;
-        decimals: number;
-        network: string;
-        priceUsd?: number;
-      }> = {};
+      const chainPromise = (async () => {
+        try {
+          const response = await fetch('/api/sovereign/blockchain/vault-summary', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: authHeaders,
+            signal: AbortSignal.timeout(25000)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data?.success !== true || !Array.isArray(data.assets)) {
+            syncChainBalances({}, [], 'unavailable', String(data?.message || data?.error || `Vault RPC read failed (${response.status})`));
+            return;
+          }
 
-      for (const asset of data.assets) {
-        const chainId = Number(asset?.chainId);
-        const symbol = String(asset?.symbol || '').toUpperCase();
-        const amount = String(asset?.amount ?? '');
-        const decimals = Number(asset?.decimals);
-        if (!Number.isInteger(chainId) || !symbol || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(amount) ||
-            !Number.isInteger(decimals) || decimals < 0 || decimals > 36 ||
-            typeof asset?.walletAddress !== 'string') {
-          continue;
+          const pricesData = await pricesPromise;
+          const completeChainIds = Array.isArray(data.successfulChainIds)
+            ? data.successfulChainIds.map(Number).filter((id: number) => Number.isInteger(id) && id > 0)
+            : [];
+          const partialChainIds = Array.isArray(data.networkStatus)
+            ? data.networkStatus.filter((item: any) => item?.status !== 'LIVE')
+                .map((item: any) => Number(item.chainId))
+                .filter((id: number) => Number.isInteger(id) && id > 0)
+            : [];
+          const holdings: Record<string, ProviderHolding> = {};
+
+          for (const asset of data.assets) {
+            const chainId = Number(asset?.chainId);
+            const symbol = String(asset?.symbol || '').toUpperCase();
+            const amount = String(asset?.amount ?? '');
+            const decimals = Number(asset?.decimals);
+            if (!Number.isInteger(chainId) || !symbol || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(amount) ||
+                !Number.isInteger(decimals) || decimals < 0 || decimals > 36 ||
+                typeof asset?.walletAddress !== 'string') continue;
+
+            const key = typeof asset.id === 'string' && asset.id.startsWith(`CHAIN:${chainId}:`)
+              ? asset.id
+              : `CHAIN:${chainId}:${symbol}`;
+            const price = Number(pricesData?.[symbol]?.USD);
+            holdings[key] = {
+              amount,
+              depositAddress: asset.walletAddress,
+              ticker: symbol,
+              name: String(asset.name || symbol),
+              decimals,
+              network: String(asset.network || `EVM ${chainId}`),
+              verifiedAt: typeof asset.verifiedAt === 'string' ? asset.verifiedAt : new Date().toISOString(),
+              stale: false,
+              ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
+            };
+          }
+
+          setActiveAddresses({ selectedVault: String(data.walletAddress || '') || null });
+          syncChainBalances(
+            holdings,
+            completeChainIds,
+            data.status === 'LIVE' ? 'live' : 'partial',
+            data.status === 'LIVE' ? null : 'Some configured EVM networks or token reads are unavailable; retained balances are marked last-known.',
+            partialChainIds
+          );
+        } catch (error: any) {
+          syncChainBalances({}, [], 'unavailable', error?.message || 'Blockchain portfolio sync failed.');
         }
+      })();
 
-        const key = typeof asset.id === 'string' && asset.id.startsWith(`CHAIN:${chainId}:`)
-          ? asset.id
-          : `CHAIN:${chainId}:${symbol}`;
-        const price = Number(pricesData?.[symbol]?.USD);
-        holdings[key] = {
-          amount,
-          depositAddress: asset.walletAddress,
-          ticker: symbol,
-          name: String(asset.name || symbol),
-          decimals,
-          network: String(asset.network || `EVM ${chainId}`),
-          verifiedAt: typeof asset.verifiedAt === 'string' ? asset.verifiedAt : new Date().toISOString(),
-          stale: false,
-          ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
-        };
-      }
+      const wisePromise = (async () => {
+        try {
+          const response = await fetch('/api/wise/balances', {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: authHeaders,
+            signal: AbortSignal.timeout(20000)
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data?.success !== true || data?.source !== 'wise_live' || !Array.isArray(data.balances)) {
+            syncWiseBalances({}, 'unavailable', String(data?.message || data?.error || `Wise provider read failed (${response.status})`));
+            return;
+          }
 
-      setActiveAddresses({ selectedVault: String(data.walletAddress || '') || null });
-      const partialChainIds = Array.isArray(data.networkStatus)
-        ? data.networkStatus
-            .filter((item: any) => item?.status !== 'LIVE')
-            .map((item: any) => Number(item.chainId))
-            .filter((id: number) => Number.isInteger(id) && id > 0)
-        : [];
-      syncChainBalances(
-        holdings,
-        completeChainIds,
-        data.status === 'LIVE' ? 'live' : 'partial',
-        data.status === 'LIVE' ? null : 'Some configured EVM networks or token reads are unavailable; retained balances are marked last-known.',
-        partialChainIds
-      );
-    } catch (error: any) {
-      syncChainBalances({}, [], 'unavailable', error?.message || 'Blockchain portfolio sync failed.');
+          const totals = new Map<string, number>();
+          for (const balance of data.balances) {
+            const currency = String(balance?.currency || '').toUpperCase();
+            const amount = Number(balance?.amount);
+            if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount) || amount < 0) continue;
+            totals.set(currency, (totals.get(currency) || 0) + amount);
+          }
+
+          const rates = data.ratesToUSD && typeof data.ratesToUSD === 'object' ? data.ratesToUSD : {};
+          const holdings: Record<string, ProviderHolding> = {};
+          for (const [currency, amount] of totals.entries()) {
+            const price = currency === 'USD' ? 1 : Number(rates[currency]);
+            holdings[`WISE_${currency}`] = {
+              amount: amount.toFixed(2),
+              ticker: currency,
+              name: `Wise ${currency} balance`,
+              decimals: 2,
+              network: 'Wise Banking',
+              verifiedAt: String(data.fetchedAt || new Date().toISOString()),
+              stale: false,
+              ...(Number.isFinite(price) && price > 0 ? { priceUsd: price } : {})
+            };
+          }
+          syncWiseBalances(holdings, 'live');
+        } catch (error: any) {
+          syncWiseBalances({}, 'unavailable', error?.message || 'Wise balance sync failed.');
+        }
+      })();
+
+      await Promise.all([chainPromise, wisePromise]);
     } finally {
       setSyncing(false);
     }
-  }, [setActiveAddresses, setSyncing, syncChainBalances]);
+  }, [setActiveAddresses, setSyncing, syncChainBalances, syncWiseBalances]);
 
   useEffect(() => {
     void fetchLiveBalances();
