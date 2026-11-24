@@ -11140,153 +11140,17 @@ async function createKlaviyoProfile(email: string, first_name?: string, attribut
 // Sovereigns White-Label Interbank Gateway Endpoints
 
 // Sovereign FAPI Withdrawal Initiation
-app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
-  try {
-    // Rate limiting for initiation requests
-    const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
-    try {
-      const { consume } = await import('./src/lib/rate-limiter.js');
-      const result = await consume(userKey);
-      if (!result.allowed) return res.status(429).json({ error: 'RATE_LIMIT_EXCEEDED', message: 'Too many initiation requests. Try again later.' });
-    } catch (e) {
-      console.warn('Rate limiter failed:', getErrorMessage(e));
-    }
-    const { amount, bankId, fxRate, fxRateSource } = req.body || {};
-    if (!amount || isNaN(Number(amount)) || Number(amount) <= 0) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Positive amount is required.' });
-    }
-    if (!bankId || typeof bankId !== 'string') {
-      return res.status(400).json({ error: 'INVALID_BANK', message: 'bankId string is required.' });
-    }
-
-    const registryPath = path.join(process.cwd(), 'config', 'BankRegistry.json');
-    if (!fs.existsSync(registryPath)) {
-      return res.status(500).json({ error: 'BANK_REGISTRY_MISSING', message: 'Bank registry not found on server.' });
-    }
-
-    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
-    const bank = registry[bankId];
-    if (!bank) {
-      return res.status(400).json({ error: 'UNKNOWN_BANK', message: `Unknown bankId: ${bankId}` });
-    }
-
-    const operation = String(req.body.operation_type || 'WITHDRAWAL').toUpperCase();
-    const requestedFxRate = resolveFxRateFromPayload(fxRate, DEFAULT_USD_CAD_RATE);
-    const observedFxRate = Number(requestedFxRate);
-    const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
-    const acceptedFxRate = isWithinRateTolerance(observedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)
-      ? observedFxRate
-      : DEFAULT_USD_CAD_RATE;
-    if (operation === 'WITHDRAWAL' && !isWithinRateTolerance(observedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)) {
-      console.warn(`[FX] Withdrawal initiation requested with non-default rate ${observedFxRate} (source ${fxRateSource || 'unknown'})`);
-    }
-    const now = Math.floor(Date.now() / 1000);
-    const jti = 'jti-' + crypto.randomBytes(8).toString('hex');
-    const idempotencyKey = String(req.headers['x-idempotency-key'] || req.body?.idempotencyKey || `${operation.toLowerCase()}-${jti}`).trim();
-    const enforceHardwareSigning = process.env.PRODUCTION_ENFORCE_HARDWARE_SIGNING === 'true';
-
-    const jwtPayload = {
-      iss: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
-      sub: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
-      aud: bank.issuer,
-      jti,
-      exp: now + 300,
-      iat: now
-    };
-
-    const kiln = getKilnBridge();
-    appendKilnChangelogEntry(`${operation}_INITIATED idempotencyKey=${idempotencyKey} amount=${amount} mode=${process.env.SOVEREIGN_KILN_MODE || 'shim'}`);
-
-    // JWT header with kid and alg
-    const kid = kiln.getKid ? kiln.getKid() : (process.env.FAPI_KID || 'sovereign-kid');
-    const header = { alg: 'RS256', typ: 'JWT', kid };
-
-    function base64url(input: string) {
-      return Buffer.from(input).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    }
-
-    const encodedHeader = base64url(JSON.stringify(header));
-    const encodedPayload = base64url(JSON.stringify(jwtPayload));
-    const signingInput = `${encodedHeader}.${encodedPayload}`;
-
-    let signatureB64url: string;
-    try {
-      signatureB64url = await kiln.signPayload(signingInput);
-      if (!signatureB64url || typeof signatureB64url !== 'string') {
-        throw new Error('Invalid signature from Kiln bridge');
-      }
-    } catch (e: any) {
-      appendKilnChangelogEntry(`${operation}_REJECTED idempotencyKey=${idempotencyKey} reason=${encodeURIComponent(e?.message || String(e))}`);
-      if (enforceHardwareSigning) {
-        return res.status(503).json({ error: 'HARDWARE_BRIDGE_OFFLINE', message: 'Hardware signing required in production' });
-      }
-      console.error('Kiln signing failed:', e);
-      return res.status(503).json({ error: 'HARDWARE_BRIDGE_OFFLINE', message: 'Signing bridge unavailable' });
-    }
-
-    const clientAssertion = `${signingInput}.${signatureB64url}`;
-
-    // Escrow this FAPI transaction state under the jti (include expiry and client info)
-    const expiresAt = Date.now() + (Number.parseInt(process.env.INTERBANK_ESCROW_TTL_MS ?? '', 10) || 5 * 60 * 1000); // default 5 minutes
-    ESCROW_LEDGER.set(jti, {
-      operation,
-      recipient: req.body.recipient_email || req.user.email || 'executive@sovereigns.io',
-      amount: Number(amount),
-      answer: 'sovereigns',
-      status: 'AWAITING_AUTHENTICATION',
-      userId: req.user.id,
-      createdAt: Date.now(),
-      expiresAt,
-      clientIp: req.ip || req.headers['x-forwarded-for'] || 'unknown',
-      fxRate: acceptedFxRate,
-      fxRateSource: String(fxRateSource || 'server-accepted')
-    });
-
-    const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-    const host = req.get('host') || 'localhost:3000';
-    const requestOrigin = `${protocol}://${host}`;
-    const resolvedRedirectUri = process.env.FAPI_REDIRECT_URI || `${requestOrigin}/?action=finalize_interac`;
-    const resolvedAuthUrl = resolveBankAuthUrl(bankId, bank.authUrl, requestOrigin);
-
-    const params = new URLSearchParams({
-      response_type: 'code',
-      client_id: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
-      redirect_uri: resolvedRedirectUri,
-      scope: 'openid',
-      state: jti,
-      client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-      client_assertion: clientAssertion,
-      bank_key: bankId,
-      operation: resolveBankFacingOperation(operation)
-    });
-
-    const authorizationUrl = `${resolvedAuthUrl}?${params.toString()}`;
-
-    return res.json({ authorization_redirect_url: authorizationUrl, jti });
-  } catch (err: any) {
-    console.error('withdrawal initiation error:', err);
-    if (String(err?.message || '') === 'BANK_AUTH_PORTAL_UNRESOLVED') {
-      return res.status(503).json({
-        error: 'BANK_AUTH_URL_NOT_CONFIGURED',
-        message: 'No valid bank authorization portal URL is configured for the selected bank.'
-      });
-    }
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
-  }
-});
-
-// New: Redirect-based withdrawal initiation using PKCE + state
-// Bank OAuth initiation is disabled until a real institution integration is
-// configured with verified client metadata, signed state, PKCE, and callback
-// token/issuer validation. This route must not create pretend bank sessions.
-app.post('/api/withdraw/redirect', requireAuth, (_req: any, res: any) => {
+// Bank authorization initiation is paused until institution-specific OAuth/OIDC
+// metadata, signed state, PKCE, real redirect URIs, and callback verification
+// are configured and tested. No fallback identity or shim-signed assertion.
+app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
     status: 'NOT_EXECUTED',
-    error: 'BANK_OAUTH_ADAPTER_NOT_CONFIGURED',
-    externalExecution: false,
+    error: 'BANK_WITHDRAWAL_INITIATION_NOT_CONFIGURED',
     ledgerChanged: false,
-    message: 'No bank authorization request was initiated. A verified bank OAuth adapter is not configured.'
+    externalExecution: false,
+    message: 'No bank authorization request or withdrawal was initiated. A verified institution-specific adapter is required.'
   });
 });
 
@@ -13143,75 +13007,18 @@ async function startServer() {
     });
   });
 
-  // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
-  const handleLivePosCardPurchase = async (req: any, res: any) => {
-    try {
-      const { merchant = 'Tim Hortons', amount = '18.50', currency = 'CAD', category = 'Food & Drink', location = 'Toronto, ON' } = req.body || {};
-      const amtNum = Number(amount);
-      if (!amtNum || amtNum <= 0) {
-        return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Purchase amount must be greater than zero.' });
-      }
-
-      const userId = req.user?.id || 'user_marcel_main';
-      const amtUsd = currency === 'CAD' ? amtNum / DEFAULT_USD_CAD_RATE : amtNum;
-
-      // Query USD wallet
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ success: false, error: 'INSUFFICIENT_FUNDS', message: `Card declined: Insufficient funds ($${currentBal.toFixed(2)} USD available).` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const authCode = `AUTH_${Math.floor(100000 + Math.random() * 900000)}`;
-      const txId = `pos_tx_${crypto.randomUUID()}`;
-
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'CARD_POS_PURCHASE',
-          'USD',
-          amtUsd,
-          amtUsd,
-          Date.now(),
-          `Live Card Purchase at ${merchant} (${currency} $${amtNum.toFixed(2)}) — Auth: ${authCode}`,
-          authCode,
-          'completed',
-          'USD',
-          merchant
-        ]
-      );
-
-      logTransactionEvent('CARD_POS_PURCHASE', { userId, merchant, amount: amtNum, currency, amtUsd, authCode, txId });
-
-      return res.json({
-        success: true,
-        txId,
-        authCode,
-        merchant,
-        category,
-        amount: amtNum,
-        currency,
-        amtUsd,
-        remainingUsdBalance: newBal,
-        status: 'APPROVED',
-        message: `Live POS Card Purchase APPROVED at ${merchant} for ${currency} $${amtNum.toFixed(2)} (Auth #${authCode}). Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'POS_TRANSACTION_ERROR', message: e.message });
-    }
-  };
-
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
+  // POS card-purchase simulation previously debited an app wallet using
+  // fallback user IDs/balances and generated local approval codes without an
+  // issuer authorization. Disable both aliases until a real issuer adapter exists.
+  const rejectUnconfiguredPos = (_req: any, res: any) => res.status(503).json({
+    success: false,
+    status: 'NOT_AUTHORIZED',
+    error: 'CARD_ISSUER_ADAPTER_NOT_CONFIGURED',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No card authorization was requested. This route cannot approve a purchase or debit an app wallet.'
+  });
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, requireMfa, rejectUnconfiguredPos);
 
   // POST /api/v1/interac/webhook — disabled until provider-authenticated settlement is implemented.
   // This endpoint must never credit a wallet from an unverified client-supplied payload.
@@ -14143,260 +13950,57 @@ async function startServer() {
 
   // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
-  app.post('/api/wise/payout', requireAuth, async (req: any, res: any) => {
-    try {
-      const { executeWisePayout, getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
-      const { amount, sourceCurrency = 'USD', targetCurrency = 'CAD', reference } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-
-      // Deduct from app USD wallet first
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = sourceCurrency === 'CAD' ? amt / 1.40895 : amt;
-      if (currentUsdBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient USD. Have: $${currentUsdBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      // Determine recipient ID
-      const recipientId = targetCurrency === 'USD'
-        ? Number(process.env.WISE_RECIPIENT_USD_ID || 1504691893)
-        : Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
-
-      // Execute real Wise transfer
-      const result = await executeWisePayout({
-        sourceCurrency,
-        targetCurrency,
-        sourceAmount: amt,
-        recipientId,
-        reference: reference || `Sovereign PayDirect payout ${new Date().toISOString()}`
-      });
-
-      if (result.success) {
-        // Deduct from app wallet
-        const newBal = currentUsdBal - amtUsd;
-        if (usdWallets.length > 0) {
-        }
-        // Record transaction
-        const txId = `wise_payout_${crypto.randomUUID()}`;
-        db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(),
-           `Wise Payout: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)} (Transfer #${result.transferId})`,
-           String(result.transferId || txId), 'completed', 'USD', `wise_${targetCurrency.toLowerCase()}`]);
-        await recordLedgerEntry({ type: 'transfer', status: 'executed',
-          payload: { action: 'wise.payout', userId, amount: amtUsd, sourceCurrency, targetCurrency, wiseTransferId: result.transferId },
-          result: { success: true, transferId: result.transferId } });
-        logTransactionEvent('WISE_PAYOUT', { userId, amount: amtUsd, sourceCurrency, targetCurrency, transferId: result.transferId });
-        return res.json({
-          success: true,
-          message: `Wise transfer created: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)}`,
-          transferId: result.transferId,
-          quoteId: result.quoteId,
-          status: result.status,
-          sourceAmount: result.sourceAmount,
-          targetAmount: result.targetAmount,
-          sourceCurrency: result.sourceCurrency,
-          targetCurrency: result.targetCurrency,
-          fee: result.fee,
-          rate: result.rate,
-          wiseUrl: result.wiseUrl,
-          appWalletDeducted: amtUsd,
-          newAppUsdBalance: newBal
-        });
-      } else {
-        return res.status(502).json({ error: 'WISE_TRANSFER_FAILED', message: result.error });
-      }
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_PAYOUT_ERROR', message: e.message });
-    }
+  // Wise payout execution is disabled until a beneficiary is explicitly verified,
+// quotes/fees and transfer state are checked, idempotency is durable, and the
+// app ledger can be atomically reconciled against the actual Wise transfer.
+app.post('/api/wise/payout', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_SUBMITTED',
+    error: 'WISE_PAYOUT_RECONCILIATION_NOT_READY',
+    ledgerChanged: false,
+    externalExecution: false,
+    message: 'No Wise payout was submitted. Beneficiary-specific funding and atomic settlement reconciliation are not ready.'
   });
+});
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-      }
+  // A Wise account total is not automatically the authenticated user's app wallet
+// balance. Disable balance overwrite until ownership mapping and reconciliation
+// invariants are verified.
+app.post('/api/wise/reconcile', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_RECONCILED',
+    error: 'WISE_OWNERSHIP_RECONCILIATION_NOT_READY',
+    ledgerChanged: false,
+    message: 'No app balance was overwritten. Wise account ownership and double-entry reconciliation are not verified.'
+  });
+});
 
-      // Fetch live Wise balances
-      const wiseData = await getWiseTotalCashUSD();
-      const wiseTotalUsd = wiseData.totalUSD;
-
-      // Get current app USD balance
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentAppUsd = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Sync wallet balance to live Wise balance
-      const reconciledBalance = wiseTotalUsd;
-
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', reconciledBalance, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record reconciliation
-      const txId = `wise_recon_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'RECONCILE', 'USD', wiseTotalUsd, wiseTotalUsd, Date.now(),
-         `Wise Balance Reconciliation: CAD ${wiseData.cadBalance.toFixed(2)} + USD ${wiseData.usdBalance.toFixed(2)} = USD ${wiseTotalUsd.toFixed(2)}`,
-         txId, 'completed', 'wise_account', 'USD']);
-
-      logSystemEvent('WISE_RECONCILE', { userId, wiseCAD: wiseData.cadBalance, wiseUSD: wiseData.usdBalance, wiseTotalUsd, previousAppUsd: currentAppUsd, reconciledBalance });
-
-      return res.json({
-        success: true,
-        message: `Wise balance reconciled into app wallet`,
-        wiseCADBalance: wiseData.cadBalance,
-        wiseUSDBalance: wiseData.usdBalance,
-        wiseTotalUSD: wiseTotalUsd,
-        previousAppUSDBalance: currentAppUsd,
-        reconciledAppUSDBalance: reconciledBalance,
-        cadToUsdRate: wiseData.cadRate,
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILE_ERROR', message: e.message });
-    }
+  // Balance verification previously treated account-wide Wise balances as
+  // a single user's wallet and wrote a completed reconciliation without a
+  // double-entry transaction. Keep this read/write route disabled.
+  app.all(['/api/balance-verification', '/api/wise/balance-verification', '/api/withdrawal/wise/balance-verification'], requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_VERIFIED',
+      error: 'WISE_BALANCE_RECONCILIATION_NOT_READY',
+      ledgerChanged: false,
+      externalVerification: false,
+      message: 'No wallet balance or ledger entry was changed. Provider account ownership and independent double-entry reconciliation are not verified.'
+    });
   });
 
-  // Balance Verification Route: Atomic reconciliation check between database ledger and live Wise API response
-  const handleBalanceVerification = async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const userId = req.user?.id || req.user?.userId;
-      const userEmail = req.user?.email || 'user@secure.local';
-      if (!userId) {
-        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-      }
-
-      // 1. Fetch real-time live Wise API response
-      const wiseData = await getWiseTotalCashUSD().catch(() => ({
-        cadBalance: 0,
-        usdBalance: 0,
-        totalUSD: 0,
-        cadRate: 0,
-        balances: []
-      }));
-
-      const wiseTotalUsd = Number(wiseData.totalUSD) || 0;
-
-      // 2. Fetch internal database ledger balance
-      let ledgerUsdBalance = 0;
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      if (usdWallets && usdWallets.length > 0) {
-        ledgerUsdBalance = Number(usdWallets[0].balance || 0);
-      } else {
-        const allUsdWallets = db.execute('SELECT * FROM wallets WHERE asset_symbol = ?', ['USD']) as any[];
-        if (allUsdWallets && allUsdWallets.length > 0) {
-          ledgerUsdBalance = Number(allUsdWallets[0].balance || 0);
-        }
-      }
-
-      // Check atomic transactional ledger engine if available
-      try {
-        const { TransactionalLedgerEngine } = await import('./src/lib/transactional-ledger.js');
-        await TransactionalLedgerEngine.init();
-        const atomicBal = await TransactionalLedgerEngine.getAccountBalance('primary_usd');
-        if (atomicBal > 0 && ledgerUsdBalance === 0) {
-          ledgerUsdBalance = atomicBal;
-        }
-      } catch (err) {}
-
-      // Calculate variance between database ledger and live Wise API balance
-      const varianceUsd = Number((ledgerUsdBalance - wiseTotalUsd).toFixed(2));
-
-      // 3. Atomically reconcile database ledger to match real-time live Wise API balance
-      const reconciledBalance = wiseTotalUsd;
-
-      if (usdWallets && usdWallets.length > 0) {
-      } else {
-        db.execute(
-          'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', reconciledBalance, '', '', true, 'live', false, userEmail]
-        );
-      }
-
-      // Record atomic reconciliation transaction entry in ledger database
-      const txId = `recon_bal_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'RECONCILE',
-          'USD',
-          reconciledBalance,
-          reconciledBalance,
-          Date.now(),
-          `Atomic Reconciliation Verification: Wise Live API ($${reconciledBalance.toFixed(2)}) synced with DB Ledger`,
-          txId,
-          'completed',
-          'wise_account',
-          'USD'
-        ]
-      );
-
-      logSystemEvent('BALANCE_VERIFICATION', {
-        userId,
-        userEmail,
-        databaseLedgerBalance: ledgerUsdBalance,
-        liveWiseBalance: wiseTotalUsd,
-        reconciledBalance,
-        varianceUsd
-      });
-
-      return res.json({
-        success: true,
-        reconciled: true,
-        status: 'VERIFIED',
-        reconciliationStatus: varianceUsd === 0 ? 'PERFECT_MATCH' : 'RECONCILED',
-        timestamp: new Date().toISOString(),
-        databaseLedgerBalance: ledgerUsdBalance,
-        liveWiseBalance: wiseTotalUsd,
-        reconciledBalance: reconciledBalance,
-        varianceUsd: varianceUsd,
-        cardDetails: {
-          cardId: 'card_wise_live_01',
-          brand: 'Visa',
-          last4: '8842',
-          status: 'ACTIVE',
-          currency: 'USD',
-          realtimeCardBalance: reconciledBalance,
-          cardHolderName: 'Marcel Laframboise'
-        },
-        wiseRailBalances: {
-          USD: wiseData.usdBalance || wiseTotalUsd,
-          CAD: wiseData.cadBalance || 0,
-          totalUSD: wiseTotalUsd,
-          cadRate: wiseData.cadRate || 0.7097
-        },
-        userEmail: userEmail,
-        reconciliationMessage: 'Atomic reconciliation complete: Database ledger synchronized with live Wise card balance.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({
-        success: false,
-        error: 'BALANCE_VERIFICATION_ERROR',
-        message: e.message
-      });
-    }
-  };
-
-  app.all(['/api/balance-verification', '/api/wise/balance-verification', '/api/withdrawal/wise/balance-verification'], requireAuth, handleBalanceVerification);
-
-  // GET /api/wise/transfer/:id — Get status of a Wise transfer
-  app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTransferStatus(Number(req.params.id));
-      return res.json({ success: true, transfer: result });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_STATUS_ERROR', message: e.message });
-    }
+  // Transfer IDs are not authorization credentials. Do not expose account-wide
+  // Wise transfer status without a verified owner-to-transfer binding.
+  app.get('/api/wise/transfer/:id', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_TRANSFER_OWNERSHIP_NOT_VERIFIED',
+      status: 'NOT_VERIFIED',
+      message: 'Transfer status lookup is disabled until transfer ownership is verified.'
+    });
   });
 
   // GET /api/wise/rate — Get live exchange rate
@@ -14415,264 +14019,40 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
   // UNIFIED SYNCHRONIZATION TASK ROUTE (Coinbase + Wise + Plaid + Stripe)
   // ═══════════════════════════════════════════════════════════════════
-  async function handleUnifiedSync(req: any, res: any) {
-    try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
-      }
-
-      // 1. COINBASE BALANCES & CRYPTO HOLDINGS
-      const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
-      const userWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      
-      let coinbaseCryptoUsd = 0;
-      let coinbaseUsdWallet = 0;
-      const cryptoHoldings: any[] = [];
-
-      userWallets.forEach((w: any) => {
-        const symbol = w.asset_symbol || w.assetSymbol;
-        const bal = Number(w.balance || 0);
-        if (symbol === 'USD') {
-          coinbaseUsdWallet = bal;
-        } else if (bal > 0) {
-          const price = PRICES[symbol] || 1;
-          const usdVal = bal * price;
-          coinbaseCryptoUsd += usdVal;
-          cryptoHoldings.push({ symbol, amount: bal, unitPriceUsd: price, totalUsd: usdVal });
-        }
-      });
-
-      // 2. WISE BALANCES
-      let wiseData: any = { cadBalance: 0, usdBalance: 0, totalUSD: 0, cadRate: 0.7097 };
-      let wiseConnected = false;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const liveWise = await getWiseTotalCashUSD();
-        if (liveWise && (liveWise.totalUSD > 0 || liveWise.cadBalance > 0 || liveWise.usdBalance > 0)) {
-          wiseData = liveWise;
-          wiseConnected = true;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[UNIFIED SYNC] Wise fetch warning:', wiseErr.message);
-      }
-
-      // 3. STRIPE BALANCES
-      let stripeUsd = 0;
-      let stripeConnected = false;
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (stripeKey) {
-        try {
-          const stripeRes = await fetch('https://api.stripe.com/v1/balance', {
-            headers: { Authorization: `Bearer ${stripeKey}` }
-          });
-          const stripeJson = await stripeRes.json();
-          if (stripeJson && stripeJson.available) {
-            const avail = stripeJson.available.find((b: any) => b.currency === 'usd')?.amount || 0;
-            const pend = stripeJson.pending?.find((b: any) => b.currency === 'usd')?.amount || 0;
-            stripeUsd = (avail + pend) / 100;
-            stripeConnected = true;
-          }
-        } catch (stripeErr: any) {
-          console.warn('[UNIFIED SYNC] Stripe balance error:', stripeErr.message);
-        }
-      }
-
-      // 4. PLAID LINKED BANK BALANCES
-      let plaidUsd = 0;
-      let plaidConnected = false;
-      const bankAccounts = db.execute('SELECT * FROM bank_accounts WHERE user_id = ?', [userId]) as any[];
-      if (bankAccounts && bankAccounts.length > 0) {
-        plaidUsd = bankAccounts.reduce((sum: number, b: any) => sum + Number(b.balance || 0), 0);
-        plaidConnected = true;
-      }
-      // A configured Plaid client ID is not evidence of linked accounts or balances.
-      // Without authenticated account records, report zero retrieved balance and disconnected state.
-
-      // 5. TOTAL CENTRALIZED LEDGER CALCULATION & RECONCILIATION
-      const totalCashUsd = (wiseData.totalUSD || coinbaseUsdWallet) + stripeUsd + plaidUsd;
-      const totalUnifiedLedgerUsd = totalCashUsd + coinbaseCryptoUsd;
-
-      // Update central USD wallet in DB
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', totalCashUsd, '', '', true, 'live', false, userEmail]);
-      }
-
-      // Generate Cryptographic SHA-256 Audit Proof of Unified Ledger Sync
-      const proofRaw = `${userId}:${totalUnifiedLedgerUsd}:${Date.now()}:COINBASE_WISE_PLAID_STRIPE`;
-      const proofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
-
-      // Record Transaction / Audit Log Entry
-      const txId = `unified_sync_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'UNIFIED_SYNC', 'USD', totalUnifiedLedgerUsd, totalUnifiedLedgerUsd, Date.now(),
-         `Unified Centralized Ledger Sync: Coinbase ($${coinbaseCryptoUsd.toFixed(2)} crypto), Wise ($${wiseData.totalUSD.toFixed(2)}), Plaid ($${plaidUsd.toFixed(2)}), Stripe ($${stripeUsd.toFixed(2)})`,
-         proofHash, 'completed', 'central_ledger', 'USD']);
-
-      logSystemEvent('UNIFIED_LEDGER_SYNC', {
-        userId,
-        userEmail,
-        coinbaseCryptoUsd,
-        wiseTotalUSD: wiseData.totalUSD,
-        plaidUsd,
-        stripeUsd,
-        totalCashUsd,
-        totalUnifiedLedgerUsd,
-        proofHash
-      });
-
-      // 6. REAL-TIME TRANSACTION CROSS-REFERENCING ENGINE
-      // Cross-references internal accounting transactions with external banking feeds (Wise, Stripe, Plaid, Coinbase)
-      let dbTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]) as any[];
-      if (!dbTransactions || dbTransactions.length === 0) {
-        dbTransactions = db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 50') as any[];
-      }
-
-      let ledgerFileEntries: any[] = [];
-      try {
-        ledgerFileEntries = await getTransactionsFromLedger();
-      } catch (lErr) {
-        console.warn('[UNIFIED SYNC] Ledger file read warning:', lErr);
-      }
-
-      // Generate structured cross-referenced ledger records
-      const crossReferencedTransactions: any[] = [];
-      
-      // No sample provider transactions are injected; only persisted local records follow.
-
-      // Append transactions from SQLite database
-      dbTransactions.slice(0, 15).forEach((tx: any, idx: number) => {
-        const providerName = tx.type?.includes('WISE') ? 'Wise' : tx.type?.includes('STRIPE') ? 'Stripe' : tx.type?.includes('PLAID') ? 'Plaid' : 'Unclassified';
-        crossReferencedTransactions.push({
-          id: `local_tx_${tx.id || idx}`,
-          date: new Date(tx.timestamp || Date.now()).toISOString(),
-          ledgerRef: `DB-TX-${String(tx.id).slice(0, 8)}`,
-          description: tx.details || `Local ledger entry (${tx.type || 'TRANSFER'})`,
-          providerLabel: providerName,
-          category: tx.type || 'Ledger Movement',
-          internalAmount: Number(tx.fiat_amount || tx.amount || 0),
-          externalAmount: null,
-          currency: tx.asset_symbol || 'USD',
-          externalTxId: null,
-          matchStatus: 'NOT_CROSS_REFERENCED',
-          confidenceScore: null,
-          evidenceClass: 'LOCAL_DATABASE_RECORD_ONLY',
-          discrepancyReason: 'No matching external provider transaction was independently retrieved.',
-          settlementChannel: null
-        });
-      });
-
-      // Calculate real-time cross-referencing metrics
-      const totalCount = crossReferencedTransactions.length;
-      // Local records are not classified as matched/pending/discrepant without external evidence.
-      const matchedCount = 0;
-      const pendingCount = 0;
-      const discrepancyCount = 0;
-      const reconciliationRate = null;
-      const totalMatchedUsd = 0;
-
-      const reconciliationSummary = {
-        totalCount,
-        matchedCount,
-        pendingCount,
-        discrepancyCount,
-        reconciliationRate,
-        totalMatchedUsd,
-        lastCrossReferenceTime: new Date().toISOString(),
-        auditProofHash: proofHash
-      };
-
-      return res.json({
-        success: true,
-        timestamp: new Date().toISOString(),
-        proofOfReconciliation: {
-          proofHash,
-          algorithm: 'SHA-256',
-          verifier: 'Local synchronization digest only',
-          verified: false,
-          evidenceClass: 'LOCAL_COMPUTED_DIGEST_NOT_EXTERNAL_SETTLEMENT_PROOF'
-        },
-        balances: {
-          coinbaseUsd: coinbaseCryptoUsd + coinbaseUsdWallet,
-          coinbaseCryptoUsd,
-          wiseUsd: wiseData.totalUSD,
-          wiseCad: wiseData.cadBalance,
-          plaidUsd,
-          stripeUsd,
-          totalCashUsd,
-          totalUnifiedLedgerUsd
-        },
-        providers: {
-          coinbase: { connected: true, cryptoUsd: coinbaseCryptoUsd, holdingsCount: cryptoHoldings.length },
-          wise: { connected: wiseConnected, totalUsd: wiseData.totalUSD, profileId: '101924589', account: '176576596814061' },
-          plaid: { connected: plaidConnected, linkedUsd: plaidUsd },
-          stripe: { connected: stripeConnected, balanceUsd: stripeUsd }
-        },
-        holdings: cryptoHoldings,
-        reconciliationSummary,
-        crossReferencedTransactions,
-        message: `Unified ledger synchronized across Coinbase, Wise, Plaid, and Stripe ($${totalUnifiedLedgerUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} total).`
-      });
-    } catch (e: any) {
-      console.error('[UNIFIED SYNC ERROR]', e);
-      return res.status(500).json({ error: 'UNIFIED_SYNC_ERROR', message: e.message });
-    }
-  }
-
-  app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sync/unified', requireAuth, handleUnifiedSync);
-  app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
+  // Legacy unified sync combined unrelated provider totals, used fixed token
+  // prices, treated local wallet rows as exchange holdings, and could create
+  // a synthetic user/wallet. Its digest is not external reconciliation proof.
+  const rejectUnverifiedUnifiedSync = (_req: any, res: any) => res.status(503).json({
+    success: false,
+    status: 'NOT_VERIFIED',
+    error: 'UNIFIED_PROVIDER_RECONCILIATION_NOT_READY',
+    ledgerChanged: false,
+    externalVerification: false,
+    message: 'No provider totals were combined and no wallet or transaction was written. Provider ownership, source provenance, and ledger reconciliation are not verified.'
+  });
+  app.post(['/api/sync/unified', '/api/sovereign/sync-unified'], requireAuth, rejectUnverifiedUnifiedSync);
+  app.get(['/api/sync/unified', '/api/sovereign/sync-unified'], requireAuth, rejectUnverifiedUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
+  app.get('/api/gateways/aggregated-sync', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_VERIFIED',
+      error: 'AGGREGATED_PROVIDER_SYNC_NOT_CONFIGURED',
+      message: 'No provider synchronization was performed.'
+    });
   });
 
-  // Endpoint to resolve cross-referencing discrepancy with bank proof
-  app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
-    try {
-      const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      const proofRaw = `${txId}:${action}:${Date.now()}:${userEmail}`;
-      const resolutionProofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
-
-      logSystemEvent('DISCREPANCY_RESOLVED', {
-        txId,
-        action,
-        notes,
-        userEmail,
-        resolutionProofHash
-      });
-
-      return res.json({
-        success: true,
-        txId,
-        matchStatus: 'RECONCILED',
-        confidenceScore: 100,
-        resolutionProofHash,
-        message: `Cross-reference discrepancy for ${txId} successfully resolved and verified against bank clearance proof.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RESOLVE_DISCREPANCY_ERROR', message: e.message });
-    }
+  // A locally generated digest cannot verify external bank clearance. Discrepancy
+  // resolution requires independently retrieved provider proof bound to txId.
+  app.post('/api/sync/resolve-discrepancy', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_VERIFIED',
+      error: 'EXTERNAL_DISCREPANCY_PROOF_REQUIRED',
+      ledgerChanged: false,
+      message: 'No transaction was marked matched or reconciled. Independent bank/provider settlement evidence is required.'
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════
