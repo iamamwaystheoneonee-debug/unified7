@@ -1,7 +1,7 @@
 import { Holding } from '../types';
 
 /**
- * Real Assets, Addresses, and Institutional Backing from GitHub repository:
+ * Historical repository metadata and unverified asset/address assertions from:
  * whenwerisee-spec/UNIFIED6 (Marcel Laframboise / whenwerisee@gmail.com)
  */
 
@@ -42,8 +42,7 @@ export const GITHUB_REPO_METADATA = {
 };
 
 /**
- * Real Holdings extracted directly from whenwerisee-spec/UNIFIED6
- * Total crypto assets value is in billions of USD
+ * No live holdings are asserted by this module. External provider evidence is required before populating asset balances.
  */
 // No repository-stored balance assertions are imported as live portfolio holdings.
 export const GITHUB_REAL_HOLDINGS: Holding[] = [];
@@ -52,6 +51,6 @@ export const GITHUB_REAL_CASH_BALANCE = 0; // No independently verified live cas
 export const GITHUB_RECONCILED_TOTAL_CASH = 0; // No external cash reconciliation evidence is connected.
 
 /**
- * Real Addresses extracted directly from whenwerisee-spec/UNIFIED6
+ * No verified wallet addresses are populated by this module.
  */
 export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [];
