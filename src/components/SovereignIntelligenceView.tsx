@@ -102,7 +102,6 @@ export default function SovereignIntelligenceView({
   const [lastAutoSyncedAt, setLastAutoSyncedAt] = useState<string | null>(null);
   const [xrefFilter, setXrefFilter] = useState<'ALL' | 'RECONCILED' | 'PENDING' | 'DISCREPANCY'>('ALL');
   const [xrefSearch, setXrefSearch] = useState('');
-  const [resolvingTxId, setResolvingTxId] = useState<string | null>(null);
 
   // Live Yield Engine State
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
@@ -171,55 +170,6 @@ export default function SovereignIntelligenceView({
       triggerNotification(`Unified sync error: ${err.message}`, 'error');
     } finally {
       setIsSyncingUnified(false);
-    }
-  };
-
-  const handleResolveDiscrepancy = async (txId: string) => {
-    setResolvingTxId(txId);
-    try {
-      const res = await fetch('/api/sync/resolve-discrepancy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ txId, action: 'FORCE_MATCH', notes: 'Manually verified against bank clearing statement' }),
-        credentials: 'include'
-      });
-      const data = await res.json();
-      if (data.success) {
-        triggerNotification(`Transaction ${txId} successfully cross-referenced & reconciled!`, 'success');
-        setUnifiedSyncData((prev: any) => {
-          if (!prev) return prev;
-          const updatedList = (prev.crossReferencedTransactions || []).map((item: any) => {
-            if (item.id === txId) {
-              return {
-                ...item,
-                matchStatus: 'RECONCILED',
-                confidenceScore: 100,
-                discrepancyReason: null
-              };
-            }
-            return item;
-          });
-          const matched = updatedList.filter((t: any) => t.matchStatus === 'RECONCILED').length;
-          const total = updatedList.length;
-          return {
-            ...prev,
-            crossReferencedTransactions: updatedList,
-            reconciliationSummary: {
-              ...(prev.reconciliationSummary || {}),
-              matchedCount: matched,
-              discrepancyCount: updatedList.filter((t: any) => t.matchStatus === 'DISCREPANCY').length,
-              pendingCount: updatedList.filter((t: any) => t.matchStatus === 'PENDING_CLEARANCE').length,
-              reconciliationRate: Number(((matched / total) * 100).toFixed(1))
-            }
-          };
-        });
-      } else {
-        triggerNotification(`Resolution failed: ${data.message}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Resolution error: ${e.message}`, 'error');
-    } finally {
-      setResolvingTxId(null);
     }
   };
 
@@ -1712,7 +1662,7 @@ export default function SovereignIntelligenceView({
                     }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${isAutoSyncActive ? 'bg-emerald-400 animate-ping' : 'bg-slate-600'}`} />
-                    {isAutoSyncActive ? 'Real-Time Auto-Sync: ON (12s)' : 'Real-Time Auto-Sync: PAUSED'}
+                    {isAutoSyncActive ? 'Auto-refresh enabled (12s)' : 'Auto-refresh paused'}
                   </button>
 
                   {lastAutoSyncedAt && (
@@ -1728,7 +1678,7 @@ export default function SovereignIntelligenceView({
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Reconciliation Rate</span>
                   <span className="text-xl font-black text-emerald-400">
-                    {unifiedSyncData?.reconciliationSummary?.reconciliationRate ?? 98.6}%
+                    {unifiedSyncData?.reconciliationSummary?.reconciliationRate != null ? `${unifiedSyncData.reconciliationSummary.reconciliationRate}%` : '—'}
                   </span>
                   <span className="text-[9px] text-slate-500 block">Settlement Match Score</span>
                 </div>
@@ -1736,15 +1686,15 @@ export default function SovereignIntelligenceView({
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Matched Entries</span>
                   <span className="text-xl font-black text-white">
-                    {unifiedSyncData?.reconciliationSummary?.matchedCount ?? 12} / {unifiedSyncData?.reconciliationSummary?.totalCount ?? 14}
+                    {unifiedSyncData?.reconciliationSummary?.matchedCount ?? '—'} / {unifiedSyncData?.reconciliationSummary?.totalCount ?? '—'}
                   </span>
-                  <span className="text-[9px] text-emerald-400 block">100% Cryptographic Match</span>
+                  <span className="text-[9px] text-emerald-400 block">External evidence required; no cryptographic proof</span>
                 </div>
 
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Pending Clearance</span>
                   <span className="text-xl font-black text-amber-400">
-                    {unifiedSyncData?.reconciliationSummary?.pendingCount ?? 1}
+                    {unifiedSyncData?.reconciliationSummary?.pendingCount ?? '—'}
                   </span>
                   <span className="text-[9px] text-amber-400/80 block">In Transit / ACH Queue</span>
                 </div>
@@ -1752,7 +1702,7 @@ export default function SovereignIntelligenceView({
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Discrepancy Alerts</span>
                   <span className="text-xl font-black text-rose-400">
-                    {unifiedSyncData?.reconciliationSummary?.discrepancyCount ?? 1}
+                    {unifiedSyncData?.reconciliationSummary?.discrepancyCount ?? '—'}
                   </span>
                   <span className="text-[9px] text-rose-400/80 block">Requires Manual Proof</span>
                 </div>
@@ -1917,13 +1867,9 @@ export default function SovereignIntelligenceView({
 
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               {!isReconciled ? (
-                                <button
-                                  onClick={() => handleResolveDiscrepancy(tx.id)}
-                                  disabled={resolvingTxId === tx.id}
-                                  className="px-3 py-1 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-[10px] rounded-lg transition cursor-pointer shadow-sm active:scale-95"
-                                >
-                                  {resolvingTxId === tx.id ? 'Reconciling...' : 'Force Reconcile'}
-                                </button>
+                                <span className="text-[10px] text-amber-300 font-mono">
+                                  Awaiting external bank/provider evidence
+                                </span>
                               ) : (
                                 <span className="text-[10px] text-slate-500 font-mono flex items-center justify-end gap-1">
                                   <ShieldCheck className="w-3 h-3 text-emerald-400" />
