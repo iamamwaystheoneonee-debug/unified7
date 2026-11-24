@@ -2700,29 +2700,40 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
   try {
     const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
+    if (!Array.isArray(balances) || balances.length === 0) {
+      return res.status(503).json({
+        success: false,
+        error: 'WISE_LIVE_BALANCES_UNAVAILABLE',
+        balances: [],
+        source: 'NO_PROVIDER_BALANCE_RESPONSE'
+      });
+    }
+    return res.json({
+      success: true,
+      balances,
+      source: 'WISE_API_RESPONSE',
+      providerReturnedAt: new Date().toISOString()
+    });
   } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    return res.status(502).json({
+      success: false,
+      error: 'WISE_LIVE_READ_FAILED',
+      balances: [],
+      message: err?.message || 'Wise live balance read failed.'
+    });
   }
 });
 
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
+app.get('/api/coinbase/balances', requireAuth, async (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_LIVE_BALANCE_ADAPTER_NOT_CONFIGURED',
+    balances: [],
+    source: 'NO_AUTHENTICATED_COINBASE_ACCOUNT_RESPONSE'
+  });
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
