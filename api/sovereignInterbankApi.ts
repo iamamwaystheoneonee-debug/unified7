@@ -319,34 +319,14 @@ sovereignInterbankRouter.get('/treasury/liquidity-metrics', (_req, res) => {
  * POST /api/sovereign/compliance/fintrac-filing
  * Generates and Logs Automated FINTRAC LVTR Attestation Record
  */
-sovereignInterbankRouter.post('/compliance/fintrac-filing', (req, res) => {
-  const { amountCad, recipientName, accountNumber } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const filingId = `fintrac_lvtr_${Date.now()}`;
-
-  try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        filingId,
-        'user_marcel_main',
-        'FINTRAC_LVTR_REPORT_FILED',
-        Date.now(),
-        '127.0.0.1',
-        'FILED_COMPLIANT',
-        `Successfully generated FINTRAC Large Value Transfer Report (LVTR) for CAD $${amount.toLocaleString()} sent to ${recipientName || 'MARCEL WILLIAM JOEY LAFRAMBOISE'} (Acct #${accountNumber || '1815740'}).`
-      ]
-    );
-  } catch {
-    // Non-fatal if table locked
-  }
-
-  return res.json({
-    success: true,
-    filingId,
-    amountCad: amount,
-    status: 'FINTRAC_REPORT_FILED_SUCCESSFULLY',
-    message: `FINTRAC LVTR filing record ${filingId} created successfully.`
+sovereignInterbankRouter.post('/compliance/fintrac-filing', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'FINTRAC_REPORTING_ADAPTER_NOT_CONFIGURED',
+    filingStatus: 'NOT_FILED',
+    auditLogChanged: false,
+    externalSubmission: false,
+    message: 'A local audit record is not a FINTRAC filing. No report was submitted.'
   });
 });
 
@@ -358,11 +338,11 @@ sovereignInterbankRouter.get('/system/health-telemetry', (_req, res) => {
   const memUsage = process.memoryUsage();
   return res.json({
     success: true,
-    status: 'HEALTHY_OPTIMIZED',
+    status: 'PROCESS_METRICS_ONLY',
     uptimeSeconds: Math.floor(process.uptime()),
     memoryRssMb: Math.round(memUsage.rss / 1024 / 1024),
     memoryHeapUsedMb: Math.round(memUsage.heapUsed / 1024 / 1024),
-    databaseCluster: 'ACTIVE_ACTIVE_REPLICATED',
+    databaseCluster: 'NOT_VERIFIED',
     timestamp: new Date().toISOString()
   });
 });
@@ -371,20 +351,13 @@ sovereignInterbankRouter.get('/system/health-telemetry', (_req, res) => {
  * POST /api/sovereign/compliance/aml-risk-scoring
  * Automated Anti-Money Laundering (AML) Risk Scoring & Compliance Check
  */
-sovereignInterbankRouter.post('/compliance/aml-risk-scoring', (req, res) => {
-  const { amountCad, destinationBank } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const riskScore = amount > 1000000 ? 'LOW_RISK_VERIFIED_INSTITUTIONAL' : 'STANDARD_LOW_RISK';
-
-  return res.json({
-    success: true,
-    amountCad: amount,
-    destinationBank: destinationBank || 'Manulife Bank of Canada',
-    riskScore,
-    amlScreeningStatus: 'PASSED_CLEARED',
-    sanctionsCheck: 'NO_MATCH',
-    timestamp: new Date().toISOString()
+sovereignInterbankRouter.post('/compliance/aml-risk-scoring', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'SANCTIONS_SCREENING_PROVIDER_NOT_CONFIGURED',
+    amlScreeningStatus: 'NOT_SCREENED',
+    sanctionsCheck: 'NOT_PERFORMED',
+    externalVerification: false
   });
 });
 
@@ -393,21 +366,11 @@ sovereignInterbankRouter.post('/compliance/aml-risk-scoring', (req, res) => {
  * Real-Time Market Ticker Price Feed
  */
 sovereignInterbankRouter.get('/prices', (_req, res) => {
-  return res.json({
-    success: true,
-    prices: {
-      BTC: 98450.00,
-      ETH: 3450.00,
-      USDC: 1.00,
-      USDF: 1.00,
-      XAUT: 2650.00,
-      OP: 1.85,
-      ARB: 0.58,
-      POL: 0.52,
-      LEO: 5.85,
-      SOL: 185.20
-    },
-    updatedAt: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    error: 'LIVE_MARKET_DATA_PROVIDER_NOT_CONFIGURED',
+    prices: null,
+    marketDataVerified: false
   });
 });
 
