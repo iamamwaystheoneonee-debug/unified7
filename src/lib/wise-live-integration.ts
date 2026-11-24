@@ -659,18 +659,9 @@ export async function getWiseTotalCashUSD(): Promise<{
   businessName?: string;
   proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
-  }
+  // Provider failures propagate to callers as unavailable; they are never converted to zero.
+  const balances: WiseBalance[] = await fetchWiseLiveBalances();
+  const isLiveFromApi = true;
   const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
   let cadBalance = 0;
