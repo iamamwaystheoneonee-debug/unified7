@@ -159,7 +159,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
       });
 
       if (matches) {
-        showToast('Signature VERIFIED! Recovered key matches authorized owner.', 'success');
+        showToast('Signature recovery matches the expected address; this is not proof of funds.', 'success');
       } else {
         showToast('Signature mismatch or invalid signer key.', 'error');
       }
@@ -280,8 +280,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 <h2 className="text-lg font-black text-slate-900 tracking-tight">
                   Wallet-control signature challenge (not proof of funds)
                 </h2>
-                <span className="bg-emerald-50 text-emerald-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-emerald-200 flex items-center space-x-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>
+                <span className="bg-amber-50 text-amber-800 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-200 flex items-center space-x-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 mr-1"></span>
                   NOT A BALANCE VERIFICATION
                 </span>
               </div>
@@ -553,8 +553,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                         <h4 className="text-xs font-extrabold text-slate-900">
                           Wise Multi-Currency Banking API
                         </h4>
-                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 rounded">
-                          Profile #10248812
+                        <span className="text-[10px] bg-slate-100 text-slate-700 font-bold px-1.5 rounded">
+                          Profile not verified
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
@@ -562,7 +562,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                  <div className="flex items-center space-x-1.5 text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>NOT VERIFIED</span>
                   </div>
@@ -579,8 +579,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                         <h4 className="text-xs font-extrabold text-slate-900">
                           Coinbase Institutional Custody API
                         </h4>
-                        <span className="text-[10px] bg-blue-100 text-[#0052FF] font-bold px-1.5 rounded">
-                          CDP Auth Key
+                        <span className="text-[10px] bg-slate-100 text-slate-700 font-bold px-1.5 rounded">
+                          Custody credential not connected
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
@@ -610,7 +610,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Querying address <code className="font-mono text-slate-700">{primaryAddress.substring(0, 10)}...</code>
+                        Configured address <code className="font-mono text-slate-700">{primaryAddress ? `${primaryAddress.substring(0, 10)}...` : 'not configured'}</code> · no RPC query performed
                       </p>
                     </div>
                   </div>
@@ -667,11 +667,11 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-400">State Anchor Timestamp:</span>
+                    <span className="text-slate-400">Report generated at:</span>
                     <span className="text-slate-300">{new Date().toISOString()}</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Account Owner Hash:</span>
+                    <span className="text-slate-400">Email-derived display hash (not identity proof):</span>
                     <span className="text-blue-300">
                       0x{userEmail ? ethers.keccak256(ethers.toUtf8Bytes(userEmail)).substring(2, 18) : 'e23a9b...'}
                     </span>
