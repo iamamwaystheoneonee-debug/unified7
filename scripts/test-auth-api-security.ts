@@ -189,6 +189,19 @@ async function main() {
     const missingWireRecordRes = await fetch(`${base}/verify-wire/no-such-local-reference`);
     assert(missingWireRecordRes.status === 404, `Expected unknown wire reference to return 404, got ${missingWireRecordRes.status}`);
 
+    const unauthenticatedStripeDetailsRes = await fetch(`${base}/api/deposit/stripe-canada-details`);
+    assert(unauthenticatedStripeDetailsRes.status === 401, `Expected Stripe wire instructions to require authentication, got ${unauthenticatedStripeDetailsRes.status}`);
+
+    const unauthenticatedPlaidExchangeRes = await fetch(`${base}/api/plaid/exchange-public-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ public_token: 'public-sandbox-test' })
+    });
+    assert(unauthenticatedPlaidExchangeRes.status === 401, `Expected Plaid token exchange to require authentication, got ${unauthenticatedPlaidExchangeRes.status}`);
+
+    const unauthenticatedDriveFolderRes = await fetch(`${base}/api/drive/folder`);
+    assert(unauthenticatedDriveFolderRes.status === 401, `Expected Google Drive folder lookup to require authentication, got ${unauthenticatedDriveFolderRes.status}`);
+
     const unauthenticatedGooglePayConfigRes = await fetch(`${base}/api/sovereign/googlepay/config`);
     assert(unauthenticatedGooglePayConfigRes.status === 401, `Expected Google Pay configuration to require authentication, got ${unauthenticatedGooglePayConfigRes.status}`);
 
