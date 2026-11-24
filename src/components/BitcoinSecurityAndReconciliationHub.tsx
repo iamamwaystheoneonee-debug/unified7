@@ -95,7 +95,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
   const [lastReconciledTime, setLastReconciledTime] = useState('Never');
   const [mempoolBlockHeight, setMempoolBlockHeight] = useState<number>(0);
   const [reconciliationStatus, setReconciliationStatus] = useState<'UNVERIFIED' | 'MATCHED' | 'DISCREPANCY'>('UNVERIFIED');
-  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([\n    'No live on-chain reconciliation has been performed in this session.',\n    'Balances, ownership, ledger parity and proof-of-reserves status remain unverified.'\n  ]);
+  const [reconciliationLogs, setReconciliationLogs] = useState<string[]>([\n    'No live on-chain reconciliation has been performed in this session.',\n    'Balances, ownership, ledger parity and proof-of-reserves status remain unverified.'\n  ]);\n  const [onChainBtcBalance, setOnChainBtcBalance] = useState<number | null>(null);\n  const [onChainUtxoCount, setOnChainUtxoCount] = useState<number | null>(null);\n  const [providerAgreement, setProviderAgreement] = useState<'NOT_CHECKED' | 'MATCH' | 'MISMATCH'>('NOT_CHECKED');
 
   // Direct P2P Withdrawal state
   const [withdrawAddress, setWithdrawAddress] = useState('');
@@ -523,7 +523,7 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
               {showDescriptorModal && (
                 <div className="p-3 bg-slate-900 text-slate-200 rounded-xl font-mono text-[10px] break-all border border-slate-800 space-y-1">
                   <div className="text-amber-400 font-bold"># Output Descriptor (P2WSH 2-of-3)</div>
-                  <div>wsh(sortedmulti(2,[84h/0h/0h]xpub661MyMw.../0/*,[84h/0h/0h]xpub68Gmy5E.../0/*,[84h/0h/0h]xpub6BiW4mP.../0/*))#7d9f2c</div>
+                  <div>No verified Bitcoin output descriptor is connected. A selected quorum in this UI is not proof of a deployed multisig wallet.</div>
                 </div>
               )}
             </div>
@@ -536,12 +536,12 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
                   Geographically-Distributed Physical Metal Backups
                 </h4>
                 <span className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-2 py-0.5 rounded-md">
-                  3 Locations Audited
+                  No verified inventory records
                 </span>
               </div>
 
               <p className="text-xs text-gray-600 leading-relaxed">
-                Fire-proof, water-proof, and EMP-proof titanium & stainless steel plates stored in separate physical jurisdictions.
+                No physical backup locations, tamper-seal records, or independent custody attestations are connected to this view.
               </p>
 
               <div className="space-y-3">
@@ -591,33 +591,32 @@ export const BitcoinSecurityAndReconciliationHub: React.FC<BitcoinSecurityAndRec
             {/* Reconciliation Comparison Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Internal Platform Ledger</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Application-provided balance (unverified)</span>
                 <span className="text-xl font-black text-white font-mono mt-1 block">
                   {btcBalance.toFixed(8)} BTC
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  ≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                  {btcPriceUsd > 0 ? `≈ ${(btcBalance * btcPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD` : 'USD price unavailable'}
                 </span>
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Public On-Chain UTXO State</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Public on-chain confirmed balance</span>
                 <span className="text-xl font-black text-emerald-400 font-mono mt-1 block">
-                  {btcBalance.toFixed(8)} BTC
+                  {onChainBtcBalance === null ? 'Not queried' : `${onChainBtcBalance.toFixed(8)} BTC`}
                 </span>
                 <span className="text-[11px] text-slate-400 mt-1 block">
-                  Mempool.space Block #{mempoolBlockHeight}
+                  {onChainUtxoCount === null ? 'Confirmed UTXOs: unavailable' : `Provider A confirmed UTXOs: ${onChainUtxoCount}`} · Tip #{mempoolBlockHeight || '—'}
                 </span>
               </div>
 
               <div className="p-4 bg-slate-800/80 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Variance / Discrepancy</span>
+                <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">Independent provider agreement</span>
                 <span className="text-xl font-black text-emerald-300 font-mono mt-1 block">
-                  0.00000000 BTC
+                  {providerAgreement}
                 </span>
-                <span className="text-[11px] text-emerald-400 font-bold mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  100% Cryptographic Match
+                <span className="text-[11px] text-slate-400 font-bold mt-1 block">
+                  {providerAgreement === 'MATCH' ? 'On-chain datasets agree; ownership and ledger parity not established.' : providerAgreement === 'MISMATCH' ? 'Provider disagreement requires investigation.' : 'Not yet checked.'}
                 </span>
               </div>
             </div>
