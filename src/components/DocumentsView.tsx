@@ -124,7 +124,7 @@ export default function DocumentsView({ showToast, onNavigateToTab }: DocumentsV
               Official Master System Documents & PDF Certificates
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Access, view, or download all 5 cryptographically signed PDF documents certifying system architecture, Manulife Bank PAD void cheque forms, production audits, and session proofs.
+              Access internal documents and reports. Verify each document's issuer, signature, and external evidence before relying on it.
             </p>
           </div>
 
