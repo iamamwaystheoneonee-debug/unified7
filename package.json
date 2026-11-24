@@ -52,7 +52,8 @@
     "test:stripe-deposit-finality": "tsx scripts/test-stripe-deposit-finality.ts",
     "test:rate-limiter": "tsx scripts/test-rate-limiter.ts",
     "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
-    "test:bitcoin-rpc-client": "tsx scripts/test-bitcoin-rpc-client.ts"
+    "test:bitcoin-rpc-client": "tsx scripts/test-bitcoin-rpc-client.ts",
+    "test:financial-compat-routes": "tsx scripts/test-financial-compat-routes.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
