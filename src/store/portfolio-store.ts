@@ -25,6 +25,9 @@ export interface OptimizedStore extends PortfolioState {
   chainSyncStatus: 'never' | 'live' | 'partial' | 'unavailable';
   chainSyncAt: number | null;
   chainSyncError: string | null;
+  wiseSyncStatus: 'never' | 'live' | 'unavailable';
+  wiseSyncAt: number | null;
+  wiseSyncError: string | null;
   oraclePrices: Record<string, number>;
   inFlightBridges: InFlightBridgeTx[];
   optimisticBridges: Record<string, any>;
@@ -51,6 +54,11 @@ export interface OptimizedStore extends PortfolioState {
   syncBalances: (
     newHoldings?: Record<string, RawAssetHolding>,
     newPrices?: Record<string, number>
+  ) => void;
+  syncWiseBalances: (
+    newHoldings: Record<string, RawAssetHolding>,
+    status: 'live' | 'unavailable',
+    error?: string | null
   ) => void;
   syncChainBalances: (
     newHoldings: Record<string, RawAssetHolding>,
@@ -107,6 +115,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     chainSyncStatus: 'never',
     chainSyncAt: null,
     chainSyncError: null,
+    wiseSyncStatus: 'never',
+    wiseSyncAt: null,
+    wiseSyncError: null,
     rawHoldings: INITIAL_HOLDINGS,
     oraclePrices: initialPrices,
     inFlightBridges: [],
@@ -275,6 +286,35 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           oraclePrices: mergedPrices,
           isSyncing: false,
           isFetchingInBackground: false
+        };
+      });
+    },
+
+    syncWiseBalances: (newHoldings, status, error = null) => {
+      set((state) => {
+        const retained: Record<string, RawAssetHolding> = {};
+        for (const [key, holding] of Object.entries(state.rawHoldings)) {
+          if (!key.startsWith('WISE_')) {
+            retained[key] = holding;
+            continue;
+          }
+          if (status === 'live') continue;
+          retained[key] = { ...holding, stale: true };
+        }
+        const mergedHoldings = status === 'live'
+          ? { ...retained, ...newHoldings }
+          : retained;
+        const updated = computeUnifiedPortfolioState(
+          mergedHoldings,
+          state.activeAddresses,
+          state.oraclePrices
+        );
+        return {
+          ...updated,
+          rawHoldings: mergedHoldings,
+          wiseSyncStatus: status,
+          wiseSyncAt: status === 'live' ? Date.now() : state.wiseSyncAt,
+          wiseSyncError: error
         };
       });
     },
