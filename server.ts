@@ -6874,11 +6874,6 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
-    if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
-        userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
-        String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
     if (!ok) {
       recordLoginAttempt(userEmail, false, ipAddress, userAgent);
       db.execute(
@@ -6892,7 +6887,7 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Verify your email before signing in.' });
     }
 
-    let mfaVerified = !user.twoFactorEnabled;
+    let mfaVerified = false;
     if (user.twoFactorEnabled) {
       if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
         return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
@@ -6978,7 +6973,8 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
         kycLevel: user.kycLevel,
         mfa: mfaVerified
       },
-      sessionId
+      sessionId,
+      mfaSetupRequired: !mfaVerified
     };
     responsePayload.token = token;
     return res.json(responsePayload);
@@ -6986,6 +6982,48 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     recordLoginAttempt(userEmail, false, ipAddress, userAgent);
     const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
     return res.status(500).json(sanitized);
+  }
+});
+
+app.get('/api/auth/mfa/setup', requireAuth, (req: any, res: any) => {
+  try {
+    const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+    const user = users?.[0];
+    if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (user.twoFactorEnabled) return res.status(409).json({ error: 'MFA_ALREADY_ENABLED' });
+    const secret = String(user.twoFactorSecret || '').trim();
+    if (!/^[A-Z2-7]{16,}$/.test(secret)) {
+      return res.status(503).json({ error: 'MFA_SETUP_UNAVAILABLE', message: 'A valid enrollment secret is not available for this account.' });
+    }
+    const label = encodeURIComponent(`UNIFIED7:${String(user.email || req.user.email || '').trim()}`);
+    const issuer = encodeURIComponent('UNIFIED7');
+    const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
+    return res.json({ success: true, secret, otpauthUrl, issuer: 'UNIFIED7', account: String(user.email || '') });
+  } catch (error: any) {
+    return res.status(500).json({ error: 'MFA_SETUP_FAILED', message: sanitizeError(error, (req as any).correlationId || 'unknown').message });
+  }
+});
+
+app.post('/api/auth/mfa/enable', requireAuth, (req: any, res: any) => {
+  try {
+    const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+    const user = users?.[0];
+    if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+    if (user.twoFactorEnabled) return res.status(409).json({ error: 'MFA_ALREADY_ENABLED' });
+    const code = String(req.body?.code || '').trim();
+    if (!code || !verifyTotpCode(String(user.twoFactorSecret || ''), code)) {
+      return res.status(401).json({ error: 'MFA_CODE_INVALID', message: 'Enter the current authenticator-app code to enable MFA.' });
+    }
+
+    db.execute('UPDATE users SET twoFactorEnabled = ? WHERE id = ?', [1, user.id]);
+    const { token, sessionId, expiresIn } = issueSessionForUser(
+      { id: user.id, email: user.email, name: user.name },
+      true
+    );
+    res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Path=/; Max-Age=${expiresIn}`);
+    return res.json({ success: true, mfaEnabled: true, mfa: true, token, sessionId, expiresIn });
+  } catch (error: any) {
+    return res.status(500).json({ error: 'MFA_ENABLE_FAILED', message: sanitizeError(error, (req as any).correlationId || 'unknown').message });
   }
 });
 
