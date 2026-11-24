@@ -142,3 +142,18 @@ The following narrow changes are now staged in `server.ts` (not deployed):
 - Required future provider adapter contract: native signature verification, bounded timestamp/replay protection, idempotent provider event ID, exact transaction/beneficiary/amount/currency matching, authenticated provider-side lifecycle state, and auditable reconciliation. A locally generated HMAC is not proof of bank confirmation.
 
 These are intentionally fail-closed changes. Real bank callbacks remain unavailable until the corresponding provider's documented authentication and event contract is implemented and tested.
+
+
+## Database encryption and write-path hardening staged
+
+- Ledger load no longer silently falls back to parsing arbitrary bytes as plaintext when AES-GCM decryption fails. Non-JSON payloads require a configured key and successful authenticated decryption; otherwise startup fails without modifying the file.
+- A legacy plaintext JSON file remains readable for compatibility, with an explicit warning. It is not rewritten during load. A subsequent save requires an encryption key and writes AES-256-GCM ciphertext.
+- Ledger save now resolves the same two supported environment names as load (`SOVEREIGN_DB_ENCRYPTION_KEY` then `SOVEREIGN_ENCRYPTION_KEY`), refuses to write without a key, and propagates write failures instead of swallowing them or silently downgrading to plaintext.
+- No key was rotated and no production data file was accessed or rewritten.
+
+### Remaining encryption / persistence blockers
+
+- `src/lib/secrets-manager.ts` contains source-code default values for numerous credentials and key names, including the database encryption key. These source literals cannot be treated as proof of real provider credentials or a secure managed-secret deployment. Do not rotate or remove them blindly: first identify the actual configured production source without exposing values, verify database decryptability and backups, then migrate to provider-managed secrets and rotate exposed credentials through their issuing providers.
+- The active Render service previously inspected had no persistent disk attached. A local JSON database on an ephemeral filesystem is not durable across instance replacement/redeploy. Confirm current storage and backup/restore before relying on it for financial records.
+- File permissions, backup encryption, restore drills, multi-instance write consistency and key recovery are still unverified.
+- The current auth API integration test sets a test encryption key and uses a temporary database path; it has not yet been run successfully in CI.
