@@ -168,7 +168,13 @@ sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
 sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
   const { txId, clearingRef, lynxPcrn, swiftUetr, amountCad, timestamp, providedSeal } = req.body || {};
 
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  if (!hmacSecret) {
+    return res.status(503).json({ success: false, error: 'INTERNAL_HMAC_SECRET_NOT_CONFIGURED', externalBankVerification: false });
+  }
+  if (!/^[a-f0-9]{64}$/i.test(String(providedSeal || '').trim())) {
+    return res.status(400).json({ success: false, error: 'VALID_HMAC_SEAL_REQUIRED', externalBankVerification: false });
+  }
 
   const signaturePayload = [
     String(txId || ''),
@@ -180,7 +186,9 @@ sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
   ].join(':');
 
   const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-  const isValid = providedSeal ? computedSeal.toLowerCase() === String(providedSeal).toLowerCase() : true;
+  const expectedSeal = Buffer.from(computedSeal, 'hex');
+  const actualSeal = Buffer.from(String(providedSeal).trim(), 'hex');
+  const isValid = expectedSeal.length === actualSeal.length && crypto.timingSafeEqual(expectedSeal, actualSeal);
 
   return res.json({
     success: true,
@@ -188,7 +196,9 @@ sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
     computedSeal,
     providedSeal: providedSeal || null,
     signaturePayload,
-    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH'
+    status: isValid ? 'INTERNAL_HMAC_VALID' : 'INTERNAL_HMAC_MISMATCH',
+    source: 'APPLICATION_HMAC',
+    externalBankVerification: false
   });
 });
 
