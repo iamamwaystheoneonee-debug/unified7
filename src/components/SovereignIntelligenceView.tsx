@@ -689,8 +689,8 @@ export default function SovereignIntelligenceView({
   };
 
   // Programmatic Yield calculations
-  const ethApr = 3.6; // average
-  const rwaApy = 4.8; // average
+  const ethApr = 3.6; // illustrative assumption only; not a provider quote or accrued yield
+  const rwaApy = 4.8; // illustrative assumption only; not a provider quote or accrued yield
   const ethAnnualYieldUsd = sovIntelState.stakedEth * ethApr * 0.01 * ethPrice;
   const rwaAnnualYieldUsd = sovIntelState.rwaAllocated * rwaApy * 0.01;
   const totalAnnualYield = ethAnnualYieldUsd + rwaAnnualYieldUsd;
@@ -781,7 +781,7 @@ export default function SovereignIntelligenceView({
               <span className="text-xl font-bold text-white font-mono">{sovIntelState.stakedEth.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">ETH</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Generating ~3.6% APR Yield</span>
+            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Illustrative 3.6% APR assumption — not verified</span>
           </div>
         </div>
 
@@ -795,7 +795,7 @@ export default function SovereignIntelligenceView({
               <span className="text-xl font-bold text-white font-mono">${sovIntelState.rwaAllocated.toLocaleString()}</span>
               <span className="text-xs text-slate-400 font-mono">USDF</span>
             </div>
-            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Generating ~4.8% APY Yield</span>
+            <span className="text-[10px] text-emerald-400 font-mono font-bold mt-0.5 block">Illustrative 4.8% APY assumption — not verified</span>
           </div>
         </div>
 
@@ -809,7 +809,7 @@ export default function SovereignIntelligenceView({
               <span className="text-xl font-bold text-emerald-400 font-mono">${totalAnnualYield.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
               <span className="text-xs text-slate-400 font-mono">USD/Yr</span>
             </div>
-            <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">Fully Persisted and Accruing</span>
+            <span className="text-[10px] text-slate-400 font-mono mt-0.5 block">Illustrative calculation only; no accrual proof</span>
           </div>
         </div>
       </div>
@@ -826,28 +826,28 @@ export default function SovereignIntelligenceView({
                 <h3 className="text-base font-display font-bold text-white">Ethereum Native Liquid Staking</h3>
               </div>
               <span className="text-[10px] font-mono bg-amber-500/10 text-amber-500 px-2.5 py-1 rounded-full font-bold uppercase">
-                {sovIntelState.nodesOnline} VALIDATORS LIVE
+                {sovIntelState.nodesOnline} APP-RECORDED NODES — NOT VERIFIED
               </span>
             </div>
             
             <p className="text-xs text-slate-400 leading-relaxed">
-              Direct threshold validator node delegation completely eliminates custodian risks. Deposit batches of 32 ETH are distributed across bare-metal server infrastructure in Zurich, Singapore, and Frankfurt nodes, maintaining ~3.6% APR natively compounding on the Beacon Chain.
+              This interface can prepare a staking request, but no validator-operator connection, signer quorum, or on-chain delegation is independently verified. No deposit or staking operation is initiated by this panel.
             </p>
 
             <div className="grid grid-cols-2 gap-4 bg-slate-950 p-4 rounded-xl font-mono text-[11px] text-slate-400">
               <div>
-                <span className="text-slate-500 uppercase block">Total Available ETH</span>
+                <span className="text-slate-500 uppercase block">App-displayed available ETH</span>
                 <span className="text-sm font-bold text-white mt-1 block">{availableEthUnstaked.toLocaleString()} ETH</span>
               </div>
               <div>
-                <span className="text-slate-500 uppercase block">Active Delegations</span>
+                <span className="text-slate-500 uppercase block">App-recorded staked ETH</span>
                 <span className="text-sm font-bold text-amber-500 mt-1 block">{sovIntelState.stakedEth.toLocaleString()} ETH</span>
               </div>
             </div>
 
             {/* INTERACTIVE FORM */}
             <div className="space-y-3.5 bg-slate-950/40 p-4 rounded-xl border border-slate-900">
-              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block font-bold">Deploy New Validator Shard</span>
+              <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block font-bold">Staking provider connection required</span>
               
               <div className="grid grid-cols-2 gap-3">
                 <div>
