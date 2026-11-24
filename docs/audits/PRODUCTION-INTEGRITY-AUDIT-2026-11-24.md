@@ -180,3 +180,7 @@ The latest GitHub Actions run associated with the hardening branch again ended i
 - MFA on transaction middleware is bound to both the signed token claim and the active server-side session flag.
 - Auth API integration coverage now includes a validly signed token with no active server-side session and expects HTTP 401.
 - Operational implication: because sessions remain in process memory, a service restart invalidates existing sessions and users must sign in again. Durable cross-instance session storage is still required before horizontal scaling.
+
+
+- Removed the default-on `TSL_UWB_HANDSHAKE_ACTIVE` environment-flag gate from transaction authentication. It was not evidence of a physical UWB hardware handshake and must not be presented as one. Transaction authorization now rests on verified session, MFA and database identity checks instead.
+- The orphaned-session regression test also exercises the money-moving wallet-send middleware, not just a general authenticated GET route.
