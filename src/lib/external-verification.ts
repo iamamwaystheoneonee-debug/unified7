@@ -209,36 +209,46 @@ export async function verifyExchangeOrder(
   apiSecret: string,
 ): Promise<ProofObject> {
   try {
-    // Coinbase API verification
     if (exchange.toLowerCase() === 'coinbase') {
-      const path = `/api/v3/brokerage/orders/historical/${orderId}`;
+      const path = `/api/v3/brokerage/orders/historical/${encodeURIComponent(orderId)}`;
       const jwt = generateCoinbaseJWT(apiKey, apiSecret, path);
       const response = await fetch(`https://api.coinbase.com${path}`, {
-        headers: {
-          'Authorization': `Bearer ${jwt}`,
-        },
+        headers: { Authorization: `Bearer ${jwt}` },
+        signal: AbortSignal.timeout(10000)
       });
-
       const data = await response.json() as any;
-      const isVerified = response.ok && (data.order?.order_id === orderId || data.order_id === orderId || data.order?.id === orderId);
+      const order = data?.order || data;
+      const returnedId = String(order?.order_id || order?.id || '');
+      const orderStatus = String(order?.order_status || order?.status || '').toUpperCase();
+      const filledSize = Number(order?.filled_size || 0);
+      const filledValue = Number(order?.filled_value || order?.total_value || 0);
+      const exists = response.ok && returnedId === orderId;
+      const isFullyFilled = exists && orderStatus === 'FILLED' &&
+        Number.isFinite(filledSize) && filledSize > 0 &&
+        Number.isFinite(filledValue) && filledValue >= 0;
 
       return {
         type: 'exchange',
-        status: isVerified ? 'verified' : 'failed',
+        status: isFullyFilled ? 'verified' :
+          (exists && ['OPEN', 'PENDING', 'QUEUED', 'CANCEL_QUEUED', 'UNKNOWN'].includes(orderStatus)) ? 'pending' : 'failed',
         referenceId: orderId,
-        rawResponse: data,
+        rawResponse: {
+          order,
+          orderStatus,
+          filledSize: Number.isFinite(filledSize) ? filledSize : null,
+          filledValue: Number.isFinite(filledValue) ? filledValue : null,
+          fullyFilled: isFullyFilled
+        },
         timestamp: new Date().toISOString(),
-        externalSource: 'Coinbase Advanced Trade API',
+        externalSource: 'Coinbase Advanced Trade API'
       };
     }
 
-    // Kraken API verification
     if (exchange.toLowerCase() === 'kraken') {
       const nonce = Date.now().toString();
       const path = '/0/private/QueryOrders';
-      const postData = `nonce=${nonce}&txid=${orderId}`;
+      const postData = `nonce=${nonce}&txid=${encodeURIComponent(orderId)}`;
       const signature = generateKrakenSignature(path, nonce, postData, apiSecret);
-
       const response = await fetch(`https://api.kraken.com${path}`, {
         method: 'POST',
         headers: {
@@ -246,31 +256,35 @@ export async function verifyExchangeOrder(
           'API-Key': apiKey,
           'API-Sign': signature
         },
-        body: postData
+        body: postData,
+        signal: AbortSignal.timeout(10000)
       });
+      const data = await response.json() as any;
+      const order = data?.result?.[orderId];
+      const orderStatus = String(order?.status || '').toLowerCase();
+      const requestedVolume = Number(order?.vol || 0);
+      const executedVolume = Number(order?.vol_exec || 0);
+      const fullyFilled = response.ok && !data?.error?.length &&
+        !!order && orderStatus === 'closed' &&
+        Number.isFinite(requestedVolume) && requestedVolume > 0 &&
+        Number.isFinite(executedVolume) && executedVolume >= requestedVolume - 1e-10;
 
-      if (response.ok) {
-        const data = await response.json() as any;
-        const isVerified = data.result && data.result[orderId] !== undefined;
-        return {
-          type: 'exchange',
-          status: isVerified ? 'verified' : 'failed',
-          referenceId: orderId,
-          rawResponse: data,
-          timestamp: new Date().toISOString(),
-          externalSource: 'Kraken Private API',
-        };
-      } else {
-        const errText = await response.text();
-        return {
-          type: 'exchange',
-          status: 'failed',
-          referenceId: orderId,
-          rawResponse: { error: errText },
-          timestamp: new Date().toISOString(),
-          externalSource: 'Kraken Private API',
-        };
-      }
+      return {
+        type: 'exchange',
+        status: fullyFilled ? 'verified' :
+          (order && ['open', 'pending', 'new'].includes(orderStatus)) ? 'pending' : 'failed',
+        referenceId: orderId,
+        rawResponse: {
+          order: order || null,
+          orderStatus,
+          requestedVolume: Number.isFinite(requestedVolume) ? requestedVolume : null,
+          executedVolume: Number.isFinite(executedVolume) ? executedVolume : null,
+          fullyFilled,
+          providerErrors: data?.error || []
+        },
+        timestamp: new Date().toISOString(),
+        externalSource: 'Kraken Private API'
+      };
     }
 
     return {
@@ -278,15 +292,15 @@ export async function verifyExchangeOrder(
       status: 'unavailable',
       referenceId: orderId,
       rawResponse: { error: `Exchange ${exchange} verification not configured` },
-      timestamp: new Date().toISOString(),
+      timestamp: new Date().toISOString()
     };
   } catch (error: any) {
     return {
       type: 'exchange',
       status: 'failed',
       referenceId: orderId,
-      rawResponse: { error: error.message },
-      timestamp: new Date().toISOString(),
+      rawResponse: { error: error?.message || String(error) },
+      timestamp: new Date().toISOString()
     };
   }
 }
