@@ -231,6 +231,11 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+    const unconfiguredWiseOwnerHubRes = await fetch(`${base}/api/withdrawal/wise/hub`, { headers: { cookie } });
+    assert(unconfiguredWiseOwnerHubRes.status === 503, `Expected account-wide Wise hub to fail closed without configured owner, got ${unconfiguredWiseOwnerHubRes.status}`);
+    const unconfiguredWiseOwnerReconcileRes = await fetch(`${base}/api/withdrawal/wise/reconcile`, { headers: { cookie } });
+    assert(unconfiguredWiseOwnerReconcileRes.status === 503, `Expected Wise reconciliation view to fail closed without configured owner, got ${unconfiguredWiseOwnerReconcileRes.status}`);
+
     const beforeDisabledMoneyOps = readTestLedgerState();
 
     const coinbaseBalancesRes = await fetch(`${base}/api/coinbase/balances`, { headers: { cookie } });
