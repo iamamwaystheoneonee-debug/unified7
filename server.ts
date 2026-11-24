@@ -14842,7 +14842,7 @@ async function startServer() {
 
       const btcBalanceToSats = (value: unknown): number | null => {
         const amount = Number(value);
-        if (!Number.isFinite(amount) || amount < 0) return null;
+        if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER / 100_000_000) return null;
         const fixed = amount.toFixed(8);
         if (Math.abs(amount - Number(fixed)) > 1e-12) return null;
         const sats = BigInt(fixed.replace('.', ''));
