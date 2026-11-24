@@ -433,7 +433,8 @@ async function createStripeCadPayout(stripeKey: string, amountCad: number, userI
     headers: {
       Authorization: `Bearer ${stripeKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json'
+      Accept: 'application/json',
+      'Idempotency-Key': `cad-withdrawal:${txId}`
     },
     body: form.toString()
   });
