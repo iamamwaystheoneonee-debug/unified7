@@ -254,13 +254,12 @@ sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
  * Real-Time FINTRAC LVTR & AML Compliance Clearance Status
  */
 sovereignInterbankRouter.get('/compliance/fintrac-status', (_req, res) => {
-  return res.json({
-    success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    fintracReportingStatus: 'COMPLIANT_LVTR_FILED',
-    amlStatus: 'VERIFIED_LEVEL_3',
-    regulatedEntity: 'Manulife Bank of Canada (Inst #540)',
-    clearedAt: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    filingStatus: 'NOT_VERIFIED',
+    amlStatus: 'NOT_SCREENED',
+    externalRegistryLookup: false,
+    source: 'NO_FINTRAC_PROVIDER_CONFIRMATION'
   });
 });
 
@@ -278,10 +277,12 @@ sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
 
   return res.json({
     success: true,
-    totalAuditEntries: recentLogs.length,
+    totalLocalAuditEntries: recentLogs.length,
     recentLogs,
-    masterHmacSeal: 'd9a8301726f501e81e0f5e0dc03d33ae51e561eedba7cde06928c22e30701b5',
-    status: 'INTEGRITY_VERIFIED'
+    source: 'LOCAL_APPLICATION_AUDIT_LOG',
+    externalVerification: false,
+    cryptographicIntegrityVerified: false,
+    status: 'LOCAL_LOGS_ONLY_NOT_CRYPTOGRAPHICALLY_VERIFIED'
   });
 });
 
@@ -290,13 +291,12 @@ sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
  * Triggers Treasury Autopilot Yield Sweep Simulation Rule
  */
 sovereignInterbankRouter.post('/treasury/autopilot-trigger', (_req, res) => {
-  return res.json({
-    success: true,
-    action: 'AUTOPILOT_YIELD_SWEEP_TRIGGERED',
-    destinationAccount: 'Manulife Bank Primary Chequing #1815740',
-    sweepThresholdCad: 5000000.00,
-    status: 'SWEEP_DISPATCHED_VIA_LYNX',
-    timestamp: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    error: 'AUTOPILOT_EXECUTOR_NOT_CONFIGURED',
+    action: 'NOT_EXECUTED',
+    ledgerChanged: false,
+    externalSubmission: false
   });
 });
 
@@ -305,17 +305,13 @@ sovereignInterbankRouter.post('/treasury/autopilot-trigger', (_req, res) => {
  * Real-Time Treasury Liquidity Depth & Tier-1 Capital Ratios
  */
 sovereignInterbankRouter.get('/treasury/liquidity-metrics', (_req, res) => {
-  return res.json({
-    success: true,
-    timestamp: new Date().toISOString(),
-    totalLiquidityUsd: 5408611419.35,
-    tier1CapitalRatio: '99.98%',
-    reserveDistribution: {
-      evmStakingYield: '38.4%',
-      stablecoinTBillReserves: '12.6%',
-      layer2EcosystemTokens: '49.0%'
-    },
-    manulifeClearingRailStatus: 'READY_FOR_DISBURSAL'
+  return res.status(503).json({
+    success: false,
+    error: 'LIVE_TREASURY_DATA_NOT_CONFIGURED',
+    totalLiquidityUsd: null,
+    tier1CapitalRatio: null,
+    reserveDistribution: null,
+    source: 'NO_VERIFIED_CUSTODY_OR_PROVIDER_FEED'
   });
 });
 
