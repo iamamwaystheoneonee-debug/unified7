@@ -75,6 +75,11 @@ jobs:
           NODE_ENV: test
         run: npm run test:eth-send-ownership
 
+      - name: Unified provider snapshot provenance regression test
+        env:
+          NODE_ENV: test
+        run: npm run test:unified-provider-snapshot
+
       - name: Bitcoin RPC read-only client regression test
         env:
           NODE_ENV: test
