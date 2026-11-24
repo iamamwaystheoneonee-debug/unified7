@@ -109,13 +109,13 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
   },
   {
     id: 'bitcoin_segwit_node',
-    name: 'Bitcoin Native SegWit Core Node (bc1q905718...)',
+    name: 'Bitcoin Mainnet Read-Only RPC / UTXO Audit',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['VITE_MARSHALL_BTC_ADDRESS'],
-    capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
-    status: 'UNVERIFIED',
-    details: 'Bitcoin provider address is not configured or checksum-validated. Read-only audit only; signing and withdrawal capability not verified.'
+    requiredEnvKeys: ['BTC_RPC_URL', 'BTC_RPC_USER', 'BTC_RPC_PASSWORD'],
+    capabilities: ['Read-Only Block Tip Lookup', 'Read-Only Address / UTXO Audit', 'Read-Only Transaction Status Lookup'],
+    status: 'UNKNOWN',
+    details: 'No live Bitcoin RPC request has been verified by this registry. No wallet address, private-key control, signing, broadcast, or custody claim is established.'
   },
   {
     id: 'kiln_staking_validator',
@@ -176,8 +176,8 @@ export class IntegrationRegistryManager {
     INITIAL_INTEGRATION_REGISTRY.forEach(item => {
       this.registry.set(item.id, {
         ...item,
-        lastCheckedAt: new Date().toISOString(),
-        lastSuccessfulCheckAt: new Date().toISOString()
+        // Registration is configuration metadata, not evidence that a provider was checked.
+        // Leave both timestamps unset until a real check is performed.
       });
     });
   }
@@ -245,9 +245,22 @@ export class IntegrationRegistryManager {
         const secret = await secretsManager.getSecret('WISE_API_TOKEN');
         const latency = Date.now() - t0;
         return this.updateStatus(id, secret ? 'CAPABILITY_VERIFIED' : 'AUTHENTICATED', latency);
-      } else if (id === 'ethereum_evm_rpc' || id === 'bitcoin_segwit_node') {
+      } else if (id === 'bitcoin_segwit_node') {
         const latency = Date.now() - t0;
-        return this.updateStatus(id, 'CAPABILITY_VERIFIED', latency);
+        return this.updateStatus(
+          id,
+          'UNKNOWN',
+          latency,
+          'No Bitcoin RPC request was executed by this registry check; do not infer connectivity or capability from configuration presence.'
+        );
+      } else if (id === 'ethereum_evm_rpc') {
+        const latency = Date.now() - t0;
+        return this.updateStatus(
+          id,
+          'UNKNOWN',
+          latency,
+          'No EVM RPC request was executed by this registry check; do not infer connectivity or capability from configuration presence.'
+        );
       } else if (id === 'serverless_email_dispatcher') {
         const latency = Date.now() - t0;
         return this.updateStatus(id, 'AUTHENTICATED', latency);
