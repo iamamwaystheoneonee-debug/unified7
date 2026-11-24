@@ -157,7 +157,8 @@ export default function FintracAttestationModal({
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={handlePrint}\n              disabled={true}
+              onClick={handlePrint}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
               title="Print or save as PDF"
             >
@@ -165,8 +166,8 @@ export default function FintracAttestationModal({
               <span>Print / Save PDF</span>
             </button>
             <button
-              onClick={handleDownloadBatchJson}\n              disabled={true}
-              disabled={isExportingJson}
+              onClick={handleDownloadBatchJson}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors border border-slate-700 cursor-pointer"
               title="Download structured JSON batch payload"
             >
@@ -174,7 +175,8 @@ export default function FintracAttestationModal({
               <span>Batch JSON</span>
             </button>
             <button
-              onClick={onDownloadCsv}\n              disabled={true}
+              onClick={onDownloadCsv}
+              disabled={true}
               className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Download signed CSV audit report"
             >
