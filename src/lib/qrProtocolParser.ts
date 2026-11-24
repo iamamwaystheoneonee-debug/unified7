@@ -203,7 +203,7 @@ export function parseQrOrDeepLink(input: string): ParsedQrResult {
   }
 
   // 3. BIP-21 Bitcoin URI
-  // Example: bitcoin:bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u?amount=0.015&message=ATM%20Deposit
+  // Example: bitcoin:<validated-mainnet-address>?amount=0.015&message=ATM%20Deposit
   if (lower.startsWith('bitcoin:') || lower.startsWith('web+bitcoin:')) {
     const withoutPrefix = raw.replace(/^web\+bitcoin:/i, '').replace(/^bitcoin:/i, '');
     const [addrPart, queryPart] = withoutPrefix.split('?');
