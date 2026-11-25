@@ -62,14 +62,15 @@ interface EsploraAddress {
  * range are rejected rather than silently adjusted.
  */
 export function btcBalanceToSats(value: unknown): number | null {
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0 || amount > Number.MAX_SAFE_INTEGER / 100_000_000) {
+  const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,8})?$/.test(raw)) return null;
+  const [whole, fraction = ''] = raw.split('.');
+  try {
+    const sats = BigInt(whole) * 100_000_000n + BigInt((fraction + '00000000').slice(0, 8));
+    return sats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sats) : null;
+  } catch {
     return null;
   }
-  const fixed = amount.toFixed(8);
-  if (Number(fixed) !== amount) return null;
-  const sats = BigInt(fixed.replace('.', ''));
-  return sats <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sats) : null;
 }
 
 function safeSats(value: unknown, label: string): number {
@@ -202,6 +203,13 @@ export async function auditBitcoinAddressUtxos(
       if (!Number.isSafeInteger(next)) throw new Error('Confirmed UTXO total exceeds safe integer range.');
       return next;
     }, 0);
+
+    // The address responses are not block-pinned by Esplora. Re-read the tip
+    // after all data is received and refuse to certify a mixed-block snapshot.
+    const finalTipResponse = await safeFetch(fetcher, `${baseUrl}/blocks/tip/hash`, options.signal);
+    if (!finalTipResponse.ok) throw new Error(`Esplora final tip check failed (HTTP ${finalTipResponse.status}).`);
+    const finalTipHash = (await finalTipResponse.text()).trim().toLowerCase();
+    if (finalTipHash !== tipHash) throw new Error('Bitcoin chain tip changed during the audit; retry for a consistent snapshot.');
 
     result.tipHeight = tipHeight;
     result.tipHash = tipHash;
