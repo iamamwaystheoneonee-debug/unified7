@@ -22,11 +22,14 @@ async function main() {
   assert.equal(summary.successfulChains, 1);
   assert.equal(summary.observations, 0);
   assert.throws(() => createAssetSyncWorker({
-    intervalMs: 1,
-    loadTargets: async () => emptyTargets,
-    scan: async () => success,
-    persist: async () => undefined
+    intervalMs: 1, loadTargets: async () => emptyTargets,
+    scan: async () => success, persist: async () => undefined
   }), /between 30 seconds and 1 hour/);
+  assert.throws(() => createAssetSyncWorker({
+    retryBaseMs: 60_000, retryMaxMs: 30_000,
+    loadTargets: async () => emptyTargets, scan: async () => success,
+    persist: async () => undefined
+  }), /Retry bounds/);
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -42,11 +45,28 @@ async function main() {
   });
   const a = guarded.runOnce();
   const b = guarded.runOnce();
+  assert.equal(a, b, 'concurrent callers share the same in-flight promise');
   release();
   await Promise.all([a, b]);
   assert.equal(maxConcurrent, 1, 'overlapping cycles must share one in-flight scan');
-  guarded.stop();
-  assert.equal(guarded.isRunning(), false);
-  console.log('PASS: asset sync worker is bounded, non-overlapping, and persists only scanner results.');
+
+  let finishDrain!: () => void;
+  const drainGate = new Promise<void>((resolve) => { finishDrain = resolve; });
+  const draining = createAssetSyncWorker({
+    loadTargets: async () => emptyTargets,
+    scan: async () => { await drainGate; return success; },
+    persist: async () => undefined
+  });
+  const inFlight = draining.runOnce();
+  let drained = false;
+  const stopping = draining.stopAndDrain().then(() => { drained = true; });
+  await Promise.resolve();
+  assert.equal(drained, false, 'stopAndDrain waits for an active cycle');
+  finishDrain();
+  await Promise.all([inFlight, stopping]);
+  assert.equal(drained, true);
+  assert.equal(draining.isRunning(), false);
+
+  console.log('PASS: asset sync worker validates bounds, prevents overlap, and drains safely.');
 }
 void main();
