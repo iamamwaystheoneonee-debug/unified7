@@ -3835,7 +3835,111 @@ app.get('/api/prices', async (_req, res) => {
     return res.status(503).json({ success: false, source: 'Binance public API', error: 'LIVE_PRICE_PROVIDER_UNAVAILABLE', message: error?.message || 'Live prices unavailable', prices: {} });
   }
 });
-app.post('/api/exchanges/sync', requireAuth, requireMfa, async (req: any, res: any) => {
+app
+
+function generateKrakenSignature(urlPath: string, nonce: string, postData: string, apiSecret: string): string {
+  try {
+    const secretBuffer = Buffer.from(apiSecret, 'base64');
+    const sha256Hash = crypto.createHash('sha256').update(nonce + postData).digest();
+    const hmac = crypto.createHmac('sha512', secretBuffer);
+    
+    hmac.update(urlPath);
+    hmac.update(sha256Hash);
+    
+    return hmac.digest('base64');
+  } catch (err) {
+    return 'hmac_signature_calculation_error';
+  }
+}
+
+async function getLivePriceUSD(symbol: string): Promise<number> {
+  const cleanSymbol = String(symbol || '').toUpperCase();
+  if (!/^[A-Z0-9]{2,15}$/.test(cleanSymbol)) throw new Error('INVALID_ASSET_SYMBOL');
+  const response = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${encodeURIComponent(cleanSymbol)}USDT`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error(`LIVE_PRICE_PROVIDER_UNAVAILABLE_HTTP_${response.status}`);
+  const data: any = await response.json();
+  const price = Number(data?.price);
+  if (!Number.isFinite(price) || price <= 0) throw new Error('INVALID_LIVE_PRICE_RESPONSE');
+  return price;
+}
+/**
+ * Execute real order on Kraken Private Spot API
+ */
+async function executeKrakenOrder(side: 'buy' | 'sell', symbol: string, amount: string, fiat = 'USD', userId: string, seed?: string) {
+  if (!userId || !String(userId).trim()) {
+    throw new Error('executeKrakenOrder requires an authenticated userId.');
+  }
+
+  const apiKey = process.env.KRAKEN_API_KEY;
+  const apiSecret = process.env.KRAKEN_API_SECRET;
+  if (!apiKey || !apiSecret) {
+    throw new Error('KRAKEN_API_KEY or KRAKEN_API_SECRET is not set in environment.');
+  }
+
+  const krakenSymbol = symbol === 'BTC' ? 'XBT' : symbol;
+  const pair = `${krakenSymbol}${fiat}`;
+  const nonce = Date.now().toString();
+  const normalizedSeed = String(seed || `${userId}:${side}:${pair}:${amount}`).trim();
+
+  // Deterministic 32-bit positive integer for Kraken cl_ord_id to enforce idempotency
+  const hashVal = crypto.createHash('sha256').update(normalizedSeed).digest('hex');
+  const clOrdId = parseInt(hashVal.substring(0, 8), 16) % 2147483647;
+
+  const postData = `nonce=${nonce}&ordertype=market&type=${side}&volume=${amount}&pair=${pair}&cl_ord_id=${clOrdId}`;
+  const path = '/0/private/AddOrder';
+  const signature = generateKrakenSignature(path, nonce, postData, apiSecret);
+
+  const response = await fetch(`https://api.kraken.com${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'API-Key': apiKey,
+      'API-Sign': signature
+    },
+    body: postData
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Kraken API returned error: ${errText}`);
+  }
+
+  const result = (await response.json()) as any;
+  if (result.error && result.error.length > 0) {
+    throw new Error(`Kraken error: ${result.error.join(', ')}`);
+  }
+
+  return result;
+}
+
+/**
+ * Intelligent Rail Selection (Dynamic Fallback Routing)
+ * Automatically attempts execution on the primary rail (Coinbase) and dynamically
+ * falls back to the secondary rail (Kraken) if the primary rail fails or experiences latency.
+ */
+async function executeHardenedOrder(side: 'BUY' | 'SELL', symbol: string, amount: string, fiat = 'USD', userId: string, seed?: string) {
+  try {
+    console.log(`[Dynamic Router] Attempting order execution on primary liquidity rail (Coinbase Prime API) for ${amount} ${symbol}...`);
+    return await executeCoinbaseOrder(side, symbol, amount, fiat, userId, seed);
+  } catch (coinbaseError: any) {
+    console.warn(`[Dynamic Router WARNING] Coinbase Prime API failed: ${coinbaseError.message || coinbaseError}. Initiating dynamic fail-over to secondary rail...`);
+    try {
+      console.log(`[Dynamic Router] Attempting fail-over execution on secondary liquidity rail (Kraken OTC Core) for ${amount} ${symbol}...`);
+      const krakenSide = side === 'BUY' ? 'buy' : 'sell';
+      return await executeKrakenOrder(krakenSide, symbol, amount, fiat, userId, seed);
+    } catch (krakenError: any) {
+      console.error(`[Dynamic Router CRITICAL] All liquidity rails failed (Coinbase & Kraken). Failing closed.`);
+      throw new Error(`Execution failed on all available rails. Primary: ${coinbaseError.message}, Secondary: ${krakenError.message}`);
+    }
+  }
+}
+
+/**
+ * Synchronize Sovereign Ledger to Coinbase and Kraken systems.
+ */.post('/api/exchanges/sync', requireAuth, requireMfa, async (req: any, res: any) => {
   try {
     const { address, balances } = req.body || {};
     
