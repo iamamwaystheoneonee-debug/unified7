@@ -809,7 +809,13 @@ export function calculateAutomatedGas(
 /**
  * Builds an immutable double-entry ledger entry for any transaction
  */
-export function buildImmutableLedgerEntry(params: {
+/**
+ * Ledger entries are created only after a provider or blockchain adapter
+ * returns a verified transaction identifier and authoritative result.
+ * This legacy helper used to manufacture random hashes and mark entries
+ * completed without any external execution; it is intentionally disabled.
+ */
+export function buildImmutableLedgerEntry(_params: {
   type: 'BUY' | 'SELL' | 'CONVERT' | 'SEND' | 'RECEIVE' | 'DEPOSIT' | 'WITHDRAW' | 'QR_PAY' | 'WISE_WITHDRAWAL';
   assetSymbol: string;
   amount: number;
@@ -822,67 +828,6 @@ export function buildImmutableLedgerEntry(params: {
   targetAmount?: number;
   gasFeeCrypto?: number;
   gasToken?: string;
-}) {
-  const timestamp = Date.now();
-  const txHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-  const token = resolveTokenInfo(params.assetSymbol);
-
-  let ledgerDebit = '';
-  let ledgerCredit = '';
-
-  switch (params.type) {
-    case 'BUY':
-      ledgerDebit = 'Cash Operational Reserve (USD)';
-      ledgerCredit = `Client Asset Custody (${params.assetSymbol})`;
-      break;
-    case 'SELL':
-      ledgerDebit = `Client Asset Custody (${params.assetSymbol})`;
-      ledgerCredit = 'Cash Operational Reserve (USD)';
-      break;
-    case 'CONVERT':
-      ledgerDebit = `Client Asset Custody (${params.assetSymbol})`;
-      ledgerCredit = `Client Asset Custody (${params.targetSymbol || 'Target Asset'})`;
-      break;
-    case 'SEND':
-      ledgerDebit = `Client Asset Custody (${params.assetSymbol})`;
-      ledgerCredit = `External Blockchain Network (${token.network})`;
-      break;
-    case 'RECEIVE':
-      ledgerDebit = `External Blockchain Ingress (${token.network})`;
-      ledgerCredit = `Client Asset Custody (${params.assetSymbol})`;
-      break;
-    case 'DEPOSIT':
-      ledgerDebit = 'External Interbank Clearing / Wire Inflow';
-      ledgerCredit = 'Cash Operational Reserve (USD)';
-      break;
-    case 'WITHDRAW':
-    case 'WISE_WITHDRAWAL':
-      ledgerDebit = 'Cash Operational Reserve (USD)';
-      ledgerCredit = 'Interbank Outbound Settlement (Wise / CDIC)';
-      break;
-    case 'QR_PAY':
-      ledgerDebit = `Client Asset Custody (${params.assetSymbol})`;
-      ledgerCredit = 'Point of Sale Merchant Settlement';
-      break;
-    default:
-      ledgerDebit = 'Client Sovereign Account';
-      ledgerCredit = 'Sovereign Treasury';
-  }
-
-  return {
-    id: `tx-${params.type.toLowerCase()}-${timestamp}`,
-    type: params.type,
-    assetSymbol: params.assetSymbol,
-    amount: params.amount,
-    fiatAmount: params.fiatAmount,
-    timestamp,
-    status: 'completed' as const,
-    hash: txHash,
-    details: params.details,
-    ledgerDebit,
-    ledgerCredit,
-    contractAddress: token.contractAddress,
-    networkName: token.network,
-    gasFee: params.gasFeeCrypto ? `${params.gasFeeCrypto.toFixed(6)} ${params.gasToken || token.gasToken}` : undefined
-  };
+}): never {
+  throw new Error('VERIFIED_EXECUTION_RESULT_REQUIRED: A ledger transaction cannot be constructed before an authenticated provider or blockchain receipt is verified.');
 }
