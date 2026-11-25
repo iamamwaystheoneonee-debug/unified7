@@ -26,7 +26,7 @@ function verifyStripeSignature(req: RawBodyRequest): { valid: boolean; reason?: 
     if (separator < 1) continue;
     const key = part.slice(0, separator).trim();
     const value = part.slice(separator + 1).trim();
-    if (key === 't' && /^\\d+$/.test(value)) timestamp = Number(value);
+    if (key === 't' && /^\d+$/.test(value)) timestamp = Number(value);
     if (key === 'v1' && /^[a-f0-9]{64}$/i.test(value)) signatures.push(value);
   }
 
