@@ -12,7 +12,7 @@ import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || '12345678901234567890123456789012';
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 
 // In-memory active session ID registry for revocation/logout
 export const activeSessions = new Set<string>();
@@ -43,6 +43,9 @@ export function authenticateSession(req: any, res: any, next: any) {
 
   if (!token) {
     return next();
+  }
+  if (JWT_SECRET.length < 32) {
+    return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
   }
 
   try {
@@ -135,28 +138,11 @@ customRouter.post('/api/auth/register', (req, res) => {
 });
 
 // POST /api/auth/reset-password
-customRouter.post('/api/auth/reset-password', (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and password are required' });
-  }
-
-  try {
-    const users = db.execute('SELECT * FROM users WHERE email = ?', [email]);
-    if (!users || users.length === 0) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'User not found' });
-    }
-
-    const user = users[0];
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-
-    return res.status(200).json({ success: true, message: 'Password successfully reset' });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
-  }
+customRouter.post('/api/auth/reset-password', (_req, res) => {
+  return res.status(501).json({
+    error: 'PASSWORD_RESET_NOT_CONFIGURED',
+    message: 'Password recovery is unavailable until a verified, single-use recovery-token workflow is configured. No account password was changed.'
+  });
 });
 
 // POST /api/auth/login
@@ -192,13 +178,17 @@ customRouter.post('/api/auth/login', (req, res) => {
       }
     }
 
+    if (JWT_SECRET.length < 32) {
+      return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
+    }
+
     // Generate session
     const sid = generateSessionId();
     activeSessions.add(sid);
 
-    // If 2FA is NOT enabled on user, we set mfa: true by default so they can move funds.
-    // If 2FA IS enabled on user, they must provide a valid mfaCode to get mfa: true.
-    const hasPassedMfa = user.twoFactorEnabled ? Boolean(mfaCode) : true;
+    // Password-only sessions are not authorized for money movement.
+    // Users must enroll and pass a real second factor before transaction execution.
+    const hasPassedMfa = Boolean(user.twoFactorEnabled && mfaCode);
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
