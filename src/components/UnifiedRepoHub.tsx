@@ -52,9 +52,9 @@ export interface ProductionCredentials {
   isBlocked: boolean;
   status: 'blocked' | 'operational';
   interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
+  wiseWsStatus: 'standby' | 'operational';
   sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'unconfigured';
+  uwbHardwareStatus: 'active' | 'unconfigured';
   uwbFrequency: string;
   uwbSignalQuality: string;
 }
@@ -134,9 +134,9 @@ export default function UnifiedRepoHub({
       isBlocked: true, // Remain blocked until deployment-backed provider checks pass
       status: 'blocked',
       interacStatus: 'standby',
-      wiseWsStatus: 'operational',
+      wiseWsStatus: 'standby',
       sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
+      uwbHardwareStatus: 'unconfigured',
       uwbFrequency: '8.24 GHz',
       uwbSignalQuality: '99.8%'
     };
