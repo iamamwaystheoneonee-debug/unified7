@@ -6,6 +6,7 @@ import express from 'express';
 import { secretsManager } from '../src/lib/secrets-manager.js';
 import { verifyStripeWebhookSignature } from '../src/lib/stripe-webhook-signature.js';
 import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
+import { getIntegrationEnvironment, environmentSecretKey } from '../src/lib/integration-environment.js';
 
 export const universalGatewayRouter = express.Router();
 
@@ -13,7 +14,7 @@ type RawBodyRequest = express.Request & { rawBody?: Buffer };
 
 function verifyStripeSignature(req: RawBodyRequest) {
   return verifyStripeWebhookSignature({
-    secret: process.env.STRIPE_WEBHOOK_SECRET,
+    secret: process.env[environmentSecretKey('STRIPE_WEBHOOK_SECRET')],
     rawBody: req.rawBody,
     signatureHeader: req.header('stripe-signature')
   });
@@ -26,10 +27,12 @@ function verifyStripeSignature(req: RawBodyRequest) {
  */
 universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, private');
-  // Load the same server-side vault used by the application before checking
-  // credentials. Do not require the UI to expose or re-enter secret values.
+  // Every provider credential is environment-scoped. Missing environment is a hard failure.
+  let environment: ReturnType<typeof getIntegrationEnvironment>;
+  try { environment = getIntegrationEnvironment(); }
+  catch { return res.status(503).json({ success: false, error: 'INTEGRATION_ENVIRONMENT_REQUIRED', gateways: [] }); }
   await secretsManager.initializeOnStartup();
-  const secret = (key: string) => secretsManager.getSecret(key);
+  const secret = (key: string) => secretsManager.getSecret(environmentSecretKey(key, environment));
   const [
     fednowCertificate,
     lynxParticipantSecret,
@@ -153,7 +156,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   const wise = gateways.find(gateway => gateway.id === 'wise');
   if (wise?.credentialConfigured) {
     try {
-      const auth = new WiseAuthProvider(wiseApiToken, process.env.WISE_ENVIRONMENT === 'sandbox');
+      const auth = new WiseAuthProvider(wiseApiToken, environment === 'test');
       const accessToken = await auth.getAccessToken();
       const baseUrl = process.env.WISE_ENVIRONMENT === 'sandbox'
         ? 'https://api.sandbox.wise.com'
@@ -220,6 +223,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   return res.json({
     success: true,
     systemName: 'UNIFIED7',
+    environment,
     timestamp: new Date().toISOString(),
     gateways,
     evidence: 'SERVER_CREDENTIAL_PRESENCE_AND_PROVIDER_READ_ONLY_CHECKS',
