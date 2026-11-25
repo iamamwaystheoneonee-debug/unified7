@@ -21,7 +21,9 @@ async function main() {
   const job = await queue.enqueue('u1',{dedupeKey:'nightly-2026-11-25',chains:[10,8453,10]});
   assert.equal(job.id,'5');
   assert.deepEqual(job.chains,[10,8453]);
-  assert.ok(calls.some(c => c.sql.includes('ON CONFLICT (user_id, dedupe_key)')));
+  assert.ok(calls.some(c => c.sql.includes('ON CONFLICT (user_id, dedupe_key)') && c.sql.includes('requested_chains = EXCLUDED.requested_chains')));
+  nextRows=[];
+  await assert.rejects(() => queue.enqueue('u1',{dedupeKey:'nightly-2026-11-25',chains:[1]}), /IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD/);
   assert.deepEqual(calls.filter(c=>c.sql.includes('set_config')).map(c=>c.values?.[0]),['u1']);
   assert.equal(releaseCount,1);
 
