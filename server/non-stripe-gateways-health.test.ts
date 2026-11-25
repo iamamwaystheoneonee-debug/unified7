@@ -12,6 +12,9 @@ describe('Non-Stripe Gateways Health & Integration Audit', () => {
 
     const plaidHealth = health.find(h => h.gateway === 'plaid');
     expect(plaidHealth).toBeDefined();
-    expect(plaidHealth?.status).toBe('connected');
+    expect(plaidHealth?.status).toBe('unknown');
+    expect(plaidHealth?.lastChecked).toBeNull();
+    expect(plaidHealth?.accountConnectionVerified).toBe(false);
+    expect(plaidHealth?.evidenceClass).toBe('NO_AUTHENTICATED_PROVIDER_PROBE');
   });
 });
