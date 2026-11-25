@@ -41,39 +41,47 @@ export default function AdvancedTrade({
   const [candles, setCandles] = useState<Candlestick[]>([]);
   const [activeOrders, setActiveOrders] = useState<AdvancedOrder[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [liveSpotPrice, setLiveSpotPrice] = useState<number | null>(null);
 
   const baseSymbol = (selectedPair || 'BTC-USD').split('-')[0] || 'BTC';
-  const DEFAULT_FALLBACK_COIN = { id: 'btc', symbol: 'BTC', name: 'Bitcoin', price: 64200, change24h: 2.4, volume24h: 1850000, marketCap: 1250000000, history1D: [63800, 64000, 64200], color: '#f7931a' } as Coin;
-  const activeCoin = coins.find((c) => c && c.symbol === baseSymbol) || coins[0] || DEFAULT_FALLBACK_COIN;
+  const activePrice = liveSpotPrice ?? 0;
   const activeHolding = holdings.find((h) => h && h.symbol === baseSymbol);
 
   // Fetch Order Book, Trades, and Candles from backend API
   const fetchMarketData = async () => {
     try {
-      const [bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const [priceRes, bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
+        fetch('/api/v1/prices'),
         fetch(`/api/v1/orderbook/${selectedPair}`),
         fetch(`/api/v1/trades/${selectedPair}`),
         fetch(`/api/v1/candles/${selectedPair}?timeframe=${timeframe}`),
-        fetch(`/api/v1/orders?symbol=${selectedPair}`)
+        fetch(`/api/v1/orders?symbol=${selectedPair}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       ]);
 
+      if (priceRes.ok) {
+        const pricePayload = await priceRes.json();
+        const quote = Array.isArray(pricePayload.data) ? pricePayload.data.find((entry: any) => entry.symbol === baseSymbol) : null;
+        setLiveSpotPrice(quote && Number.isFinite(Number(quote.price)) && Number(quote.price) > 0 ? Number(quote.price) : null);
+      } else setLiveSpotPrice(null);
       if (bookRes.ok) {
         const d = await bookRes.json();
         setOrderBook(d.data);
-      }
+      } else setOrderBook(null);
       if (tradeRes.ok) {
         const d = await tradeRes.json();
         setTrades(d.data);
-      }
+      } else setTrades([]);
       if (candleRes.ok) {
         const d = await candleRes.json();
         setCandles(d.data);
-      }
+      } else setCandles([]);
       if (orderRes.ok) {
         const d = await orderRes.json();
-        setActiveOrders(d.data);
-      }
+        setActiveOrders(Array.isArray(d.data) ? d.data : []);
+      } else setActiveOrders([]);
     } catch (error) {
+      setLiveSpotPrice(null);
       setOrderBook(null);
       setTrades([]);
       setCandles([]);
@@ -83,15 +91,15 @@ export default function AdvancedTrade({
   };
 
   useEffect(() => {
-    setLimitPrice(activeCoin.price.toFixed(2));
+    setLimitPrice(activePrice > 0 ? activePrice.toFixed(2) : '');
     fetchMarketData();
     const interval = setInterval(fetchMarketData, 3000);
     return () => clearInterval(interval);
-  }, [selectedPair, activeCoin.price]);
+  }, [selectedPair, timeframe, baseSymbol]);
 
   const handleSliderChange = (pct: number) => {
     setSliderPercent(pct);
-    const p = parseFloat(limitPrice) || activeCoin.price;
+    const p = parseFloat(limitPrice) || activePrice;
     if (orderSide === 'BUY') {
       const maxSpend = usdBalance * (pct / 100);
       const computedSize = maxSpend / p;
@@ -105,7 +113,7 @@ export default function AdvancedTrade({
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p = orderType === 'MARKET' ? activeCoin.price : parseFloat(limitPrice);
+    const p = orderType === 'MARKET' ? activePrice : parseFloat(limitPrice);
     const sz = parseFloat(orderSize);
 
     if (isNaN(p) || p <= 0 || isNaN(sz) || sz <= 0) {
@@ -198,7 +206,7 @@ export default function AdvancedTrade({
           <div>
             <span className="text-xs text-slate-400 block">Spot Price</span>
             <span className="text-xl font-black font-mono tracking-tight">
-              ${activeCoin.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              ${activePrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </span>
           </div>
 
@@ -213,14 +221,14 @@ export default function AdvancedTrade({
           <div className="hidden lg:block">
             <span className="text-xs text-slate-400 block">24h High / Low</span>
             <span className="text-xs font-mono text-slate-300">
-              ${(activeCoin.price * 1.03).toFixed(2)} / ${(activeCoin.price * 0.97).toFixed(2)}
+              ${(activePrice * 1.03).toFixed(2)} / ${(activePrice * 0.97).toFixed(2)}
             </span>
           </div>
 
           <div className="hidden xl:block">
             <span className="text-xs text-slate-400 block">24h Volume ({baseSymbol})</span>
             <span className="text-xs font-mono text-slate-300">
-              {(activeCoin.volume24h / activeCoin.price).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              {(activeCoin.volume24h / activePrice).toLocaleString(undefined, { maximumFractionDigits: 0 })}
             </span>
           </div>
         </div>
@@ -396,7 +404,7 @@ export default function AdvancedTrade({
 
             {/* Spread Divider */}
             <div className="py-2 my-1 border-y border-slate-800 flex items-center justify-between text-xs bg-slate-950 px-2 rounded-lg">
-              <span className="font-bold text-white">${activeCoin.price.toFixed(2)}</span>
+              <span className="font-bold text-white">${activePrice.toFixed(2)}</span>
               <span className="text-[10px] text-emerald-400 font-bold">USD Mid</span>
             </div>
 
@@ -552,13 +560,13 @@ export default function AdvancedTrade({
                 <div className="flex justify-between text-gray-500">
                   <span>Est. Order Total:</span>
                   <span className="font-mono font-bold text-gray-900">
-                    ${((parseFloat(orderSize) || 0) * (orderType === 'MARKET' ? activeCoin.price : parseFloat(limitPrice) || 0)).toFixed(2)}
+                    ${((parseFloat(orderSize) || 0) * (orderType === 'MARKET' ? activePrice : parseFloat(limitPrice) || 0)).toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-gray-500 text-[11px]">
                   <span>Taker Fee (0.4%):</span>
                   <span className="font-mono">
-                    ${(((parseFloat(orderSize) || 0) * activeCoin.price) * 0.004).toFixed(2)}
+                    ${(((parseFloat(orderSize) || 0) * activePrice) * 0.004).toFixed(2)}
                   </span>
                 </div>
                 <div className="flex justify-between text-gray-500 text-[11px]">
