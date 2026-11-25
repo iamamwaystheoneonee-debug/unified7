@@ -23,7 +23,7 @@ export type ExplicitIntegrationState =
 export interface ProviderIntegrationMeta {
   id: string;
   name: string;
-  category: 'INTERBANK' | 'MULTI_CURRENCY' | 'EXCHANGE' | 'WEB3_RPC' | 'STAKING' | 'CARD_NETWORK' | 'SECRETS' | 'EMAIL' | 'SECURITY';
+  category: 'INTERBANK' | 'MULTI_CURRENCY' | 'EXCHANGE' | 'WEB3_RPC' | 'STAKING' | 'CARD_NETWORK' | 'SECRETS' | 'EMAIL' | 'SECURITY' | 'AI';
   environment: 'production' | 'staging' | 'sandbox';
   requiredEnvKeys: string[];
   capabilities: string[];
@@ -207,12 +207,12 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     details: 'Credential presence is not proof of an enabled production merchant account.'
   },
   {
-    id: 'gemini_api',
-    name: 'Gemini API',
-    category: 'EXCHANGE',
+    id: 'gemini_ai_api',
+    name: 'Google Gemini AI API',
+    category: 'AI',
     environment: 'production',
     requiredEnvKeys: ['GEMINI_API_KEY'],
-    capabilities: ['Authenticated account data subject to API key permissions'],
+    capabilities: ['AI model API access'],
     status: 'NOT_CONFIGURED',
     details: 'Credential presence is not proof of authenticated API access.'
   },
