@@ -35,7 +35,7 @@ CREATE INDEX IF NOT EXISTS asset_observations_address_block_idx
 ALTER TABLE asset_balance_observations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE asset_balance_observations FORCE ROW LEVEL SECURITY;
 
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
@@ -49,4 +49,4 @@ BEGIN
       WITH CHECK (user_id = current_setting('app.user_id', true));
   END IF;
 END
-$;
+$$;
