@@ -73,25 +73,12 @@ export default function AdvancedTrade({
         const d = await orderRes.json();
         setActiveOrders(d.data);
       }
-    } catch {
-      // Offline fallback: generate mock Level 2 book
-      const p = activeCoin.price;
-      setOrderBook({
-        symbol: selectedPair,
-        bids: Array.from({ length: 8 }, (_, i) => ({
-          price: parseFloat((p - (i + 1) * (p * 0.0006)).toFixed(2)),
-          size: parseFloat((0.2 + (i * 0.15)).toFixed(4)),
-          total: parseFloat((0.2 + i * 0.4).toFixed(4))
-        })),
-        asks: Array.from({ length: 8 }, (_, i) => ({
-          price: parseFloat((p + (i + 1) * (p * 0.0006)).toFixed(2)),
-          size: parseFloat((0.2 + (i * 0.15)).toFixed(4)),
-          total: parseFloat((0.2 + i * 0.4).toFixed(4))
-        })),
-        spread: parseFloat((p * 0.0012).toFixed(2)),
-        spreadPercent: 0.12,
-        lastUpdated: Date.now()
-      });
+    } catch (error) {
+      setOrderBook(null);
+      setTrades([]);
+      setCandles([]);
+      setActiveOrders([]);
+      showToast('Live exchange market data is unavailable. No synthetic order book or trades are displayed.', 'error');
     }
   };
 

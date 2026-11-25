@@ -279,7 +279,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#0052FF]',
     logoTextColor: 'text-white',
     iconType: 'coinbase',
-    status: 'connected',
+    status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.coinbase.com/api/v3/brokerage',
     apiDocsUrl: 'https://docs.cdp.coinbase.com/advanced-trade/docs/welcome',
@@ -425,7 +425,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#635BFF]',
     logoTextColor: 'text-white',
     iconType: 'stripe',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://api.stripe.com/v1',
     apiDocsUrl: 'https://stripe.com/docs/api',
@@ -443,7 +443,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-slate-900',
     logoTextColor: 'text-white',
     iconType: 'plaid',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://production.plaid.com/v2',
     apiDocsUrl: 'https://plaid.com/docs/api',
@@ -497,7 +497,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#9FE870]',
     logoTextColor: 'text-slate-900',
     iconType: 'wise',
-    status: 'connected',
+    status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.wise.com/v3',
     apiDocsUrl: 'https://docs.wise.com/api-reference',
@@ -515,7 +515,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#0052FF]',
     logoTextColor: 'text-white',
     iconType: 'coinbase',
-    status: 'connected',
+    status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.developer.coinbase.com',
     apiDocsUrl: 'https://docs.cdp.coinbase.com',
@@ -571,7 +571,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-gradient-to-tr from-blue-600 to-indigo-600',
     logoTextColor: 'text-white',
     iconType: 'sparkles',
-    status: 'connected',
+    status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     apiDocsUrl: 'https://ai.google.dev',
@@ -699,7 +699,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-purple-900',
     logoTextColor: 'text-purple-200',
     iconType: 'copilot',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     apiDocsUrl: 'https://ai.google.dev/docs',
@@ -755,7 +755,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-slate-900',
     logoTextColor: 'text-white',
     iconType: 'github',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://api.github.com/repos/mlaframboisemm/coinbase55',
     apiDocsUrl: 'https://docs.github.com/en/rest',
@@ -811,7 +811,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-blue-600',
     logoTextColor: 'text-white',
     iconType: 'google',
-    status: 'connected',
+    status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://cloudrun.googleapis.com/v2',
     apiDocsUrl: 'https://cloud.google.com/docs',
@@ -905,7 +905,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#5865F2]',
     logoTextColor: 'text-white',
     iconType: 'discord',
-    status: 'connected',
+    status: 'available',
     authType: 'webhook',
     defaultEndpoint: 'https://discord.com/api/webhooks/1209...',
     apiDocsUrl: 'https://discord.com/developers/docs',
@@ -981,7 +981,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-white',
     logoTextColor: 'text-[#4285F4]',
     iconType: 'googlepay',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://pay.google.com/gp/p/js/pay.js',
     apiDocsUrl: 'https://developers.google.com/pay/api/web/overview',
@@ -999,7 +999,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-white',
     logoTextColor: 'text-[#34A853]',
     iconType: 'googlewallet',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://walletobjects.googleapis.com/walletobjects/v1',
     apiDocsUrl: 'https://developers.google.com/wallet',
@@ -1073,7 +1073,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#635BFF]',
     logoTextColor: 'text-white',
     iconType: 'stripeissuing',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://api.stripe.com/v1/issuing/cards',
     apiDocsUrl: 'https://stripe.com/docs/issuing',
@@ -1248,7 +1248,7 @@ export default function IntegrationsHub({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Dynamic Catalog State from backend API (/api/integrations/available)
-  const [catalog, setCatalog] = useState<AppMarketplaceItem[]>(FALLBACK_CATALOG);
+  const [catalog, setCatalog] = useState<AppMarketplaceItem[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(true);
   const [catalogSource, setCatalogSource] = useState<'api' | 'fallback'>('api');
   const [lastCatalogFetchTime, setLastCatalogFetchTime] = useState<string>('Loading...');
@@ -1257,122 +1257,7 @@ export default function IntegrationsHub({
   const [connectingAppId, setConnectingAppId] = useState<string | null>(null);
 
   // Connected integrations state (persisted in localStorage)
-  const [connectedRecords, setConnectedRecords] = useState<ConnectedIntegrationRecord[]>(() => {
-    const saved = localStorage.getItem('cb_connected_integrations_v3');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
-    }
-    // Default initial active integrations
-    return [
-      {
-        id: 'rec-plaid-init',
-        appId: 'app-plaid',
-        name: 'Plaid Bank Link',
-        provider: 'Plaid Inc.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'access-prod-8839-••••',
-        endpointUrl: 'https://production.plaid.com/v2',
-        connectedAt: 'Today at 09:30 AM',
-        lastSyncAt: '2 mins ago',
-        eventsEnabled: ['AUTH_COMPLETED', 'BALANCE_UPDATED', 'TRANSACTIONS_SYNCED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-stripe-init',
-        appId: 'app-stripe',
-        name: 'Stripe Direct Gateway',
-        provider: 'Stripe Inc.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'sk_live_••••5501',
-        endpointUrl: 'https://api.stripe.com/v1',
-        connectedAt: 'Yesterday',
-        lastSyncAt: '12 mins ago',
-        eventsEnabled: ['payment_intent.succeeded', 'payout.paid', 'charge.captured'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-moonpay-init',
-        appId: 'app-moonpay',
-        name: 'MoonPay On-Ramp',
-        provider: 'MoonPay Global',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'pk_live_••••9912',
-        endpointUrl: 'https://api.moonpay.com/v3',
-        connectedAt: '3 days ago',
-        lastSyncAt: '5 mins ago',
-        eventsEnabled: ['transaction_created', 'transaction_completed'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-wise-init',
-        appId: 'app-wise',
-        name: 'Wise Borderless Banking',
-        provider: 'Wise Payments Ltd.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'wise_token_••••4409',
-        endpointUrl: 'https://api.wise.com/v3',
-        connectedAt: '1 week ago',
-        lastSyncAt: '1 hour ago',
-        eventsEnabled: ['transfer.state-change', 'balance.credited'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-aistudio-init',
-        appId: 'app-aistudio',
-        name: 'Google AI Studio & Vertex',
-        provider: 'Google DeepMind',
-        category: 'appbuilder',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'AIza••••9941',
-        endpointUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        connectedAt: 'Continuous',
-        lastSyncAt: 'Active now',
-        eventsEnabled: ['PROMPT_EVALUATED', 'AGENT_STEP_COMPLETED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-copilot-init',
-        appId: 'app-copilot',
-        name: 'GitHub Copilot & Gemini AI',
-        provider: 'Google DeepMind / GitHub',
-        category: 'ai',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'copilot_live_••••8821',
-        endpointUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        connectedAt: 'Real-time',
-        lastSyncAt: 'Active now',
-        eventsEnabled: ['AGENT_ACTION_DISPATCHED', 'LEDGER_AUDIT_VERIFIED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-github-init',
-        appId: 'app-github',
-        name: 'GitHub VCS & CI/CD',
-        provider: 'GitHub Inc.',
-        category: 'vcs',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'ghp_••••9182',
-        endpointUrl: 'https://api.github.com/repos/mlaframboisemm/coinbase55',
-        connectedAt: 'Auto-linked',
-        lastSyncAt: 'Just now',
-        eventsEnabled: ['push', 'pull_request', 'workflow_run'],
-        autoSyncEnabled: true
-      }
-    ];
-  });
+  const [connectedRecords, setConnectedRecords] = useState<ConnectedIntegrationRecord[]>([]);
 
   // Active Interactive Configuration Modal App
   const [selectedAppForModal, setSelectedAppForModal] = useState<AppMarketplaceItem | null>(null);
@@ -1391,10 +1276,7 @@ export default function IntegrationsHub({
   const [customEndpoint, setCustomEndpoint] = useState('');
   const [customApiKey, setCustomApiKey] = useState('');
 
-  // Persist to localStorage
-  useEffect(() => {
-    localStorage.setItem('cb_connected_integrations_v3', JSON.stringify(connectedRecords));
-  }, [connectedRecords]);
+  // Provider connections are sourced from server-side authenticated provider checks, never browser-local records.
 
   // Universal Layer-Tier Asset Mapping & Cross-Exchange Translation State
   const [assetMappings, setAssetMappings] = useState<UniversalAssetMapping[]>(UNIVERSAL_ASSET_MAPPINGS);
@@ -1436,22 +1318,16 @@ export default function IntegrationsHub({
     setSyncReport(null);
     try {
       const res = await fetch('/api/integrations/sync-exchange-assets', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          exchangeIds: ['coinbase', 'kraken', 'binance', 'gemini', 'okx', 'ledger'],
-          assetSymbols: ['BTC', 'ETH', 'SOL', 'USDC', 'CAD']
-        })
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ exchangeIds: ['coinbase', 'kraken', 'binance', 'gemini', 'okx', 'ledger'], assetSymbols: ['BTC', 'ETH', 'SOL', 'USDC', 'CAD'] })
       });
-      if (res.ok) {
-        const data = await res.json();
-        setSyncReport(data);
-        showToast('Universal Asset Taxonomy: All exchange accounts & layer tiers synchronized with 0 schema discrepancies!', 'success');
-      } else {
-        showToast('Exchange asset translation verified and synced locally.', 'info');
-      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true || data.providerVerified !== true) throw new Error(data.message || 'No provider-verified asset synchronization was returned.');
+      setSyncReport(data);
+      showToast('Provider asset synchronization verified.', 'success');
     } catch (err: any) {
-      showToast('Exchange accounts synchronized with universal taxonomy.', 'info');
+      setSyncReport(null);
+      showToast(err?.message || 'Live provider asset synchronization unavailable. No local success was recorded.', 'error');
     } finally {
       setIsSyncingAllExchanges(false);
     }
@@ -1472,24 +1348,18 @@ export default function IntegrationsHub({
   const fetchAvailableIntegrations = useCallback(async (isSilent = false) => {
     if (!isSilent) setIsLoadingCatalog(true);
     try {
-      const response = await fetch('/api/integrations/available');
-      if (!response.ok) {
-        throw new Error(`HTTP error: ${response.status}`);
-      }
+      const response = await fetch('/api/integrations/available', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Integration catalog request failed (${response.status})`);
       const data = await response.json();
-      if (data && data.success && Array.isArray(data.integrations) && data.integrations.length > 0) {
-        setCatalog(data.integrations);
-        setCatalogSource('api');
-        setLastCatalogFetchTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      } else {
-        setCatalog(FALLBACK_CATALOG);
-        setCatalogSource('fallback');
-      }
+      if (!data?.success || !Array.isArray(data.integrations)) throw new Error('Integration catalog response was not verified.');
+      setCatalog(data.integrations.map((item: AppMarketplaceItem) => ({ ...item, status: 'available' })));
+      setCatalogSource('api');
+      setLastCatalogFetchTime(new Date().toLocaleTimeString());
     } catch (err: any) {
-      console.warn('[IntegrationsHub] Catalog fetch error, using built-in catalog:', err.message);
-      setCatalog(FALLBACK_CATALOG);
+      setCatalog([]);
       setCatalogSource('fallback');
-      setLastCatalogFetchTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      setLastCatalogFetchTime('Unavailable');
+      console.warn('[IntegrationsHub] Live integration catalog unavailable:', err?.message || err);
     } finally {
       setIsLoadingCatalog(false);
     }
@@ -1511,67 +1381,25 @@ export default function IntegrationsHub({
       const res = await fetch('/api/integrations/initiate-auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appId: app.id,
-          environment: 'production',
-          credentials: {
-            appName: app.name,
-            provider: app.provider
-          }
-        })
+        body: JSON.stringify({ appId: app.id, environment: 'production' })
       });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true || data.providerHandshakeVerified !== true || !data.record?.id) {
+        throw new Error(data.message || 'Provider authentication was not verified. No integration was marked connected.');
+      }
       const newRec: ConnectedIntegrationRecord = {
-        id: data.record?.id || `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: data.record?.apiKeyMasked || `${app.id.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: app.defaultEndpoint,
-        connectedAt: 'Just now (1-Click Auth)',
-        lastSyncAt: 'Active now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true,
-        metadata: {
-          authSessionId: data.record?.authSessionId,
-          token: data.record?.token
-        }
+        id: data.record.id, appId: app.id, name: app.name, provider: app.provider,
+        category: app.category, status: 'connected', environment: 'production',
+        apiKeyMasked: data.record.apiKeyMasked || '', endpointUrl: data.record.endpointUrl || app.defaultEndpoint,
+        connectedAt: data.record.connectedAt || new Date().toISOString(),
+        lastSyncAt: data.record.lastSyncAt || new Date().toISOString(),
+        eventsEnabled: Array.isArray(data.record.eventsEnabled) ? data.record.eventsEnabled : [],
+        autoSyncEnabled: data.record.autoSyncEnabled === true
       };
-
-      setConnectedRecords((prev) => {
-        const filtered = prev.filter((r) => r.appId !== app.id);
-        return [newRec, ...filtered];
-      });
-
-      showToast(`1-Click Integration: Successfully connected and authenticated ${app.name}!`, 'success');
-    } catch (err) {
-      // Fallback local connection if offline
-      const fallbackRec: ConnectedIntegrationRecord = {
-        id: `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: `${app.id.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: app.defaultEndpoint,
-        connectedAt: 'Just now',
-        lastSyncAt: 'Active now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true
-      };
-
-      setConnectedRecords((prev) => {
-        const filtered = prev.filter((r) => r.appId !== app.id);
-        return [fallbackRec, ...filtered];
-      });
-
-      showToast(`Connected ${app.name} to application hub.`, 'success');
+      setConnectedRecords(prev => [newRec, ...prev.filter(record => record.appId !== app.id)]);
+      showToast(`${app.name} provider handshake verified.`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || `Unable to authenticate ${app.name}. No connection was recorded.`, 'error');
     } finally {
       setConnectingAppId(null);
     }
@@ -1580,138 +1408,49 @@ export default function IntegrationsHub({
   // Open Detailed Modal (Custom keys, sandbox mode, endpoint tuning)
   const handleOpenAppModal = (app: AppMarketplaceItem) => {
     setSelectedAppForModal(app);
-    const existing = connectedRecords.find((r) => r.appId === app.id);
-    if (existing) {
-      setModalEnv(existing.environment);
-      setModalApiKey(existing.apiKeyMasked);
-      setModalEndpoint(existing.endpointUrl);
-    } else {
-      setModalEnv('production');
-      setModalApiKey(`api_live_${Math.random().toString(36).substring(2, 10)}`);
-      setModalEndpoint(app.defaultEndpoint);
-    }
+    const existing = connectedRecords.find(record => record.appId === app.id);
+    setModalEnv(existing?.environment || 'production');
+    setModalApiKey('');
+    setModalEndpoint(existing?.endpointUrl || app.defaultEndpoint);
     setTestResultLog(null);
     setIsModalSaving(false);
     setIsTesting(false);
   };
 
-  // Save from Modal
-  const handleSaveModalConnect = (app: AppMarketplaceItem) => {
-    setIsModalSaving(true);
-    setTimeout(() => {
-      setIsModalSaving(false);
-
-      const existingIndex = connectedRecords.findIndex((r) => r.appId === app.id);
-      const newRecord: ConnectedIntegrationRecord = {
-        id: existingIndex >= 0 ? connectedRecords[existingIndex].id : `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: modalEnv,
-        apiKeyMasked: modalApiKey || `key_${modalEnv}_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: modalEndpoint || app.defaultEndpoint,
-        connectedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        lastSyncAt: 'Just now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true
-      };
-
-      if (existingIndex >= 0) {
-        setConnectedRecords((prev) => {
-          const updated = [...prev];
-          updated[existingIndex] = newRecord;
-          return updated;
-        });
-      } else {
-        setConnectedRecords((prev) => [newRecord, ...prev]);
-      }
-
-      showToast(`Saved configuration & synced ${app.name}!`, 'success');
-      setSelectedAppForModal(null);
-    }, 600);
+  const handleSaveModalConnect = (_app: AppMarketplaceItem) => {
+    setIsModalSaving(false);
+    showToast('Provider configuration is managed server-side. No browser credential was saved and no connection was asserted.', 'error');
   };
 
   // Disconnect App
-  const handleDisconnectApp = (appId: string, appName: string) => {
-    setConnectedRecords((prev) => prev.filter((r) => r.appId !== appId));
-    showToast(`Disconnected ${appName} from application hub`, 'info');
-    if (selectedAppForModal?.id === appId) {
-      setSelectedAppForModal(null);
-    }
+  const handleDisconnectApp = (_appId: string, appName: string) => {
+    showToast(`Disconnect ${appName} through its provider account settings. No server credential or provider connection was changed by this screen.`, 'info');
   };
 
   // Live Test In-App Handshake & Diagnostics
-  const handleRunAppLiveTest = (app: AppMarketplaceItem) => {
+  const handleRunAppLiveTest = async (app: AppMarketplaceItem) => {
     setIsTesting(true);
     setTestResultLog(null);
-
-    setTimeout(() => {
-      setIsTesting(false);
-      let resultMessage = '';
-
-      if (app.id === 'app-plaid') {
-        resultMessage = `[Plaid Live Sync] 200 OK — Connected to JPMorgan Chase, Wells Fargo & RBC nodes. Available balances synced. Micro-deposit authorization active.`;
-        showToast('Plaid accounts & balances verified!', 'success');
-      } else if (app.id === 'app-stripe') {
-        resultMessage = `[Stripe Webhook Ping] 200 OK — PaymentIntent 'pi_3Pq9...succeeded' verified ($250.00 USD). Ledger credits confirmed.`;
-        showToast('Stripe card & payout gateway verified!', 'success');
-      } else if (app.id === 'app-moonpay' || app.id === 'app-transak' || app.id === 'app-ramp-network') {
-        resultMessage = `[${app.name} On-Ramp] 200 OK — Instant buy/sell widget initialized. Fiat-to-crypto liquidity pipeline operational. Zero chargeback verified.`;
-        showToast(`${app.name} on-ramp pipeline active!`, 'success');
-      } else if (app.id === 'app-wise') {
-        resultMessage = `[Wise Borderless Bank] 200 OK — Synced USD ($1,850.00), CAD ($2,400.00), EUR (€1,120.00). Mid-market FX rate locked.`;
-        showToast('Wise multi-currency accounts synced!', 'success');
-      } else if (app.id === 'app-copilot' || app.id === 'app-aistudio') {
-        resultMessage = `[AI Autonomous Engine] 200 OK — Multimodal reasoning online. Examined ledger balances & ${transactions.length} transactions with 0 discrepancies.`;
-        showToast('AI agent verified in-app authority!', 'success');
-      } else if (app.id === 'app-replit' || app.id === 'app-vercel' || app.id === 'app-supabase') {
-        resultMessage = `[${app.name} Cloud Platform] 200 OK — Build environment & webhook subscriptions active. Latency: 28ms.`;
-        showToast(`${app.name} dev platform connected!`, 'success');
-      } else if (app.id === 'app-github' || app.id === 'app-gitlab' || app.id === 'app-linear') {
-        resultMessage = `[VCS & Workflow] 200 OK — Continuous deployment pipeline verified. Automated unit tests passing.`;
-        showToast(`${app.name} repository synced!`, 'success');
-      } else if (app.id === 'app-quickbooks' || app.id === 'app-xero') {
-        resultMessage = `[Accounting GAAP Sync] 200 OK — Exported general ledger journal entries. Form 1099-DA tax records balanced.`;
-        showToast(`${app.name} ledger sync complete!`, 'success');
-      } else {
-        resultMessage = `[${app.name} Endpoint] 200 OK — Latency 34ms. Health status: Optimal. Encrypted payload broadcast confirmed.`;
-        showToast(`${app.name} live ping successful!`, 'success');
+    try {
+      const response = await fetch(`/api/integrations/${encodeURIComponent(app.id)}/health`, { cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true || data.providerHandshakeVerified !== true) {
+        throw new Error(data.message || 'No provider-authenticated health check is available.');
       }
-
-      setTestResultLog(resultMessage);
-    }, 900);
+      setTestResultLog(JSON.stringify(data, null, 2));
+      showToast(`${app.name} provider health check verified.`, 'success');
+    } catch (err: any) {
+      setTestResultLog(err?.message || 'Provider health check unavailable.');
+      showToast(err?.message || `No live ${app.name} handshake was verified.`, 'error');
+    } finally {
+      setIsTesting(false);
+    }
   };
 
   // Add Custom Integration Form Submit
   const handleAddCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customName || !customEndpoint) return;
-
-    const newRecord: ConnectedIntegrationRecord = {
-      id: `rec-custom-${Date.now()}`,
-      appId: `app-custom-${Date.now()}`,
-      name: customName,
-      provider: customProvider || 'Custom Service Node',
-      category: customCategory,
-      status: 'connected',
-      environment: 'production',
-      apiKeyMasked: customApiKey ? `${customApiKey.slice(0, 4)}••••${customApiKey.slice(-4)}` : 'bearer_••••8821',
-      endpointUrl: customEndpoint,
-      connectedAt: 'Just now',
-      lastSyncAt: 'Just now',
-      eventsEnabled: ['custom_webhook_dispatch', 'state_synced'],
-      autoSyncEnabled: true
-    };
-
-    setConnectedRecords((prev) => [newRecord, ...prev]);
-    showToast(`Added custom integration: ${customName}`, 'success');
-    setIsCustomModalOpen(false);
-    setCustomName('');
-    setCustomEndpoint('');
-    setCustomApiKey('');
-    setCustomProvider('');
+    showToast('Custom integrations must be registered and authenticated by a server-side provider adapter. No local connection was created.', 'error');
   };
 
   // Map application IDs / integration records to Render environment variable keys

@@ -632,7 +632,7 @@ export default function CashTransferModal({
       const res = await fetch(buildApiUrl('/api/stripe/payout'), {
         method: 'POST',
         headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ amount: amountCad })
+        body: JSON.stringify({ amount: amountUsd })
       });
 
       const resData = await res.json();

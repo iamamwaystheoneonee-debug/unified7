@@ -234,11 +234,11 @@ function getToken(): string {
 }
 
 function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
+  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
 }
 
 function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
+  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 0);
 }
 
 /**
@@ -362,8 +362,8 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const results: WiseBalance[] = [];
 
   const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
+    ...(personalId > 0 ? [{ id: personalId, type: 'personal' }] : []),
+    ...(businessId > 0 ? [{ id: businessId, type: 'business' }] : [])
   ];
 
   // Try dynamic profile discovery via Wise API
@@ -452,64 +452,24 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
+
 
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Wise exchange rates are returned only from the authenticated Wise API.
+ * No reference-rate or stale hardcoded fallback is substituted.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
-  const s = String(source || 'USD').toUpperCase();
-  const t = String(target || 'USD').toUpperCase();
+  const s = String(source || '').toUpperCase();
+  const t = String(target || '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) throw new Error('INVALID_CURRENCY_PAIR');
   if (s === t) return 1;
-
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
-  }
-
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
-  }
-
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  const rates = await wiseGet(`/v1/rates?source=${encodeURIComponent(s)}&target=${encodeURIComponent(t)}`);
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error('WISE_LIVE_FX_RATE_UNAVAILABLE');
+  return rate;
 }
 
 /**
@@ -529,17 +489,16 @@ export async function createWiseQuote(
     payOut: 'BALANCE'
   });
 
-  const quoteId = quote.id;
-  // Find the BALANCE payOut option with lowest fee
+  const quoteId = String(quote.id || '');
   const options = (quote.paymentOptions || []).filter((o: any) => o.payOut === 'BALANCE');
-  const best = options.sort((a: any, b: any) => (a.fee?.total || 99) - (b.fee?.total || 99))[0] || options[0] || {};
-
-  return {
-    quoteId,
-    targetAmount: Number(best.targetAmount || 0),
-    fee: Number(best.fee?.total || 0),
-    rate: Number(best.rate || quote.rate || 1)
-  };
+  const best = options.sort((a: any, b: any) => Number(a.fee?.total) - Number(b.fee?.total))[0];
+  const targetAmount = Number(best?.targetAmount);
+  const fee = Number(best?.fee?.total);
+  const rate = Number(best?.rate || quote.rate);
+  if (!quoteId || !Number.isFinite(targetAmount) || targetAmount <= 0 || !Number.isFinite(fee) || fee < 0 || !Number.isFinite(rate) || rate <= 0) {
+    throw new Error('WISE_RETURNED_INCOMPLETE_TRANSFER_QUOTE');
+  }
+  return { quoteId, targetAmount, fee, rate };
 }
 
 /**
@@ -569,7 +528,7 @@ export async function executeWisePayout(params: {
 
     // Step 2: Create transfer
     // Wise requires a valid UUID for customerTransactionId
-    const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).substring(2,6)}-4${Math.random().toString(16).substring(2,5)}-${(Math.floor(Math.random()*4)+8).toString(16)}${Math.random().toString(16).substring(2,5)}-${Math.random().toString(16).substring(2,14)}`;
+    const idempotencyKey = crypto.randomUUID();
     const transfer = await wisePost('/v1/transfers', {
       targetAccount: recipientId,
       quoteUuid: quoteId,
@@ -584,22 +543,41 @@ export async function executeWisePayout(params: {
     const transferId = transfer.id;
 
     // Step 3: Fund the transfer from Wise balance
+    let fundingResponse: any;
     try {
-      await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
+      fundingResponse = await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
         type: 'BALANCE'
       });
     } catch (fundErr: any) {
-      // Transfer created but funding may need manual action if balance is $0
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[WISE] Transfer funding step:', fundErr.message);
-      }
+      return {
+        success: false,
+        transferCreated: true,
+        funded: false,
+        transferId,
+        quoteId,
+        status: String(transfer.status || 'unknown'),
+        error: fundErr?.message || 'Wise created the transfer but did not confirm funding.'
+      } as any;
+    }
+    if (!fundingResponse || fundingResponse.status === 'REJECTED' || fundingResponse.status === 'FAILED') {
+      return {
+        success: false,
+        transferCreated: true,
+        funded: false,
+        transferId,
+        quoteId,
+        status: String(fundingResponse?.status || 'funding_unconfirmed'),
+        error: 'WISE_TRANSFER_FUNDING_NOT_CONFIRMED'
+      } as any;
     }
 
     return {
       success: true,
+      transferCreated: true,
+      funded: true,
       transferId,
       quoteId,
-      status: transfer.status || 'processing',
+      status: String(transfer.status || fundingResponse.status || 'processing'),
       sourceAmount,
       targetAmount,
       sourceCurrency,
@@ -633,95 +611,63 @@ export async function getWiseTransferStatus(transferId: number): Promise<any> {
  * This is what gets shown as the "live Wise cash" in the app
  */
 export async function getWiseTotalCashUSD(): Promise<{
+  providerAuthenticated: true;
+  source: 'wise_live_api';
   cadBalance: number;
   usdBalance: number;
-  eurBalance?: number;
-  gbpBalance?: number;
+  eurBalance: number;
+  gbpBalance: number;
   totalUSD: number;
-  cadBalanceString?: string;
-  usdBalanceString?: string;
-  totalUSDString?: string;
+  cadBalanceString: string;
+  usdBalanceString: string;
+  totalUSDString: string;
   cadRate: number;
-  eurRate?: number;
-  gbpRate?: number;
+  eurRate: number;
+  gbpRate: number;
   balances: any[];
-  accountOwner?: string;
-  accountNumber?: string;
-  routingNumber?: string;
-  swiftBic?: string;
-  bankName?: string;
-  profileId?: number;
-  businessName?: string;
-  proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
+  const balances: WiseBalance[] = await fetchWiseLiveBalances();
+  if (!Array.isArray(balances) || balances.length === 0) {
+    throw new Error('WISE_BALANCE_API_RETURNED_NO_AUTHENTICATED_ACCOUNTS');
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
-  let cadBalance = 0;
-  let usdBalance = 0;
-  let eurBalance = 0;
-  let gbpBalance = 0;
-  let totalUSD = 0;
+  let cadBalance = 0, usdBalance = 0, eurBalance = 0, gbpBalance = 0, totalUSD = 0;
+  let cadRate = 1, eurRate = 1, gbpRate = 1;
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  for (const balance of balances) {
+    const amount = Number(balance.amount);
+    const currency = String(balance.currency || '').toUpperCase();
+    if (!Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
+      throw new Error('WISE_PROVIDER_RETURNED_INVALID_BALANCE_RECORD');
+    }
+    if (currency === 'USD') { usdBalance += amount; totalUSD += amount; }
+    else if (currency === 'CAD') {
+      cadBalance += amount;
+      cadRate = await getWiseExchangeRate('CAD', 'USD');
+      totalUSD += amount * cadRate;
+    } else if (currency === 'EUR') {
+      eurBalance += amount;
+      eurRate = await getWiseExchangeRate('EUR', 'USD');
+      totalUSD += amount * eurRate;
+    } else if (currency === 'GBP') {
+      gbpBalance += amount;
+      gbpRate = await getWiseExchangeRate('GBP', 'USD');
+      totalUSD += amount * gbpRate;
+    } else {
+      totalUSD += amount * await getWiseExchangeRate(currency, 'USD');
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
-
+  if (!Number.isFinite(totalUSD) || totalUSD < 0) throw new Error('WISE_PROVIDER_BALANCE_TOTAL_INVALID');
   return {
-    cadBalance,
-    usdBalance,
-    eurBalance,
-    gbpBalance,
-    totalUSD,
+    providerAuthenticated: true,
+    source: 'wise_live_api',
+    cadBalance, usdBalance, eurBalance, gbpBalance, totalUSD,
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
-    })),
-    proofDocument: null
+    cadRate, eurRate, gbpRate,
+    balances: balances.map(balance => ({ ...balance, amountString: Number(balance.amount).toFixed(2) }))
   };
 }
 

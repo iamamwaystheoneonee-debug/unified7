@@ -379,3 +379,83 @@ export async function checkCoinbaseHealth(customKeyId?: string, customSecret?: s
     rawDetails: result.rawText
   };
 }
+
+
+/**
+ * Fetches the authenticated Coinbase Advanced Trade account list.
+ * Amounts are returned in native asset units; no USD valuation is invented.
+ */
+export async function getCoinbaseLiveBalances() {
+  const creds = parseCoinbaseCredentials();
+  if (!creds.isValid) throw new Error(creds.error || 'COINBASE_CREDENTIALS_INVALID');
+  const result = await coinbaseRequest<{ accounts?: any[] }>({
+    method: 'GET',
+    path: '/api/v3/brokerage/accounts',
+    keyId: creds.apiKeyId,
+    secretRaw: creds.privateKeyPem
+  });
+  if (!result.ok || !Array.isArray(result.data?.accounts)) {
+    throw new Error(result.error || 'COINBASE_ACCOUNT_QUERY_FAILED');
+  }
+  const balances = result.data.accounts.map((account: any) => {
+    const currency = String(account.currency || '').toUpperCase();
+    const available = Number(account.available_balance?.value ?? account.available_balance ?? 0);
+    const hold = Number(account.hold?.value ?? account.hold ?? 0);
+    if (!/^[A-Z0-9]{2,15}$/.test(currency) || !Number.isFinite(available) || !Number.isFinite(hold) || available < 0 || hold < 0) {
+      throw new Error('COINBASE_INVALID_ACCOUNT_BALANCE_RESPONSE');
+    }
+    return {
+      accountId: String(account.uuid || account.id || ''),
+      name: String(account.name || ''),
+      symbol: currency,
+      currency,
+      amount: available,
+      available,
+      hold,
+      usdValue: currency === 'USD' ? available : null,
+      nativeCurrencyOnly: currency !== 'USD'
+    };
+  });
+  return {
+    success: true as const,
+    providerAuthenticated: true as const,
+    source: 'coinbase_advanced_trade_api' as const,
+    accountsCount: balances.length,
+    balances,
+    fetchedAt: new Date().toISOString()
+  };
+}
+
+
+/** Fetches actual Coinbase Advanced Trade fills, not local ledger guesses. */
+export async function getCoinbaseLiveFills(limit = 100) {
+  const creds = parseCoinbaseCredentials();
+  if (!creds.isValid) throw new Error(creds.error || 'COINBASE_CREDENTIALS_INVALID');
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const result = await coinbaseRequest<{ fills?: any[] }>({
+    method: 'GET',
+    path: `/api/v3/brokerage/orders/historical/fills?limit=${safeLimit}`,
+    keyId: creds.apiKeyId,
+    secretRaw: creds.privateKeyPem
+  });
+  if (!result.ok || !Array.isArray(result.data?.fills)) {
+    throw new Error(result.error || 'COINBASE_FILLS_QUERY_FAILED');
+  }
+  return {
+    success: true as const,
+    providerAuthenticated: true as const,
+    source: 'coinbase_advanced_trade_api' as const,
+    fills: result.data.fills.map((fill: any) => ({
+      fillId: String(fill.entry_id || fill.fill_id || ''),
+      orderId: String(fill.order_id || ''),
+      productId: String(fill.product_id || ''),
+      side: String(fill.side || '').toUpperCase(),
+      price: Number(fill.price),
+      size: Number(fill.size),
+      commission: Number(fill.commission || 0),
+      tradeTime: String(fill.trade_time || ''),
+      settled: fill.settled === true
+    })),
+    fetchedAt: new Date().toISOString()
+  };
+}

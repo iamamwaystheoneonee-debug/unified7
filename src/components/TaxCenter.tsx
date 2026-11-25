@@ -20,44 +20,43 @@ export default function TaxCenter({
 
   // Compute tax stats dynamically based on transactions and methodology
   const calculateTaxSummary = (): TaxSummary => {
-    // Sells or Converts generate capital gain/loss
-    const disposals = transactions.filter((t) => t.type === 'SELL' || t.type === 'CONVERT');
-    const earnIncome = transactions.filter((t) => t.type === 'EARN');
-
+    const completed = transactions.filter(t => t.status === 'completed' || t.status === 'settled');
+    const disposals = completed.filter(t => t.type === 'SELL' || t.type === 'CONVERT');
+    const earnIncome = completed.filter(t => t.type === 'EARN');
     let shortTerm = 0;
     let longTerm = 0;
     let totalDisposals = 0;
+    let missingCostBasisCount = 0;
 
     disposals.forEach((t) => {
-      totalDisposals += t.fiatAmount;
-      // Simulated cost basis depending on methodology
-      const multiplier = methodology === 'HIFO' ? 0.92 : methodology === 'LIFO' ? 0.88 : 0.82;
-      const costBasis = t.fiatAmount * multiplier;
-      const gain = t.fiatAmount - costBasis;
-
-      // Classify as short-term vs long-term based on age
-      const isLongTerm = Date.now() - t.timestamp > 86400000 * 365;
-      if (isLongTerm) {
-        longTerm += gain;
-      } else {
-        shortTerm += gain;
+      totalDisposals += Number(t.fiatAmount || 0);
+      let details: any = {};
+      try { details = typeof t.details === 'string' ? JSON.parse(t.details) : (t.details || {}); } catch { details = {}; }
+      const costBasis = Number(details.costBasisUsd ?? details.costBasisUSD ?? details.totalCostBasisUsd);
+      const acquiredAtRaw = details.acquiredAt ?? details.acquisitionTimestamp ?? details.acquiredAtMs;
+      const acquiredAt = typeof acquiredAtRaw === 'string' ? Date.parse(acquiredAtRaw) : Number(acquiredAtRaw);
+      if (!Number.isFinite(costBasis) || costBasis < 0 || !Number.isFinite(acquiredAt) || acquiredAt <= 0) {
+        missingCostBasisCount += 1;
+        return;
       }
+      const gain = Number(t.fiatAmount || 0) - costBasis;
+      if (Date.now() - acquiredAt > 86400000 * 365) longTerm += gain;
+      else shortTerm += gain;
     });
 
-    const stakingRewardsIncome = earnIncome.reduce((sum, t) => sum + t.fiatAmount, 0);
+    const stakingRewardsIncome = earnIncome.reduce((sum, t) => sum + Number(t.fiatAmount || 0), 0);
     const totalNetGains = shortTerm + longTerm;
-    // Estimated tax liability (assuming ~25% blended bracket)
-    const estimatedTaxLiability = Math.max(0, (shortTerm * 0.28) + (longTerm * 0.15) + (stakingRewardsIncome * 0.24));
-
     return {
       taxYear: selectedYear,
-      shortTermGains: shortTerm,
-      longTermGains: longTerm,
+      shortTermGains: missingCostBasisCount ? undefined : shortTerm,
+      longTermGains: missingCostBasisCount ? undefined : longTerm,
       stakingRewardsIncome,
-      totalNetGains,
+      totalNetGains: missingCostBasisCount ? undefined : totalNetGains,
       totalDisposalsUSD: totalDisposals,
-      estimatedTaxLiability,
-      methodology
+      estimatedTaxLiability: undefined,
+      methodology,
+      missingCostBasisCount,
+      costBasisComplete: missingCostBasisCount === 0
     };
   };
 
@@ -101,22 +100,22 @@ export default function TaxCenter({
     ];
 
     const rows = transactions
-      .filter((t) => t.type === 'SELL' || t.type === 'CONVERT')
+      .filter((t) => (t.type === 'SELL' || t.type === 'CONVERT') && (t.status === 'completed' || t.status === 'settled'))
       .map((t) => {
-        const costBasis = (t.fiatAmount * 0.88).toFixed(2);
-        const gain = (t.fiatAmount - parseFloat(costBasis)).toFixed(2);
+        let details: any = {};
+        try { details = typeof t.details === 'string' ? JSON.parse(t.details) : (t.details || {}); } catch { details = {}; }
+        const costBasisRaw = Number(details.costBasisUsd ?? details.costBasisUSD ?? details.totalCostBasisUsd);
+        const acquiredAtRaw = details.acquiredAt ?? details.acquisitionTimestamp ?? details.acquiredAtMs;
+        const acquiredAtMs = typeof acquiredAtRaw === 'string' ? Date.parse(acquiredAtRaw) : Number(acquiredAtRaw);
+        const hasBasis = Number.isFinite(costBasisRaw) && costBasisRaw >= 0 && Number.isFinite(acquiredAtMs) && acquiredAtMs > 0;
+        const costBasis = hasBasis ? costBasisRaw.toFixed(2) : '';
+        const gain = hasBasis ? (Number(t.fiatAmount || 0) - costBasisRaw).toFixed(2) : '';
         const dateSold = new Date(t.timestamp).toISOString().split('T')[0];
-        const dateAcquired = new Date(t.timestamp - 86400000 * 45).toISOString().split('T')[0];
-
+        const dateAcquired = hasBasis ? new Date(acquiredAtMs).toISOString().split('T')[0] : '';
+        const term = hasBasis ? (t.timestamp - acquiredAtMs > 86400000 * 365 ? 'Long-Term' : 'Short-Term') : 'UNKNOWN_COST_BASIS';
         return [
-          `"${t.amount} ${t.assetSymbol}"`,
-          dateAcquired,
-          dateSold,
-          t.fiatAmount.toFixed(2),
-          costBasis,
-          '""',
-          gain,
-          'Short-Term'
+          `"${t.amount} ${t.assetSymbol}"`, dateAcquired, dateSold,
+          Number(t.fiatAmount || 0).toFixed(2), costBasis, '""', gain, term
         ].join(',');
       });
 

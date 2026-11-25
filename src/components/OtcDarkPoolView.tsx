@@ -10,53 +10,36 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
   const [tradeForm, setTradeForm] = useState({
     side: 'BUY',
     assetSymbol: 'BTC',
-    amountUsd: '250000',
-    liquidityProvider: 'Wintermute OTC Desk'
+    amountUsd: '',
+    liquidityProvider: ''
   });
   const [isExecuting, setIsExecuting] = useState(false);
   const [executedOrders, setExecutedOrders] = useState<Array<{
-    id: string;
-    side: string;
-    assetSymbol: string;
-    amountUsd: number;
-    provider: string;
-    executionPrice: number;
-    darkPoolHash: string;
-    timestamp: string;
-  }>>([
-    {
-      id: 'otc_dark_01',
-      side: 'BUY',
-      assetSymbol: 'BTC',
-      amountUsd: 500000,
-      provider: 'Wintermute OTC Desk',
-      executionPrice: 64180.00,
-      darkPoolHash: '0x88f9102938471029384710293847102938471029',
-      timestamp: new Date().toLocaleTimeString()
-    }
-  ]);
+    id: string; side: string; assetSymbol: string; amountUsd: number;
+    provider: string; executionPrice: number; darkPoolHash: string; timestamp: string;
+  }>>([]);
 
   const handleExecuteOtcTrade = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsExecuting(true);
-    const amt = parseFloat(tradeForm.amountUsd) || 100000;
-
-    setTimeout(() => {
+    try {
+      const response = await fetch('/api/otc/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(tradeForm)
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.providerConfirmed !== true || !data?.providerOrderId) {
+        throw new Error(data?.message || 'No authenticated OTC provider confirmed this order. No trade was created.');
+      }
+      setExecutedOrders(prev => [data.order, ...prev]);
+      showToast('OTC provider confirmed the order.', 'success');
+    } catch (error: any) {
+      showToast(error?.message || 'OTC execution provider unavailable. No order was submitted.', 'error');
+    } finally {
       setIsExecuting(false);
-      const newOrder = {
-        id: `otc_dark_${Date.now()}`,
-        side: tradeForm.side,
-        assetSymbol: tradeForm.assetSymbol,
-        amountUsd: amt,
-        provider: tradeForm.liquidityProvider,
-        executionPrice: tradeForm.assetSymbol === 'BTC' ? 64200.00 : 3450.00,
-        darkPoolHash: `0x${Math.random().toString(16).substring(2)}${Math.random().toString(16).substring(2)}`,
-        timestamp: new Date().toLocaleTimeString()
-      };
-
-      setExecutedOrders(prev => [newOrder, ...prev]);
-      showToast(`OTC Dark Pool Block Order Executed: $${amt.toLocaleString()} USD via ${tradeForm.liquidityProvider}`, 'success');
-    }, 1200);
+    }
   };
 
   return (
@@ -71,7 +54,7 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
               Institutional Dark Pool OTC Desk
             </span>
             <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-bold uppercase">
-              Zero Market Slippage
+              Provider quote required
             </span>
           </div>
 
@@ -79,7 +62,7 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
             High-Volume Block Trading & Institutional Dark Pool
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-            Execute large institutional block trades ($100k - $10M+) directly against top liquidity providers (Wintermute, Cumberland, FalconX) with dark pool privacy shielding to prevent order book front-running.
+            OTC execution is disabled until an authenticated liquidity provider quote, counterparty authorization, and settlement adapter are available. No provider connection is implied.
           </p>
         </div>
       </div>

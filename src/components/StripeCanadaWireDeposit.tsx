@@ -182,21 +182,15 @@ Please specify "${STRIPE_CANADA_BANK_DETAILS.reference}" in the memo or referenc
         throw new Error(data.message || 'Deposit notification failed');
       }
     } catch (err: any) {
-      // Graceful fallback simulation
-      setCompletedTx({
-        depositId: 'dep_ca_' + Date.now().toString(36),
-        amountCad: parsedCad,
-        amountUsd: approxUsd,
-        reference: STRIPE_CANADA_BANK_DETAILS.reference,
-        timestamp: new Date().toLocaleTimeString()
-      });
+      setCompletedTx(null);
       if (showToast) {
         showToast(
-          'Deposit Registered', 
-          `Registered CA$${parsedCad.toLocaleString()} transfer to Stripe Payments Canada Ltd.`, 
-          'success'
+          'Deposit notification failed',
+          err?.message || 'The provider did not confirm this request. No deposit receipt or settlement was created.',
+          'error'
         );
       }
+
     } finally {
       setIsSubmitting(false);
     }

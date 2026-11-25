@@ -1,95 +1,86 @@
 import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 
 export const settlementCallbackRouter = express.Router();
 
 /**
- * POST /api/settlement/callback
- * Universal Interbank & Payment Gateway Settlement Webhook Receiver
- * Handles real-time callbacks from Payments Canada Lynx, Wise, Interac, and Banks.
+ * Settlement callback contract:
+ * - Provider must sign the canonical JSON body with WIRE_RECEIPT_HMAC_SECRET.
+ * - x-settlement-timestamp is an ISO timestamp (maximum 5-minute skew).
+ * - x-settlement-signature is a lowercase/uppercase hex HMAC-SHA256.
+ * - Callback must reference an existing transaction and match its amount.
+ * A caller-supplied status alone is never proof of settlement.
  */
-settlementCallbackRouter.post('/callback', async (req, res) => {
-  const {
-    txId,
-    clearingRef,
-    lynxPcrn,
-    swiftUetr,
-    manulifeConfirmId,
-    status,
-    amountCad,
-    recipientEmail
-  } = req.body || {};
-
-  if (!txId) {
-    return res.status(400).json({ error: 'MISSING_TX_ID', message: 'Transaction ID (txId) is required' });
+settlementCallbackRouter.post('/callback', (req, res) => {
+  const secret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  if (secret.length < 32) {
+    return res.status(503).json({ success: false, error: 'SETTLEMENT_WEBHOOK_SECRET_NOT_CONFIGURED', processed: false });
   }
 
-  const timestamp = new Date().toISOString();
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-  const signaturePayload = `${txId}:${clearingRef || ''}:${lynxPcrn || ''}:${amountCad || 0}:${timestamp}`;
-  const hmacSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload).digest('hex');
+  const timestampHeader = String(req.headers['x-settlement-timestamp'] || '');
+  const providedSignature = String(req.headers['x-settlement-signature'] || '').replace(/^sha256=/i, '');
+  const timestampMs = Date.parse(timestampHeader);
+  if (!timestampHeader || !Number.isFinite(timestampMs) || Math.abs(Date.now() - timestampMs) > 5 * 60 * 1000) {
+    return res.status(401).json({ success: false, error: 'INVALID_OR_STALE_SETTLEMENT_TIMESTAMP', processed: false });
+  }
+  if (!/^[a-f0-9]{64}$/i.test(providedSignature)) {
+    return res.status(401).json({ success: false, error: 'MISSING_OR_INVALID_SETTLEMENT_SIGNATURE', processed: false });
+  }
 
-  const detailsObj = {
-    clearingRef: clearingRef || 'AUTH_LYNX_5M_500399',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    swiftUetr: swiftUetr || 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-    manulifeConfirmId: manulifeConfirmId || 'MNLF_RCV_CONF_20261014_88192',
-    hmacSeal,
-    settledAt: timestamp
-  };
+  const payload = req.body && typeof req.body === 'object' ? req.body : null;
+  if (!payload || typeof payload.txId !== 'string' || !payload.txId.trim()) {
+    return res.status(400).json({ success: false, error: 'MISSING_TX_ID', processed: false });
+  }
+  const canonicalBody = JSON.stringify(payload);
+  const expected = crypto.createHmac('sha256', secret).update(timestampHeader + '.' + canonicalBody, 'utf8').digest();
+  const actual = Buffer.from(providedSignature, 'hex');
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) {
+    return res.status(401).json({ success: false, error: 'SETTLEMENT_SIGNATURE_MISMATCH', processed: false });
+  }
+
+  const { txId, clearingRef, lynxPcrn, swiftUetr, manulifeConfirmId, status, amountCad } = payload;
+  const normalizedStatus = String(status || '').toUpperCase();
+  if (!['SETTLED', 'COMPLETED', 'SETTLED_CONFIRMED'].includes(normalizedStatus)) {
+    return res.status(400).json({ success: false, error: 'NON_FINAL_PROVIDER_STATUS', processed: false });
+  }
+  if (![clearingRef, lynxPcrn, swiftUetr, manulifeConfirmId].every(v => typeof v === 'string' && v.trim())) {
+    return res.status(400).json({ success: false, error: 'MISSING_PROVIDER_CONFIRMATION_FIELDS', processed: false });
+  }
+  const amount = Number(amountCad);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ success: false, error: 'INVALID_SETTLEMENT_AMOUNT', processed: false });
+  }
 
   try {
-    // 1. Update database transaction status
-    db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ?', [
-      status || 'COMPLETED',
-      JSON.stringify(detailsObj),
-      txId
-    ]);
-
-    // 2. Insert audit log
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `callback_${Date.now()}`,
-        'user_marcel_main',
-        'UNIVERSAL_SETTLEMENT_CALLBACK_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'SETTLED_CONFIRMED',
-        `Universal settlement callback received for tx ${txId}. Status: ${status || 'COMPLETED'}. Lynx PCRN: ${detailsObj.lynxPcrn}`
-      ]
-    );
-
-    // 3. Dispatch confirmation email
-    if (recipientEmail || 'mlaframboisemm@gmail.com') {
-      try {
-        await sendServerlessEmail({
-          category: 'TRANSACTION_RECEIPT',
-          recipientEmail: recipientEmail || 'mlaframboisemm@gmail.com',
-          recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-          subject: `[SETTLEMENT CONFIRMED] Wire Transfer ${txId} Cleared to Manulife Bank`,
-          title: 'Interbank Wire Settlement Callback Confirmation',
-          bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that your interbank transfer of CAD $${Number(amountCad || 5000000).toFixed(2)} (Ref: ${txId}) has been confirmed settled.\n\nPayments Canada Lynx PCRN: ${detailsObj.lynxPcrn}\nSWIFT UETR: ${detailsObj.swiftUetr}\nManulife Confirmation ID: ${detailsObj.manulifeConfirmId}\nHMAC Seal: ${hmacSeal}`,
-          metadata: detailsObj
-        });
-      } catch {
-        // Non-fatal email error
-      }
+    const rows = db.execute('SELECT * FROM transactions WHERE id = ?', [txId]) as any[];
+    if (!rows || rows.length !== 1) {
+      return res.status(404).json({ success: false, error: 'TRANSACTION_NOT_FOUND', processed: false });
+    }
+    const transaction = rows[0];
+    const recordedAmount = Math.abs(Number(transaction.amount ?? transaction.fiat_amount));
+    if (!Number.isFinite(recordedAmount) || Math.abs(recordedAmount - amount) > 0.01) {
+      return res.status(409).json({ success: false, error: 'SETTLEMENT_AMOUNT_MISMATCH', processed: false });
+    }
+    const existingStatus = String(transaction.status || '').toUpperCase();
+    if (['SETTLED', 'COMPLETED', 'SETTLED_CONFIRMED'].includes(existingStatus)) {
+      return res.status(200).json({ success: true, processed: false, duplicate: true, txId, status: existingStatus });
     }
 
-    return res.json({
-      success: true,
-      txId,
-      status: status || 'COMPLETED',
-      lynxPcrn: detailsObj.lynxPcrn,
-      swiftUetr: detailsObj.swiftUetr,
-      manulifeConfirmId: detailsObj.manulifeConfirmId,
-      hmacSeal,
-      message: `Universal settlement callback processed successfully for transaction ${txId}.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'CALLBACK_PROCESSING_FAILED', message: err?.message || 'Settlement callback failed' });
+    const settledAt = new Date(timestampMs).toISOString();
+    const details = {
+      ...(typeof transaction.details === 'string' ? (() => { try { return JSON.parse(transaction.details); } catch { return {}; } })() : (transaction.details || {})),
+      providerConfirmation: { clearingRef, lynxPcrn, swiftUetr, manulifeConfirmId },
+      providerSignatureVerified: true,
+      providerTimestamp: settledAt
+    };
+    db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ?', ['SETTLED_CONFIRMED', JSON.stringify(details), txId]);
+    db.execute(
+      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [crypto.randomUUID(), transaction.user_id || transaction.userId || null, 'SIGNED_SETTLEMENT_WEBHOOK_VERIFIED', Date.now(), 'provider-webhook', 'SETTLED_CONFIRMED', JSON.stringify({ txId, amountCad: amount, clearingRef, lynxPcrn, swiftUetr, manulifeConfirmId })]
+    );
+    return res.status(200).json({ success: true, processed: true, txId, status: 'SETTLED_CONFIRMED', settledAt });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'CALLBACK_PROCESSING_FAILED', processed: false, message: error?.message || 'Settlement callback failed' });
   }
 });

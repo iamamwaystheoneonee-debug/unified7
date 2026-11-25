@@ -90,7 +90,7 @@ export class DoubleEntryLedger {
     const sha256Hash = crypto.createHash('sha256').update(payload).digest('hex');
 
     const journalEntry: JournalEntry = {
-      id: `je-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `je-${crypto.randomUUID()}`,
       transactionId: entry.transactionId,
       timestamp,
       memo: entry.memo,

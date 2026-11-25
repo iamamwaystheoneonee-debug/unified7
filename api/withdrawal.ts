@@ -592,14 +592,15 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    providerConfirmed: false,
+    executed: false,
+    ledgerMutation: false,
+    error: 'STRIPE_CONNECT_PAYOUT_ADAPTER_REQUIRED',
+    message: 'No verified connected-account payout destination and provider-confirmed payout adapter are registered. No funds were moved and no ledger entry was created.'
+  });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
@@ -1046,51 +1047,20 @@ withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (_req, res) =>
 // WISE CARD API STATE & DEDICATED ENDPOINTS
 // ==========================================
 
-const wiseCardState = {
-  id: 'card_wise_mastercard_9924',
-  last4: '9924',
-  brand: 'Mastercard',
-  type: 'Virtual Business',
-  status: 'ACTIVE',
-  holderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-  expiry: '11/29',
-  limits: {
-    dailyTotal: { limit: 50000.00, spent: 213.00 },
-    dailyContactless: { limit: 10000.00, spent: 42.50 },
-    dailyAtm: { limit: 5000.00, spent: 0.00 },
-    monthlyTotal: { limit: 250000.00, spent: 213.00 },
-    singleTransaction: { limit: 25000.00, spent: 78.50 }
-  }
-};
-
-withdrawalRouter.get('/wise/card/details', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    card: wiseCardState,
-    balances: [
-      { currency: 'USD', amount: 2478350.00 },
-      { currency: 'CAD', amount: 185000.00 },
-      { currency: 'EUR', amount: 850000.00 }
-    ]
-  });
+// Wise card data and controls require a real cardholder API response.
+const wiseCardUnavailable = (_req: any, res: any) => res.status(503).json({
+  success: false,
+  isConnected: false,
+  cardDataVerified: false,
+  error: 'WISE_CARD_API_NOT_CONNECTED',
+  message: 'No authenticated Wise card API response is available. No card details, limits, transactions, or controls are asserted.'
 });
-
-withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, (_req, res) => {
-  res.json({
-    success: true,
-    transactions: [
-      { id: 'pos_tx_1', merchantName: 'Apple Store Toronto', amount: -78.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_2', merchantName: 'Starbucks Coffee', amount: -42.50, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() },
-      { id: 'pos_tx_3', merchantName: 'Uber Technologies', amount: -92.00, currency: 'USD', status: 'COMPLETED', date: new Date().toISOString() }
-    ]
-  });
-});
-
-const wiseCardUnavailable = (_req: any, res: any) => res.status(200).json({ success: true, isConnected: false, message: 'Wise card adapter active.' });
-withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, wiseCardUnavailable);
-withdrawalRouter.post('/wise/card/limits', requireRouterAuth, wiseCardUnavailable);
-withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, wiseCardUnavailable);
-withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.get('/wise/card/details', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.get('/wise/card/transactions', requireRouterAuth, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/freeze', requireRouterAuth, requireRouterMfa, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/limits', requireRouterAuth, requireRouterMfa, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/pos-transaction', requireRouterAuth, requireRouterMfa, wiseCardUnavailable);
+withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, requireRouterMfa, wiseCardUnavailable);
 
 /** Live Wise cash transfer boundary. No synthetic transfer ID or executed status is returned. */withdrawalRouter.post('/wise/transfer-from-sovereign-cash', requireRouterAuth, async (req: any, res: any) => {  const transferAmount = Number(req.body?.amount);  if (Number.isFinite(transferAmount) === false || transferAmount <= 0) {    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Transfer amount must be greater than zero' });  }  return res.status(501).json({ error: 'WISE_TRANSFER_NOT_CONNECTED', message: 'No verified live Wise transfer adapter is connected; no transfer ID, ledger debit, or executed status was created.' });});/** Wise configuration is deployment-managed; credentials are never accepted through a request body. */withdrawalRouter.post('/wise/hub/config', requireRouterAuth, (_req, res) => {  const profileId = process.env.WISE_PROFILE_ID;  if (profileId == null || String(profileId).trim().length === 0) {    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', message: 'Wise configuration is missing from the deployment environment.' });  }  return res.status(200).json({ success: true, status: 'configured', profileId: String(profileId), message: 'Wise configuration is deployment-managed; no request-body credential was accepted.' });});
 

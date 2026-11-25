@@ -74,7 +74,7 @@ export function useStripeDirectGateway() {
       if (res.ok) {
         const data = await res.json();
         setConfig({
-          configured: !!(data.publishableKey || data.configured),
+          configured: data.providerAuthenticated === true && !!data.publishableKey,
           publishableKey: data.publishableKey || '',
           gateway: 'stripe_direct_gateway',
           defaultCurrency: data.defaultCurrency || 'USD',
@@ -96,6 +96,7 @@ export function useStripeDirectGateway() {
       const res = await fetch('/api/stripe/balance');
       if (res.ok) {
         const data = await res.json();
+        if (data.success !== true || data.providerAuthenticated !== true) throw new Error('Stripe provider balance was not authenticated.');
         const avail = data.availableUsd ?? data.available ?? 0;
         const pend = data.pendingUsd ?? data.pending ?? 0;
         setBalance({
@@ -104,11 +105,14 @@ export function useStripeDirectGateway() {
           instantAvailableUsd: Math.max(0, avail),
           totalUsd: avail + pend,
           currency: data.currency || 'USD',
-          connected: data.connected ?? true,
+          connected: data.providerAuthenticated === true,
           lastSyncedAt: Date.now()
         });
+      } else {
+        throw new Error('Stripe live balance endpoint unavailable.');
       }
     } catch (err: any) {
+      setBalance(prev => ({ ...prev, connected: false }));
       if (!silent) setError(err?.message || 'Failed to fetch Stripe direct balance.');
     } finally {
       if (!silent) setIsLoading(false);
@@ -175,58 +179,48 @@ export function useStripeDirectGateway() {
     setIsProcessing(true);
     setError(null);
 
-    const generatedPayoutId = `po_live_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const auditHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
-
     try {
       const res = await fetch('/api/stripe/payout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
-          amount: params.amountCad,
-          amountUsd: params.amountUsd,
-          currency: 'cad',
-          destination: params.bankName || 'TD Canada Trust (Chequing ***8821)'
+          amount: params.amountUsd,
+          currency: 'usd'
         })
       });
-
       const data = await res.json().catch(() => ({}));
-      
-      const receipt: StripePayoutReceipt = {
-        payoutId: data.payoutId || data.id || generatedPayoutId,
-        amountUsd: params.amountUsd,
-        amountCad: params.amountCad,
-        bankName: params.bankName || 'TD Canada Trust (CAD Commercial)',
-        accountMask: params.accountMask || 'Acct ***8821',
-        beneficiary: params.accountHolder || 'Marcel Laframboise',
-        clearingMethod: params.clearingMethod || 'Stripe ACH Express (Same-Day Clearing)',
-        auditHash: data.auditHash || auditHash,
-        timestamp: new Date().toUTCString(),
-        status: 'QUEUED_FOR_INTERBANK_SETTLEMENT'
-      };
+      if (!res.ok || data.success !== true || data.providerConfirmed !== true || !data.payoutId || !data.status) {
+        throw new Error(data.message || data.error || 'No provider-confirmed Stripe payout response was received.');
+      }
 
+      const receipt: StripePayoutReceipt = {
+        payoutId: String(data.payoutId),
+        amountUsd: Number(data.amountUsd),
+        amountCad: Number(data.amountCad),
+        bankName: String(data.bankName || ''),
+        accountMask: String(data.accountMask || ''),
+        beneficiary: String(data.beneficiary || ''),
+        clearingMethod: String(data.clearingMethod || 'Stripe'),
+        auditHash: String(data.auditHash || ''),
+        timestamp: String(data.timestamp || new Date().toISOString()),
+        status: String(data.status)
+      };
       setLastReceipt(receipt);
 
-      // Record to internal clearing ledger
-      const newEntry: StripeClearingLedgerEntry = {
-        id: receipt.payoutId,
-        type: 'payout',
-        amountUsd: params.amountUsd,
-        amountCad: params.amountCad,
-        currency: 'USD',
-        status: 'cleared',
-        clearingMethod: receipt.clearingMethod,
-        payoutId: receipt.payoutId,
-        auditHash: receipt.auditHash,
-        timestamp: receipt.timestamp,
-        bankName: receipt.bankName,
-        accountMask: receipt.accountMask,
-        beneficiary: receipt.beneficiary
-      };
-
-      setLedgerEntries(prev => [newEntry, ...prev]);
+      if (data.ledgerReconciled === true) {
+        const newEntry: StripeClearingLedgerEntry = {
+          id: receipt.payoutId, type: 'payout',
+          amountUsd: receipt.amountUsd, amountCad: receipt.amountCad,
+          currency: 'USD', status: 'cleared',
+          clearingMethod: receipt.clearingMethod, payoutId: receipt.payoutId,
+          auditHash: receipt.auditHash, timestamp: receipt.timestamp,
+          bankName: receipt.bankName, accountMask: receipt.accountMask,
+          beneficiary: receipt.beneficiary
+        };
+        setLedgerEntries(prev => [newEntry, ...prev]);
+      }
       await fetchBalance(true);
-
       return receipt;
     } catch (err: any) {
       setError(err?.message || 'Stripe direct payout execution failed.');

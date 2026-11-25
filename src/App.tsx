@@ -171,45 +171,20 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
     circulatingSupply: 'N/A',
     allTimeHigh: usd,
     popularity,
-    sparkline: Array(10).fill(usd),
-    history1D: Array(24).fill(usd),
-    history1W: Array(50).fill(usd),
-    history1M: Array(100).fill(usd),
-    history1Y: Array(200).fill(usd)
+    sparkline: [],
+    history1D: [],
+    history1W: [],
+    history1M: [],
+    history1Y: []
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
-const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const DEFAULT_USD_BALANCE = 0;
+const PUBLISHED_BTC_ADDRESS = String((import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '').trim();
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
-const DEFAULT_COIN_LIST: Coin[] = [
-  buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
-  buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
-  buildCoinFromLive('USDC', 1.00, 3, 'USD Coin', '#2775CA'),
-  buildCoinFromLive('SOL', 145.00, 4, 'Solana', '#14F195'),
-  buildCoinFromLive('CADC', 0.74, 5, 'CAD Coin', '#D8232A'),
-  buildCoinFromLive('XRP', 2.35, 6, 'XRP Ledger', '#23292F'),
-  buildCoinFromLive('DOGE', 0.28, 7, 'Dogecoin', '#C2A633'),
-  buildCoinFromLive('ADA', 0.85, 8, 'Cardano', '#0033AD'),
-  buildCoinFromLive('AVAX', 38.20, 9, 'Avalanche', '#E84142'),
-  buildCoinFromLive('LINK', 18.50, 10, 'Chainlink', '#375BD2'),
-];
+const DEFAULT_COIN_LIST: Coin[] = [];
 
 export default function App() {
   const hasLoggedPriceFetchError = useRef(false);
@@ -245,7 +220,7 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((c: any) => {
-            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
+            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 0, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
             return {
               ...base,
               ...c,
@@ -269,7 +244,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return parsed;
         }
       }
       return DEFAULT_HOLDINGS;
@@ -474,7 +449,7 @@ export default function App() {
   });
   const [stripeThresholdEnabled, setStripeThresholdEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('stripe_threshold_enabled');
-    return saved !== null ? saved === 'true' : true;
+    return saved !== null ? saved === 'true' : false;
   });
   const [stripeThresholdAlertDismissed, setStripeThresholdAlertDismissed] = useState<boolean>(false);
   const [stripeSyncProgress, setStripeSyncProgress] = useState<number>(0);
@@ -498,21 +473,7 @@ export default function App() {
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
-  });
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -567,14 +528,7 @@ export default function App() {
       SystemOrchestrator.terminateOrchestrationThreads();
     };
   }, []);
-  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('cb_stripe_configured');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return true;
-    }
-  });
+  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(false);
   
   // Market search & filters
   const [marketFilter, setMarketFilter] = useState<'all' | 'gainers' | 'losers' | 'watchlist'>('all');
@@ -902,7 +856,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(parsed);
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -1145,7 +1099,12 @@ export default function App() {
       
       const isReal = config.mode === 'real';
       setRealCoinbaseMode(isReal);
-      setIsStripeConfigured(!!config.stripeConfigured);
+      const stripeHealthRes = await fetch(buildApiUrl('/api/stripe/config'), {
+        headers: buildAuthHeaders(), credentials: 'include', cache: 'no-store'
+      });
+      const stripeHealth = stripeHealthRes.ok ? await stripeHealthRes.json() : {};
+      setIsStripeConfigured(stripeHealth.providerAuthenticated === true);
+
 
       setIsRefreshingReal(true);
       const balRes = await fetch(buildApiUrl('/api/coinbase/balances'), {
@@ -1177,7 +1136,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return next;
           });
         }
 
@@ -1352,22 +1311,15 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (data.success !== true || data.providerAuthenticated !== true) throw new Error('Stripe provider balance was not authenticated.');
         const avail = data.available || 0;
         const pending = data.pending || 0;
-        if (avail > 0 || pending > 0 || data.stripeConfigured) {
-          setStripeAvailable(avail);
-          setStripePending(pending);
-        }
-        const stripeTotalUsd = data.total || 0;
-        const consolidatedTotalUsd = typeof data.consolidatedTotalUsd === 'number' ? data.consolidatedTotalUsd : stripeTotalUsd;
-        if (stripeTotalUsd > 0 || data.stripeConfigured) {
-          setStripeTotal(stripeTotalUsd);
-        }
-        if (consolidatedTotalUsd > 0) {
-          setUsdBalance(consolidatedTotalUsd);
-        }
+        const stripeTotalUsd = Number(data.total || 0);
+        setStripeAvailable(avail);
+        setStripePending(pending);
+        setStripeTotal(stripeTotalUsd);
         setHasStripeBalanceSnapshot(true);
-        setIsStripeConfigured(data.stripeConfigured ?? true);
+        setIsStripeConfigured(true);
         setLastStripeSyncTime(new Date());
 
         // Check Minimum Balance Alert Threshold
@@ -1383,11 +1335,8 @@ export default function App() {
         if (force) {
           showToast(data.message || 'Stripe balances synchronized successfully.', 'success');
         }
-      } else if (res.status === 501) {
+      } else {
         const data = await res.json().catch(() => ({}));
-        if (typeof data.consolidatedTotalUsd === 'number' && data.consolidatedTotalUsd > 0) {
-          setUsdBalance(data.consolidatedTotalUsd);
-        }
         setHasStripeBalanceSnapshot(false);
         setIsStripeConfigured(false);
         setLastStripeSyncTime(new Date());
@@ -1410,21 +1359,7 @@ export default function App() {
     setPayoutProgress(15);
     setPayoutProgressStatus('Securing cryptographic ledger lock & verifying funds...');
 
-    const intervalId = setInterval(() => {
-      setPayoutProgress((prev) => {
-        if (prev < 40) {
-          setPayoutProgressStatus('Routing interbank transfer via Stripe ACH Express...');
-          return prev + 12;
-        } else if (prev < 80) {
-          setPayoutProgressStatus('Executing ACH dispatch & submitting bank clearing queue...');
-          return prev + 10;
-        } else if (prev < 95) {
-          setPayoutProgressStatus('Finalizing interbank settlement queue & generating receipt...');
-          return prev + 3;
-        }
-        return prev;
-      });
-    }, 250);
+    setPayoutProgressStatus('Submitting request to the authenticated payment provider…');
 
     try {
       const res = await fetch(buildApiUrl('/api/stripe/payout'), {
@@ -1433,23 +1368,21 @@ export default function App() {
         body: JSON.stringify({ amount: amountNum })
       });
       const data = await res.json();
-      clearInterval(intervalId);
-
-      if (res.ok) {
+      if (res.ok && data.success === true && data.providerConfirmed === true && data.payoutId && data.status) {
         setPayoutProgress(100);
-        setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
+        setPayoutProgressStatus('Stripe accepted the payout request; bank settlement is pending.');
 
         const receiptObj = {
-          payoutId: data.payoutId || data.id || `po_stripe_ach_${Date.now().toString(36)}`,
-          amountCad: amountNum,
-          amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
-          bankName: 'TD Canada Trust / Connected Checking',
-          accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
-          timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-          status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
-          clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-          auditHash: `audit_${(typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2)}`,
+          payoutId: String(data.payoutId),
+          amountCad: Number(data.amountCad),
+          amountUsd: Number(data.amountUsd),
+          bankName: String(data.bankName || ''),
+          accountMask: String(data.accountMask || ''),
+          beneficiary: String(data.beneficiary || ''),
+          timestamp: String(data.timestamp || new Date().toISOString()),
+          status: String(data.status),
+          clearingMethod: String(data.clearingMethod || 'Stripe'),
+          auditHash: String(data.auditHash || ''),
           message: data.message || 'Payout reserved from ledger and queued for interbank settlement.'
         };
         setStripePayoutReceipt(receiptObj);
@@ -1459,14 +1392,16 @@ export default function App() {
         } else if (data.status === 'PENDING_EXTERNAL_SETTLEMENT' || data.status === 'PENDING_MANUAL_SETTLEMENT') {
           setStripePayoutSuccess(data.message || 'Payout reserved from ledger and queued for external settlement.');
         } else {
-          setStripePayoutSuccess(`Payout of CA$${amountNum.toFixed(2)} initiated successfully to your connected bank account!`);
+          setStripePayoutSuccess(data.message || 'The provider confirmed the payout request.');
         }
-        showToast(`Stripe payout of CA$${amountNum.toFixed(2)} queued for interbank settlement!`, 'success');
+        showToast(data.message || 'The provider confirmed the payout request.', 'success');
 
         const paidUsd = amountNum / DEFAULT_USD_CAD_RATE;
-        setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
-        setStripeTotal((prev) => Math.max(0, prev - paidUsd));
-        setUsdBalance((prev) => Math.max(0, prev - paidUsd));
+        if (data.ledgerReconciled === true) {
+          setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
+          setStripeTotal((prev) => Math.max(0, prev - paidUsd));
+          setUsdBalance((prev) => Math.max(0, prev - paidUsd));
+        }
 
         setStripePayoutAmount('');
         fetchStripeBalance(true);
@@ -1483,7 +1418,6 @@ export default function App() {
         setStripePayoutStep('preview');
       }
     } catch (err: any) {
-      clearInterval(intervalId);
       setStripePayoutError(err.message || 'Payout request failed.');
       setStripePayoutStep('preview');
     } finally {
@@ -1513,21 +1447,22 @@ export default function App() {
 
         if (contentType.includes('application/json')) {
           hasLoggedPriceFetchError.current = false;
-          const data = await res.json();
+          const payload = await res.json();
+          const data = payload?.prices && typeof payload.prices === 'object' ? payload.prices : payload;
           if (cancelled) return;
 
           setCoins((prevCoins) =>
             prevCoins.length === 0
               ? Object.entries(data)
-                  .filter(([symbol, value]: any) => typeof symbol === 'string' && value && typeof value.USD === 'number')
+                  .filter(([symbol, value]: any) => typeof symbol === 'string' && Number(typeof value === 'number' ? value : value?.USD) > 0)
                   .sort(([a], [b]) => a.localeCompare(b))
-                  .map(([symbol, value]: any, index) => buildCoinFromLive(symbol, Number(value.USD), index + 1))
+                  .map(([symbol, value]: any, index) => buildCoinFromLive(symbol, Number(typeof value === 'number' ? value : value.USD), index + 1))
               : prevCoins
                   .filter((coin) => coin && coin.symbol)
                   .map((coin) => {
                     const liveData = data[coin.symbol];
-                    if (liveData && typeof liveData.USD === 'number') {
-                      const newPrice = liveData.USD;
+                    const newPrice = Number(typeof liveData === 'number' ? liveData : liveData?.USD);
+                    if (Number.isFinite(newPrice) && newPrice > 0) {
                       const updatedSparkline = [...coin.sparkline.slice(1), parseFloat(newPrice.toFixed(4))];
                       const updatedHistory1D = [...coin.history1D.slice(1), parseFloat(newPrice.toFixed(2))];
                       return {
@@ -1936,7 +1871,7 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
+    const activeHoldings = holdings;
     return activeHoldings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
@@ -1983,7 +1918,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = holdings;
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -3554,7 +3489,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}

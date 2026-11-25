@@ -24,7 +24,7 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
   // Custom email form state
   const [customTo, setCustomTo] = useState('whenwerisee@gmail.com');
   const [customSubject, setCustomSubject] = useState('Sovereign Treasury Institutional Notification');
-  const [customMessage, setCustomMessage] = useState('Real-time clearing notice: All financial rails, zero-drift balance invariants, and double-entry accounting records are 100% verified.');
+  const [customMessage, setCustomMessage] = useState('This is a user-authored message. It does not certify a financial transaction, balance, bank transfer, or provider connection.');
   const [customCategory, setCustomCategory] = useState<'INTERAC_RECEIPT' | 'DIRECT_WITHDRAWAL' | 'TRADE_EXECUTION' | 'AI_DIGEST' | 'SECURITY_ALERT' | 'PRICE_ALERT'>('SECURITY_ALERT');
   const [isSendingCustom, setIsSendingCustom] = useState(false);
 
@@ -72,84 +72,27 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
 
   // Quick Action Triggers
   const handleSendTest = async (scenario: string) => {
+    if (scenario !== 'test') {
+      showToast('Financial, compliance, and settlement notices can only be sent from verified transaction or provider events. No synthetic notice was sent.', 'error');
+      return;
+    }
     setSendingScenario(scenario);
     const targetRecipient = activeRecipient === 'custom' ? customTo : activeRecipient;
     try {
-      let endpoint = '/api/v1/email/send-test';
-      let payload: any = { to: targetRecipient };
-
-      if (scenario === 'manulife') {
-        endpoint = '/api/v1/email/send-manulife-receipt';
-        payload = { to: targetRecipient };
-      } else if (scenario === 'wise') {
-        endpoint = '/api/v1/email/send-wise-receipt';
-        payload = { to: targetRecipient };
-      } else if (scenario === 'pipeline') {
-        endpoint = '/api/v1/email/send-pipeline-alert';
-        payload = { 
-          to: targetRecipient,
-          stage: '6 - RECONCILIATION',
-          state: 'RECONCILED',
-          assetSymbol: 'USD',
-          amount: '1,000,000.00',
-          txId: 'tx-pipe-sovereign-lynx-verified'
-        };
-      } else if (scenario === 'price') {
-        endpoint = '/api/v1/email/send-price-alert';
-        payload = {
-          to: targetRecipient,
-          symbol: 'BTC',
-          targetPrice: '65,000.00',
-          currentPrice: '68,450.00',
-          direction: 'ABOVE'
-        };
-      } else if (scenario === 'security') {
-        endpoint = '/api/v1/email/send-security-alert';
-        payload = {
-          to: targetRecipient,
-          alertType: 'Sovereign Master PIN 849201 Authorization Verified',
-          details: 'Credential decryption request authorized for Sovereign Principal Marcel William Joey Laframboise.'
-        };
-      } else if (scenario === 'digest') {
-        endpoint = '/api/v1/email/send-digest';
-        payload = {
-          to: targetRecipient,
-          digestTitle: 'Gemini 3.8 Flash Sovereign Alpha & Reserve Audit',
-          digestContent: 'Institutional ETF net inflows expanded +$680M with zero mempool congestion across Layer-2 settlement rails.',
-          portfolioStats: { totalValue: '$4,561,791,100.00', healthScore: '98', risk: 'Tier 1 Sovereign' }
-        };
-      } else if (scenario === 'timelock') {
-        endpoint = '/api/v1/email/send';
-        payload = {
-          to: targetRecipient,
-          subject: '[SECURITY TIMELOCK] Marshall Sovereign Web3 Authority Transfer Initiated',
-          category: 'SECURITY_ALERT',
-          html: `
-            <div style="font-family: sans-serif; padding: 20px; background: #0f172a; color: #fff; border-radius: 12px;">
-              <h2 style="color: #f59e0b;">Sovereign Vault 48-Hour Timelock Active</h2>
-              <p>A multi-sig authorization was triggered for address <code>0x742d35Cc6634C0532925a3b844Bc454e4438f44e</code>.</p>
-              <p>Timelock expiration: <strong>48 Hours</strong>. Quorum required: 3-of-5.</p>
-              <p style="color: #94a3b8; font-size: 11px;">If you did not authorize this request, enter your Sovereign PIN 849201 in the Security Hub to freeze execution.</p>
-            </div>
-          `
-        };
-      }
-
-      const res = await fetch(endpoint, {
+      const response = await fetch('/api/v1/email/send-test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        credentials: 'include',
+        body: JSON.stringify({ to: targetRecipient, subject: 'UNIFIED7 email delivery test', message: 'This is a test message only. It is not a transaction receipt or financial confirmation.' })
       });
-      const data = await res.json();
-
-      if (data.success) {
-        showToast(`Dispatched live notification to ${targetRecipient}!`, 'success');
-        loadEmailData();
-      } else {
-        showToast(data.error || 'Dispatch failed', 'error');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true || data.providerAccepted !== true) {
+        throw new Error(data.message || 'Email provider did not confirm test-message acceptance.');
       }
-    } catch {
-      showToast('Network error dispatching notification', 'error');
+      showToast('Email provider accepted the test message.', 'success');
+      await loadEmailData();
+    } catch (error: any) {
+      showToast(error?.message || 'Email test delivery failed.', 'error');
     } finally {
       setSendingScenario(null);
     }
@@ -361,10 +304,10 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-cyan-400 font-bold text-xs mb-1">
                 <Landmark className="w-4 h-4" />
-                Wise US $1.79M Wire
+                Legacy Wise notice (disabled)
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches Fedwire deposit notice for $1,791,100.00 USD from Wise US Inc (176576596814061 / 084009519).
+                Legacy template disabled. Wire notices are sent only from bank-confirmed settlement events.
               </p>
             </div>
             <button
@@ -424,10 +367,10 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-red-400 font-bold text-xs mb-1">
                 <ShieldAlert className="w-4 h-4" />
-                Security PIN 849201 Alert
+                Security alert template (disabled)
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches high-priority security alert when Sovereign PIN 849201 is used to decrypt credentials or authorize liquidation.
+                Legacy template disabled. Security notices must originate from verified authentication or transaction events.
               </p>
             </div>
             <button

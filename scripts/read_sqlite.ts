@@ -1,17 +1,11 @@
 import path from 'path';
-import sqlite3Mock from '../src/lib/sqlite3-mock';
 
 function loadSqlite(): any {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const nativeSqlite = require('sqlite3');
-    if (nativeSqlite?.Database) {
-      return nativeSqlite;
-    }
-  } catch (_e) {
-    // Native sqlite3 unavailable
-  }
-  return sqlite3Mock;
+  // A production inspection must use the native database, never a no-op mock.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const nativeSqlite = require('sqlite3');
+  if (!nativeSqlite?.Database) throw new Error('Native sqlite3 Database implementation unavailable.');
+  return nativeSqlite;
 }
 
 const sqlite3 = loadSqlite();

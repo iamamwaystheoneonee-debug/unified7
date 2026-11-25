@@ -50,35 +50,9 @@ export default function DeveloperHub({
   showToast,
   onRefreshBalances
 }: DeveloperHubProps) {
-  const [apiKeys, setApiKeys] = useState<ApiKey[]>(() => {
-    const saved = localStorage.getItem('cb_api_keys');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as Array<Omit<ApiKey, 'keySecret'>>;
-        return parsed.map((key) => ({ ...key, keySecret: '' }));
-      } catch {
-        return [];
-      }
-    }
-    return [
-      {
-        id: 'key-1',
-        name: 'Automated Trading Bot Key',
-        keyId: 'cdp_api_83fa10d8a291',
-        keySecret: '',
-        permissions: ['read', 'trade'],
-        allowedIps: '*',
-        createdAt: Date.now() - 10 * 24 * 60 * 60 * 1000,
-        status: 'active'
-      }
-    ];
-  });
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  // API credentials are managed by Coinbase and server-side environment configuration, never browser-generated or stored here.
 
-  useEffect(() => {
-    // Never persist key secrets in browser storage.
-    const sanitized = apiKeys.map(({ keySecret, ...rest }) => rest);
-    localStorage.setItem('cb_api_keys', JSON.stringify(sanitized));
-  }, [apiKeys]);
 
   // Key creation inputs
   const [newKeyName, setNewKeyName] = useState('');
@@ -108,40 +82,13 @@ export default function DeveloperHub({
   // Handle key creation
   const handleCreateApiKey = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newKeyName.trim()) {
-      showToast('Please enter an API key name.', 'error');
-      return;
-    }
-
-    const hex = '0123456789abcdef';
-    let randKeyId = 'cdp_api_';
-    let randSecret = 'cdp_secret_';
-    for (let i = 0; i < 12; i++) randKeyId += hex[Math.floor(Math.random() * hex.length)];
-    for (let i = 0; i < 32; i++) randSecret += hex[Math.floor(Math.random() * hex.length)];
-
-    const newKey: ApiKey = {
-      id: `key-${Date.now()}`,
-      name: newKeyName.trim(),
-      keyId: randKeyId,
-      keySecret: randSecret,
-      permissions: selectedPermissions,
-      allowedIps: allowedIps.trim() || '*',
-      createdAt: Date.now(),
-      status: 'active'
-    };
-
-    setApiKeys([...apiKeys, newKey]);
-    setSelectedKeyId(newKey.keyId);
-    setNewKeyName('');
-    setSelectedPermissions(['read']);
-    setAllowedIps('*');
-    showToast(`Created API credential "${newKey.name}" successfully!`, 'success');
+    showToast('Create or revoke Coinbase API credentials in the official Coinbase developer console. This browser cannot mint provider credentials.', 'error');
   };
 
-  const handleDeleteKey = (id: string, name: string) => {
-    setApiKeys(apiKeys.filter(k => k.id !== id));
-    showToast(`Deleted API key: ${name}`, 'info');
+  const handleDeleteKey = (_id: string, _name: string) => {
+    showToast('This screen does not own provider credentials. Revoke keys in the provider console; no credential was changed.', 'info');
   };
+
 
   const handleCopy = async (text: string) => {
     const success = await safeCopyToClipboard(text);
@@ -261,121 +208,28 @@ print("Order executed:", order['order_id'])`;
   };
 
   // Run the API request console
-  const handleRunPlayground = () => {
+  const handleRunPlayground = async () => {
     setApiExecutionStatus('calling');
     setHttpResponseJson('');
-
-    const targetKey = apiKeys.find(k => k.keyId === selectedKeyId);
-    if (!targetKey) {
-      setTimeout(() => {
-        setApiExecutionStatus('idle');
-        showToast('Please select a valid, active API key.', 'error');
-      }, 800);
-      return;
-    }
-
-    if (selectedEndpoint === 'createOrder' && !targetKey.permissions.includes('trade')) {
-      setTimeout(() => {
-        setApiExecutionStatus('idle');
-        showToast(`API Key "${targetKey.name}" lacks "trade" permission permissions. HTTP 403 Forbidden.`, 'error');
-        setHttpResponseJson(JSON.stringify({
-          error: "FORBIDDEN_API_SCOPE",
-          message: "The provided API credential lacks permissions to make trade operations on accounts.",
-          details: "Lacking 'trade' scope inside CB-ACCESS-KEY headers."
-        }, null, 2));
-      }, 1000);
-      return;
-    }
-
-    // Generate API responses using the current holdings values
-    setTimeout(() => {
-      setApiExecutionStatus('success');
-      
-      if (selectedEndpoint === 'accounts') {
-        const payloadAccounts = [
-          {
-            uuid: "fiat-usd-account-01a2b",
-            name: "US Cash Balance Wallet",
-            currency: "USD",
-            available_balance: {
-              value: usdBalance.toFixed(2),
-              currency: "USD"
-            },
-            accounting_ledger: {
-              double_entry: "Asset Ledger",
-              vault_type: "USD_BANK_ACH"
-            }
-          },
-          ...holdings.map((h, i) => {
-            const coinPrice = coins.find(c => c.symbol === h.symbol)?.price || 1;
-            return {
-              uuid: `crypto-${h.symbol.toLowerCase()}-account-0${i}x`,
-              name: `${h.symbol} Ledger Deposit`,
-              currency: h.symbol,
-              available_balance: {
-                value: h.amount.toFixed(6),
-                currency: h.symbol
-              },
-              accounting_ledger: {
-                double_entry: "Crypto Asset Holdings",
-                fiat_valuation: (h.amount * coinPrice).toFixed(2)
-              }
-            };
-          })
-        ];
-        
-        setHttpResponseJson(JSON.stringify({
-          status: "SUCCESS",
-          timestamp: new Date().toISOString(),
-          headers: {
-            "Content-Type": "application/json",
-            "Rate-Limit-Remaining": "119",
-            "Server": "Coinbase-CDP-Engine"
-          },
-          data: {
-            accounts: payloadAccounts
-          }
-        }, null, 2));
-      } else if (selectedEndpoint === 'prices') {
-        const coin = coins.find(c => c.symbol === 'BTC') || { price: 63820, change24h: 1.25, volume24h: 182390123 };
-        setHttpResponseJson(JSON.stringify({
-          product_id: "BTC-USD",
-          price: coin.price.toString(),
-          bid: (coin.price * 0.9995).toFixed(2),
-          ask: (coin.price * 1.0005).toFixed(2),
-          volume_24h: coin.volume24h.toString(),
-          price_percentage_change_24h: coin.change24h.toFixed(4),
-          accounting_ticker_source: "Universal Coinbase Oracles"
-        }, null, 2));
-      } else {
-        // Submit the order request
-        const coin = coins.find(c => c.symbol === orderCoin) || { price: 100, name: orderCoin };
-        const sizeNum = parseFloat(orderAmount) || 0;
-        const totalCost = sizeNum * coin.price;
-        const netFee = totalCost * 0.005; // 0.5% api developer fee
-
-        setHttpResponseJson(JSON.stringify({
-          order_id: `cdp_order_${Math.floor(Date.now() / 1000)}_${Math.floor(Math.random() * 90000)}`,
-          client_order_id: `order_${Date.now()}`,
-          product_id: `${orderCoin}-USD`,
-          side: orderSide.toLowerCase(),
-          status: "FILLED",
-          time_in_force: "IMMEDIATE_OR_CANCEL",
-          created_time: new Date().toISOString(),
-          completion_time: new Date().toISOString(),
-          filled_size: sizeNum.toString(),
-          average_filled_price: coin.price.toString(),
-          accounting_ledger: {
-            debit_account: orderSide === 'BUY' ? `Crypto Asset Holdings (${orderCoin})` : "US Cash Balance Wallet",
-            credit_account: orderSide === 'BUY' ? "US Cash Balance Wallet" : `Crypto Asset Holdings (${orderCoin})`,
-            fiat_principal_cost: totalCost.toFixed(2),
-            coinbase_commission_fee: netFee.toFixed(2),
-            settled_net_total: (orderSide === 'BUY' ? totalCost + netFee : totalCost - netFee).toFixed(2)
-          }
-        }, null, 2));
-        showToast(`Order request completed! API key ${targetKey.name} authenticated the action securely.`, 'success');
+    try {
+      if (selectedEndpoint === 'createOrder') {
+        throw new Error('Order placement is disabled in the developer playground. Use the authenticated Trading workflow with explicit MFA and risk checks.');
       }
-    }, 1200);
+      const endpoint = selectedEndpoint === 'accounts' ? '/api/coinbase/balances' : '/api/prices';
+      const response = await fetch(endpoint, { credentials: 'include', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      const verified = selectedEndpoint === 'accounts'
+        ? data.success === true && data.providerAuthenticated === true
+        : data.success === true && data.source;
+      setHttpResponseJson(JSON.stringify({ httpStatus: response.status, providerVerified: verified === true, response: data }, null, 2));
+      if (!response.ok || verified !== true) throw new Error(data.message || data.error || 'Live provider request could not be verified.');
+      setApiExecutionStatus('success');
+      showToast('Live read-only API request verified.', 'success');
+    } catch (error: any) {
+      setApiExecutionStatus('idle');
+      setHttpResponseJson(JSON.stringify({ success: false, error: error?.message || 'Live API request failed', syntheticResponse: false }, null, 2));
+      showToast(error?.message || 'Live API request failed.', 'error');
+    }
   };
 
   // Webhook dispatch handler
