@@ -6736,7 +6736,7 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Verify your email before signing in.' });
     }
 
-    let mfaVerified = !user.twoFactorEnabled;
+    let mfaVerified = false;
     if (user.twoFactorEnabled) {
       if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
         return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
