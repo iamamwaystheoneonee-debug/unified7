@@ -187,11 +187,19 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     }
   }
 
+  const credentialInventory = await secretsManager.getSecretsInventory();
+
   return res.json({
     success: true,
     systemName: 'UNIFIED7',
     timestamp: new Date().toISOString(),
     gateways,
+    credentialInventory: credentialInventory.map(item => ({
+      name: item.name,
+      configured: item.isMasked,
+      source: item.source,
+      lastRefreshedAt: item.lastRefreshedAt
+    })),
     evidence: 'SERVER_CREDENTIAL_PRESENCE_AND_PROVIDER_READ_ONLY_CHECKS',
     note: 'A provider is marked AUTHENTICATED only after its read-only API responds successfully. No payment, transfer, filing, or ledger mutation is performed by this status check.'
   });
