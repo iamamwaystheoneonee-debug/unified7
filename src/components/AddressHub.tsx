@@ -68,10 +68,7 @@ export default function AddressHub({
     return initialList;
   });
 
-  // Save changes
-  useEffect(() => {
-    localStorage.setItem('cb_addresses', JSON.stringify(addresses));
-  }, [addresses]);
+  // Existing browser records are read for continuity but never rewritten with private key material.
 
   // States
   const [selectedCoin, setSelectedCoin] = useState('BTC');
@@ -89,55 +86,14 @@ export default function AddressHub({
   const [wizardWallet, setWizardWallet] = useState<CryptoAddress | null>(null);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
 
-  // Address generators based on coin standard
-  const generateNewWalletKeys = (symbol: string) => {
-    // Generate a secure random BIP-39 mnemonic (12 words)
-    const randomWallet = ethers.Wallet.createRandom();
-    const mnemonic = randomWallet.mnemonic?.phrase || '';
-
-    let address = '';
-    let privateKey = '';
-
-    if (symbol === 'ETH' || symbol === 'USDC') {
-      address = randomWallet.address;
-      privateKey = randomWallet.privateKey;
-    } else if (symbol === 'BTC') {
-      // Basic mock for non-EVM derivation in browser
-      address = `bc1q${ethers.sha256(ethers.toUtf8Bytes(mnemonic)).slice(2, 34)}h792ka`;
-      privateKey = ethers.sha256(ethers.toUtf8Bytes(`BTC_KEY:${mnemonic}`));
-    } else {
-      address = `cb_${symbol.toLowerCase()}_${ethers.sha256(ethers.toUtf8Bytes(mnemonic)).slice(2, 22)}`;
-      privateKey = ethers.sha256(ethers.toUtf8Bytes(`${symbol}_KEY:${mnemonic}`));
-    }
-
-    return { address, privateKey, mnemonic };
-  };
-
-  // Create brand new address
+  // Production wallet creation must be performed by the server-side custody
+  // service. Never derive or persist private keys in browser JavaScript.
   const handleCreateAddress = () => {
-    const { address, privateKey, mnemonic } = generateNewWalletKeys(selectedCoin);
-
-    const newAddrObj: CryptoAddress = {
-      id: `addr-${Date.now()}`,
-      coinSymbol: selectedCoin,
-      address: address,
-      label: newLabel.trim() || `My Generated ${selectedCoin} Account`,
-      createdAt: Date.now(),
-      isGenerated: true,
-      privateKey: privateKey,
-      seedPhrase: mnemonic,
-      balance: 0.0,
-      backupStatus: 'UNVERIFIED'
-    };
-
-    setAddresses([newAddrObj, ...addresses]);
-    setNewLabel('');
-    setViewingDetail(newAddrObj);
-    showToast(`Created new secure ${selectedCoin} wallet address! Starting Recovery Key Backup Wizard...`, 'success');
-
-    // Automatically launch step-by-step Recovery Key Backup Wizard for newly generated wallet
-    setWizardWallet(newAddrObj);
-    setIsWizardOpen(true);
+    showToast(
+      'Server-side wallet provisioning is required',
+      'No address or private key was generated. Existing saved addresses remain unchanged.',
+      'error'
+    );
   };
 
   const handleWizardBackupComplete = (walletId: string) => {
