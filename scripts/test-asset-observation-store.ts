@@ -20,7 +20,7 @@ async function main() {
   let releaseCount = 0;
   let insertedRows = 0;
   const client: ObservationDbClient = {
-    async query(sql: string) {
+    async query(sql: string, values?: unknown[]) {
       statements.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
       if (sql.includes('INSERT INTO asset_balance_observations')) {
         insertedRows++;
