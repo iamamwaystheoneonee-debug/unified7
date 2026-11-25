@@ -16,7 +16,7 @@ export interface EvmWatchTarget {
   address: string;
   label: string;
   network: string;
-  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED';
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY';
 }
 
 export interface EvmWatchToken {
@@ -40,6 +40,7 @@ export interface EvmBalanceObservation {
   blockTimestamp: number;
   providerObservedAt: string; // server-side observation time, not a provider-supplied timestamp
   evidence: 'RPC_READ_AT_BLOCK';
+  addressEvidence: EvmWatchTarget['addressEvidence'];
 }
 
 export interface EvmChainScanResult {
@@ -134,7 +135,7 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
       address,
       label: 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
-      addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
     });
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
@@ -142,6 +143,36 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
     result[chainId] = [...unique.values()];
   }
   return result;
+}
+
+/**
+ * Merge U6 imported candidates with authenticated user wallet records.
+ * Duplicate addresses are queried once per chain while retaining provenance.
+ */
+export function mergeEvmWatchTargets(
+  imported: Record<EvmChainId, EvmWatchTarget[]>,
+  user: Record<EvmChainId, EvmWatchTarget[]>
+): Record<EvmChainId, EvmWatchTarget[]> {
+  const merged = {} as Record<EvmChainId, EvmWatchTarget[]>;
+  for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
+    const byAddress = new Map<string, EvmWatchTarget>();
+    for (const target of [...(imported[chainId] || []), ...(user[chainId] || [])]) {
+      const key = target.address.toLowerCase();
+      const previous = byAddress.get(key);
+      if (!previous) {
+        byAddress.set(key, { ...target });
+      } else if (previous.addressEvidence !== target.addressEvidence) {
+        byAddress.set(key, {
+          ...previous,
+          addressId: [previous.addressId, target.addressId].join('|'),
+          label: [previous.label, target.label].join(' + '),
+          addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
+        });
+      }
+    }
+    merged[chainId] = [...byAddress.values()];
+  }
+  return merged;
 }
 
 export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets()): Promise<EvmChainScanResult[]> {
