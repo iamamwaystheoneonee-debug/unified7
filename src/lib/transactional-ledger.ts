@@ -101,6 +101,9 @@ export class TransactionalLedgerEngine {
           throw new Error(`LEDGER_DATABASE_CORRUPT: existing database was preserved and no replacement was created: ${e?.message || e}`);
         }
       } else {
+        if (fs.existsSync(dbPath)) {
+          throw new Error('LEDGER_DATABASE_EMPTY: existing zero-byte database was preserved; no replacement was created.');
+        }
         if (process.env.NODE_ENV === 'production' && String(process.env.LEDGER_ALLOW_EMPTY_BOOTSTRAP || '').toLowerCase() !== 'true') {
           throw new Error('LEDGER_DATABASE_MISSING: production initialization refused to create an empty replacement database.');
         }
