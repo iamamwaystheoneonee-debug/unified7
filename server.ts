@@ -1861,7 +1861,8 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
-app.use('/api/sovereign', sovereignInterbankRouter);
+// Sovereign banking, treasury, compliance, and account metadata APIs require an authenticated session.
+app.use('/api/sovereign', requireAuth, sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
 // Authenticated, read-only EVM watch scan. Wallet targets come only from the
