@@ -2055,40 +2055,62 @@ const runnerDispatchLimiter = rateLimit({
   message: { ok: false, error: 'rate_limited' }
 });
 
+const RUNNER_ALLOWED_REPOSITORY = 'whenwerisee-spec/unified7';
+const RUNNER_ALLOWED_WORKFLOW = 'runner-ci.yml';
+
+function getRunnerDispatchConfig() {
+  const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || RUNNER_ALLOWED_REPOSITORY).trim();
+  const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main').trim();
+  const token = String(process.env.RUNNER_GITHUB_TOKEN || '').trim();
+  const validRepository = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository);
+  const validBranch = branch.length > 0
+    && branch.length <= 255
+    && !branch.startsWith('-')
+    && !branch.includes('..')
+    && !branch.includes('\\')
+    && !branch.includes('@{')
+    && /^[A-Za-z0-9_./-]+$/.test(branch);
+  return { repository, branch, token, validRepository, validBranch };
+}
+
 app.get('/api/runner/admin/status', requireAuth, requireMfa, (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ ok: false, error: 'admin_required' });
   }
+  const config = getRunnerDispatchConfig();
   res.setHeader('Cache-Control', 'no-store');
   return res.json({
     ok: true,
     service: 'unified7-runner-control',
     mode: 'read-only-status-and-allowlisted-ci-dispatch',
     timestamp: new Date().toISOString(),
-    githubConfigured: Boolean(process.env.RUNNER_GITHUB_TOKEN),
-    repository: process.env.RUNNER_GITHUB_REPOSITORY || 'whenwerisee-spec/unified7',
-    branch: process.env.RUNNER_GITHUB_BRANCH || 'main',
-    allowedWorkflow: 'runner-ci.yml'
+    githubConfigured: Boolean(config.token && config.validRepository && config.validBranch),
+    repository: config.validRepository ? config.repository : RUNNER_ALLOWED_REPOSITORY,
+    branch: config.validBranch ? config.branch : 'invalid_configuration',
+    allowedWorkflow: RUNNER_ALLOWED_WORKFLOW
   });
 });
 
 app.post('/api/runner/admin/dispatch', requireAuth, requireMfa, runnerDispatchLimiter, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
   if (!isAdminRequest(req)) {
     return res.status(403).json({ ok: false, error: 'admin_required' });
   }
   const workflow = String(req.body?.workflow || '');
-  if (workflow !== 'runner-ci.yml') {
+  if (workflow !== RUNNER_ALLOWED_WORKFLOW) {
     return res.status(400).json({ ok: false, error: 'workflow_not_allowed' });
   }
-  const token = String(process.env.RUNNER_GITHUB_TOKEN || '');
-  const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || 'whenwerisee-spec/unified7');
-  const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main');
+  const { token, repository, branch, validRepository, validBranch } = getRunnerDispatchConfig();
   if (!token) {
     return res.status(503).json({ ok: false, error: 'github_runner_not_configured' });
   }
+  if (!validRepository || !validBranch) {
+    return res.status(503).json({ ok: false, error: 'github_runner_configuration_invalid' });
+  }
   try {
-    const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${workflow}/dispatches`, {
+    const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${RUNNER_ALLOWED_WORKFLOW}/dispatches`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10_000),
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/vnd.github+json',
@@ -2098,21 +2120,35 @@ app.post('/api/runner/admin/dispatch', requireAuth, requireMfa, runnerDispatchLi
       body: JSON.stringify({ ref: branch })
     });
     if (!response.ok) {
-      const detail = (await response.text()).slice(0, 300);
-      return res.status(502).json({ ok: false, error: 'github_dispatch_failed', upstreamStatus: response.status, detail });
+      // Do not return raw upstream response bodies to the browser.
+      console.warn('[RUNNER_DISPATCH_REJECTED]', {
+        upstreamStatus: response.status,
+        repository,
+        workflow: RUNNER_ALLOWED_WORKFLOW
+      });
+      return res.status(502).json({
+        ok: false,
+        error: 'github_dispatch_failed',
+        upstreamStatus: response.status
+      });
     }
     return res.status(202).json({
       ok: true,
-      dispatched: workflow,
+      dispatched: RUNNER_ALLOWED_WORKFLOW,
       repository,
       branch,
       requestedAt: new Date().toISOString()
     });
   } catch (error: any) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    console.warn('[RUNNER_DISPATCH_ERROR]', {
+      repository,
+      workflow: RUNNER_ALLOWED_WORKFLOW,
+      code: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_REQUEST_FAILED'
+    });
     return res.status(502).json({
       ok: false,
-      error: 'github_request_failed',
-      detail: String(error?.message || error).slice(0, 200)
+      error: timedOut ? 'github_dispatch_timeout' : 'github_request_failed'
     });
   }
 });
