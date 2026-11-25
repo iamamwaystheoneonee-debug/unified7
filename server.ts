@@ -944,18 +944,9 @@ async function loadSecretsFromSecretManager() {
 
   try {
     const version = firstNonEmptyEnv(['SOVEREIGN_SECRET_MANAGER_VERSION']) || 'latest';
-    if (!firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS'])) {
-      secretBootstrapStatus.skippedReason = process.env.NODE_ENV === 'production'
-        ? 'GOOGLE_APPLICATION_CREDENTIALS is not set; production secret bootstrap cannot proceed.'
-        : 'GOOGLE_APPLICATION_CREDENTIALS is not set in local/dev.';
-      secretBootstrapStatus.completedAt = new Date().toISOString();
-      logSystemEvent('CONFIG_CHANGE', { 
-        message: 'GOOGLE_APPLICATION_CREDENTIALS not set', 
-        environment: process.env.NODE_ENV || 'development',
-        status: process.env.NODE_ENV === 'production' ? 'blocked' : 'skipped'
-      });
-      return;
-    }
+    // Secret Manager supports Application Default Credentials (ADC), including
+    // workload identity / attached service accounts. A credentials-file path is
+    // optional and must not be required in production.
     const { SecretManagerServiceClient } = await import('@google-cloud/secret-manager');
     const client = new SecretManagerServiceClient();
 
@@ -1142,6 +1133,9 @@ async function syncSecretsFromSovereignTerminal() {
 }
 
 async function initializeRuntimeSecrets() {
+  // Resolve the project before the shared manager's first access so it can use
+  // the Firebase project config as well as explicit GCP project environment vars.
+  resolveSecretManagerProjectId();
   try {
     await secretsManager.initializeOnStartup();
   } catch (error: any) {
