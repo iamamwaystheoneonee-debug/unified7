@@ -10,8 +10,8 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
   const [tradeForm, setTradeForm] = useState({
     side: 'BUY',
     assetSymbol: 'BTC',
-    amountUsd: '250000',
-    liquidityProvider: 'Wintermute OTC Desk'
+    amountUsd: '',
+    liquidityProvider: ''
   });
   const [isExecuting, setIsExecuting] = useState(false);
   const [executedOrders, setExecutedOrders] = useState<Array<{
@@ -54,7 +54,7 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
               Institutional Dark Pool OTC Desk
             </span>
             <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-bold uppercase">
-              Zero Market Slippage
+              Provider quote required
             </span>
           </div>
 
@@ -62,7 +62,7 @@ export default function OtcDarkPoolView({ userEmail, showToast }: OtcDarkPoolVie
             High-Volume Block Trading & Institutional Dark Pool
           </h2>
           <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-            Execute large institutional block trades ($100k - $10M+) directly against top liquidity providers (Wintermute, Cumberland, FalconX) with dark pool privacy shielding to prevent order book front-running.
+            OTC execution is disabled until an authenticated liquidity provider quote, counterparty authorization, and settlement adapter are available. No provider connection is implied.
           </p>
         </div>
       </div>
