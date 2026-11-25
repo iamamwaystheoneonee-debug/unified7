@@ -16,6 +16,7 @@ const results: EvmChainScanResult[] = [{
 
 async function main() {
   const statements: string[] = [];
+  const tenantContexts: string[] = [];
   let releaseCount = 0;
   let insertedRows = 0;
   const client: ObservationDbClient = {
@@ -37,7 +38,8 @@ async function main() {
   const saved = await store.persist('session-user-123', results);
   assert.deepEqual(saved, { inserted: 1, duplicates: 0, attempted: 1 });
   assert.equal(insertedRows, 1);
-  assert.deepEqual(statements.map(s => s.split(' ')[0]), ['BEGIN', 'INSERT', 'COMMIT']);
+  assert.deepEqual(statements.map(s => s.split(' ')[0]), ['BEGIN', 'SELECT', 'INSERT', 'COMMIT']);
+  assert.deepEqual(tenantContexts, ['session-user-123'], 'tenant context must be transaction-local and session-derived');
   assert.equal(releaseCount, 1);
 
   const empty = await store.persist('session-user-123', [{
