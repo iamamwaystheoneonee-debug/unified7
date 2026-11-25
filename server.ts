@@ -3656,16 +3656,21 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     return res.status(400).json({ error: 'Invalid transfer amount' });
   }
 
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
+  const privKey = await secretsManager.getSecret('MARSHALL_WALLET_PRIVATE_KEY');
   if (!privKey) {
     return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
   }
 
+  let submittedTxHash = '';
   try {
     const providerUrl = process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
     const provider = new ethers.JsonRpcProvider(providerUrl);
     const wallet = new ethers.Wallet(privKey, provider);
-    
+    const designatedMasterAddress = '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+    if (wallet.address.toLowerCase() !== designatedMasterAddress.toLowerCase()) {
+      return res.status(403).json({ error: 'SIGNER_ADDRESS_MISMATCH', message: 'Configured signer does not match the designated master wallet. No transaction was sent.' });
+    }
+
     const network = await provider.getNetwork();
     if (Number(network.chainId) !== 1) {
       return res.status(503).json({ error: 'CHAIN_MISMATCH', message: 'This signer route is restricted to Ethereum Mainnet (chain ID 1).' });
@@ -3744,10 +3749,10 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       if (nativeBalance < estimatedGas * feePerGas) {
         return res.status(400).json({ error: 'INSUFFICIENT_GAS', message: 'The signer has the token but not enough ETH to pay its Ethereum network fee.' });
       }
-      // Simulate the exact token transfer before signing or broadcasting.
-      const simulation = await token.transfer.staticCall(activeToAddress, tokenAmount);
-      if (simulation !== true) {
-        return res.status(400).json({ error: 'TOKEN_TRANSFER_SIMULATION_FAILED', message: 'The token contract did not confirm the transfer simulation.' });
+      // This read-only eth_call preflight is not a broadcast; sendTransaction below broadcasts the signed transfer.
+      const preflightResult = await token.transfer.staticCall(activeToAddress, tokenAmount);
+      if (preflightResult !== true) {
+        return res.status(400).json({ error: 'TOKEN_TRANSFER_PREFLIGHT_FAILED', message: 'The token contract rejected the read-only transfer preflight. No transaction was sent.' });
       }
       tx = await wallet.sendTransaction({
         ...populated,
@@ -3755,6 +3760,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       });
     }
     const txHash = tx.hash;
+    submittedTxHash = txHash;
 
     // Apply external blockchain verification
     const enforcer = createEnforcer('blockchain');
@@ -3762,7 +3768,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       'ethereum',
       txHash,
       amount,
-      toAddress,
+      activeToAddress,
       req.user.id
     );
 
@@ -3795,6 +3801,14 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     }
   } catch (error: any) {
     console.error('Failed to sign and broadcast transaction:', error);
+    if (submittedTxHash) {
+      return res.status(202).json({
+        pending: true,
+        hash: submittedTxHash,
+        message: 'The transaction was broadcast and has a hash; confirmation or post-broadcast verification is still pending.',
+        timestamp: new Date().toISOString()
+      });
+    }
     res.status(500).json({ error: error.message || 'Failed to sign and broadcast transaction' });
   }
 });
