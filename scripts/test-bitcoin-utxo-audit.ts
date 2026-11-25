@@ -42,7 +42,9 @@ async function main() {
   assert.equal(btcBalanceToSats('1.000000001'), null, 'More than eight decimal places must be rejected, not rounded.');
   assert.equal(btcBalanceToSats('90071992.54740991'), 9007199254740991);
   assert.equal(btcBalanceToSats('90071992.54740992'), null, 'Satoshi totals outside the safe integer range must be rejected.');
-  assert.equal(btcBalanceToSats('1e-8'), null, 'Scientific notation must not be silently normalized.');
+  assert.equal(btcBalanceToSats('1e-8'), null, 'Scientific notation in source strings must not be silently normalized.');
+  assert.equal(btcBalanceToSats(1e-8), 1, 'A numeric one-satoshi balance must be converted without being rejected.');
+  assert.equal(btcBalanceToSats(1e-9), null, 'Numeric values with more than eight decimal places must be rejected.');
   assert.equal(btcBalanceToSats(-0.1), null);
   assert.equal(btcBalanceToSats('not-a-number'), null);
   const matched = await auditBitcoinAddressUtxos({
