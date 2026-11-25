@@ -464,55 +464,97 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Return only a provider-sourced Wise exchange rate. No static FX table is used
+ * for live balance valuation or payout calculations.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
-  const s = String(source || 'USD').toUpperCase();
-  const t = String(target || 'USD').toUpperCase();
+  const s = String(source || '').trim().toUpperCase();
+  const t = String(target || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) {
+    throw new Error('WISE_FX_CURRENCY_INVALID');
+  }
   if (s === t) return 1;
 
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
+  const rates = await wiseGet(`/v1/rates?source=${encodeURIComponent(s)}&target=${encodeURIComponent(t)}`);
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error(`WISE_FX_RATE_UNAVAILABLE:${s}_${t}`);
   }
-
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
-  }
-
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  return rate;
 }
 
 /**
- * Create a Wise quote for a transfer
+ * Get current provider-sourced balances and convert them only with live Wise FX.
  */
+export async function getWiseTotalCashUSD(): Promise<{
+  cadBalance: number;
+  usdBalance: number;
+  eurBalance?: number;
+  gbpBalance?: number;
+  totalUSD: number;
+  cadBalanceString?: string;
+  usdBalanceString?: string;
+  totalUSDString?: string;
+  cadRate: number;
+  eurRate?: number;
+  gbpRate?: number;
+  balances: any[];
+  providerAuthenticated: boolean;
+  balanceSource: 'WISE_API';
+  fxSource: 'WISE_API';
+  proofDocument?: any;
+}> {
+  const balances = await fetchWiseLiveBalances();
+  const totals: Record<string, number> = {};
+  const fxRates: Record<string, number> = {};
+  let totalUSD = 0;
+
+  for (const balance of balances) {
+    const currency = String(balance.currency || '').trim().toUpperCase();
+    const amount = Number(balance.amount);
+    if (!/^[A-Z]{3}$/.test(currency) || !Number.isFinite(amount)) {
+      throw new Error('WISE_BALANCE_RESPONSE_INVALID');
+    }
+    totals[currency] = (totals[currency] || 0) + amount;
+    if (currency === 'USD') {
+      totalUSD += amount;
+    } else {
+      if (fxRates[currency] === undefined) {
+        fxRates[currency] = await getWiseExchangeRate(currency, 'USD');
+      }
+      totalUSD += amount * fxRates[currency];
+    }
+  }
+
+  const cadBalance = totals.CAD || 0;
+  const usdBalance = totals.USD || 0;
+  const eurBalance = totals.EUR || 0;
+  const gbpBalance = totals.GBP || 0;
+
+  return {
+    cadBalance,
+    usdBalance,
+    eurBalance,
+    gbpBalance,
+    totalUSD,
+    cadBalanceString: cadBalance.toFixed(2),
+    usdBalanceString: usdBalance.toFixed(2),
+    totalUSDString: totalUSD.toFixed(2),
+    cadRate: fxRates.CAD || 0,
+    eurRate: fxRates.EUR || 0,
+    gbpRate: fxRates.GBP || 0,
+    balances: balances.map((balance) => ({
+      ...balance,
+      amountString: Number(balance.amount).toFixed(2)
+    })),
+    providerAuthenticated: true,
+    balanceSource: 'WISE_API',
+    fxSource: 'WISE_API',
+    proofDocument: null
+  };
+}
+
 export async function createWiseQuote(
   profileId: number,
   sourceCurrency: string,
