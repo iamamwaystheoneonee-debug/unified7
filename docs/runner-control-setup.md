@@ -15,8 +15,8 @@ The console does not provide wallet signing, transfers, trading, ledger writes, 
 In the Render service environment for `unified7`, add:
 
 - `RUNNER_GITHUB_TOKEN`: a fine-grained GitHub personal access token restricted to `whenwerisee-spec/unified7`, with **Actions: Read and write** and **Metadata: Read-only**.
-- `RUNNER_GITHUB_REPOSITORY`: optional; defaults to `whenwerisee-spec/unified7`.
-- `RUNNER_GITHUB_BRANCH`: optional; defaults to `main`.
+- `RUNNER_GITHUB_REPOSITORY`: optional; if set, must be a valid `owner/repository` path. The runner console is intended for `whenwerisee-spec/unified7`.
+- `RUNNER_GITHUB_BRANCH`: optional; defaults to `main`; must be a valid Git ref name.
 
 Do not put the token in WordPress content, client-side JavaScript, source control, or chat. Do not replace the existing Render environment-variable set; add the new key using the merge/update operation. Restrict the token to this repository and rotate it if it is ever exposed.
 
