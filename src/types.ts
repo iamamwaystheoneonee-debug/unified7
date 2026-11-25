@@ -264,6 +264,8 @@ export interface TaxSummary {
   stakingRewardsIncome?: number;
   estimatedTaxLiability?: number;
   methodology?: string;
+  missingCostBasisCount?: number;
+  costBasisComplete?: boolean;
 }
 
 export type TabType =
