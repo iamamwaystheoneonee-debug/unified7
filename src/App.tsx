@@ -180,6 +180,7 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
 }
 
 const DEFAULT_USD_BALANCE = 0;
+const PUBLISHED_BTC_ADDRESS = String((import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '').trim();
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
@@ -219,7 +220,7 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((c: any) => {
-            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
+            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 0, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
             return {
               ...base,
               ...c,
@@ -862,7 +863,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(parsed);
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -3515,7 +3516,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}
