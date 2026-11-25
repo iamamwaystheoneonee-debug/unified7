@@ -113,7 +113,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     secret('SMTP_PASS'),
     secret('GOOGLE_WALLET_ISSUER_ID'),
     secret('TSL3_HARDWARE_ID'),
-    secret('VITE_RPC_ETHEREUM'),
+    secret('ETHEREUM_RPC_URL'),
     secret('MARSHALL_WALLET_PRIVATE_KEY'),
     secret('BTC_SIGNING_WIF')
   ]);
