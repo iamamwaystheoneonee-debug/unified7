@@ -127,18 +127,18 @@ export default function UnifiedRepoHub({
     }
     // Initially matches the real log standby/blocked state
     return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
+      sovereignAdminEmails: '',
+      sovPin: '',
+      mailerSendApiKey: '',
       atmProviderEnabled: true,
       isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
       status: 'operational',
       interacStatus: 'operational',
       wiseWsStatus: 'operational',
       sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
+      uwbHardwareStatus: 'not_configured',
+      uwbFrequency: '',
+      uwbSignalQuality: ''
     };
   });
 
@@ -355,9 +355,9 @@ export default function UnifiedRepoHub({
   const handleApplyFixAndUnblock = () => {
     const updatedCredentials: ProductionCredentials = {
       ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
+      sovereignAdminEmails: '',
+      sovPin: '',
+      mailerSendApiKey: '',
       atmProviderEnabled: true,
       isBlocked: false,
       status: 'operational',
