@@ -166,6 +166,12 @@ class RelationalLedgerDatabase {
   private lastLoadedAt = 0;
   private persistenceFault: string | null = null;
 
+  private assertPersistenceHealthy(): void {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: database access is blocked after a disk write failure: ${this.persistenceFault}`);
+    }
+  }
+
   private hasBootstrapEnvConfigured(): boolean {
     return Boolean(
       String(process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim() ||
@@ -255,9 +261,7 @@ class RelationalLedgerDatabase {
   }
 
   public getState(): any {
-    if (this.persistenceFault) {
-      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: reads are blocked to avoid presenting uncommitted in-memory state: ${this.persistenceFault}`);
-    }
+    this.assertPersistenceHealthy();
     return this.transactionSnapshot || this.state;
   }
 
@@ -564,6 +568,7 @@ class RelationalLedgerDatabase {
   }
 
   public protectUserIdentity(userId: string, email: string): DBUser | null {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const user = targetState.users.find((candidate) => candidate.id === userId);
     if (!user) return null;
@@ -592,6 +597,7 @@ class RelationalLedgerDatabase {
   }
 
   public listYieldDestinations(userId: string): DBYieldDestination[] {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     return (targetState.yieldDestinations || [])
       .filter((destination) => destination.userId === userId)
@@ -599,6 +605,7 @@ class RelationalLedgerDatabase {
   }
 
   public getYieldDestination(userId: string, destinationId: string): DBYieldDestination | null {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const destination = (targetState.yieldDestinations || []).find(
       (candidate) => candidate.userId === userId && candidate.id === destinationId
@@ -607,6 +614,7 @@ class RelationalLedgerDatabase {
   }
 
   public upsertYieldDestination(destination: DBYieldDestination): DBYieldDestination {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const destinations = targetState.yieldDestinations || [];
     const normalized = this.normalizeYieldDestination({
@@ -644,6 +652,7 @@ class RelationalLedgerDatabase {
   }
 
   public appendAuditLog(log: DBAuditLog): void {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     targetState.auditLogs.push({ ...log });
     if (!this.transactionSnapshot) this.save();
@@ -651,6 +660,7 @@ class RelationalLedgerDatabase {
 
   // TRANSACTION SUPPORT
   public beginTransaction() {
+    this.assertPersistenceHealthy();
     if (this.transactionSnapshot !== null) {
       throw new Error('A database transaction is already in progress.');
     }
@@ -660,6 +670,7 @@ class RelationalLedgerDatabase {
   }
 
   public commit() {
+    this.assertPersistenceHealthy();
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
@@ -690,6 +701,7 @@ class RelationalLedgerDatabase {
    * Prevents SQL Injection by mapping SQL query templates with strictly bound params.
    */
   public execute(sql: string, params: any[] = []): any {
+    this.assertPersistenceHealthy();
     if (this.persistenceFault) {
       throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: database access blocked after disk write failure: ${this.persistenceFault}`);
     }
@@ -1204,6 +1216,7 @@ class RelationalLedgerDatabase {
   }
 
   public getTransaction(txId: string): DBTransaction | undefined {
+    this.assertPersistenceHealthy();
     this.reloadFromDiskIfNeeded();
     const targetState = this.transactionSnapshot || this.state;
     return targetState.transactions.find(t => t.id === txId);
@@ -1213,6 +1226,7 @@ class RelationalLedgerDatabase {
    * Helper method: Update transaction with partial fields
    */
   public updateTransaction(txId: string, updates: Partial<DBTransaction>): void {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const index = targetState.transactions.findIndex(t => t.id === txId);
     
