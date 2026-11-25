@@ -191,6 +191,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
+      // Re-read the same height after all calls; discard if a reorg or provider inconsistency occurred.
       for (const token of tokens.filter((item) => item.chainId === chainId)) {
         for (const target of chainTargets) {
           try {
@@ -209,7 +210,12 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
               providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
             });
-          } catch (error: any) {
+            const finalBlock = await provider.getBlock(blockNumber).catch(() => null);
+      if (!finalBlock?.hash || finalBlock.hash.toLowerCase() !== block.hash.toLowerCase()) {
+        errors.push({ code: 'BLOCK_HASH_CHANGED_OR_UNAVAILABLE', message: 'Block consistency could not be confirmed after reads; observations were discarded' });
+        observations.splice(0, observations.length);
+      }
+    } catch (error: any) {
             errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC operation failed; consult protected server diagnostics' });
           }
         }
@@ -218,12 +224,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       errors.push({ code: 'CHAIN_SCAN_FAILED', message: String(error?.message || error) });
     } finally {
       await provider?.destroy();
-    }
-
-    const finalBlock = observations.length && provider ? await provider.getBlock(blockNumber).catch(() => null) : null;
-    if (observations.length && (!finalBlock?.hash || finalBlock.hash.toLowerCase() !== block.hash.toLowerCase())) {
-      errors.push({ code: 'BLOCK_HASH_CHANGED_OR_UNAVAILABLE', message: 'Block consistency could not be confirmed after reads; observations were discarded' });
-      observations.splice(0, observations.length);
     }
 
     const expectedReads = chainTargets.length * (1 + tokens.filter((item) => item.chainId === chainId).length);
