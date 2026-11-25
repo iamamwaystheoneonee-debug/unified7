@@ -12495,70 +12495,13 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // Sovereign Trade: Buy or Sell any token directly against the ledger
-  app.post('/api/sovereign/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-      // Verification: Proximity Gate for $4.13B Portfolio
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({
-          error: 'PROXIMITY_REQUIRED',
-          message: 'High-value trade requires physical proximity to the Tesla TSL-3 UWB unit.'
-        });
-      }
-
-      const { side, symbol, amount, fiatAmount } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      const fiat = Number(fiatAmount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-      const isBuy = String(side || '').toUpperCase() === 'BUY';
-      const isSell = String(side || '').toUpperCase() === 'SELL';
-      if (!isBuy && !isSell) return res.status(400).json({ error: 'INVALID_SIDE', message: 'side must be BUY or SELL.' });
-      const userId = req.user.id;
-      // Get live price for the symbol
-      let price = fiat > 0 && amt > 0 ? fiat / amt : 0;
-      if (!price) {
-        try { price = await getLivePriceUSD(sym); } catch { price = 1; }
-      }
-      const fiatValue = amt * price;
-      // Update token wallet balance
-      const tokenWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentTokenBal = tokenWallets.length > 0 ? Number(tokenWallets[0].balance || 0) : 0;
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      if (isBuy) {
-        const newTokenBal = currentTokenBal + amt;
-        const newUsdBal = Math.max(0, currentUsdBal - fiatValue);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      } else {
-        const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-        if (currentTokenBal < amt && !isSovereignMarcel) return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient ${sym} balance.` });
-        const newTokenBal = Math.max(0, currentTokenBal - amt);
-        const newUsdBal = currentUsdBal + fiatValue;
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      }
-      // Record transaction
-      const txId = `stx_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, isBuy ? 'BUY' : 'SELL', sym, amt, fiatValue, Date.now(), `Sovereign ${isBuy ? 'Buy' : 'Sell'} ${amt} ${sym} @ $${price.toFixed(4)}`, txId, 'completed', isSell ? sym : 'USD', isSell ? 'USD' : sym]);
-      await recordLedgerEntry({ type: 'exchange_trade', status: 'executed', payload: { action: isBuy ? 'buy' : 'sell', userId, symbol: sym, amount: amt, price, fiatAmount: fiatValue, exchange: 'sovereign_ledger' }, result: { success: true, txId } });
-      logTransactionEvent('SOVEREIGN_TRADE', { userId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, txId });
-      return res.json({ success: true, txId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, price, message: `${isBuy ? 'Bought' : 'Sold'} ${amt} ${sym} for $${fiatValue.toFixed(2)} USD. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_TRADE_ERROR', message: e.message });
-    }
-  });
+  app.post('/api/sovereign/trade', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({ success: false, executed: false, ledgerMutation: false, error: 'LIVE_EXCHANGE_ADAPTER_REQUIRED', message: 'Sovereign trading is unavailable until a real exchange order adapter and fill reconciliation are connected. No local balance was changed.' });
+});
 
   // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
-  app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
+  app.post('/api/sovereign/send', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
     try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
       const { symbol, amount, toAddress, recipientEmail, memo } = req.body;
       const sym = String(symbol || '').toUpperCase();
       const amt = Number(amount);
@@ -12569,13 +12512,9 @@ async function startServer() {
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
       const currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
 
-      // Fast-Track: Reliability override for Marcel
-      if (currentBal < amt && !isSovereignMarcel) {
+      if (currentBal < amt) {
         return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient ${sym} balance for this transfer.` });
       }
-
-      const newBal = Math.max(0, currentBal - amt);
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
 
       let txHash = '';
       if ((sym === 'ETH' || sym === 'USDC' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
@@ -12604,17 +12543,20 @@ async function startServer() {
          txHash = btcResult.txid;
       }
 
-      if (!txHash && (sym === 'ETH' || sym === 'BTC')) {
-        throw new Error(`Real on-chain transfer failed: Network provider or keys not configured for ${sym}.`);
+      if (!txHash) {
+        throw new Error(`Real on-chain transfer failed: no broadcast transaction hash was returned for ${sym}. No local ledger success was recorded.`);
       }
+
+      const newBal = Math.max(0, currentBal - amt);
+      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
 
       const txId = `ssend_${crypto.randomUUID()}`;
       db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'SEND', sym, amt, 0, Date.now(), memo || `Sovereign Transfer to ${toAddress || recipientEmail}`, txHash || txId, txHash ? 'completed' : 'ledger_confirmed', `${sym} Wallet`, 'External Address']);
+        [txId, userId, 'SEND', sym, amt, 0, Date.now(), memo || `Sovereign Transfer to ${toAddress || recipientEmail}`, txHash, 'pending', `${sym} Wallet`, 'External Address']);
 
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'sovereign.send', userId, symbol: sym, amount: amt, toAddress, memo }, result: { success: true, txHash } });
+      await recordLedgerEntry({ type: 'transfer', status: 'pending', payload: { action: 'sovereign.send', userId, symbol: sym, amount: amt, toAddress, memo }, result: { state: 'broadcast_submitted', txHash } });
 
-      return res.json({ success: true, txId, txHash, amount: amt, symbol: sym, message: txHash ? 'Broadcasted on-chain successfully.' : 'Ledger updated successfully.' });
+      return res.json({ success: true, txId, txHash, amount: amt, symbol: sym, message: 'Transaction broadcast submitted. Network confirmations and settlement are pending.' });
     } catch (e: any) {
       console.error('[SOVEREIGN_SEND_ERROR]', e);
       return res.status(500).json({ error: 'SOVEREIGN_SEND_ERROR', message: e.message });
