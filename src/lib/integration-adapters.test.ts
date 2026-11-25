@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import express from 'express';
 import crypto from 'node:crypto';
 import { createServer } from 'node:http';
-import { integrationsWebhookRouter, integrationsWorkerRouter, getIntegrationInventory } from './integration-adapters.js';
+import { integrationsWebhookRouter, integrationsWorkerRouter, integrationsApiRouter, getIntegrationInventory } from './integration-adapters.js';
 
 describe('integration adapters and webhook ingress', () => {
   it('reports provider configuration without claiming authentication or health', () => {
