@@ -58,9 +58,7 @@ export default function WiseAccountOverview({
         type: balance.type,
         profileId: Number(balance.profileId || 0)
       })).filter((balance: WiseBalanceAccount) => /^[A-Z]{3}$/.test(balance.currency) && Number.isFinite(balance.amount)));
-      setTotalUSD(Number.isFinite(Number(data.usdBalance)) && Number.isFinite(Number(data.cadBalance))
-        ? Number(data.usdBalance) + Number(data.cadBalance) * Number(data.cadToUsdRate || 0)
-        : Number(data.totalUSD));
+      setTotalUSD(Number.isFinite(Number(data.totalUSD)) ? Number(data.totalUSD) : null);
       setStatus('verified');
       setProviderStatus(data.status || 'LIVE_DATA_RECEIVED');
       setFetchedAt(data.lastSyncAt || new Date().toISOString());
