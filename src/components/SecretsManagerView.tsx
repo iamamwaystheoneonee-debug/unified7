@@ -46,19 +46,27 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   const [secrets] = useState<SovereignSecret[]>(INITIAL_SOVEREIGN_SECRETS.map(secret => ({ ...secret, value: '' })));
   const [serverSecretStatus, setServerSecretStatus] = useState<Record<string, { configured: boolean; source: string }>>({});
   const [serverStatusError, setServerStatusError] = useState<string | null>(null);
+  const [serverInventoryLoaded, setServerInventoryLoaded] = useState(false);
   useEffect(() => {
     let active = true;
     safeJsonFetch('/api/sovereign/universal/secrets/inventory', { method: 'GET', cache: 'no-store' })
       .then((data: any) => {
-        if (!active || !Array.isArray(data?.secrets)) return;
+        if (!active) return;
+        if (!Array.isArray(data?.secrets)) throw new Error('Invalid server vault inventory response');
         const next: Record<string, { configured: boolean; source: string }> = {};
         for (const item of data.secrets) {
           if (typeof item?.name === 'string') next[item.name] = { configured: item.configured === true, source: String(item.source || 'unknown') };
         }
         setServerSecretStatus(next);
         setServerStatusError(null);
+        setServerInventoryLoaded(true);
       })
-      .catch((error: any) => { if (active) setServerStatusError(error?.message || 'Server vault status unavailable'); });
+      .catch((error: any) => {
+        if (active) {
+          setServerStatusError(error?.message || 'Server vault status unavailable');
+          setServerInventoryLoaded(false);
+        }
+      });
     return () => { active = false; };
   }, []);
 
@@ -94,8 +102,8 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   const unavailable = () => onShowToast(
     'error',
-    'Secure secret backend not connected',
-    'This screen cannot store, reveal, copy, rotate, import, export, or delete credentials. No secret was changed.'
+    'Vault inventory is read-only',
+    'The server inventory connection is active, but secure write, reveal, rotation, import, export, and delete APIs are not yet enabled. No credential was changed.'
   );
 
 
@@ -131,8 +139,8 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
       <div role={serverStatusError ? 'alert' : 'status'} className="rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm text-slate-800">
-        <strong>{serverStatusError ? 'Server vault status unavailable.' : 'Connected to server-side Secrets Manager.'}</strong>
-        <div className="mt-1">Credential values remain in the backend vault and are never embedded in this browser page or returned by the inventory API. {serverStatusError || 'This page displays live server-side presence and source metadata only.'}</div>
+        <strong>{serverStatusError ? 'Server vault status unavailable.' : serverInventoryLoaded ? 'Server-side vault inventory connected.' : 'Checking server-side vault connection…'}</strong>
+        <div className="mt-1">Credential values remain in the backend vault and are never embedded in this browser page or returned by the inventory API. {serverStatusError || (serverInventoryLoaded ? 'Live server-side presence and source metadata received.' : 'Waiting for the authenticated inventory response.')}</div>
       </div>
 
       {/* Top Banner Ribbon */}
