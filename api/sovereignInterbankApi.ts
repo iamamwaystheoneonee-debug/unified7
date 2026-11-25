@@ -162,26 +162,26 @@ sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
       {
         id: 'rail_lynx',
         name: 'Payments Canada Lynx RTGS Wire Rail',
-        status: 'ACTIVE_LIVE',
+        status: 'CONFIGURED_UNVERIFIED',
         intermediarySwift: 'ROYCCAT2',
         bankIdCode: '00300002'
       },
       {
         id: 'rail_wise',
         name: 'Wise Multi-Currency Treasury Rail',
-        status: 'ACTIVE_LIVE',
+        status: 'CONFIGURED_UNVERIFIED',
         profileId: '101924589'
       },
       {
         id: 'rail_crypto',
         name: 'EVM & Bitcoin On-Chain Multi-RPC Rail',
-        status: 'ACTIVE_LIVE',
+        status: 'CONFIGURED_UNVERIFIED',
         evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
       },
       {
         id: 'rail_cards',
         name: 'Sovereign Visa Infinite & Mastercard Deck',
-        status: 'ACTIVE_LIVE',
+        status: 'CONFIGURED_UNVERIFIED',
         visaInfinite: '*8842',
         mastercardElite: '*9924'
       }
