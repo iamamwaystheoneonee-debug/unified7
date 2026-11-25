@@ -44,7 +44,11 @@ async function main() {
   assert.ok(calls.some(c=>c.sql.includes("status = CASE WHEN attempts >= max_attempts THEN 'DEAD' ELSE 'PENDING' END")));
 
   assert.ok(calls.filter(c=>c.sql==='BEGIN').length>=1);
-  assert.ok(calls.filter(c=>c.sql.includes('ROLLBACK')).length===0);
+  rowCount=3;
+  const reaped=await queue.reapExhaustedLeases('u1');
+  assert.equal(reaped,3);
+  assert.ok(calls.some(c=>c.sql.includes("status = 'DEAD'") && c.sql.includes('attempts >= max_attempts')));
+  assert.ok(calls.filter(c=>c.sql.includes('ROLLBACK')).length>=1, 'failed ownership checks must roll back their transaction');
   console.log('PASS: durable queue validates jobs, scopes tenants, claims with leases, checkpoints, and retries safely.');
 }
 void main();
