@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fetchWiseLiveBalances, getWiseExchangeRate } from '../src/lib/wise-live-integration.js';
+import { fetchWiseLiveBalances, getWiseExchangeRate, getWiseTotalCashUSD } from '../src/lib/wise-live-integration.js';
 import {
   assertVerifiedAcknowledgement,
   classifyHttpTransport,
@@ -48,6 +48,11 @@ try {
   for (const key of wiseTokenKeys) delete process.env[key];
   assert.deepEqual(await fetchWiseLiveBalances(), [], 'Wise balances must be empty when no provider token is configured; never substitute balances');
   await assert.rejects(
+    getWiseTotalCashUSD(),
+    /WISE_API_TOKEN_NOT_CONFIGURED/,
+    'Wise total cash must fail closed without live provider data'
+  );
+  await assert.rejects(
     getWiseExchangeRate('CAD', 'USD'),
     /WISE_API_TOKEN_NOT_CONFIGURED/,
     'Wise FX lookup must fail closed without a provider token'
@@ -64,4 +69,4 @@ try {
   }
 }
 
-console.log('Wise live-data no-fallback tests passed (3 assertions).');
+console.log('Wise live-data no-fallback tests passed (4 assertions).');
