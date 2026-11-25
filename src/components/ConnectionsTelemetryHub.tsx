@@ -26,9 +26,9 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
 
       if (res.ok) {
         const data = await res.json();
-        if (data.success && Array.isArray(data.telemetry)) {
+        if (data.success && Array.isArray(data.telemetry) && data.telemetry.length > 0) {
           setTelemetryList(data.telemetry);
-          showToast('Live backend connectivity & health checks audited successfully!', 'success');
+          showToast('Authenticated backend telemetry received.', 'success');
         } else {
           fallbackLocalAudit();
         }
