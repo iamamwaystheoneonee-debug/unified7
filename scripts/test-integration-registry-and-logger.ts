@@ -30,7 +30,7 @@ async function runRegistryAndLoggerTest() {
     { provider: 'wise', evidenceType: 'READ_ONLY_PROFILE_CHECK', secretValuesIncluded: false }
   );
 
-  console.log('✅ Generated metadata-only structured log:', JSON.stringify({ level: logEntry.level, source: logEntry.source, action: logEntry.action, timestamp: logEntry.timestamp }));
+  console.log('✅ Generated metadata-only structured log:', JSON.stringify({ level: logEntry.level, module: logEntry.module, operation: logEntry.operation, timestamp: logEntry.timestamp }));
 
   console.log('\n🎉 INTEGRATION REGISTRY CONFIGURATION CLASSIFICATION & METADATA-ONLY LOGGER TEST COMPLETED.');
 }
