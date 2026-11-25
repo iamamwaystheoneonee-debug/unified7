@@ -16727,7 +16727,8 @@ async function startServer() {
 
   // Google Drive Live Production Folder Integration Endpoints
   app.get('/api/drive/folder', requireAuth, async (req, res) => {
-    const folderId = String(req.query.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
+    const folderId = String(req.query.folderId || '').trim();
+    if (!folderId) return res.status(400).json({ success: false, error: 'GOOGLE_DRIVE_FOLDER_ID_REQUIRED' });
     const bearerToken = String(req.headers['x-google-access-token'] || req.headers['x-goog-authenticated-user-token'] || '').trim();
     const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
 
