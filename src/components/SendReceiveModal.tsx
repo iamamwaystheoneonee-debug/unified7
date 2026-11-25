@@ -172,7 +172,12 @@ export default function SendReceiveModal({
       return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
     }
 
-    if (token.network.includes('Solana')) return '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+    // Never use a token mint or an exchange-owned account as a personal deposit address.
+    // Solana deposits require an explicitly configured wallet address.
+    if (token.network.includes('Solana')) {
+      const configuredAddress = (import.meta as any).env?.VITE_MARSHALL_SOLANA_ADDRESS || '';
+      return configuredAddress.trim();
+    }
     if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
 
     return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
@@ -224,7 +229,9 @@ export default function SendReceiveModal({
   };
 
   const handleCopyAddress = () => {
-    navigator.clipboard.writeText(getWalletAddress(receiveSymbol));
+    const address = getWalletAddress(receiveSymbol);
+    if (!address) return;
+    navigator.clipboard.writeText(address);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -592,11 +599,12 @@ export default function SendReceiveModal({
                 <span className="text-[10px] font-bold text-gray-400 uppercase block mb-1 text-left">Your {receiveSymbol} Deposit Address ({receiveTokenInfo.network})</span>
                 <div className="flex bg-gray-50 p-2 rounded-xl border border-gray-200 items-center justify-between">
                   <p className="text-[11px] text-gray-700 font-mono font-semibold truncate flex-1 px-2 text-left">
-                    {getWalletAddress(receiveSymbol)}
+                    {getWalletAddress(receiveSymbol) || 'No verified deposit address configured'}
                   </p>
                   <button
                     onClick={handleCopyAddress}
-                    className="p-1.5 bg-white hover:bg-gray-100 rounded-lg text-gray-600 hover:text-gray-900 transition-all border border-gray-200 cursor-pointer shadow-2xs"
+                    disabled={!getWalletAddress(receiveSymbol)}
+                    className="p-1.5 bg-white hover:bg-gray-100 rounded-lg text-gray-600 hover:text-gray-900 transition-all border border-gray-200 cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
                     title="Copy wallet address"
                   >
                     {copied ? <span className="text-[10px] text-emerald-600 font-bold px-1">Copied!</span> : <Copy className="h-4 w-4" />}
@@ -607,7 +615,7 @@ export default function SendReceiveModal({
               <div className="w-full pt-4 border-t border-gray-100 mt-2 text-center">
                 <span className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Live Deposit Status</span>
                 <p className="text-[11px] text-gray-500 leading-relaxed px-4">
-                  Incoming transfers are detected automatically on-chain. Send {receiveSymbol} to the address above and your balance will update after 3 block confirmations.
+                  {getWalletAddress(receiveSymbol) ? `Only send ${receiveSymbol} to the configured address above. Deposit detection and confirmation status must be verified by the connected chain indexer.` : 'Deposits are disabled until a verified wallet address is configured for this network. Do not send funds to an unverified address.'}
                 </p>
                 <div className="mt-3">
                   <a
