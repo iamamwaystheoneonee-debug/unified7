@@ -31,6 +31,13 @@ export interface XrplScanOptions {
 
 const XRP_ACCOUNT_RE = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
 
+function formatDrops(drops: string): string {
+  const value = BigInt(drops);
+  const whole = value / 1_000_000n;
+  const fraction = (value % 1_000_000n).toString().padStart(6, '0').replace(/0+$/, '');
+  return fraction ? whole.toString() + '.' + fraction : whole.toString();
+}
+
 export async function scanXrplAccount(account: string, options: XrplScanOptions = {}): Promise<XrplAccountScan> {
   const rpcUrl = options.rpcUrl || process.env.XRPL_RPC_URL;
   const fetcher = options.fetcher || fetch;
