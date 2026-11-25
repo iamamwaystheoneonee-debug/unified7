@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
-import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -58,33 +57,21 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
  * ISO 20022 pacs.008 XML Message Generator Endpoint
  */
 sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
-  const { amountCad, txId, lynxPcrn, swiftUetr } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const id = String(txId || `swd_manulife_${Date.now()}`);
-
+  const { amountCad, txId, lynxPcrn, swiftUetr, debtorName, debtorEmail, creditorName, creditorAccount, creditorTransit, creditorInstitution, intermediarySwift, intermediaryBankId } = req.body || {};
+  const amount = Number(amountCad);
+  const required = [txId, lynxPcrn, swiftUetr, debtorName, creditorName, creditorAccount, creditorTransit, creditorInstitution, intermediarySwift, intermediaryBankId];
+  if (!Number.isFinite(amount) || amount <= 0 || !required.every(value => typeof value === 'string' && value.trim())) {
+    return res.status(400).json({ success: false, error: 'COMPLETE_PAYMENT_INSTRUCTION_FIELDS_REQUIRED', submitted: false });
+  }
   const xml = generateIso20022Pacs008Xml({
-    msgId: id,
-    timestamp: new Date().toISOString(),
-    amountCad: amount,
-    debtorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    debtorEmail: 'mlaframboisemm@gmail.com',
-    creditorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    creditorAccount: '1815740',
-    creditorTransit: '05012',
-    creditorInstitution: '540',
-    intermediarySwift: 'ROYCCAT2',
-    intermediaryBankId: '00300002',
-    uetr: swiftUetr || 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-    pcrn: lynxPcrn || 'CA20261014LYNX9920182701'
+    msgId: String(txId), timestamp: new Date().toISOString(), amountCad: amount,
+    debtorName: String(debtorName), debtorEmail: typeof debtorEmail === 'string' ? debtorEmail : '',
+    creditorName: String(creditorName), creditorAccount: String(creditorAccount),
+    creditorTransit: String(creditorTransit), creditorInstitution: String(creditorInstitution),
+    intermediarySwift: String(intermediarySwift), intermediaryBankId: String(intermediaryBankId),
+    uetr: String(swiftUetr), pcrn: String(lynxPcrn)
   });
-
-  return res.json({
-    success: true,
-    txId: id,
-    amountCad: amount,
-    iso20022Schema: 'pacs.008.001.08',
-    xml
-  });
+  return res.json({ success: true, txId: String(txId), amountCad: amount, iso20022Schema: 'pacs.008.001.08', generatedDocument: true, submittedToRail: false, xml });
 });
 
 /**
