@@ -466,50 +466,19 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Wise exchange rates are returned only from the authenticated Wise API.
+ * No reference-rate or stale hardcoded fallback is substituted.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
-  const s = String(source || 'USD').toUpperCase();
-  const t = String(target || 'USD').toUpperCase();
+  const s = String(source || '').toUpperCase();
+  const t = String(target || '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) throw new Error('INVALID_CURRENCY_PAIR');
   if (s === t) return 1;
-
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
-  }
-
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
-  }
-
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  const rates = await wiseGet(`/v1/rates?source=${encodeURIComponent(s)}&target=${encodeURIComponent(t)}`);
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error('WISE_LIVE_FX_RATE_UNAVAILABLE');
+  return rate;
 }
 
 /**
@@ -529,17 +498,16 @@ export async function createWiseQuote(
     payOut: 'BALANCE'
   });
 
-  const quoteId = quote.id;
-  // Find the BALANCE payOut option with lowest fee
+  const quoteId = String(quote.id || '');
   const options = (quote.paymentOptions || []).filter((o: any) => o.payOut === 'BALANCE');
-  const best = options.sort((a: any, b: any) => (a.fee?.total || 99) - (b.fee?.total || 99))[0] || options[0] || {};
-
-  return {
-    quoteId,
-    targetAmount: Number(best.targetAmount || 0),
-    fee: Number(best.fee?.total || 0),
-    rate: Number(best.rate || quote.rate || 1)
-  };
+  const best = options.sort((a: any, b: any) => Number(a.fee?.total) - Number(b.fee?.total))[0];
+  const targetAmount = Number(best?.targetAmount);
+  const fee = Number(best?.fee?.total);
+  const rate = Number(best?.rate || quote.rate);
+  if (!quoteId || !Number.isFinite(targetAmount) || targetAmount <= 0 || !Number.isFinite(fee) || fee < 0 || !Number.isFinite(rate) || rate <= 0) {
+    throw new Error('WISE_RETURNED_INCOMPLETE_TRANSFER_QUOTE');
+  }
+  return { quoteId, targetAmount, fee, rate };
 }
 
 /**
@@ -569,7 +537,7 @@ export async function executeWisePayout(params: {
 
     // Step 2: Create transfer
     // Wise requires a valid UUID for customerTransactionId
-    const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).substring(2,6)}-4${Math.random().toString(16).substring(2,5)}-${(Math.floor(Math.random()*4)+8).toString(16)}${Math.random().toString(16).substring(2,5)}-${Math.random().toString(16).substring(2,14)}`;
+    const idempotencyKey = crypto.randomUUID();
     const transfer = await wisePost('/v1/transfers', {
       targetAccount: recipientId,
       quoteUuid: quoteId,
@@ -584,22 +552,41 @@ export async function executeWisePayout(params: {
     const transferId = transfer.id;
 
     // Step 3: Fund the transfer from Wise balance
+    let fundingResponse: any;
     try {
-      await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
+      fundingResponse = await wisePost(`/v3/profiles/${profileId}/transfers/${transferId}/payments`, {
         type: 'BALANCE'
       });
     } catch (fundErr: any) {
-      // Transfer created but funding may need manual action if balance is $0
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[WISE] Transfer funding step:', fundErr.message);
-      }
+      return {
+        success: false,
+        transferCreated: true,
+        funded: false,
+        transferId,
+        quoteId,
+        status: String(transfer.status || 'unknown'),
+        error: fundErr?.message || 'Wise created the transfer but did not confirm funding.'
+      } as any;
+    }
+    if (!fundingResponse || fundingResponse.status === 'REJECTED' || fundingResponse.status === 'FAILED') {
+      return {
+        success: false,
+        transferCreated: true,
+        funded: false,
+        transferId,
+        quoteId,
+        status: String(fundingResponse?.status || 'funding_unconfirmed'),
+        error: 'WISE_TRANSFER_FUNDING_NOT_CONFIRMED'
+      } as any;
     }
 
     return {
       success: true,
+      transferCreated: true,
+      funded: true,
       transferId,
       quoteId,
-      status: transfer.status || 'processing',
+      status: String(transfer.status || fundingResponse.status || 'processing'),
       sourceAmount,
       targetAmount,
       sourceCurrency,
