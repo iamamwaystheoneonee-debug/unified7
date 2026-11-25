@@ -47,7 +47,8 @@
     "test:wise-e2e-local": "tsx scripts/test-wise-e2e-local.ts",
     "verify:prod-env": "node scripts/verify-production-env.mjs",
     "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security",
-    "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts"
+    "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
+    "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
