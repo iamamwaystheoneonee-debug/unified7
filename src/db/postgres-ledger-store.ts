@@ -68,6 +68,9 @@ export class PostgresLedgerStore<T extends object> {
   }
 
   private decrypt(envelopeText: string, expectedHash: string): T {
+    if (!/^[a-f0-9]{64}$/i.test(expectedHash)) {
+      throw new Error('Invalid ledger snapshot integrity hash format.');
+    }
     const envelope = JSON.parse(envelopeText);
     if (envelope?.version !== 1 || envelope?.algorithm !== 'aes-256-gcm') {
       throw new Error('Unsupported ledger snapshot encryption envelope.');
