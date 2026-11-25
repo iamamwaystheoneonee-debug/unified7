@@ -21,13 +21,36 @@ class SovereignSecretsManager {
   private isInitialized = false;
 
   constructor() {
-    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID) {
-      try {
-        this.gcpClient = new SecretManagerServiceClient();
-      } catch (err: any) {
-        console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
-      }
+    this.projectId =
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID ||
+      process.env.GCP_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT ||
+      'sovereign-wealth-hub';
+    this.initializeGcpClient();
+  }
+
+  /**
+   * Uses Google Application Default Credentials. On Render/GCP this can be
+   * supplied by workload identity or an attached service account; a local
+   * GOOGLE_APPLICATION_CREDENTIALS file is not mandatory.
+   */
+  private initializeGcpClient(): void {
+    const configuredProjectId =
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID ||
+      process.env.GCP_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT;
+
+    if (configuredProjectId) {
+      this.projectId = configuredProjectId;
+    }
+    if (this.gcpClient || !configuredProjectId) return;
+
+    try {
+      this.gcpClient = new SecretManagerServiceClient();
+    } catch (err: any) {
+      console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
     }
   }
 
@@ -86,7 +109,11 @@ class SovereignSecretsManager {
       return cached.value;
     }
 
-    // 1. Try GCP Secret Manager if initialized
+    // Re-check project configuration because server bootstrap may resolve it
+    // from firebase-applet-config.json after this singleton was constructed.
+    this.initializeGcpClient();
+
+    // 1. Try GCP Secret Manager using ADC if initialized
     if (this.gcpClient && this.projectId) {
       try {
         const name = `projects/${this.projectId}/secrets/${key}/versions/latest`;
