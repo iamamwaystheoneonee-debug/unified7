@@ -8,6 +8,7 @@ import { db } from '../src/db/ledger.js';
 import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
+import { findWiseCadStatementCredits } from '../src/lib/wise-live-integration.js';
 import { dispatchStripeCryptoPayout } from '../src/lib/stripe-crypto.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 import {
@@ -685,6 +686,140 @@ function requireRouterMfa(req: any, res: any, next: any) {
   }
   return next();
 }
+
+/**
+ * GET /api/withdrawal/cashout/verify/:payoutId
+ * Read-only cross-provider verification for an existing Stripe payout.
+ * Does not create payouts, Wise transfers, ledger credits, or balance mutations.
+ */
+withdrawalRouter.get('/cashout/verify/:payoutId', requireRouterAuth, async (req: any, res: any) => {
+  const payoutId = String(req.params?.payoutId || '').trim();
+  if (!/^po_[A-Za-z0-9_]{8,120}$/.test(payoutId)) {
+    return res.status(400).json({ status: 'INVALID_REFERENCE', error: 'A valid Stripe payout ID is required.' });
+  }
+  const userId = String(req.user?.id || '').trim();
+  if (!userId) return res.status(401).json({ status: 'UNAUTHORIZED' });
+  const ownedRecords = db.execute(
+    'SELECT id FROM transactions WHERE user_id = ? AND (id = ? OR details LIKE ?)',
+    [userId, payoutId, `%${payoutId}%`]
+  ) as any[];
+  if (!Array.isArray(ownedRecords) || ownedRecords.length !== 1) {
+    return res.status(404).json({ status: 'PAYOUT_REFERENCE_NOT_FOUND_FOR_USER' });
+  }
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!isUsableStripeKey(stripeKey)) {
+    return res.status(503).json({ status: 'STRIPE_NOT_CONFIGURED', error: 'Stripe read-only verification is unavailable.' });
+  }
+
+  try {
+    const stripeResponse = await fetch(`https://api.stripe.com/v1/payouts/${encodeURIComponent(payoutId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${stripeKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000)
+    });
+    const stripeBody = await stripeResponse.json().catch(() => ({} as any));
+    if (!stripeResponse.ok) {
+      return res.status(stripeResponse.status === 404 ? 404 : 502).json({
+        status: 'STRIPE_LOOKUP_FAILED',
+        providerStatusCode: stripeResponse.status,
+        message: String(stripeBody?.error?.message || 'Stripe payout lookup failed.')
+      });
+    }
+
+    const payout = stripeBody || {};
+    const amount = Number(payout.amount) / 100;
+    const currency = String(payout.currency || '').toUpperCase();
+    const createdAt = Number(payout.created) > 0 ? new Date(Number(payout.created) * 1000).toISOString() : null;
+    const expectedAmountRaw = req.query?.expectedAmount;
+    const expectedAmount = expectedAmountRaw == null ? null : Number(expectedAmountRaw);
+    const expectedCurrency = String(req.query?.expectedCurrency || '').trim().toUpperCase();
+    const expectedAt = String(req.query?.expectedAt || createdAt || '').trim();
+
+    if (!Number.isFinite(amount) || amount <= 0 || !createdAt) {
+      return res.status(502).json({ status: 'STRIPE_RESPONSE_INCOMPLETE', stripePayoutId: payout.id || payoutId });
+    }
+
+    const discrepancies: string[] = [];
+    if (expectedAmount !== null && (!Number.isFinite(expectedAmount) || Math.abs(expectedAmount - amount) > 0.01)) discrepancies.push('AMOUNT_MISMATCH');
+    if (expectedCurrency && expectedCurrency !== currency) discrepancies.push('CURRENCY_MISMATCH');
+    const stripeStatus = String(payout.status || 'unknown').toLowerCase();
+
+    let wiseLookup: any = { status: 'NOT_QUERIED' };
+    if (currency === 'CAD' && expectedAt) {
+      try {
+        const statementResult = await findWiseCadStatementCredits({
+          amount,
+          reference: payoutId,
+          occurredAt: expectedAt,
+          windowHours: 72
+        });
+        const metadataReference = String(payout.metadata?.reference || '').trim().toLowerCase();
+        const referenceMatches = statementResult.matches.filter((m) =>
+          m.reference.toLowerCase().includes(payoutId.toLowerCase())
+          || (metadataReference !== '' && m.reference.toLowerCase().includes(metadataReference))
+        );
+        wiseLookup = {
+          status: referenceMatches.length === 1
+            ? 'EXACT_REFERENCE_MATCH'
+            : statementResult.matches.length === 1
+              ? 'AMOUNT_TIME_CANDIDATE'
+              : statementResult.matches.length > 1
+                ? 'AMBIGUOUS_CANDIDATES'
+                : statementResult.errors.length > 0
+                  ? 'STATEMENT_LOOKUP_INCOMPLETE'
+                  : 'NO_MATCH_FOUND',
+          queriedCadBalances: statementResult.queriedBalances,
+          candidateCount: statementResult.matches.length,
+          referenceMatchCount: referenceMatches.length,
+          candidates: statementResult.matches.map((m) => ({
+            date: m.date, amount: m.amount, currency: m.currency,
+            reference: m.reference, profileId: m.profileId, balanceId: m.balanceId
+          })),
+          errors: statementResult.errors
+        };
+      } catch (e: any) {
+        wiseLookup = { status: 'WISE_LOOKUP_FAILED', error: sanitizeError(e, crypto.randomUUID()).message };
+      }
+    } else if (currency !== 'CAD') {
+      wiseLookup = { status: 'UNSUPPORTED_CURRENCY_FOR_THIS_CHECK' };
+    }
+
+    let overallStatus = 'PENDING_EXTERNAL_CONFIRMATION';
+    if (stripeStatus === 'failed' || stripeStatus === 'canceled') overallStatus = 'PAYOUT_FAILED_OR_CANCELED';
+    else if (stripeStatus === 'paid' && wiseLookup.status === 'EXACT_REFERENCE_MATCH' && discrepancies.length === 0) overallStatus = 'WISE_CREDIT_MATCHED';
+    else if (stripeStatus === 'paid') overallStatus = 'STRIPE_PAID_WISE_CREDIT_NOT_CONFIRMED';
+    else if (stripeStatus === 'in_transit' || stripeStatus === 'pending') overallStatus = 'STRIPE_PAYOUT_IN_PROGRESS';
+
+    return res.status(200).json({
+      status: overallStatus,
+      readOnly: true,
+      stripe: {
+        id: String(payout.id || payoutId),
+        status: stripeStatus,
+        amount,
+        currency,
+        createdAt,
+        arrivalDate: payout.arrival_date ? new Date(Number(payout.arrival_date) * 1000).toISOString() : null,
+        method: payout.method || null,
+        type: payout.type || null,
+        failureCode: payout.failure_code || null,
+        failureMessage: payout.failure_message || null
+      },
+      wise: wiseLookup,
+      discrepancies,
+      ledgerMutation: false,
+      payoutCreated: false,
+      wiseTransferCreated: false
+    });
+  } catch (e: any) {
+    logger.error('Read-only Stripe/Wise cash-out verification failed', {
+      payoutId,
+      error: sanitizeError(e, crypto.randomUUID()).message
+    });
+    return res.status(502).json({ status: 'VERIFICATION_PROVIDER_ERROR', error: 'Unable to complete provider verification.' });
+  }
+});
+
 /**
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
