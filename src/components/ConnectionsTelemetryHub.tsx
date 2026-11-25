@@ -131,13 +131,13 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
           <div className="text-[10px] text-slate-400 font-mono">GCP Secret Manager Active</div>
         </div>
 
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
+        <div className="bg-slate-900 border border-amber-800 p-4 rounded-2xl text-white space-y-1">
           <div className="flex justify-between items-center text-slate-400 text-xs font-bold uppercase">
-            <span>UWB Proximity</span>
+            <span>Hardware Attestation</span>
             <Zap className="h-4 w-4 text-amber-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-amber-300">99.8% Signal (8.24GHz)</div>
-          <div className="text-[10px] text-slate-400 font-mono">Tesla TSL-3 Watchdog</div>
+          <div className="text-lg font-extrabold font-mono text-amber-300">Not configured</div>
+          <div className="text-[10px] text-slate-400 font-mono">No authenticated device telemetry</div>
         </div>
       </div>
 
