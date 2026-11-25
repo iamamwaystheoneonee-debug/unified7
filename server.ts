@@ -2927,79 +2927,48 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
   try {
-    const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const data = await getWiseTotalCashUSD();
+    if (data.providerAuthenticated !== true || data.balanceSource !== 'WISE_API') {
+      return res.status(502).json({ success: false, error: 'WISE_PROVIDER_AUTHENTICATION_UNVERIFIED' });
+    }
+    return res.json({
+      success: true,
+      providerAuthenticated: true,
+      balanceSource: 'WISE_API',
+      fxSource: 'WISE_API',
+      balances: data.balances,
+      usdBalance: data.usdBalance,
+      cadBalance: data.cadBalance,
+      totalUSD: data.totalUSD,
+      cadRate: data.cadRate,
+      fetchedAt: new Date().toISOString()
+    });
   } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    return res.status(502).json({
+      success: false,
+      error: 'WISE_LIVE_BALANCE_READ_FAILED',
+      message: String(err?.message || 'Wise provider balance read failed.')
+    });
   }
 });
 
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
+app.get('/api/coinbase/balances', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_BALANCE_ADAPTER_UNAVAILABLE',
+    message: 'No authenticated Coinbase account balance response is available. Static holdings are not returned as live balances.'
+  });
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
-app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
-  }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+app.post('/api/sovereign/manulife/interac-atomic', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'MANULIFE_INTERAC_PROVIDER_ADAPTER_UNAVAILABLE',
+    message: 'No Interac transfer was submitted, no Manulife account was credited, and no local transaction was marked settled.'
   });
 });
 
