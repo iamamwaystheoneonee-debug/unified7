@@ -839,13 +839,21 @@ const generateWiseReconciliationProof = async (profileId: string) => {  if (prof
 
 withdrawalRouter.get('/wise/reconcile', requireRouterAuth, requireRouterOperator, async (_req, res) => {
   const profileId = process.env.WISE_PROFILE_ID;
-  const proof = await generateWiseReconciliationProof(profileId);
-  return res.json(proof);
+  try {
+    const proof = await generateWiseReconciliationProof(profileId);
+    return res.json(proof);
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: 'WISE_LIVE_READ_FAILED',
+      message: sanitizeError(err, crypto.randomUUID()).message
+    });
+  }
 });
 
 /**
- * GET /api/withdrawal/settlements/poll
- * Background polling endpoint for finalized Interac e-Transfer and bank settlements
+ * Returns this authenticated user's local transaction records only.
+ * These records are not external settlement confirmations.
  */
 withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res) => {
   const sinceStr = req.query.since ? String(req.query.since) : null;
@@ -856,16 +864,19 @@ withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res) => 
   let dbTxList: any[] = [];
   try {
     const allRows = (db.execute('SELECT * FROM transactions') as any[]) || [];
-    dbTxList = allRows.filter((tx: any) => String(tx.userId || tx.user_id || '') === userId)
+    dbTxList = allRows
+      .filter((tx: any) => String(tx.userId || tx.user_id || '') === userId)
       .sort((a: any, b: any) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
       .slice(0, 30);
   } catch {
     return res.status(503).json({ success: false, error: 'LOCAL_LEDGER_UNAVAILABLE' });
   }
 
-  const localRecords = dbTxList.map((tx: any) => {
+  const records = dbTxList.map((tx: any) => {
     let details: any = {};
-    try { details = typeof tx.details === 'string' ? JSON.parse(tx.details) : (tx.details || {}); } catch {}
+    try {
+      details = typeof tx.details === 'string' ? JSON.parse(tx.details) : (tx.details || {});
+    } catch {}
     const txTime = tx.timestamp ? new Date(tx.timestamp).getTime() : 0;
     return {
       id: tx.id || null,
@@ -879,39 +890,27 @@ withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res) => 
       createdAtMs: txTime
     };
   });
-  const newItems = localRecords.filter((item) => item.createdAtMs > sinceTime);
+  const newRecords = records.filter((item) => item.createdAtMs > sinceTime);
   return res.json({
     success: true,
     source: 'LOCAL_LEDGER_ONLY',
     externalSettlementVerified: false,
     serverTime: new Date().toISOString(),
-    totalCount: localRecords.length,
-    newCount: sinceTime > 0 ? newItems.length : 0,
-    hasNew: sinceTime > 0 && newItems.length > 0,
-    records: localRecords
+    totalCount: records.length,
+    newCount: sinceTime > 0 ? newRecords.length : 0,
+    hasNew: sinceTime > 0 && newRecords.length > 0,
+    records
   });
 });
 
-/**
- * POST /api/withdrawal/pacs004-payment-return/**
- * POST /api/withdrawal/pacs004-payment-return
- * ISO 20022 pacs.004 Payment Return & Automatic Reversal Handler
- * Receives bank return notifications, executes atomic double-entry re-credits,
- * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
- */
 withdrawalRouter.post('/pacs004-payment-return', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
     error: 'PACS004_PROVIDER_VERIFIER_UNAVAILABLE',
-    message: 'No bank return was accepted. No original transaction status, balance, ledger entry, or email was changed.'
+    message: 'No bank return was accepted. No transaction status, balance, ledger entry, or email was changed.'
   });
 });
 
-/**
- * POST /api/withdrawal/initiate/**
- * POST /api/withdrawal/initiate
- * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
- */
 withdrawalRouter.post('/initiate', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
@@ -920,7 +919,7 @@ withdrawalRouter.post('/initiate', requireRouterAuth, requireRouterMfa, (_req: a
   });
 });
 
-withdrawalRouter.post('/wise/reconcile'withdrawalRouter.post('/wise/reconcile', requireRouterAuth, requireRouterOperator, async (req: any, res) => {
+withdrawalRouter.post('/wise/reconcile', requireRouterAuth, requireRouterOperator, async (req: any, res) => {
   const profileId = process.env.WISE_PROFILE_ID;
   try {
     const proof = await generateWiseReconciliationProof(profileId);
@@ -936,11 +935,14 @@ withdrawalRouter.post('/wise/reconcile'withdrawalRouter.post('/wise/reconcile', 
       profileId: String(profileId || ''),
       error: safeMessage
     }, String(req.user?.id || 'system:wise'));
-    return res.status(502).json({ success: false, error: 'WISE_LIVE_READ_FAILED', message: safeMessage });
+    return res.status(502).json({
+      success: false,
+      error: 'WISE_LIVE_READ_FAILED',
+      message: safeMessage
+    });
   }
 });
 
-/**
 /** Live Wise funding adapter boundary. No unverified balance credit or transfer ID is created. */withdrawalRouter.post('/wise/deposit', requireRouterAuth, async (req: any, res: any) => {  const depositAmount = Number(req.body?.amount);  if (Number.isFinite(depositAmount) === false || depositAmount <= 0) {    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Deposit amount must be a positive number' });  }  return res.status(501).json({ error: 'WISE_DEPOSIT_NOT_CONNECTED', message: 'No verified live Wise funding adapter is connected; no deposit, transfer ID, ledger credit, or completed status was created.' });});
 
 // ==========================================
