@@ -44,6 +44,8 @@ export default function AdvancedTrade({
 
   const baseSymbol = (selectedPair || 'BTC-USD').split('-')[0] || 'BTC';
   const activePrice = liveSpotPrice ?? 0;
+  // No authenticated exchange execution adapter is configured in this release.
+  const exchangeExecutionAvailable = false;
   const activeHolding = holdings.find((h) => h && h.symbol === baseSymbol);
 
   // Fetch Order Book, Trades, and Candles from backend API
@@ -563,21 +565,21 @@ export default function AdvancedTrade({
                 </div>
                 <div className="flex justify-between text-gray-500 text-[11px]">
                   <span>Routing:</span>
-                  <span className="text-gray-800 font-semibold">Coinbase Smart Router</span>
+                  <span className="text-amber-700 font-semibold">Unavailable — authenticated exchange adapter required</span>
                 </div>
               </div>
 
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !exchangeExecutionAvailable}
                 className={`w-full py-3 rounded-xl text-white font-bold text-xs uppercase tracking-wider cursor-pointer transition-all shadow-md ${
                   orderSide === 'BUY'
                     ? 'bg-green-600 hover:bg-green-700 active:scale-98'
                     : 'bg-red-600 hover:bg-red-700 active:scale-98'
                 }`}
               >
-                {isSubmitting ? 'Routing...' : `${orderSide} ${baseSymbol} NOW`}
+                {isSubmitting ? 'Submitting...' : 'Trading unavailable'}
               </button>
             </form>
           </div>
