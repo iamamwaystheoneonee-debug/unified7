@@ -30,7 +30,15 @@ async function main() {
   const claimed=await queue.claim('u1','worker-a',60);
   assert.equal(claimed?.leaseOwner,'worker-a');
   assert.ok(calls.some(c=>c.sql.includes('FOR UPDATE SKIP LOCKED')));
+  assert.ok(calls.some(c=>c.sql.includes("status = 'DEAD'") && c.sql.includes('attempts >= max_attempts')), 'claim must terminalize expired exhausted leases');
   await assert.rejects(()=>queue.claim('u1','worker-a',2),/LEASE_SECONDS_INVALID/);
+
+  calls.length=0;
+  nextRows=[{lease_expires_at:'2026-11-25T10:02:00Z'}];
+  const renewed=await queue.renewLease('u1','5','worker-a',180);
+  assert.equal(renewed,'2026-11-25T10:02:00Z');
+  assert.ok(calls.some(c=>c.sql.includes('lease_expires_at > NOW()') && c.sql.includes('RETURNING lease_expires_at')));
+  await assert.rejects(()=>queue.renewLease('u1','5','worker-b',2),/LEASE_SECONDS_INVALID/);
 
   calls.length=0;
   await queue.checkpoint('u1','5','worker-a',{lastCompletedChain:10});
@@ -50,6 +58,6 @@ async function main() {
   assert.equal(reaped,3);
   assert.ok(calls.some(c=>c.sql.includes("status = 'DEAD'") && c.sql.includes('attempts >= max_attempts')));
   assert.ok(calls.filter(c=>c.sql.includes('ROLLBACK')).length>=1, 'failed ownership checks must roll back their transaction');
-  console.log('PASS: durable queue validates jobs, scopes tenants, claims with leases, checkpoints, and retries safely.');
+  console.log('PASS: durable queue validates jobs, scopes tenants, claims with leases, renews active leases, checkpoints, and retries safely.');
 }
 void main();
