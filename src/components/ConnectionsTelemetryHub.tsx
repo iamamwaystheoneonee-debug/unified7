@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ActiveConnectionTelemetry } from '../lib/live-connection-logger';
-import { Network, ShieldCheck, RefreshCw, CheckCircle2, Zap, Landmark, CreditCard, Activity, Cpu, Lock, Search, Filter, Server, Database, Clock, HardDrive, Terminal } from 'lucide-react';
+import { RefreshCw, Activity, Landmark, Search, Server, Database, Lock, Zap } from 'lucide-react';
 
 interface ConnectionsTelemetryHubProps {
   showToast: (msg: string, type?: 'success' | 'info' | 'error') => void;
