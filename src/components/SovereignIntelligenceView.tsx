@@ -106,7 +106,6 @@ export default function SovereignIntelligenceView({
 
   // Live Yield Engine State
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
-  const [isClaimingYield, setIsClaimingYield] = useState(false);
 
   // No pending yield is shown without provider-reconciled reward data.
   const yieldCandidates: Array<{ symbol: string; name: string; pending: number }> = [];
