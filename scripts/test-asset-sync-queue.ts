@@ -41,6 +41,7 @@ async function main() {
   rowCount=1; nextRows=[{status:'PENDING'}];
   const status=await queue.fail('u1','5','worker-a','RPC_TIMEOUT',120);
   assert.equal(status,'PENDING');
+  assert.ok(calls.some(c=>c.sql.includes('lease_expires_at > NOW()')), 'expired lease owner cannot mutate a job');
   assert.ok(calls.some(c=>c.sql.includes("status = CASE WHEN attempts >= max_attempts THEN 'DEAD' ELSE 'PENDING' END")));
 
   assert.ok(calls.filter(c=>c.sql==='BEGIN').length>=1);
