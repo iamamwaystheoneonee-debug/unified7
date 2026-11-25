@@ -31,6 +31,8 @@ import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaAddress } from './src/lib/solana-token-watch.js';
+import { scanXrplAccount } from './src/lib/xrpl-token-watch.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
@@ -1899,6 +1901,49 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
 // Read-only Bitcoin UTXO audit for BTC wallet rows belonging to the authenticated user.
 // Public-chain balance observations are compared with the same row's local ledger amount.
 // This does not prove private-key control or custody ownership and never mutates the ledger.
+// Read-only Solana native/SPL and XRP native/trust-line inventory for user-designated watch addresses.
+app.get('/api/sovereign/blockchain/token-watch-non-evm', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    // These are user-designated watch candidates from the reviewed UNIFIED7
+    // inventory. The source label is provenance only, not proof of key control.
+    const solanaAddresses = [
+      { address: '5tzFkiKscMRHK5ZXWBZ2M58oyDXUoxCF5NdRcxTz5W2r', source: 'USER_DESIGNATED_CONFIG_CANDIDATE' },
+      { address: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM', source: 'USER_DESIGNATED_EXPLORER_CANDIDATE' },
+    ];
+    const xrplAccounts = [
+      { address: 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk', source: 'USER_DESIGNATED_APP_CONFIG_CANDIDATE' },
+    ];
+    const [solana, xrpl] = await Promise.all([
+      Promise.all(solanaAddresses.map(async (item) => ({
+        ...item,
+        result: await scanSolanaAddress(item.address),
+      }))),
+      Promise.all(xrplAccounts.map(async (item) => ({
+        ...item,
+        result: await scanXrplAccount(item.address),
+      }))),
+    ]);
+    const all = [...solana.map((x) => x.result.status), ...xrpl.map((x) => x.result.status)];
+    const status = all.every((x) => x === 'SUCCESS') ? 'SUCCESS'
+      : all.some((x) => x === 'SUCCESS' || x === 'PARTIAL') ? 'PARTIAL'
+      : all.every((x) => x === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
+    return res.status(200).json({
+      success: status === 'SUCCESS', status, correlationId,
+      evidence: 'READ_ONLY_PUBLIC_RPC; USER_DESIGNATED_WATCH_TARGETS; NOT_PROOF_OF_PRIVATE_KEY_CONTROL',
+      solana, xrpl,
+      note: 'Only finalized Solana account/token balances and validated XRP Ledger account/trust-line balances are reported. Missing RPC configuration or provider errors are not converted to zero.',
+    });
+  } catch (error: any) {
+    console.error('[NON_EVM_TOKEN_WATCH_FAILED]', { correlationId, code: String(error?.code || 'SCAN_ERROR') });
+    return res.status(503).json({
+      success: false, status: 'FAILED', error: 'NON_EVM_TOKEN_WATCH_FAILED',
+      message: 'Read-only token discovery failed; no wallet, ledger, or transaction state was changed.',
+      correlationId,
+    });
+  }
+});
+
 app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) => {
   const correlationId = crypto.randomUUID();
   try {
