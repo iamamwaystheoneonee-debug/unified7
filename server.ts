@@ -3666,28 +3666,78 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     const provider = new ethers.JsonRpcProvider(providerUrl);
     const wallet = new ethers.Wallet(privKey, provider);
     
-    // Check if the wallet has enough real on-chain balance on Ethereum mainnet
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
+    const network = await provider.getNetwork();
+    if (Number(network.chainId) !== 1) {
+      return res.status(503).json({ error: 'CHAIN_MISMATCH', message: 'This signer route is restricted to Ethereum Mainnet (chain ID 1).' });
     }
-    
-    const amountInWei = ethers.parseEther(amount);
-    
-    // Check balance before sending to provide friendly and accurate real on-chain error feedback
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
-    }
+    const nativeBalance = await provider.getBalance(wallet.address);
+    let tx: ethers.TransactionResponse;
+    let submittedAsset = activeAsset || 'ETH';
+    let submittedAmount = String(amount);
+    let tokenContractAddress: string | null = null;
 
-    // Execute REAL on-chain transaction
-    const tx = await wallet.sendTransaction({
-      to: toAddress,
-      value: amountInWei
-    });
+    if (submittedAsset === 'ETH') {
+      const amountInWei = ethers.parseEther(String(amount));
+      const feeData = await provider.getFeeData();
+      const estimatedFee = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+      const requiredGasReserve = estimatedFee * 21000n;
+      if (nativeBalance < amountInWei + requiredGasReserve) {
+        return res.status(400).json({
+          error: 'INSUFFICIENT_ETH_OR_GAS',
+          message: 'The signer does not have enough ETH to cover the transfer and estimated network fee.'
+        });
+      }
+      tx = await wallet.sendTransaction({ to: activeToAddress, value: amountInWei });
+    } else {
+      const tokenInfo = resolveTokenInfo(submittedAsset);
+      const contractAddress = String(tokenInfo?.contractAddress || '');
+      if (!tokenInfo || tokenInfo.isNativeL1 || !ethers.isAddress(contractAddress) ||
+          !String(tokenInfo.network || '').toLowerCase().includes('ethereum')) {
+        return res.status(400).json({
+          error: 'ASSET_NETWORK_NOT_SUPPORTED',
+          message: `${submittedAsset} is not mapped to a verified Ethereum ERC-20 contract in the current signer route. No transaction was sent.`
+        });
+      }
+      const code = await provider.getCode(contractAddress);
+      if (!code || code === '0x') {
+        return res.status(400).json({ error: 'TOKEN_CONTRACT_NOT_FOUND', message: 'No contract bytecode exists at the configured token address on Ethereum Mainnet.' });
+      }
+      const token = new ethers.Contract(contractAddress, [
+        'function balanceOf(address owner) view returns (uint256)',
+        'function decimals() view returns (uint8)',
+        'function transfer(address to, uint256 amount) returns (bool)'
+      ], wallet);
+      const [rawBalance, decimalsRaw, feeData] = await Promise.all([
+        token.balanceOf(wallet.address),
+        token.decimals(),
+        provider.getFeeData()
+      ]);
+      const decimals = Number(decimalsRaw);
+      if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+        return res.status(400).json({ error: 'INVALID_TOKEN_DECIMALS', message: 'The token contract returned invalid decimals.' });
+      }
+      const tokenAmount = ethers.parseUnits(String(amount), decimals);
+      if (BigInt(rawBalance.toString()) < tokenAmount) {
+        return res.status(400).json({ error: 'INSUFFICIENT_TOKEN_BALANCE', message: `The signer does not hold enough ${submittedAsset} on Ethereum Mainnet.` });
+      }
+      const populated = await token.transfer.populateTransaction(activeToAddress, tokenAmount);
+      const estimatedGas = await provider.estimateGas({ ...populated, from: wallet.address });
+      const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+      if (nativeBalance < estimatedGas * feePerGas) {
+        return res.status(400).json({ error: 'INSUFFICIENT_GAS', message: 'The signer has the token but not enough ETH to pay its Ethereum network fee.' });
+      }
+      // Simulate the exact token transfer before signing or broadcasting.
+      const simulation = await token.transfer.staticCall(activeToAddress, tokenAmount);
+      if (simulation !== true) {
+        return res.status(400).json({ error: 'TOKEN_TRANSFER_SIMULATION_FAILED', message: 'The token contract did not confirm the transfer simulation.' });
+      }
+      tx = await wallet.sendTransaction({
+        ...populated,
+        gasLimit: estimatedGas + (estimatedGas / 5n)
+      });
+      tokenContractAddress = contractAddress;
+      submittedAmount = String(amount);
+    }
     const txHash = tx.hash;
 
     // Apply external blockchain verification
