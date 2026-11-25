@@ -15,7 +15,7 @@ rm -rf .bundle
 
 # Clean Install
 echo "📦 Installing dependencies via NPM..."
-npm install
+npm_config_build_from_source=true npm install
 
 # Build Web Assets & Hardened Backend
 echo "🛠️ Compiling Production Gold Master..."
