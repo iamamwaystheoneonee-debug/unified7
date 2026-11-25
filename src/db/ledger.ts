@@ -279,7 +279,7 @@ class RelationalLedgerDatabase {
       const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {
