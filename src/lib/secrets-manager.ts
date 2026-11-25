@@ -22,7 +22,7 @@ class SovereignSecretsManager {
 
   constructor() {
     this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID) {
+    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT) {
       try {
         this.gcpClient = new SecretManagerServiceClient();
       } catch (err: any) {
