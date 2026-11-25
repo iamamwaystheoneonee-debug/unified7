@@ -80,7 +80,25 @@ class SovereignSecretsManager {
       'NITRO_ENCLAVE_ROLE_ARN',
       'FINTRAC_LVTR_REPORTING_SECRET',
       'WIRE_RECEIPT_HMAC_SECRET',
-      'STRIPE_WEBHOOK_SECRET'
+      'STRIPE_WEBHOOK_SECRET',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'KRAKEN_API_KEY',
+      'KRAKEN_API_SECRET',
+      'PLAID_CLIENT_ID',
+      'TRANSAK_API_KEY',
+      'GEMINI_API_KEY',
+      'MOONPAY_API_KEY',
+      'KILN_API_TOKEN',
+      'ATM_PROVIDER_API_KEY',
+      'ATM_PROVIDER_WEBHOOK_SECRET',
+      'BTC_RPC_URL',
+      'BTC_RPC_USER',
+      'BTC_RPC_PASSWORD',
+      'BTC_SIGNING_WIF',
+      'INTERAC_WEBHOOK_SECRET'
     ];
 
     let loadedCount = 0;
@@ -179,7 +197,25 @@ class SovereignSecretsManager {
       'NITRO_ENCLAVE_ROLE_ARN',
       'FINTRAC_LVTR_REPORTING_SECRET',
       'WIRE_RECEIPT_HMAC_SECRET',
-      'STRIPE_WEBHOOK_SECRET'
+      'STRIPE_WEBHOOK_SECRET',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'KRAKEN_API_KEY',
+      'KRAKEN_API_SECRET',
+      'PLAID_CLIENT_ID',
+      'TRANSAK_API_KEY',
+      'GEMINI_API_KEY',
+      'MOONPAY_API_KEY',
+      'KILN_API_TOKEN',
+      'ATM_PROVIDER_API_KEY',
+      'ATM_PROVIDER_WEBHOOK_SECRET',
+      'BTC_RPC_URL',
+      'BTC_RPC_USER',
+      'BTC_RPC_PASSWORD',
+      'BTC_SIGNING_WIF',
+      'INTERAC_WEBHOOK_SECRET'
     ];
 
     const inventory: SecretMetadata[] = [];
