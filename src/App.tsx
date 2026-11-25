@@ -171,45 +171,19 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
     circulatingSupply: 'N/A',
     allTimeHigh: usd,
     popularity,
-    sparkline: Array(10).fill(usd),
-    history1D: Array(24).fill(usd),
-    history1W: Array(50).fill(usd),
-    history1M: Array(100).fill(usd),
-    history1Y: Array(200).fill(usd)
+    sparkline: [],
+    history1D: [],
+    history1W: [],
+    history1M: [],
+    history1Y: []
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
-const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
-const DEFAULT_COIN_LIST: Coin[] = [
-  buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
-  buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
-  buildCoinFromLive('USDC', 1.00, 3, 'USD Coin', '#2775CA'),
-  buildCoinFromLive('SOL', 145.00, 4, 'Solana', '#14F195'),
-  buildCoinFromLive('CADC', 0.74, 5, 'CAD Coin', '#D8232A'),
-  buildCoinFromLive('XRP', 2.35, 6, 'XRP Ledger', '#23292F'),
-  buildCoinFromLive('DOGE', 0.28, 7, 'Dogecoin', '#C2A633'),
-  buildCoinFromLive('ADA', 0.85, 8, 'Cardano', '#0033AD'),
-  buildCoinFromLive('AVAX', 38.20, 9, 'Avalanche', '#E84142'),
-  buildCoinFromLive('LINK', 18.50, 10, 'Chainlink', '#375BD2'),
-];
+const DEFAULT_COIN_LIST: Coin[] = [];
 
 export default function App() {
   const hasLoggedPriceFetchError = useRef(false);
@@ -269,7 +243,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return parsed;
         }
       }
       return DEFAULT_HOLDINGS;
@@ -474,7 +448,7 @@ export default function App() {
   });
   const [stripeThresholdEnabled, setStripeThresholdEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('stripe_threshold_enabled');
-    return saved !== null ? saved === 'true' : true;
+    return saved !== null ? saved === 'true' : false;
   });
   const [stripeThresholdAlertDismissed, setStripeThresholdAlertDismissed] = useState<boolean>(false);
   const [stripeSyncProgress, setStripeSyncProgress] = useState<number>(0);
@@ -498,21 +472,7 @@ export default function App() {
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try { return JSON.parse(saved); } catch {}
-    }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
-  });
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -572,7 +532,7 @@ export default function App() {
       const saved = localStorage.getItem('cb_stripe_configured');
       return saved !== null ? saved === 'true' : true;
     } catch {
-      return true;
+      return false;
     }
   });
   
@@ -1513,21 +1473,22 @@ export default function App() {
 
         if (contentType.includes('application/json')) {
           hasLoggedPriceFetchError.current = false;
-          const data = await res.json();
+          const payload = await res.json();
+          const data = payload?.prices && typeof payload.prices === 'object' ? payload.prices : payload;
           if (cancelled) return;
 
           setCoins((prevCoins) =>
             prevCoins.length === 0
               ? Object.entries(data)
-                  .filter(([symbol, value]: any) => typeof symbol === 'string' && value && typeof value.USD === 'number')
+                  .filter(([symbol, value]: any) => typeof symbol === 'string' && Number(typeof value === 'number' ? value : value?.USD) > 0)
                   .sort(([a], [b]) => a.localeCompare(b))
-                  .map(([symbol, value]: any, index) => buildCoinFromLive(symbol, Number(value.USD), index + 1))
+                  .map(([symbol, value]: any, index) => buildCoinFromLive(symbol, Number(typeof value === 'number' ? value : value.USD), index + 1))
               : prevCoins
                   .filter((coin) => coin && coin.symbol)
                   .map((coin) => {
                     const liveData = data[coin.symbol];
-                    if (liveData && typeof liveData.USD === 'number') {
-                      const newPrice = liveData.USD;
+                    const newPrice = Number(typeof liveData === 'number' ? liveData : liveData?.USD);
+                    if (Number.isFinite(newPrice) && newPrice > 0) {
                       const updatedSparkline = [...coin.sparkline.slice(1), parseFloat(newPrice.toFixed(4))];
                       const updatedHistory1D = [...coin.history1D.slice(1), parseFloat(newPrice.toFixed(2))];
                       return {
