@@ -124,6 +124,8 @@ export class PostgresLedgerStore<T extends object> {
     const client: PoolClient = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize even the first insert, where SELECT FOR UPDATE has no row to lock.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [this.namespace]);
       const current = await client.query<{ revision: string }>(
         'SELECT revision FROM unified7_ledger_snapshots WHERE namespace = $1 FOR UPDATE',
         [this.namespace]
