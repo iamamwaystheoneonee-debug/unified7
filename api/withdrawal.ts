@@ -859,7 +859,9 @@ withdrawalRouter.get('/wise/webhooks/health', (_req, res) => {
     ok: publicKeyConfigured,
     publicKeyConfigured,
     replayTtlMs: wiseWebhookReplayTtlMs,
-    replayCacheSize: wiseWebhookReplayCache.size
+    replayCacheSize: wiseWebhookReplayCache.size,
+    replayProtection: 'PROCESS_LOCAL_ONLY',
+    restartSafeReplayStore: false
   });
 });
 
