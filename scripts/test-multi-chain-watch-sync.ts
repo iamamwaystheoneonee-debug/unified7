@@ -30,6 +30,13 @@ for (const chainRows of Object.values(userTargets)) {
   assert.deepEqual(chainRows.map((row) => row.addressId), ['wallet-owned-record-a', 'wallet-owned-record-b']);
 }
 assert.equal(userTargets[10][0].addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
+
+const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
+  { id: 'legacy-db-wallet', publicAddressEthereum: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
+]);
+assert.equal(camelCaseTargets[1][0].addressId, 'legacy-db-wallet',
+  'The existing ledger DB wallet model uses camelCase publicAddressEthereum');
+
 assert.deepEqual(
   Object.fromEntries(Object.entries(buildEvmWatchTargetsFromUserWallets([])).map(([chain, rows]) => [chain, rows.length])),
   { '1': 0, '10': 0, '8453': 0, '42161': 0 },
