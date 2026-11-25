@@ -1429,8 +1429,11 @@ withdrawalRouter.get('/wise-auth/health', requireRouterAuth, (_req: any, res: an
 
   const auth = wiseApiEngine.getAuthHealth();
   return res.status(200).json({
-    ok: true,
+    ok: false,
     source: 'wise-auth-provider',
+    status: auth.hasToken ? 'TOKEN_PRESENT_UNVERIFIED' : 'TOKEN_MISSING',
+    authenticated: false,
+    providerHandshake: 'NOT_PERFORMED',
     auth
   });
 });
@@ -1465,10 +1468,10 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
         clearInterval(pollInterval);
 
         // Mark transaction as settled
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['completed', JSON.stringify({ wiseClearedAt: new Date().toISOString() }), txId]
-        );
+        mergeTransactionDetails(txId, 'completed', {
+          wiseClearedAt: new Date().toISOString(),
+          wiseFinalProviderStatus: status.status
+        });
 
         logger.info('Direct debit settled successfully', {
           txId,
@@ -1479,10 +1482,10 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
         clearInterval(pollInterval);
 
         // Mark transaction as failed and reset to pending so user can retry
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['failed', `Wise transfer rejected: ${status.status}`, txId]
-        );
+        mergeTransactionDetails(txId, 'failed', {
+          wiseTransferFailure: status.status,
+          wiseFailureObservedAt: new Date().toISOString()
+        });
 
         logger.warn('Direct debit transfer rejected', {
           txId,
