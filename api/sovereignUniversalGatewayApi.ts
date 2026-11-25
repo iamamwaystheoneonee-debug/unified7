@@ -3,7 +3,7 @@
  * Aggregates gateway configuration and provider evidence without overstating connectivity.
  */
 import express from 'express';
-import crypto from 'crypto';
+import { verifyStripeWebhookSignature } from '../src/lib/stripe-webhook-signature.js';
 import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
 import { getWiseApiToken, getWiseClientId, getWiseClientSecret } from '../src/lib/wise-env.js';
 
@@ -11,46 +11,12 @@ export const universalGatewayRouter = express.Router();
 
 type RawBodyRequest = express.Request & { rawBody?: Buffer };
 
-function verifyStripeSignature(req: RawBodyRequest): { valid: boolean; reason?: string; timestamp?: number } {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!secret) return { valid: false, reason: 'WEBHOOK_SECRET_NOT_CONFIGURED' };
-
-  const rawBody = req.rawBody;
-  if (!Buffer.isBuffer(rawBody)) return { valid: false, reason: 'RAW_REQUEST_BODY_UNAVAILABLE' };
-
-  const signatureHeader = req.header('stripe-signature');
-  if (!signatureHeader) return { valid: false, reason: 'STRIPE_SIGNATURE_HEADER_MISSING' };
-
-  let timestamp: number | undefined;
-  const signatures: string[] = [];
-  for (const part of signatureHeader.split(',')) {
-    const separator = part.indexOf('=');
-    if (separator < 1) continue;
-    const key = part.slice(0, separator).trim();
-    const value = part.slice(separator + 1).trim();
-    if (key === 't' && /^\d+$/.test(value)) timestamp = Number(value);
-    if (key === 'v1' && /^[a-f0-9]{64}$/i.test(value)) signatures.push(value);
-  }
-
-  if (!timestamp || !Number.isSafeInteger(timestamp) || signatures.length === 0) {
-    return { valid: false, reason: 'STRIPE_SIGNATURE_HEADER_MALFORMED' };
-  }
-
-  // Stripe signs "<timestamp>.<exact raw request bytes>"; parsed JSON must never be used.
-  const ageSeconds = Math.abs(Math.floor(Date.now() / 1000) - timestamp);
-  if (ageSeconds > 300) return { valid: false, reason: 'STRIPE_SIGNATURE_TIMESTAMP_OUT_OF_TOLERANCE', timestamp };
-
-  const expected = crypto.createHmac('sha256', secret)
-    .update(String(timestamp))
-    .update('.')
-    .update(rawBody)
-    .digest();
-
-  const valid = signatures.some((candidate) => {
-    const supplied = Buffer.from(candidate, 'hex');
-    return supplied.length === expected.length && crypto.timingSafeEqual(expected, supplied);
+function verifyStripeSignature(req: RawBodyRequest) {
+  return verifyStripeWebhookSignature({
+    secret: process.env.STRIPE_WEBHOOK_SECRET,
+    rawBody: req.rawBody,
+    signatureHeader: req.header('stripe-signature')
   });
-  return valid ? { valid: true, timestamp } : { valid: false, reason: 'STRIPE_SIGNATURE_MISMATCH', timestamp };
 }
 
 /**
