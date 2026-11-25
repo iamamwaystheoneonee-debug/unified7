@@ -1082,7 +1082,7 @@ function normalizeCredentialEnvAliases() {
 }
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const ENABLE_DEV_AUTO_LOGIN = process.env.ENABLE_DEV_AUTO_LOGIN !== 'false';
+const ENABLE_DEV_AUTO_LOGIN = !IS_PRODUCTION && process.env.ENABLE_DEV_AUTO_LOGIN === 'true';
 const ENABLE_DEV_TEST_TOKEN = !IS_PRODUCTION && process.env.ENABLE_DEV_TEST_TOKEN === 'true';
 const ENABLE_DEV_RUN_TESTS = !IS_PRODUCTION && process.env.ENABLE_DEV_RUN_TESTS === 'true';
 const ENABLE_VIRTUAL_MEMPOOL_SIMULATION = !IS_PRODUCTION && process.env.ENABLE_VIRTUAL_MEMPOOL_SIMULATION === 'true';
@@ -5986,41 +5986,21 @@ function requireKyc(minLevel = 2) {
   return (req: any, res: any, next: any) => {
     if (!IS_PRODUCTION) return next();
     try {
-      const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
-      const user = users && users[0];
-      
-      if (user) {
-        const userEmail = String(user.email || '').toLowerCase().trim();
-        const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-        if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-          if (Number(user.kycLevel || 0) < 3) {
-            user.kycLevel = 3;
-            db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', req.user.id]);
-            console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3.`);
-          }
-        }
-      }
-
-      const userKyc = Number(user?.kycLevel || 0);
+      const users = db.execute('SELECT kycLevel FROM users WHERE id = ?', [req.user.id]) as any[];
+      const userKyc = Number(users?.[0]?.kycLevel || 0);
       if (Number.isFinite(userKyc) && userKyc >= minLevel) return next();
-      return res.status(403).json({ error: 'KYC_REQUIRED', message: `KYC level ${minLevel} is required to perform this operation.` });
+      return res.status(403).json({ error: 'KYC_REQUIRED', message: `KYC level ${minLevel} is required. No KYC status was changed by this request.` });
     } catch (err: any) {
       return res.status(500).json({ error: 'KYC_CHECK_FAILED', message: err?.message || 'Failed to verify KYC status.' });
     }
   };
 }
-
 function isAdminRequest(req: any): boolean {
   const email = String(req.user?.email || '').trim().toLowerCase();
-  if (email === 'mlaframboisemm@gmail.com' || email === 'whenwerisee@gmail.com' || email === 'iamamwaystheoneone@gmail.com') {
-    return true;
-  }
   const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
-  if (configured.length > 0) {
-    const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
-    return allowed.includes(email);
-  }
-  return !IS_PRODUCTION;
+  if (!configured) return false;
+  const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return allowed.includes(email);
 }
 
 app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, async (req: any, res) => {
@@ -12564,35 +12544,8 @@ async function startServer() {
   });
 
   // Sovereign Withdraw: Cash out USD to bank
-  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { amount, currency = 'CAD', bankKey = 'manulife', recipientName } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = currency === 'CAD' ? amt / DEFAULT_USD_CAD_RATE : amt;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient USD balance for withdrawal. Have: $${currentBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-
-      const txId = `swd_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(), `Sovereign Withdrawal $${amt} ${currency} to ${bankKey}`, txId, 'completed', 'USD', bankKey]);
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'settlement.withdrawal', userId, amount: amtUsd, currency, bankKey, recipientName }, result: { success: true, txId } });
-      return res.json({ success: true, txId, amount: amt, currency, bankKey, amtUsd, remainingUsdBalance: newBal, message: `Withdrawal of ${currency} ${amt} to ${bankKey} recorded. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_WITHDRAW_ERROR', message: e.message });
-    }
+  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+    return res.status(503).json({ success: false, executed: false, ledgerMutation: false, error: 'BANK_PAYOUT_ADAPTER_REQUIRED', message: 'No authenticated bank payout provider or external settlement confirmation is connected. No wallet balance was debited and no withdrawal was recorded.' });
   });
 
   // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
