@@ -2080,13 +2080,20 @@ export default function App() {
   }, [showToast]);
 
   const handleBuyAsset = useCallback((symbol: string) => {
-    // Note: In browser context, we can't use node require directly.
-    // We'll use the imported function if available or a global reference.
-    showToast(`Initiating Institutional On-Ramp for ${symbol}...`, 'info');
-    setTimeout(() => {
-      window.open(`https://global.transak.com?apiKey=${(import.meta as any).env?.VITE_TRANSAK_API_KEY || 'staging'}&partnerCustomerId=${userEmail}&walletAddress=${marshallConfig.address}&defaultCryptoCurrency=${symbol}&themeColor=0f172a`, '_blank');
-    }, 1000);
-  }, [userEmail, marshallConfig.address, showToast]);
+    const apiKey = String((import.meta as any).env?.VITE_TRANSAK_API_KEY || '').trim();
+    if (!apiKey) {
+      showToast('Transak is not configured in this environment. No on-ramp order was created.', 'error');
+      return;
+    }
+    const environment = (import.meta as any).env?.MODE === 'production' ? 'https://global.transak.com' : 'https://staging-global.transak.com';
+    const url = new URL(environment);
+    url.searchParams.set('apiKey', apiKey);
+    url.searchParams.set('walletAddress', marshallConfig.address);
+    url.searchParams.set('defaultCryptoCurrency', symbol);
+    url.searchParams.set('themeColor', '0f172a');
+    window.open(url.toString(), '_blank', 'noopener,noreferrer');
+    showToast('Opening the configured Transak widget. Provider order status must be confirmed separately.', 'info');
+  }, [marshallConfig.address, showToast]);
 
   const handleSellAsset = useCallback((symbol: string) => {
     setSendReceiveAction('send');
