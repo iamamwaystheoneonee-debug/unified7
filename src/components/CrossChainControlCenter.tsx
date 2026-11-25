@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { usePortfolioStore } from '../store/portfolio-store';
 import { Activity, ExternalLink, RefreshCw, ShieldCheck, AlertTriangle, Clock3 } from 'lucide-react';
 
 type Network = {
@@ -39,6 +40,8 @@ export default function CrossChainControlCenter() {
   const [statuses, setStatuses] = useState<Record<string, NetworkStatus>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
+  // This Zustand collection is browser-session memory only; it is not durable evidence.
+  const sessionBridgeEntries = usePortfolioStore(state => state.inFlightBridges);
 
   const refreshNetworks = useCallback(async () => {
     setRefreshing(true);
@@ -164,12 +167,41 @@ export default function CrossChainControlCenter() {
           <h2 className="font-bold text-white">Bridge activity & settlement evidence</h2>
         </div>
         <p className="mt-2 text-sm leading-6 text-slate-300">
-          This first XCC release does not infer bridge completion from a submitted transaction or a UI status.
-          Bridge records will be shown here only when sourced from the application’s persisted bridge lifecycle and independently matched to source-chain and destination-chain evidence.
+          Session-level bridge entries below are read from the browser portfolio store only. They are not durable records,
+          provider attestations, or proof of settlement. A completed UI status is never treated as external confirmation.
         </p>
-        <div className="mt-4 rounded-lg border border-dashed border-slate-600 bg-slate-950/60 p-4 text-sm text-slate-400">
-          No bridge lifecycle records are queried by this initial monitor. Existing transfers and ledgers are untouched.
+        <div className="mt-4 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-200">
+          Evidence limitation: the current portfolio store is in-memory only. Durable bridge lifecycle storage and independent
+          source/destination confirmation are not yet implemented.
         </div>
+        {sessionBridgeEntries.length === 0 ? (
+          <div className="mt-3 rounded-lg border border-dashed border-slate-600 bg-slate-950/60 p-4 text-sm text-slate-400">
+            No bridge entries are currently present in this browser session.
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {sessionBridgeEntries.map((entry, index) => {
+              const source = NETWORKS.find(network => network.id === entry.sourceChain);
+              return (
+                <article key={entry.txHash || index} className="rounded-lg border border-slate-700 bg-slate-950/70 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-white">{entry.amount} {entry.tokenSymbol}</span>
+                    <span className="text-xs uppercase tracking-wide text-amber-300">Session status: {entry.status}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">{entry.sourceChain} → {entry.targetChain}</p>
+                  <p className="mt-2 break-all font-mono text-xs text-slate-300">{entry.txHash || 'No transaction hash recorded'}</p>
+                  {source && /^0x[0-9a-fA-F]{64}$/.test(entry.txHash) && (
+                    <a href={source.explorer + '/tx/' + entry.txHash} target="_blank" rel="noreferrer"
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200">
+                      View source transaction <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                  <p className="mt-2 text-[11px] text-slate-500">Recorded {new Date(entry.timestamp).toLocaleString()} · not settlement proof</p>
+                </article>
+              );
+            })}
+          </div>
+        )}
         {lastRefresh && <p className="mt-3 text-xs text-slate-500">Last network check: {new Date(lastRefresh).toLocaleString()}</p>}
       </section>
     </div>
