@@ -214,7 +214,7 @@ export default function WiseAccountOverview({
               }
             } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
               const data = parsed.data;
-              if (data && data.success !== false) {
+              if (data && data.providerAuthenticated === true && data.source === 'wise_live_api' && data.success === true) {
                 setOverviewData(prev => ({
                   ...prev,
                   profileName: data.profileName || prev.profileName,
@@ -297,7 +297,7 @@ export default function WiseAccountOverview({
         })
       });
       const data = await res.json();
-      if (data.success || data.balanceId || data.id) {
+      if (data.success === true && data.balanceId) {
         showToast?.(`Successfully created ${newCurrency} ${newType} balance account on Wise profile!`, 'success');
         setShowCreateModal(false);
         fetchLiveBalances(true);
@@ -447,12 +447,12 @@ export default function WiseAccountOverview({
         </div>
       </div>
 
-      {/* Real-time WebSocket Stream Metadata Banner */}
+      {/* Application WebSocket transport telemetry */}
       <div className="p-3 bg-slate-900 text-white rounded-2xl border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 font-mono text-[11px]">
           <Activity className="h-4 w-4 text-emerald-400 animate-pulse shrink-0" />
           <span>
-            Real-Time Stream: <strong className="text-emerald-400">Never Stale</strong> ({eventCount} WebSocket updates received)
+            App WebSocket transport connected; provider balance updates require Wise authentication ({eventCount} verified updates received)
           </span>
         </div>
         <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono">
@@ -650,7 +650,7 @@ export default function WiseAccountOverview({
             Live Currency Balances ({overviewData.balances.length})
           </h3>
           <span className="text-[10px] text-slate-400 font-mono">
-            Last Synced: {new Date(overviewData.fetchedAt).toLocaleTimeString()}
+            Last provider sync: {overviewData.fetchedAt ? new Date(overviewData.fetchedAt).toLocaleTimeString() : 'Not available'}
           </span>
         </div>
 
