@@ -181,8 +181,8 @@ export function useStripeDirectGateway() {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          amount: params.amountCad,
-          currency: 'cad'
+          amount: params.amountUsd,
+          currency: 'usd'
         })
       });
       const data = await res.json().catch(() => ({}));
