@@ -3777,9 +3777,9 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         success: true,
         hash: txHash,
         from: wallet.address,
-        to: toAddress,
+        to: activeToAddress,
         amount,
-        asset: asset || 'ETH',
+        asset: activeAsset || 'ETH',
         message: 'Transaction verified on blockchain',
         verification: {
           verdict: 'PASS',
@@ -3792,8 +3792,9 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         pending: true,
         hash: txHash,
         from: wallet.address,
-        to: toAddress,
+        to: activeToAddress,
         amount,
+        asset: activeAsset || 'ETH',
         message: 'Awaiting blockchain confirmation',
         verification: verificationResult.externalProof,
         timestamp: new Date().toISOString()
