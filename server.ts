@@ -2044,7 +2044,7 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
 });
 app.use('/api/sovereign/banking', directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
-app.use('/api/sovereign/universal', universalGatewayRouter);
+app.use('/api/sovereign/universal', requireAuth, universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
 app.use('/api/runner', runnerControlRouter);
