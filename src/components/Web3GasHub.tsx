@@ -235,13 +235,25 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
           </div>
 
           <button
-            onClick={() => {
+            onClick={async () => {
               if (connectedWallet) {
                 setConnectedWallet(null);
-                showToast('Disconnected Web3 self-custody wallet', 'info');
-              } else {
-                setConnectedWallet('Coinbase Smart Wallet (0x71C7...476B)');
-                showToast('Connected to Coinbase Smart Wallet via passkey', 'success');
+                showToast('Wallet disconnected from this page. Provider-side permissions may remain active.', 'info');
+                return;
+              }
+              const ethereum = (window as any).ethereum;
+              if (!ethereum?.request) {
+                showToast('No compatible injected wallet provider was detected. No wallet was connected.', 'error');
+                return;
+              }
+              try {
+                const accounts = await ethereum.request({ method: 'eth_requestAccounts' });
+                const account = Array.isArray(accounts) ? String(accounts[0] || '') : '';
+                if (!/^0x[a-fA-F0-9]{40}$/.test(account)) throw new Error('Wallet provider returned no valid EVM account.');
+                setConnectedWallet(account);
+                showToast('Wallet account connected from the injected provider.', 'success');
+              } catch (error: any) {
+                showToast(error?.message || 'Wallet connection was rejected or failed.', 'error');
               }
             }}
             className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer"
