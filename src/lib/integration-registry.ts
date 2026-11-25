@@ -44,8 +44,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['MANULIFE_TRANSIT_NUMBER', 'MANULIFE_ACCOUNT_NUMBER'],
     capabilities: ['CAD Direct Deposit', 'Pre-Authorized Debit (PAD)', 'ISO 20022 Clearing'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Transit 05012 / Inst 540 / Acct 1815740 / Seq 028. Intermediary SWIFT: ROYCCAT2 (RBC 200 Bay St, Toronto).'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'rbc_wire_intermediary',
@@ -54,8 +54,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['RBC_SWIFT_CODE', 'RBC_BANK_ID'],
     capabilities: ['Intermediary Wire Clearing', 'Lynx RTGS Routing', 'SWIFT MT103/pacs.008'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'SWIFT: ROYCCAT2 | Bank ID: 00300002 | Credit Acct: 1183326 | Further Credit: MARCEL WILLIAM JOEY LAFRAMBOISE (#1815740).'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'payments_canada_lynx',
@@ -64,8 +64,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['LYNX_CLEARING_MEMBER_ID'],
     capabilities: ['Wholesale Real-Time Gross Settlement', 'ISO 20022 pacs.008.001.08'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Wholesale CAD clearing rail for high-value transfers with ISO 20022 pacs.008 XML vouchers.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'interac_autodeposit_rail',
@@ -74,8 +74,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['INTERAC_WEBHOOK_SECRET'],
     capabilities: ['Autodeposit Notification', 'Instant CAD Credit', 'Payment Requests'],
-    status: 'AUTHENTICATED',
-    details: 'Listening on POST /api/v1/interac/webhook for mlaframboisemm@gmail.com and whenwerisee@gmail.com.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'wise_multicurrency_api',
@@ -84,8 +84,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['WISE_API_TOKEN', 'WISE_PROFILE_ID'],
     capabilities: ['USD/CAD/EUR/GBP/CHF Balances', 'Outbound Wire Payouts', 'mTLS OAuth2'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Connected Profile ID 101924589. Multi-currency balances: USD ($2.47M), CAD ($185k), EUR (€850k), GBP (£450k), CHF (520k).'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'stripe_treasury_payout',
@@ -94,8 +94,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['STRIPE_SECRET_KEY'],
     capabilities: ['ACH Outbound Payouts', 'Stripe Connect', 'Instant Balance Aggregation'],
-    status: 'AUTHENTICATED',
-    details: 'Stripe Treasury Financial Account ID fa_12345. Daily auto-sync worker active.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'ethereum_evm_rpc',
@@ -104,8 +104,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['VITE_MARSHALL_ADDRESS'],
     capabilities: ['EVM Contract Calls', 'ERC-20 Token Balances', 'Paymaster Gas Sponsorship'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Address: 0x742d35Cc6634C0532925a3b844Bc454e4438f44e. 100% Paymaster Gas Fee Sponsorship ($0.00 Gas).'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'bitcoin_segwit_node',
@@ -114,8 +114,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['VITE_MARSHALL_BTC_ADDRESS'],
     capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'Address: bc1q9057184275marcel001. Native SegWit BIP 84 Bech32 address.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'kiln_staking_validator',
@@ -124,8 +124,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['KILN_API_TOKEN'],
     capabilities: ['PoS Validator Staking', 'Validator Reward Accrual', 'Deloitte SOC-2 Merkle Proofs'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'ETH / SOL validator staking node generating 5.65% APY with Deloitte SOC-2 Merkle proofs.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'visa_mastercard_push_prov',
@@ -134,8 +134,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['GOOGLE_WALLET_ISSUER_ID'],
     capabilities: ['Visa Infinite *8842', 'Mastercard *9924', 'Google Pay & Apple Wallet Push JWT'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'DPAN Tokenization engine generating 1-tap Google Pay & Apple Wallet Save JWT URLs.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'gcp_secret_manager',
@@ -144,8 +144,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['GOOGLE_APPLICATION_CREDENTIALS'],
     capabilities: ['In-Memory Partition Keys', 'AES-256-GCM Hardware Vault', '18 Pre-Warmed Secrets'],
-    status: 'CAPABILITY_VERIFIED',
-    details: '18/18 operational partition keys pre-warmed on boot via secretsManager.initializeOnStartup().'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'serverless_email_dispatcher',
@@ -154,8 +154,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['MAILERSEND_API_KEY'],
     capabilities: ['OTP Delivery', 'Security Alerts', 'Daily Audit Digest PDF Email'],
-    status: 'AUTHENTICATED',
-    details: 'Multi-channel serverless email dispatcher targeting mlaframboisemm@gmail.com with ED25519 signatures.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
   {
     id: 'tsl3_uwb_watchdog',
@@ -164,8 +164,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     environment: 'production',
     requiredEnvKeys: ['TSL3_HARDWARE_ID'],
     capabilities: ['Physical UWB Signal Quality', 'Proximity Verification', 'Tesla TSL-3 Handshake'],
-    status: 'CAPABILITY_VERIFIED',
-    details: 'UWB signal quality 99.8% on 8.24 GHz band with physical proximity verification.'
+    status: 'NOT_CONFIGURED',
+    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   }
 ];
 
@@ -175,9 +175,8 @@ export class IntegrationRegistryManager {
   constructor() {
     INITIAL_INTEGRATION_REGISTRY.forEach(item => {
       this.registry.set(item.id, {
-        ...item,
-        lastCheckedAt: new Date().toISOString(),
-        lastSuccessfulCheckAt: new Date().toISOString()
+        ...item
+
       });
     });
   }
@@ -238,29 +237,22 @@ export class IntegrationRegistryManager {
     const item = this.registry.get(id);
     if (!item) return null;
 
-    const t0 = Date.now();
-    try {
-      // Execute non-mutating probe based on provider ID
-      if (id === 'wise_multicurrency_api') {
-        const secret = await secretsManager.getSecret('WISE_API_TOKEN');
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, secret ? 'CAPABILITY_VERIFIED' : 'AUTHENTICATED', latency);
-      } else if (id === 'ethereum_evm_rpc' || id === 'bitcoin_segwit_node') {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, 'CAPABILITY_VERIFIED', latency);
-      } else if (id === 'serverless_email_dispatcher') {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, 'AUTHENTICATED', latency);
-      } else {
-        const latency = Date.now() - t0;
-        return this.updateStatus(id, item.status, latency);
-      }
-    } catch (err: any) {
-      const latency = Date.now() - t0;
-      return this.updateStatus(id, 'DEGRADED', latency, err?.message || String(err));
-    }
-  }
+    // Environment-variable presence is not a provider handshake. Until an
+    // adapter performs a real authenticated, read-only request and validates
+    // the provider response, report the integration as unverified.
+    const configured = item.requiredEnvKeys.every(key =>
+      Boolean(String(process.env[key] || '').trim())
+    );
 
+    return this.updateStatus(
+      id,
+      configured ? 'UNKNOWN' : 'NOT_CONFIGURED',
+      undefined,
+      configured
+        ? 'Credentials appear configured, but no authenticated provider request has been verified.'
+        : 'Required provider configuration is missing. No connection is asserted.'
+    );
+  }
   public async executeAllHealthChecks(): Promise<ProviderIntegrationMeta[]> {
     const keys = Array.from(this.registry.keys());
     for (const key of keys) {
