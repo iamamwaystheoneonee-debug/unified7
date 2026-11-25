@@ -35,7 +35,18 @@ CREATE INDEX IF NOT EXISTS asset_observations_address_block_idx
 ALTER TABLE asset_balance_observations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE asset_balance_observations FORCE ROW LEVEL SECURITY;
 
-CREATE POLICY asset_observations_tenant_isolation
-  ON asset_balance_observations
-  USING (user_id = current_setting('app.user_id', true))
-  WITH CHECK (user_id = current_setting('app.user_id', true));
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = current_schema()
+      AND tablename = 'asset_balance_observations'
+      AND policyname = 'asset_observations_tenant_isolation'
+  ) THEN
+    CREATE POLICY asset_observations_tenant_isolation
+      ON asset_balance_observations
+      USING (user_id = current_setting('app.user_id', true))
+      WITH CHECK (user_id = current_setting('app.user_id', true));
+  END IF;
+END
+$;
