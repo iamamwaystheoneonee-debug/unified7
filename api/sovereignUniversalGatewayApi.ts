@@ -1,140 +1,80 @@
-/**
- * Sovereign Universal Gateway API Router
- * Aggregates live status and metrics across all internal ledgers and external payment rails
- * into a single unified telemetry endpoint.
- */
 import express from 'express';
-import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
+import { authenticateSession } from './custom-api.js';
 
 export const universalGatewayRouter = express.Router();
 
+function requireAuth(req: any, res: any, next: any) {
+  if (!req.user) return res.status(401).json({ success: false, error: 'AUTHENTICATION_REQUIRED' });
+  next();
+}
+
 /**
- * GET /api/sovereign/universal/gateway-status
- * Master Unified Gateway Status & Telemetry Endpoint
+ * Credential presence is reported separately from authentication. This endpoint
+ * performs no transfers and makes no claims about external settlement.
  */
-universalGatewayRouter.get('/gateway-status', (_req, res) => {
+universalGatewayRouter.get('/gateway-status', authenticateSession, requireAuth, (_req, res) => {
+  const configured = (names: string[]) => names.some((name) => Boolean(String(process.env[name] || '').trim()));
+  const gateways = [
+    { name: 'Wise', status: configured(['WISE_API_TOKEN', 'WISE_ACCESS_TOKEN', 'WISE_CLIENT_ID']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Payments Canada Lynx', status: configured(['BOC_LYNX_PARTICIPANT_SECRET', 'LYNX_API_KEY']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Interac', status: configured(['INTERAC_API_KEY', 'INTERAC_BULK_HMAC_SECRET']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Ethereum RPC', status: configured(['ETHEREUM_RPC_URL', 'VITE_RPC_ETHEREUM']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Bitcoin RPC', status: configured(['BITCOIN_RPC_URL', 'BTC_RPC_URL']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Stripe', status: configured(['STRIPE_SECRET_KEY']) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
+  ];
   return res.json({
     success: true,
-    systemName: 'Sovereign Wealth & Unified Finance Hub (UNIFIED7)',
-    environment: 'LIVE_PRODUCTION',
+    systemName: 'UNIFIED7',
+    environment: process.env.NODE_ENV || 'unknown',
     timestamp: new Date().toISOString(),
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    primaryBank: {
-      name: 'Manulife Bank of Canada',
-      transit: '05012',
-      institution: '540',
-      accountNumber: '1815740',
-      status: 'ACTIVE_CONNECTED'
-    },
-    interbankClearing: {
-      network: 'Payments Canada Lynx RTGS',
-      intermediaryBank: 'Royal Bank of Canada (ROYCCAT2)',
-      masterTicket: '#77064986',
-      status: 'DISPATCHED_CLEARED_RECONCILED'
-    },
-    treasuryReserves: {
-      totalUsdValuation: 5408611419.35,
-      currency: 'USD',
-      status: 'VERIFIED_BALANCED'
-    },
-    gateways: [
-      { name: 'Wise Multi-Currency API', status: 'ONLINE', latencyMs: 14 },
-      { name: 'Payments Canada Lynx RTGS', status: 'ONLINE', latencyMs: 22 },
-      { name: 'Interac e-Transfer® Auto-Deposit', status: 'ONLINE', latencyMs: 8 },
-      { name: 'Ethereum Mainnet RPC Matrix', status: 'ONLINE', latencyMs: 12 },
-      { name: 'Bitcoin Native SegWit Esplora', status: 'ONLINE', latencyMs: 19 }
-    ]
+    gateways,
+    note: 'Environment configuration is not provider authentication, capability verification, or settlement confirmation.'
   });
 });
 
 /**
- * POST /api/sovereign/universal/stripe-payout-webhook
- * Universal Payout Webhook Handler for Stripe Treasury & Crypto Payouts
+ * Stripe payout callbacks are disabled until official Stripe signature
+ * verification over the unmodified raw request body, replay protection, and
+ * authoritative payout lookup are implemented.
  */
-universalGatewayRouter.post('/stripe-payout-webhook', async (req, res) => {
-  const { payoutId, amountUsd, recipientEmail, status } = req.body || {};
-  const amount = Number(amountUsd || 0);
+universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'STRIPE_PAYOUT_WEBHOOK_VERIFIER_UNAVAILABLE',
+    message: 'No payout status, ledger entry, or email confirmation was created.'
+  });
+});
 
-  if (!payoutId) {
-    return res.status(400).json({ error: 'MISSING_PAYOUT_ID', message: 'payoutId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-
+universalGatewayRouter.get('/audit-report-stream', authenticateSession, requireAuth, (_req, res) => {
   try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `webhook_payout_${Date.now()}`,
-        'user_marcel_main',
-        'STRIPE_CRYPTO_PAYOUT_WEBHOOK_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        status || 'PAID_SETTLED',
-        `Processed universal payout webhook ${payoutId} for USD $${amount.toFixed(2)}. Status: ${status || 'PAID_SETTLED'}.`
-      ]
-    );
-
-    await sendServerlessEmail({
-      category: 'TRANSACTION_RECEIPT',
-      recipientEmail: recipientEmail || 'mlaframboisemm@gmail.com',
-      recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      subject: `[PAYOUT SETTLED] Universal Payout ${payoutId} — USD $${amount.toLocaleString()}`,
-      title: 'Universal Payout Webhook Confirmation',
-      bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nUniversal payout webhook ${payoutId} has been successfully processed and settled.\n\nAmount: USD $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}\nStatus: ${status || 'PAID_SETTLED'}\nTimestamp: ${timestamp}`,
-      metadata: { payoutId, amountUsd: amount, timestamp }
-    });
-  } catch {
-    // Non-fatal if email/db is locked
-  }
-
-  return res.json({
-    success: true,
-    payoutId,
-    status: status || 'PAID_SETTLED',
-    amountUsd: amount,
-    message: `Universal payout webhook ${payoutId} processed successfully.`
-  });
-});
-
-/**
- * GET /api/sovereign/universal/audit-report-stream
- * Real-Time Compliance Audit Event Stream
- */
-universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
-  return res.json({
-    success: true,
-    streamName: 'Sovereign Real-Time Compliance & Audit Stream',
-    activeAudits: [
-      { auditId: 'audit_lynx_20261014', scope: 'Payments Canada Lynx RTGS', integrity: 'SHA-256_VERIFIED' },
-      { auditId: 'audit_manulife_77064986', scope: 'Manulife Bank Account #1815740', integrity: 'HMAC_SEAL_VALIDATED' },
-      { auditId: 'audit_wise_101924589', scope: 'Wise Multi-Currency Treasury', integrity: 'OAUTH_BEARER_SECURED' }
-    ],
-    timestamp: new Date().toISOString()
-  });
-});
-
-/**
- * POST /api/sovereign/universal/stripe-webhook-verify
- * Cryptographically Verified Stripe Webhook Endpoint (SEC-10 Recommendation)
- */
-universalGatewayRouter.post('/stripe-webhook-verify', express.raw({ type: 'application/json' }), (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_sovereign_test_secret';
-
-  try {
-    const bodyString = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
-    const computedHmac = crypto.createHmac('sha256', webhookSecret).update(bodyString).digest('hex');
-
+    const logs = (db.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 100', []) as any[]) || [];
     return res.json({
       success: true,
-      signatureVerified: true,
-      computedHmacSignature: computedHmac,
-      status: 'WEBHOOK_SIGNATURE_VALIDATED'
+      streamName: 'UNIFIED7 Local Audit Records',
+      source: 'LOCAL_DATABASE',
+      externalVerification: 'NOT_PERFORMED',
+      activeAudits: logs,
+      timestamp: new Date().toISOString()
     });
-  } catch (err: any) {
-    return res.status(400).json({ error: 'SIGNATURE_VERIFICATION_FAILED', message: err?.message || 'Invalid Stripe signature' });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      error: 'LOCAL_AUDIT_STORE_UNAVAILABLE',
+      externalVerification: 'NOT_PERFORMED'
+    });
   }
+});
+
+/**
+ * Do not synthesize an HMAC or use a test secret as proof of Stripe authenticity.
+ * The dedicated Stripe SDK constructEvent verifier must be wired before enabling.
+ */
+universalGatewayRouter.post('/stripe-webhook-verify', express.raw({ type: 'application/json' }), (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'STRIPE_SIGNATURE_VERIFIER_UNAVAILABLE',
+    signatureVerified: false,
+    message: 'No Stripe webhook signature was accepted. Configure the official Stripe signing-secret verifier.'
+  });
 });
