@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
-import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -12,7 +11,7 @@ export const sovereignInterbankRouter = express.Router();
  */
 sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
   const configured = Boolean(process.env.MANULIFE_API_BASE_URL && process.env.MANULIFE_API_TOKEN);
-  return res.status(configured ? 503 : 503).json({
+  return res.status(503).json({
     success: false,
     status: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
     authenticated: false,
@@ -22,17 +21,16 @@ sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
 });
 
 sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
-  const status = manulifeTicketPoller.getTicketStatus();
-  return res.json({
-    success: true,
-    ticket: status
+  return res.status(503).json({
+    success: false,
+    status: 'BANK_STATUS_UNAVAILABLE',
+    authenticated: false,
+    settlementVerified: false,
+    evidence: 'NO_AUTHENTICATED_BANK_RESPONSE',
+    message: 'The application has no authenticated Manulife status feed. Local audit entries cannot establish bank clearance.'
   });
 });
 
-/**
- * POST /api/sovereign/manulife/ticket-cleared
- * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
- */
 sovereignInterbankRouter.post('/manulife/ticket-cleared', (_req, res) => {
   return res.status(501).json({
     success: false,
