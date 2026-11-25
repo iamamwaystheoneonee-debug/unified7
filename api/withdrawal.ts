@@ -9,7 +9,6 @@ import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 import { dispatchStripeCryptoPayout } from '../src/lib/stripe-crypto.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 import {
   getWiseApiToken,
   getWiseClientId,
