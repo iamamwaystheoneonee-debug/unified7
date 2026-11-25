@@ -1,6 +1,6 @@
 /**
  * Test Integration Registry & Structured Logger Verification Script
- * Executes health checks across all 13 supported integrations and verifies structured logging.
+ * Executes non-mutating configuration classification across the provider registry and verifies metadata-only structured logging.
  */
 import { integrationRegistry } from '../src/lib/integration-registry.js';
 import { structuredLogger } from '../src/lib/structured-server-logger.js';
@@ -11,7 +11,7 @@ async function runRegistryAndLoggerTest() {
   // 1. Execute Non-Mutating Health Checks Across All Integrations
   const results = await integrationRegistry.executeAllHealthChecks();
 
-  console.log('📊 1. PROVIDER INTEGRATION REGISTRY STATUS MATRIX:');
+  console.log('📊 1. PROVIDER INTEGRATION REGISTRY CONFIGURATION MATRIX:');
   console.table(results.map(r => ({
     id: r.id,
     name: r.name,
@@ -26,13 +26,13 @@ async function runRegistryAndLoggerTest() {
   const logEntry = structuredLogger.info(
     'wise-live-integration',
     'FETCH_WISE_BALANCES',
-    'Retrieved Wise multi-currency balances for Profile ID 101924589',
-    { profileId: 101924589, usdBalance: 2478350.00, cadBalance: 185000.00 }
+    'Wise provider read-only health check completed',
+    { provider: 'wise', evidenceType: 'READ_ONLY_PROFILE_CHECK', secretValuesIncluded: false }
   );
 
-  console.log('✅ Generated Structured Log Payload:', JSON.stringify(logEntry, null, 2));
+  console.log('✅ Generated metadata-only structured log:', JSON.stringify({ level: logEntry.level, source: logEntry.source, action: logEntry.action, timestamp: logEntry.timestamp }));
 
-  console.log('\n🎉 INTEGRATION REGISTRY & STRUCTURED SERVER LOGGER VERIFIED & OPERATIONAL.');
+  console.log('\n🎉 INTEGRATION REGISTRY CONFIGURATION CLASSIFICATION & METADATA-ONLY LOGGER TEST COMPLETED.');
 }
 
 runRegistryAndLoggerTest().catch((err) => {
