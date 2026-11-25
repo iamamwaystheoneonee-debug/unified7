@@ -13,11 +13,15 @@ export const universalGatewayRouter = express.Router();
 type RawBodyRequest = express.Request & { rawBody?: Buffer };
 
 function verifyStripeSignature(req: RawBodyRequest) {
-  return verifyStripeWebhookSignature({
-    secret: process.env[environmentSecretKey('STRIPE_WEBHOOK_SECRET')],
-    rawBody: req.rawBody,
-    signatureHeader: req.header('stripe-signature')
-  });
+  try {
+    return verifyStripeWebhookSignature({
+      secret: process.env[environmentSecretKey('STRIPE_WEBHOOK_SECRET')],
+      rawBody: req.rawBody,
+      signatureHeader: req.header('stripe-signature')
+    });
+  } catch {
+    return { valid: false, reason: 'INTEGRATION_ENVIRONMENT_REQUIRED' };
+  }
 }
 
 /**
@@ -158,7 +162,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     try {
       const auth = new WiseAuthProvider(wiseApiToken, environment === 'test');
       const accessToken = await auth.getAccessToken();
-      const baseUrl = process.env.WISE_ENVIRONMENT === 'sandbox'
+      const baseUrl = environment === 'test'
         ? 'https://api.sandbox.wise.com'
         : 'https://api.wise.com';
       const response = await fetch(`${baseUrl}/v2/profiles`, {
@@ -291,7 +295,7 @@ universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
 universalGatewayRouter.post('/stripe-webhook-verify', (req, res) => {
   const result = verifyStripeSignature(req as RawBodyRequest);
   if (!result.valid) {
-    const status = result.reason === 'WEBHOOK_SECRET_NOT_CONFIGURED' ? 503
+    const status = result.reason === 'INTEGRATION_ENVIRONMENT_REQUIRED' || result.reason === 'WEBHOOK_SECRET_NOT_CONFIGURED' ? 503
       : result.reason === 'RAW_REQUEST_BODY_UNAVAILABLE' ? 500 : 400;
     return res.status(status).json({
       success: false,
