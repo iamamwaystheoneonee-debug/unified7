@@ -370,7 +370,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">Add New Enclave Secret</h3>
-                  <p className="text-xs text-slate-500">Store credential in client-side secure enclave</p>
+                  <p className="text-xs text-slate-500">Credential values are stored only in the server-side vault</p>
                 </div>
               </div>
               <button
@@ -430,7 +430,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-[10px] text-slate-400">Generate:</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('token')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Token
@@ -438,7 +438,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-slate-300">&bull;</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('hex')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Hex256
