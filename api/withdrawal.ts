@@ -721,11 +721,6 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     return res.status(200).json({ status: 'ok', duplicate: true });
   }
 
-  const now = Date.now();
-  replayKeys.forEach((key) => {
-    wiseWebhookReplayCache.set(key, now);
-  });
-
   try {
     writeAuditLog('WISE_WEBHOOK_RECEIVED', 'success', {
       deliveryId: deliveryId || null,
@@ -737,6 +732,13 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     });
 
     if (isTestNotification) {
+      writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
+        deliveryId: deliveryId || null,
+        eventType,
+        testNotification: true
+      });
+      const processedAt = Date.now();
+      replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, processedAt));
       return res.status(200).json({ status: 'ok', test: true });
     }
 
@@ -752,6 +754,11 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
       eventType,
       outcome
     });
+
+    // Mark delivery as seen only after all processing and audit writes succeed.
+    // A failed delivery remains retryable by the provider.
+    const processedAt = Date.now();
+    replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, processedAt));
 
     return res.status(200).json({
       status: 'ok',
