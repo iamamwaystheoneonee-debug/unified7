@@ -119,4 +119,62 @@ describe('integration adapters and webhook ingress', () => {
     }
   });
 
+  it('does not accept unsigned event-id headers as the idempotency key', async () => {
+    const previousSecret = process.env.TEST_PROVIDER_WEBHOOK_SECRET;
+    const previousAllowlist = process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS;
+    process.env.TEST_PROVIDER_WEBHOOK_SECRET = 'test-only-secret';
+    process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS = 'test-provider';
+    const app = express();
+    app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
+    app.use('/', integrationsWebhookRouter);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      const body = JSON.stringify({ type: 'balance.updated' });
+      const signature = crypto.createHmac('sha256', 'test-only-secret').update(body).digest('hex');
+      const response = await fetch(`http://127.0.0.1:${address.port}/test-provider`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-webhook-signature': `sha256=${signature}`, 'x-webhook-id': 'unsigned-header-event-id' },
+        body
+      });
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('WEBHOOK_EVENT_ID_REQUIRED');
+    } finally {
+      if (previousSecret === undefined) delete process.env.TEST_PROVIDER_WEBHOOK_SECRET;
+      else process.env.TEST_PROVIDER_WEBHOOK_SECRET = previousSecret;
+      if (previousAllowlist === undefined) delete process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS;
+      else process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS = previousAllowlist;
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  it('rejects unauthorized worker calls before database access', async () => {
+    const previousToken = process.env.INTEGRATION_WORKER_TOKEN;
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    process.env.INTEGRATION_WORKER_TOKEN = 'test-worker-token-with-at-least-32-characters';
+    delete process.env.DATABASE_URL;
+    const app = express();
+    app.use(express.json());
+    app.use('/', integrationsWorkerRouter);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/process`, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token' }, body: '{}'
+      });
+      expect(response.status).toBe(401);
+      expect((await response.json()).error).toBe('WORKER_UNAUTHORIZED');
+    } finally {
+      if (previousToken === undefined) delete process.env.INTEGRATION_WORKER_TOKEN;
+      else process.env.INTEGRATION_WORKER_TOKEN = previousToken;
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
 });
