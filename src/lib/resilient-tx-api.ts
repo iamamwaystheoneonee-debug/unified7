@@ -216,32 +216,12 @@ resilientTxRouter.post('/api/v1/transactions/execute', requireSovereignOperator,
     }
     const signingKey = configuredSigningKey as Hex;
 
-    // Asynchronous Execution via Queue
+    // The current queue is process-local and is not safe for financial execution.
     if (asyncMode) {
       res.status(503).json({
         success: false,
         error: 'PERSISTENT_TRANSACTION_QUEUE_UNAVAILABLE',
-        message: 'The transaction queue is process-local and cannot guarantee recovery after restart. No task was queued.'
-      });
-      return;
-      const task = transactionQueue.enqueue({
-        recipient: recipient as Hex,
-        valueEth,
-        data: data as Hex | undefined,
-        chainId: Number(chainId),
-        expectedEvents
-      });
-
-      res.status(202).json({
-        success: true,
-        message: 'Transaction queued for autonomous execution.',
-        task: {
-          id: task.id,
-          status: task.status,
-          recipient: task.recipient,
-          valueEth: task.valueEth,
-          createdAt: task.createdAt
-        }
+        message: 'No task was queued because the queue is not durable across process restarts.'
       });
       return;
     }
@@ -310,22 +290,13 @@ resilientTxRouter.get('/api/v1/transactions/queue', requireSovereignOperator, (r
  * POST /api/v1/transactions/worker/start
  * Starts or controls the background autonomous task processor
  */
-resilientTxRouter.post('/api/v1/transactions/worker/start', requireSovereignOperator, (req: Request, res: Response): void => {
+resilientTxRouter.post('/api/v1/transactions/worker/start', requireSovereignOperator, (_req: Request, res: Response): void => {
   res.status(503).json({
     success: false,
     error: 'PERSISTENT_TRANSACTION_QUEUE_UNAVAILABLE',
     message: 'Autonomous execution is disabled until a durable, restart-safe queue and audited authorization workflow are available.'
   });
-  return;
-  const signingKey = String(process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '').trim() as Hex;
-  const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
 
-  transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
-  res.status(200).json({
-    success: true,
-    message: 'Autonomous background queue worker is running.',
-    pollIntervalMs
-  });
 });
 
 /**
