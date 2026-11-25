@@ -74,7 +74,7 @@ export function useStripeDirectGateway() {
       if (res.ok) {
         const data = await res.json();
         setConfig({
-          configured: !!(data.publishableKey || data.configured),
+          configured: data.providerAuthenticated === true && !!data.publishableKey,
           publishableKey: data.publishableKey || '',
           gateway: 'stripe_direct_gateway',
           defaultCurrency: data.defaultCurrency || 'USD',
@@ -96,6 +96,7 @@ export function useStripeDirectGateway() {
       const res = await fetch('/api/stripe/balance');
       if (res.ok) {
         const data = await res.json();
+        if (data.success !== true || data.providerAuthenticated !== true) throw new Error('Stripe provider balance was not authenticated.');
         const avail = data.availableUsd ?? data.available ?? 0;
         const pend = data.pendingUsd ?? data.pending ?? 0;
         setBalance({
@@ -104,11 +105,14 @@ export function useStripeDirectGateway() {
           instantAvailableUsd: Math.max(0, avail),
           totalUsd: avail + pend,
           currency: data.currency || 'USD',
-          connected: data.connected ?? true,
+          connected: data.providerAuthenticated === true,
           lastSyncedAt: Date.now()
         });
+      } else {
+        throw new Error('Stripe live balance endpoint unavailable.');
       }
     } catch (err: any) {
+      setBalance(prev => ({ ...prev, connected: false }));
       if (!silent) setError(err?.message || 'Failed to fetch Stripe direct balance.');
     } finally {
       if (!silent) setIsLoading(false);
