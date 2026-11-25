@@ -197,7 +197,12 @@ class RelationalLedgerDatabase {
     } catch {
       // Diagnostic only; never alter or block ledger initialization here.
     }
-    const dataMountPresent = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+    let dataMountPresent = false;
+    try {
+      dataMountPresent = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+    } catch {
+      // Diagnostic only; an inaccessible mount must not change startup behavior.
+    }
     console.info('[LEDGER DATABASE] Storage diagnostic', {
       path: DB_FILE_PATH,
       storageMode: DB_FILE_PATH.startsWith('/data/') ? 'persistent_mount_path' : 'non_mount_path',
