@@ -364,55 +364,10 @@ export default function GooglePayAndPassHub({
     }
   };
 
-  // Dynamically generate QR code bound directly to live usdBalance state from App.tsx
+  // Only display QR payloads issued by the authenticated wallet-pass service.
   useEffect(() => {
-    let isMounted = true;
-    const generateLiveQrCode = async () => {
-      try {
-        const QRCode = await import('qrcode');
-        const cadEquivalentBalance = usdBalance * FX_USD_TO_CAD;
-        const qrPayload = JSON.stringify({
-          type: 'sovereign_pay',
-          userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-          email: userEmail,
-          usdBalance: usdBalance,
-          cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
-          portfolioValue: portfolioValue,
-          walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '176576596814061',
-          merchantId: 'BCR2DN5T43O5JIZE',
-          issuer: 'aegis_sovereign',
-          liveWiseReconciled: true,
-          samsungPayCompatible: true,
-          samsungWalletAid: 'A0000000041010',
-          autoFxCadToUsdRate: FX_CAD_TO_USD,
-          timestamp: Date.now()
-        });
-
-        const url = await QRCode.toDataURL(qrPayload, {
-          width: 320,
-          margin: 2,
-          color: {
-            dark: '#0052FF',
-            light: '#FFFFFF'
-          },
-          errorCorrectionLevel: 'M'
-        });
-
-        if (isMounted) {
-          setQrCodeUrl(url);
-        }
-      } catch (err) {
-        console.warn('[QR Generator Error]:', err);
-      }
-    };
-
-    generateLiveQrCode();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [usdBalance, portfolioValue, userEmail, activeWallet, passData]);
+    setQrCodeUrl(typeof passData?.qrDataUrl === 'string' ? passData.qrDataUrl : null);
+  }, [passData]);
 
   useEffect(() => {
     fetchWalletPass();
@@ -589,25 +544,22 @@ export default function GooglePayAndPassHub({
     setIsLoadingPass(true);
     try {
       const authHeaders = await getFirebaseAuthHeaders();
-      const emailQuery = encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com');
+      const emailQuery = encodeURIComponent(userEmail);
       const res = await fetch(`/api/sovereign/wallet-pass?email=${emailQuery}`, {
-        headers: authHeaders,
-        credentials: 'include'
+        headers: authHeaders, credentials: 'include', cache: 'no-store'
       });
-      if (res.ok) {
-        const data = await res.json();
-        setPassData(data);
-        if (data.qrDataUrl) {
-          setQrCodeUrl(data.qrDataUrl);
-        } else {
-          setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${emailQuery}`);
-        }
-      } else {
-        setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${emailQuery}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.providerIssued !== true || !data?.passId) {
+        setPassData(null);
+        setQrCodeUrl(null);
+        throw new Error(data?.message || 'No server-issued wallet pass was verified.');
       }
-    } catch (e) {
-      console.warn('Failed to load Google Wallet Pass:', e);
-      setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com')}`);
+      setPassData(data);
+      setQrCodeUrl(typeof data.qrDataUrl === 'string' ? data.qrDataUrl : null);
+    } catch (error: any) {
+      setPassData(null);
+      setQrCodeUrl(null);
+      console.warn('Wallet pass provider unavailable:', error?.message || error);
     } finally {
       setIsLoadingPass(false);
     }
@@ -624,28 +576,14 @@ export default function GooglePayAndPassHub({
   const [showAndroidPassGuide, setShowAndroidPassGuide] = useState<boolean>(false);
 
   const handleLinkPassToGooglePay = async () => {
+    const url = passData?.addToWalletUrl || hubSyncState?.googlePayPass?.addToWalletUrl;
+    if (typeof url !== 'string' || !/^https:\/\//i.test(url)) {
+      showToast?.('No provider-issued Google Wallet pass URL is available. No pass was added.', 'error');
+      return;
+    }
     setShowAndroidPassGuide(true);
-    let url = passData?.addToWalletUrl || hubSyncState?.googlePayPass?.addToWalletUrl;
-    
-    if (!url) {
-      try {
-        const res = await fetch('/api/sovereign/wallet-pass');
-        const data = await res.json();
-        if (data && data.addToWalletUrl) {
-          url = data.addToWalletUrl;
-        }
-      } catch (e) {
-        console.warn('[GooglePay] Pass fetch fallback notice:', e);
-      }
-    }
-
-    const finalUrl = url || 'https://pay.google.com';
-    try {
-      window.open(finalUrl, '_blank');
-      showToast?.('Card added to Google Pay! Google Wallet pass window opened.', 'success');
-    } catch (e) {
-      window.location.href = finalUrl;
-    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+    showToast?.('Opened the provider-issued Google Wallet pass link. Complete the issuer flow to add it.', 'info');
   };
 
   const handleExecuteTapPay = async (e: React.FormEvent) => {
@@ -659,24 +597,32 @@ export default function GooglePayAndPassHub({
   };
 
   const handleGooglePaySuccess = (result: any) => {
+    const providerTransactionId = String(result?.transactionId || result?.paymentIntentId || result?.id || '').trim();
+    if (result?.providerConfirmed !== true || !providerTransactionId || !['succeeded', 'completed', 'COMPLETED'].includes(String(result?.status || ''))) {
+      showToast?.('Payment provider did not return a confirmed transaction. No top-up or local history record was created.', 'error');
+      return;
+    }
     triggerHapticSuccess();
     playNfcSuccessAudio();
-
-    const topUpAmt = parseFloat(topUpAmount) || 25.0;
+    const amount = Number(result.amount || result.amountUsd || 0);
+    const currency = String(result.currency || 'USD').toUpperCase();
+    if (!Number.isFinite(amount) || amount <= 0 || !['USD', 'CAD'].includes(currency)) {
+      showToast?.('Provider transaction response did not contain a valid amount and currency.', 'error');
+      return;
+    }
     const newTxItem: NfcTxItem = {
-      id: `GPAY_DEP_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-      merchant: 'Google Pay Instant Top-Up',
-      amount: topUpAmt,
-      currency: 'USD',
-      usdEquivalent: topUpAmt,
-      wiseTxId: `WISE_DEP_${Math.floor(1000000 + Math.random() * 9000000)}`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      status: 'RECONCILED',
+      id: providerTransactionId,
+      merchant: String(result.merchant || 'Google Pay'),
+      amount,
+      currency: currency as 'USD' | 'CAD',
+      usdEquivalent: Number(result.usdEquivalent || amount),
+      wiseTxId: String(result.wiseTransferId || providerTransactionId),
+      timestamp: String(result.timestamp || new Date().toISOString()),
+      status: 'COMPLETED',
       method: 'Google Pay'
     };
-
     setNfcTxHistory(prev => [newTxItem, ...prev]);
-    showToast?.('Google Pay payment processed successfully! Top-up reconciled.', 'success');
+    showToast?.('Provider-confirmed Google Pay transaction recorded.', 'success');
     onRefreshBalance?.();
     fetchWalletPass();
   };
@@ -703,9 +649,9 @@ export default function GooglePayAndPassHub({
             <div className="flex items-center space-x-2">
               <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Wise Reconciled Balance
+                Wise Provider Balance
               </span>
-              <span className="text-[10px] font-mono text-slate-400">MID: BCR2DN5T43O5JIZE</span>
+
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
               <span>Sovereign PayDirect Hub</span>
@@ -719,10 +665,10 @@ export default function GooglePayAndPassHub({
             <div className="bg-slate-800/90 border border-emerald-500/40 px-4 py-2 rounded-2xl shadow-inner">
               <span className="text-[9px] uppercase font-extrabold text-emerald-400 tracking-wider flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Wise Live USD Balance
+                Wise USD Balance
               </span>
               <span className="text-lg font-black font-mono text-emerald-300 block">
-                $2,478,350.00 USD
+                {activeWallet?.balance != null ? Number(activeWallet.balance).toLocaleString(undefined, { style: 'currency', currency: 'USD' }) : 'Not verified'}
               </span>
             </div>
 
