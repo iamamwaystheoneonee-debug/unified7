@@ -3496,7 +3496,7 @@ export default function SovereignIntelligenceView({
                 <div className="space-y-4">
                   <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-blue-400" />
-                    Verified Identity Pouch
+                    Identity Records — Provider Verification Required
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 font-mono text-[10px]">
                     <div className="bg-slate-900/60 p-3 rounded-lg border border-slate-800">
