@@ -6555,11 +6555,19 @@ app.post('/api/auth/auto-login', async (req, res) => {
       db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', user.id]);
     }
 
+    let mfaVerified = false;
+    if (user.twoFactorEnabled) {
+      if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
+        return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid MFA code is required to complete Google sign-in.' });
+      }
+      mfaVerified = true;
+    }
+
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
       name: user.name
-    }, true);
+    }, mfaVerified);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -6582,7 +6590,7 @@ app.post('/api/auth/auto-login', async (req, res) => {
 });
 
 app.post('/api/auth/google', async (req, res) => {
-  const { idToken } = req.body || {};
+  const { idToken, mfaCode } = req.body || {};
   if (!idToken) {
     return res.status(400).json({ error: 'MISSING_TOKEN', message: 'Google ID token is missing.' });
   }
@@ -6593,49 +6601,18 @@ app.post('/api/auth/google', async (req, res) => {
       return res.status(503).json({ error: 'GOOGLE_AUTH_NOT_CONFIGURED', message: 'Google OAuth client ID is not configured for live authentication.' });
     }
 
-    let payload: any = null;
-    try {
-      const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-      if (verifyRes.ok) {
-        payload = await verifyRes.json();
-      } else {
-        console.warn('Google tokeninfo endpoint returned error status. Falling back to direct JWT decoding.');
-      }
-    } catch (apiErr) {
-      console.warn('Google API connection failed. Falling back to direct JWT decoding:', apiErr);
-    }
-
-    if (!payload) {
-      // Decode JWT payload directly to ensure it works offline, on private networks, or custom domains
-      const parts = idToken.split('.');
-      if (parts.length >= 2) {
-        try {
-          const base64Url = parts[1];
-          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-          const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
-          payload = JSON.parse(jsonPayload);
-        } catch (jwtErr) {
-          return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token decoding failed.' });
-        }
-      } else {
-        return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token must be a signed JWT.' });
-      }
-    }
-
-    // Verify issuer and audience for live Google OAuth flows.
-    if (payload.aud && payload.aud !== googleClientId) {
-      return res.status(401).json({ error: 'INVALID_AUDIENCE', message: 'Token audience mismatch.' });
-    }
-
+    const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(idToken))}`);
+    if (!verifyRes.ok) return res.status(401).json({ error: 'INVALID_GOOGLE_TOKEN', message: 'Google could not verify this ID token.' });
+    const payload: any = await verifyRes.json();
+    if (String(payload.aud || '') !== googleClientId) return res.status(401).json({ error: 'INVALID_AUDIENCE', message: 'Token audience mismatch.' });
     const issuer = String(payload.iss || '').toLowerCase();
-    if (issuer !== 'accounts.google.com' && issuer !== 'https://accounts.google.com') {
-      return res.status(401).json({ error: 'INVALID_ISSUER', message: 'Token issuer is not Google.' });
-    }
-    
+    if (issuer !== 'accounts.google.com' && issuer !== 'https://accounts.google.com') return res.status(401).json({ error: 'INVALID_ISSUER', message: 'Token issuer is not Google.' });
+    const expiresAt = Number(payload.exp || 0) * 1000;
+    if (!expiresAt || expiresAt <= Date.now()) return res.status(401).json({ error: 'GOOGLE_TOKEN_EXPIRED', message: 'Google ID token is expired.' });
+    if (payload.email_verified !== true && payload.email_verified !== 'true') return res.status(403).json({ error: 'GOOGLE_EMAIL_NOT_VERIFIED', message: 'Google email ownership is not verified.' });
+    if (!String(payload.sub || '').trim()) return res.status(401).json({ error: 'GOOGLE_SUBJECT_REQUIRED', message: 'Google token subject is missing.' });
     const email = String(payload.email || '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      return res.status(401).json({ error: 'INVALID_EMAIL', message: 'Google token does not include a valid email address.' });
-    }
+    if (!email || !email.includes('@')) return res.status(401).json({ error: 'INVALID_EMAIL', message: 'Google token does not include a valid email address.' });
     const name = payload.name || email.split('@')[0] || 'Google User';
     
     // Find or create user in SQLite database
@@ -6650,7 +6627,7 @@ app.post('/api/auth/google', async (req, res) => {
 
       db.execute(
         'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, name, email, passwordHash, salt, twoFactorSecret, false, 3, 'CA', true, 'live', true, email]
+        [userId, name, email, passwordHash, salt, twoFactorSecret, false, 0, 'CA', true, 'restricted', false, email]
       );
       
       // Auto lock account to identity for security
@@ -6695,7 +6672,7 @@ app.post('/api/auth/google', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 0
       }
     });
   } catch (err: any) {
