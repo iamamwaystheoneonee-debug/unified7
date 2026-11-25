@@ -386,6 +386,7 @@ export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: strin
           const provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
           const feeData = await provider.getFeeData();
           const gasPrice = feeData.gasPrice || feeData.maxFeePerGas;
+          if (!gasPrice || gasPrice <= 0n) throw new Error('RPC returned no usable gas price.');
           const standardGasLimit = 21000n; // Simple transfer
           const totalFeeWei = gasPrice * standardGasLimit;
           return {
