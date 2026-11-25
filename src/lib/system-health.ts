@@ -17,7 +17,7 @@ export async function getSystemHealthReport(req: Request, res: Response) {
   };
 
   try {
-    // 1. Measure live mTLS Handshake latency to Wise Platform
+    // 1. Check public Wise web reachability only; this is not an authenticated API or mTLS proof.
     const startTime = performance.now();
     const httpsAgent = getWiseHttpsAgent();
     await axios.get('https://wise.com', {
@@ -25,7 +25,8 @@ export async function getSystemHealthReport(req: Request, res: Response) {
       httpsAgent
     });
     healthReport.modules.mtlsHandshake.latencyMs = Math.round(performance.now() - startTime);
-    healthReport.modules.mtlsHandshake.status = 'OPERATIONAL';
+    healthReport.modules.mtlsHandshake.status = 'PUBLIC_ENDPOINT_REACHABLE_AUTH_UNVERIFIED';
+    healthReport.status = 'DEGRADED';
   } catch (error) {
     healthReport.status = 'DEGRADED';
     healthReport.modules.mtlsHandshake.status = 'LATENCY_TIMEOUT_OR_DISCONNECTED';
