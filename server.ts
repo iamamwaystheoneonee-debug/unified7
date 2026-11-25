@@ -903,6 +903,7 @@ async function processPendingManualPayoutSettlements(trigger: 'scheduler' | 'adm
 function resolveSecretManagerProjectId(): string | undefined {
   const fromEnv = firstNonEmptyEnv([
     'SOVEREIGN_SECRET_MANAGER_PROJECT_ID',
+    'GCP_PROJECT_ID',
     'GOOGLE_CLOUD_PROJECT',
     'GCLOUD_PROJECT'
   ]);
