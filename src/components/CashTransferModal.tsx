@@ -1561,7 +1561,7 @@ export default function CashTransferModal({
                   <div className="px-3 py-2 rounded-xl bg-gray-900/60 border border-gray-800/80 flex flex-col justify-center">
                     <span className="text-[9px] text-gray-500 font-bold uppercase tracking-tight">KYC Profile</span>
                     <span className="text-[11px] text-gray-200 font-extrabold mt-0.5 truncate">
-                      👤 Marcel Laframboise
+                      Account holder not verified by provider
                     </span>
                   </div>
                   <div className="px-3 py-2 rounded-xl bg-gray-900/60 border border-gray-800/80 flex flex-col justify-center">
