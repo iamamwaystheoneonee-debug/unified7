@@ -28,6 +28,7 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
@@ -1877,6 +1878,42 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
+
+// Authenticated, read-only EVM watch scan. Wallet targets come only from the
+// session user's persisted wallet rows; no client-supplied userId/address is trusted.
+app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    const rows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user.id)]) as any[];
+    if (!Array.isArray(rows)) {
+      return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
+    }
+    const targets = buildEvmWatchTargetsFromUserWallets(rows);
+    if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
+      return res.status(200).json({
+        success: false, status: 'NO_WATCH_TARGETS', correlationId,
+        message: 'No valid EVM public addresses are stored on this authenticated user account. No address was inferred.',
+        chains: []
+      });
+    }
+    const chains = await scanConfiguredEvmWatchlist(targets);
+    const status = chains.every((chain) => chain.status === 'SUCCESS') ? 'SUCCESS'
+      : chains.some((chain) => chain.observations.length > 0) ? 'PARTIAL'
+      : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
+    return res.status(200).json({
+      success: status === 'SUCCESS', status, correlationId,
+      evidence: 'READ_ONLY_RPC_OBSERVATIONS; WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
+      chains
+    });
+  } catch (error: any) {
+    console.error('[EVM_WATCH_SCAN_FAILED]', { correlationId, code: String(error?.code || 'SCAN_ERROR') });
+    return res.status(503).json({
+      success: false, status: 'FAILED', error: 'EVM_WATCH_SCAN_FAILED',
+      message: 'The scan could not be completed. No balance or transaction state was changed.',
+      correlationId
+    });
+  }
+});
 
 // Read-only Bitcoin UTXO audit for BTC wallet rows belonging to the authenticated user.
 // Public-chain balance observations are compared with the same row's local ledger amount.
