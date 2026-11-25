@@ -452,17 +452,7 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
-
+  // No synthetic balance fallback: an empty provider response remains UNKNOWN.
   return results;
 }
 
@@ -615,6 +605,69 @@ export async function executeWisePayout(params: {
       error: e.message || 'Wise transfer failed'
     };
   }
+}
+
+
+/**
+ * Read-only search of Wise CAD balance statements around an external payout.
+ * This never creates, funds, edits, or returns a transfer.
+ */
+export async function findWiseCadStatementCredits(params: {
+  amount: number;
+  reference: string;
+  occurredAt: string;
+  windowHours?: number;
+}): Promise<{ queriedBalances: number; matches: Array<{ profileId: number; balanceId: number; date: string; amount: number; currency: string; reference: string; type: string }>; errors: string[] }> {
+  const token = getToken();
+  if (!token) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
+  if (!Number.isFinite(params.amount) || params.amount <= 0) throw new Error('INVALID_EXPECTED_AMOUNT');
+  const anchor = new Date(params.occurredAt);
+  if (!Number.isFinite(anchor.getTime())) throw new Error('INVALID_PAYOUT_TIMESTAMP');
+  const windowMs = Math.max(1, Math.min(168, params.windowHours || 72)) * 60 * 60 * 1000;
+  const start = new Date(anchor.getTime() - windowMs).toISOString();
+  const end = new Date(anchor.getTime() + windowMs).toISOString();
+
+  const profiles = await wiseGet('/v2/profiles');
+  if (!Array.isArray(profiles) || profiles.length === 0) throw new Error('WISE_PROFILES_UNAVAILABLE');
+  const matches: Array<{ profileId: number; balanceId: number; date: string; amount: number; currency: string; reference: string; type: string }> = [];
+  const errors: string[] = [];
+  let queriedBalances = 0;
+
+  for (const profile of profiles) {
+    const profileId = Number(profile?.id);
+    if (!Number.isSafeInteger(profileId) || profileId <= 0) continue;
+    let balances: any[] = [];
+    try {
+      const response = await wiseGet(`/v4/profiles/${profileId}/balances?types=STANDARD`);
+      balances = Array.isArray(response) ? response : [];
+    } catch (e: any) {
+      errors.push(`profile_${profileId}:BALANCE_LOOKUP_FAILED`);
+      continue;
+    }
+    for (const balance of balances) {
+      const balanceId = Number(balance?.id || balance?.balanceId);
+      const currency = String(balance?.currency || balance?.amount?.currency || '').toUpperCase();
+      if (currency !== 'CAD' || !Number.isSafeInteger(balanceId) || balanceId <= 0) continue;
+      queriedBalances++;
+      try {
+        const qs = new URLSearchParams({ currency: 'CAD', intervalStart: start, intervalEnd: end, type: 'COMPACT', statementLocale: 'en' });
+        const statement = await wiseGet(`/v1/profiles/${profileId}/balance-statements/${balanceId}/statement.json?${qs.toString()}`);
+        for (const tx of Array.isArray(statement?.transactions) ? statement.transactions : []) {
+          const txAmount = Number(tx?.amount?.value ?? tx?.amount);
+          const txCurrency = String(tx?.amount?.currency || currency).toUpperCase();
+          const txDate = String(tx?.date || '');
+          const txReference = String(tx?.referenceNumber || tx?.details?.reference || tx?.details?.description || '').trim();
+          const isCredit = String(tx?.type || '').toUpperCase() === 'CREDIT';
+          if (isCredit && txCurrency === 'CAD' && Number.isFinite(txAmount) && Math.abs(txAmount - params.amount) <= 0.01) {
+            matches.push({ profileId, balanceId, date: txDate, amount: txAmount, currency: txCurrency, reference: txReference.slice(0, 160), type: String(tx?.type || '') });
+          }
+        }
+      } catch (e: any) {
+        errors.push(`profile_${profileId}_balance_${balanceId}:STATEMENT_LOOKUP_FAILED`);
+      }
+    }
+  }
+  return { queriedBalances, matches, errors };
 }
 
 /**
