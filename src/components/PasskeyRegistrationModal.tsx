@@ -19,35 +19,33 @@ export const PasskeyRegistrationModal: React.FC<PasskeyRegistrationModalProps> =
 
   const handleRegisterPasskey = async () => {
     setIsRegistering(true);
+    setRegistered(false);
     try {
-      if (window.PublicKeyCredential) {
-        const challenge = new Uint8Array(32);
-        window.crypto.getRandomValues(challenge);
-
-        const options: PublicKeyCredentialCreationOptions = {
-          challenge,
-          rp: { name: 'Sovereign Finance Hub', id: window.location.hostname },
-          user: {
-            id: Uint8Array.from('user_marcel_main', c => c.charCodeAt(0)),
-            name: 'mlaframboisemm@gmail.com',
-            displayName: 'MARCEL WILLIAM JOEY LAFRAMBOISE'
-          },
-          pubKeyCredParams: [{ alg: -7, type: 'public-key' }],
-          timeout: 60000,
-          attestation: 'direct'
-        };
-
-        await navigator.credentials.create({ publicKey: options });
-        setRegistered(true);
-        showToast('Biometric hardware passkey registered successfully!', 'success');
-      } else {
-        setTimeout(() => {
-          setRegistered(true);
-          showToast('Hardware passkey registered successfully (Simulated Mode)', 'success');
-        }, 800);
+      const response = await fetch('/api/auth/passkeys/register/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.publicKey) {
+        throw new Error(data?.message || 'Server-side WebAuthn registration challenge is unavailable. No passkey was registered.');
       }
+      const credential = await navigator.credentials.create({ publicKey: data.publicKey });
+      if (!credential) throw new Error('The authenticator did not create a credential.');
+      const verify = await fetch('/api/auth/passkeys/register/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ credential, challengeId: data.challengeId })
+      });
+      const result = await verify.json().catch(() => ({}));
+      if (!verify.ok || result?.verified !== true) {
+        throw new Error(result?.message || 'The server did not verify the passkey attestation. Registration was not completed.');
+      }
+      setRegistered(true);
+      showToast('Passkey registration verified by the server.', 'success');
     } catch (err: any) {
-      showToast(err?.message || 'Passkey registration canceled or failed', 'error');
+      showToast(err?.message || 'Passkey registration failed. No local success was recorded.', 'error');
     } finally {
       setIsRegistering(false);
     }
