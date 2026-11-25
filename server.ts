@@ -3671,10 +3671,8 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       return res.status(503).json({ error: 'CHAIN_MISMATCH', message: 'This signer route is restricted to Ethereum Mainnet (chain ID 1).' });
     }
     const nativeBalance = await provider.getBalance(wallet.address);
-    let tx: ethers.TransactionResponse;
-    let submittedAsset = activeAsset || 'ETH';
-    let submittedAmount = String(amount);
-    let tokenContractAddress: string | null = null;
+    let tx: any;
+    const submittedAsset = activeAsset || 'ETH';
 
     if (submittedAsset === 'ETH') {
       const amountInWei = ethers.parseEther(String(amount));
@@ -3755,8 +3753,6 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         ...populated,
         gasLimit: estimatedGas + (estimatedGas / 5n)
       });
-      tokenContractAddress = contractAddress;
-      submittedAmount = String(amount);
     }
     const txHash = tx.hash;
 
