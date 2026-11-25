@@ -2058,6 +2058,16 @@ const runnerDispatchLimiter = rateLimit({
 const RUNNER_ALLOWED_REPOSITORY = 'whenwerisee-spec/unified7';
 const RUNNER_ALLOWED_WORKFLOW = 'runner-ci.yml';
 
+// Runner control fails closed in production unless the explicit admin allowlist is configured.
+// This is intentionally narrower than the legacy application-wide admin helper.
+function isRunnerAdminRequest(req: any): boolean {
+  const email = String(req.user?.email || '').trim().toLowerCase();
+  const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
+  if (!configured) return !IS_PRODUCTION && isAdminRequest(req);
+  const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return Boolean(email) && allowed.includes(email);
+}
+
 function getRunnerDispatchConfig() {
   const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || RUNNER_ALLOWED_REPOSITORY).trim();
   const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main').trim();
@@ -2074,7 +2084,7 @@ function getRunnerDispatchConfig() {
 }
 
 app.get('/api/runner/admin/status', requireAuth, requireMfa, (req: any, res: any) => {
-  if (!isAdminRequest(req)) {
+  if (!isRunnerAdminRequest(req)) {
     return res.status(403).json({ ok: false, error: 'admin_required' });
   }
   const config = getRunnerDispatchConfig();
@@ -2093,7 +2103,7 @@ app.get('/api/runner/admin/status', requireAuth, requireMfa, (req: any, res: any
 
 app.post('/api/runner/admin/dispatch', requireAuth, requireMfa, runnerDispatchLimiter, async (req: any, res: any) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (!isAdminRequest(req)) {
+  if (!isRunnerAdminRequest(req)) {
     return res.status(403).json({ ok: false, error: 'admin_required' });
   }
   const workflow = String(req.body?.workflow || '');
