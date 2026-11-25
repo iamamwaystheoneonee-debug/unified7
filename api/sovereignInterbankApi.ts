@@ -95,10 +95,10 @@ sovereignInterbankRouter.get('/compliance/fintrac-status', (_req, res) =>
   unavailable(res, 'FINTRAC_REPORTING', 'No regulator or authorized reporting-provider confirmation is available. No filing or compliance status is asserted.')
 );
 
-sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
+sovereignInterbankRouter.get('/audit/summary', requireSovereignOperator, (req: any, res) => {
   let recentLogs: any[] = [];
   try {
-    recentLogs = (db.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 10', []) as any[]) || [];
+    recentLogs = (db.execute('SELECT * FROM audit_logs WHERE user_id = ? ORDER BY timestamp DESC LIMIT 10', [String(req.user?.id || '')]) as any[]) || [];
   } catch {
     return unavailable(res, 'LOCAL_AUDIT_STORE', 'The local audit store could not be read.');
   }
