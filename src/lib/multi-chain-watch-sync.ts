@@ -122,8 +122,29 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
-export async function scanConfiguredEvmWatchlist(): Promise<EvmChainScanResult[]> {
-  const targets = buildEvmWatchTargets();
+export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
+  const unique = new Map<string, EvmWatchTarget>();
+  for (const wallet of wallets) {
+    const address = String(wallet?.publicAddressEthereum || '').trim();
+    if (!isAddress(address)) continue;
+    const addressId = String(wallet.id || '').trim();
+    if (!addressId) continue;
+    unique.set(address.toLowerCase(), {
+      addressId,
+      address,
+      label: 'Authenticated user wallet record',
+      network: 'EVM address; chain-specific balance queried separately',
+      addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED',
+    });
+  }
+  const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
+  for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
+    result[chainId] = [...unique.values()];
+  }
+  return result;
+}
+
+export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets()): Promise<EvmChainScanResult[]> {
   const tokens = loadTokenConfig();
 
   return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
@@ -163,7 +184,7 @@ export async function scanConfiguredEvmWatchlist(): Promise<EvmChainScanResult[]
             blockTimestamp: block.timestamp, providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
           });
         } catch (error: any) {
-          errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: String(error?.message || error) });
+          errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: 'RPC read failed; inspect server-side diagnostics using the request correlation ID' });
         }
       }
 
