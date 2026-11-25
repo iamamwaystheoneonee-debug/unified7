@@ -59,7 +59,10 @@ export function getTransakWidgetUrl(params: {
   defaultCrypto?: string;
   network?: string;
 }) {
-  const apiKey = process.env.TRANSAK_API_KEY || 'staging-key';
+  const apiKey = String(process.env.TRANSAK_API_KEY || '').trim();
+  if (!apiKey) {
+    throw new Error('TRANSAK_API_KEY_NOT_CONFIGURED');
+  }
   const environment = process.env.NODE_ENV === 'production' ? 'PRODUCTION' : 'STAGING';
   const baseUrl = environment === 'PRODUCTION'
     ? 'https://global.transak.com'
