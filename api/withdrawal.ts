@@ -780,6 +780,9 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (!isUsableStripeKey(stripeKey)) {
       return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED' });
     }
+    if (!String(process.env.STRIPE_FINANCIAL_ACCOUNT_ID || '').trim()) {
+      return res.status(503).json({ error: 'STRIPE_FINANCIAL_ACCOUNT_NOT_CONFIGURED' });
+    }
 
     const result = await dispatchStripeCryptoPayout({
       stripeKey,
