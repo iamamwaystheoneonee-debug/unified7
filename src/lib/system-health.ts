@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import axios from 'axios';
 import fs from 'fs';
+import path from 'path';
 import { performance } from 'perf_hooks';
 import { getWiseHttpsAgent } from './wise-live-integration';
 
@@ -30,13 +31,29 @@ export async function getSystemHealthReport(req: Request, res: Response) {
     healthReport.modules.mtlsHandshake.status = 'LATENCY_TIMEOUT_OR_DISCONNECTED';
   }
 
-  // 2. Audit persistent storage volume visibility
-  const dbPath = process.env.LEDGER_DB_PATH || (fs.existsSync('/data') ? '/data/ledger.sqlite' : './ledger_atomic.sqlite');
-  if (fs.existsSync('/data/ledger.sqlite') || fs.existsSync(dbPath) || fs.existsSync('/data')) {
-    healthReport.modules.persistentStorage.status = 'MOUNTED_READ_WRITE';
+  // 2. Inspect the configured ledger file without claiming mount durability.
+  const configuredLedgerPath = String(process.env.LEDGER_DB_PATH || '').trim();
+  const dbPath = path.resolve(process.cwd(), configuredLedgerPath || 'ledger_atomic.sqlite');
+  if (!fs.existsSync(dbPath)) {
+    healthReport.modules.persistentStorage.status = 'LEDGER_FILE_MISSING';
+    if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
   } else {
-    healthReport.status = 'CRITICAL';
-    healthReport.modules.persistentStorage.status = 'VOLUME_MISSING_OR_CORRUPT';
+    try {
+      const stat = fs.statSync(dbPath);
+      if (!stat.isFile() || stat.size === 0) {
+        healthReport.modules.persistentStorage.status = 'LEDGER_FILE_INVALID';
+        healthReport.status = 'CRITICAL';
+      } else {
+        fs.accessSync(dbPath, fs.constants.R_OK);
+        fs.accessSync(path.dirname(dbPath), fs.constants.W_OK);
+        // A readable file and writable directory do not prove persistence across redeploys.
+        healthReport.modules.persistentStorage.status = 'FILE_PRESENT_DURABILITY_UNVERIFIED';
+        if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
+      }
+    } catch {
+      healthReport.modules.persistentStorage.status = 'LEDGER_FILE_NOT_READ_WRITE';
+      healthReport.status = 'CRITICAL';
+    }
   }
 
   // 3. Verify public key verification cache file structure
