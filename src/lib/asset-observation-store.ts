@@ -61,7 +61,7 @@ function validateObservation(result: EvmChainScanResult, item: EvmBalanceObserva
       !BLOCK_HASH.test(item.blockHash) ||
       !Number.isSafeInteger(item.blockTimestamp) || item.blockTimestamp < 0 ||
       !Number.isFinite(Date.parse(item.providerObservedAt)) ||
-      !/^\d+(\\.\d+)?$/.test(item.formattedAmount) ||
+      !/^\d+(\.\d+)?$/.test(item.formattedAmount) ||
       item.formattedAmount !== formatRawAmount(item.rawAmount, item.decimals) ||
       !['IMPORTED_REGISTRY_UNVERIFIED', 'AUTHENTICATED_USER_WALLET_RECORD', 'USER_WALLET_AND_IMPORTED_REGISTRY'].includes(item.addressEvidence) ||
       item.evidence !== 'RPC_READ_AT_BLOCK') {
