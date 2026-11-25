@@ -86,7 +86,7 @@ export async function scanXrplAccount(account: string, options: XrplScanOptions 
     }
     observations.push({
       account, currency: 'XRP', issuer: null, rawAmount: accountData.Balance,
-      formattedAmount: (Number(accountData.Balance) / 1_000_000).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''),
+      formattedAmount: formatDrops(accountData.Balance),
       ledgerIndex, providerObservedAt: observedAt, evidence: 'XRPL_VALIDATED_LEDGER',
     });
   } catch {
