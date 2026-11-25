@@ -36,7 +36,7 @@ const isTruthy = (value?: string): boolean =>
   value?.trim().toLowerCase() === 'true';
 
 const isValidPort = (value?: string): boolean => {
-  if (!value || !/^\\d{1,5}$/.test(value.trim())) return false;
+  if (!value || !/^\d{1,5}$/.test(value.trim())) return false;
   const port = Number(value);
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 };
