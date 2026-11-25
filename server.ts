@@ -959,7 +959,22 @@ async function loadSecretsFromSecretManager() {
     { target: 'SMTP_PASS', candidates: ['SMTP_PASS'] },
     { target: 'SOVEREIGN_ADMIN_EMAILS', candidates: ['SOVEREIGN_ADMIN_EMAILS', 'ADMIN_EMAILS'] },
     { target: 'SOVEREIGN_ENCRYPTION_KEY', candidates: ['SOVEREIGN_ENCRYPTION_KEY', 'ENCRYPTION_KEY'] },
-    { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] }
+    { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] },
+    { target: 'CDP_API_KEY_NAME', candidates: ['CDP_API_KEY_NAME'] },
+    { target: 'CDP_API_KEY_PRIVATE_KEY', candidates: ['CDP_API_KEY_PRIVATE_KEY'] },
+    { target: 'PLAID_CLIENT_ID', candidates: ['PLAID_CLIENT_ID'] },
+    { target: 'PLAID_SECRET', candidates: ['PLAID_SECRET'] },
+    { target: 'TRANSAK_API_KEY', candidates: ['TRANSAK_API_KEY'] },
+    { target: 'GEMINI_API_KEY', candidates: ['GEMINI_API_KEY'] },
+    { target: 'MOONPAY_API_KEY', candidates: ['MOONPAY_API_KEY'] },
+    { target: 'KILN_API_TOKEN', candidates: ['KILN_API_TOKEN'] },
+    { target: 'ATM_PROVIDER_API_KEY', candidates: ['ATM_PROVIDER_API_KEY'] },
+    { target: 'ATM_PROVIDER_WEBHOOK_SECRET', candidates: ['ATM_PROVIDER_WEBHOOK_SECRET'] },
+    { target: 'BTC_RPC_URL', candidates: ['BTC_RPC_URL'] },
+    { target: 'BTC_RPC_USER', candidates: ['BTC_RPC_USER'] },
+    { target: 'BTC_RPC_PASSWORD', candidates: ['BTC_RPC_PASSWORD'] },
+    { target: 'BTC_SIGNING_WIF', candidates: ['BTC_SIGNING_WIF'] },
+    { target: 'INTERAC_WEBHOOK_SECRET', candidates: ['INTERAC_WEBHOOK_SECRET'] }
   ];
 
   let loaded = 0;
