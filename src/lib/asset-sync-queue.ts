@@ -127,7 +127,7 @@ export function createAssetSyncQueue(pool: QueuePool) {
                AND ((status = 'PENDING' AND available_at <= NOW())
                  OR (status = 'RUNNING' AND lease_expires_at < NOW()))
              ORDER BY available_at, created_at
-             FOR UPDATE SKIP LOCKED LIMIT 1
+             LIMIT 1 FOR UPDATE SKIP LOCKED
            )
            UPDATE asset_sync_jobs j
            SET status = 'RUNNING', lease_owner = $2,
