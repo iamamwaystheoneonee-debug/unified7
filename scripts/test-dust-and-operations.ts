@@ -26,7 +26,7 @@ async function runDustValidationAndOperationalCheck() {
 
   // 3. 3-Phase Dust Transaction Simulation ($1.00 Value / 0.0003 ETH)
   console.log('--- 3. 3-Phase "Dust" Transaction Simulation (0.0003 ETH) ---');
-  const authorityAddress = (process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e') as Hex;
+  const authorityAddress = (process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
   const dustAmountEth = '0.0003'; // ~$1.00 USD worth of ETH
 
   console.log(`[Phase 1: Pre-Flight] Validating $1.00 dust transaction for ${authorityAddress}...`);
