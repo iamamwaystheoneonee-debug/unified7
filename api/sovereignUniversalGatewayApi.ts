@@ -37,7 +37,28 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     stripeSecretFromVault,
     wiseApiToken,
     wiseClientId,
-    wiseClientSecret
+    wiseClientSecret,
+    coinbaseKeyId,
+    coinbaseSecret,
+    cdpKeyName,
+    cdpPrivateKey,
+    krakenApiKey,
+    krakenApiSecret,
+    plaidClientId,
+    plaidSecret,
+    transakApiKey,
+    geminiApiKey,
+    moonpayApiKey,
+    kilnApiToken,
+    btcRpcUrl,
+    atmApiUrl,
+    atmApiKey,
+    atmMerchantId,
+    atmWebhookSecret,
+    hsmPartitionPin,
+    nitroRoleArn,
+    taprootMasterXprv,
+    interacWebhookSecret
   ] = await Promise.all([
     secret('FEDNOW_MTLS_CERTIFICATE_B64'),
     secret('BOC_LYNX_PARTICIPANT_SECRET'),
@@ -47,7 +68,28 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     secret('STRIPE_SECRET_KEY'),
     secret('WISE_API_TOKEN'),
     secret('WISE_CLIENT_ID'),
-    secret('WISE_CLIENT_SECRET')
+    secret('WISE_CLIENT_SECRET'),
+    secret('COINBASE_API_KEY_ID'),
+    secret('COINBASE_API_SECRET_RAW'),
+    secret('CDP_API_KEY_NAME'),
+    secret('CDP_API_KEY_PRIVATE_KEY'),
+    secret('KRAKEN_API_KEY'),
+    secret('KRAKEN_API_SECRET'),
+    secret('PLAID_CLIENT_ID'),
+    secret('PLAID_SECRET'),
+    secret('TRANSAK_API_KEY'),
+    secret('GEMINI_API_KEY'),
+    secret('MOONPAY_API_KEY'),
+    secret('KILN_API_TOKEN'),
+    secret('BTC_RPC_URL'),
+    secret('ATM_PROVIDER_API_URL'),
+    secret('ATM_PROVIDER_API_KEY'),
+    secret('ATM_PROVIDER_MERCHANT_ID'),
+    secret('ATM_PROVIDER_WEBHOOK_SECRET'),
+    secret('FIPS_HSM_PARTITION_PIN'),
+    secret('NITRO_ENCLAVE_ROLE_ARN'),
+    secret('TAPROOT_MUSIG2_MASTER_XPRV'),
+    secret('INTERAC_WEBHOOK_SECRET')
   ]);
   const configuredWise = Boolean(wiseApiToken || (wiseClientId && wiseClientSecret));
   const gateways = [
@@ -57,7 +99,21 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     { id: 'interac', name: 'Interac Bulk Settlement', credentialConfigured: Boolean(interacHmacSecret), status: interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: Boolean(fintracReportingSecret), status: fintracReportingSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configuredWise, status: configuredWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: Boolean(String(stripeSecretFromVault || '').trim()), status: stripeSecretFromVault ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
+    { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: Boolean(String(stripeSecretFromVault || '').trim()), status: stripeSecretFromVault ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'coinbase_exchange', name: 'Coinbase Exchange API', credentialConfigured: Boolean(coinbaseKeyId && coinbaseSecret), status: coinbaseKeyId && coinbaseSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'coinbase_cdp', name: 'Coinbase Developer Platform', credentialConfigured: Boolean(cdpKeyName && cdpPrivateKey), status: cdpKeyName && cdpPrivateKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'kraken', name: 'Kraken Exchange API', credentialConfigured: Boolean(krakenApiKey && krakenApiSecret), status: krakenApiKey && krakenApiSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'plaid', name: 'Plaid Financial Data API', credentialConfigured: Boolean(plaidClientId && plaidSecret), status: plaidClientId && plaidSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'transak', name: 'Transak On/Off-Ramp API', credentialConfigured: Boolean(transakApiKey), status: transakApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'gemini', name: 'Gemini API', credentialConfigured: Boolean(geminiApiKey), status: geminiApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'moonpay', name: 'MoonPay API', credentialConfigured: Boolean(moonpayApiKey), status: moonpayApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'kiln', name: 'Kiln Staking API', credentialConfigured: Boolean(kilnApiToken), status: kilnApiToken ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'bitcoin_rpc', name: 'Bitcoin Core RPC', credentialConfigured: Boolean(btcRpcUrl), status: btcRpcUrl ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'atm_provider', name: 'ATM Network Provider', credentialConfigured: Boolean(atmApiUrl && atmApiKey && atmMerchantId && atmWebhookSecret), status: atmApiUrl && atmApiKey && atmMerchantId && atmWebhookSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'fips_hsm', name: 'FIPS HSM Partition', credentialConfigured: Boolean(hsmPartitionPin), status: hsmPartitionPin ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'nitro_enclave', name: 'AWS Nitro Enclave Role', credentialConfigured: Boolean(nitroRoleArn), status: nitroRoleArn ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'taproot_signing', name: 'Taproot MuSig2 Signing Material', credentialConfigured: Boolean(taprootMasterXprv), status: taprootMasterXprv ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'interac_webhook', name: 'Interac Webhook Signature', credentialConfigured: Boolean(interacWebhookSecret || interacHmacSecret), status: interacWebhookSecret || interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
   ];
 
   const wise = gateways.find(gateway => gateway.id === 'wise');
