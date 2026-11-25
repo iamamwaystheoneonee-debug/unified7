@@ -40,6 +40,9 @@ async function main() {
   assert.equal(btcBalanceToSats(0.03557311), 3_557_311);
   assert.equal(btcBalanceToSats('0.00000001'), 1);
   assert.equal(btcBalanceToSats('1.000000001'), null, 'More than eight decimal places must be rejected, not rounded.');
+  assert.equal(btcBalanceToSats('90071992.54740991'), 9007199254740991);
+  assert.equal(btcBalanceToSats('90071992.54740992'), null, 'Satoshi totals outside the safe integer range must be rejected.');
+  assert.equal(btcBalanceToSats('1e-8'), null, 'Scientific notation must not be silently normalized.');
   assert.equal(btcBalanceToSats(-0.1), null);
   assert.equal(btcBalanceToSats('not-a-number'), null);
   const matched = await auditBitcoinAddressUtxos({
@@ -53,6 +56,23 @@ async function main() {
   assert.equal(matched.confirmedBalanceSats, 3_557_311);
   assert.equal(matched.varianceSats, 0);
   assert.equal(matched.tipHeight, 977397);
+
+
+  let tipReads = 0;
+  const changingTipFetcher = (async (input: RequestInfo | URL): Promise<Response> => {
+    const url = String(input);
+    if (url.endsWith('/blocks/tip/height')) return new Response('977397', { status: 200 });
+    if (url.endsWith('/blocks/tip/hash')) {
+      tipReads++;
+      return new Response(tipReads === 1 ? tipHash : 'e'.repeat(64), { status: 200 });
+    }
+    return mockFetcher()(input);
+  }) as typeof fetch;
+  const changingTip = await auditBitcoinAddressUtxos({
+    address, expectedLedgerSats: 3_557_311, fetcher: changingTipFetcher
+  });
+  assert.equal(changingTip.status, 'UNVERIFIED');
+  assert.match(changingTip.errors.join(' '), /tip changed during the audit/);
 
   const ledgerMismatch = await auditBitcoinAddressUtxos({
     address,
