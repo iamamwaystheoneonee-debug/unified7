@@ -1,25 +1,16 @@
-import sqlite3Mock from './sqlite3-mock';
 
 function getSqliteDbClass(): any {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const sqlite3 = require('sqlite3');
-    if (sqlite3?.Database) {
-      return sqlite3.Database;
-    }
-  } catch (_e) {
-    // Native sqlite3 unavailable or GLIBC version mismatch
-  }
-  return sqlite3Mock.Database;
+  // Never replace persistent webhook idempotency storage with a no-op mock.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const sqlite3 = require('sqlite3');
+  if (!sqlite3?.Database) throw new Error('Native sqlite3 Database implementation unavailable.');
+  return sqlite3.Database;
 }
 
 export async function pruneWebhookDeduplicationCache(dbPath: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const DbClass = getSqliteDbClass();
-    if (!DbClass) {
-      console.warn('[DEDUP-PRUNER] sqlite3 Database class unavailable.');
-      return resolve(0);
-    }
+    if (!DbClass) return reject(new Error('Native SQLite driver unavailable; pruning was not run.'));
     // Open the persistent database safely on your Render /data volume
     const db = new DbClass(dbPath);
 
