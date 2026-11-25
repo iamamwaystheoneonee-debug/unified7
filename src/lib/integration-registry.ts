@@ -201,7 +201,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Transak On-Ramp API',
     category: 'MULTI_CURRENCY',
     environment: 'production',
-    requiredEnvKeys: ['TRANSAK_API_KEY'],
+    requiredEnvKeys: ['TRANSAK_API_KEY', 'VITE_TRANSAK_API_KEY'],
     capabilities: ['On-ramp quote and order status subject to provider entitlement'],
     status: 'NOT_CONFIGURED',
     details: 'Credential presence is not proof of an enabled production merchant account.'
