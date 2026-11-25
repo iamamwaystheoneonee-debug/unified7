@@ -4,6 +4,8 @@
  */
 import express from 'express';
 import crypto from 'crypto';
+import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
+import { getWiseApiToken } from '../src/lib/wise-env.js';
 
 export const universalGatewayRouter = express.Router();
 
@@ -55,24 +57,62 @@ function verifyStripeSignature(req: RawBodyRequest): { valid: boolean; reason?: 
  * GET /api/sovereign/universal/gateway-status
  * Reports server-side credential presence only, never provider authentication.
  */
-universalGatewayRouter.get('/gateway-status', (_req, res) => {
-  const configured = (key: string) => Boolean(process.env[key]);
+universalGatewayRouter.get('/gateway-status', async (_req, res) => {
+  const configured = (key: string) => Boolean(String(process.env[key] || '').trim());
+  const configuredWise = Boolean(getWiseApiToken() || (configured('WISE_CLIENT_ID') && configured('WISE_CLIENT_SECRET')));
   const gateways = [
     { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: configured('FEDNOW_MTLS_CERTIFICATE_B64'), status: configured('FEDNOW_MTLS_CERTIFICATE_B64') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'lynx', name: 'Payments Canada Lynx RTGS', credentialConfigured: configured('BOC_LYNX_PARTICIPANT_SECRET'), status: configured('BOC_LYNX_PARTICIPANT_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'swift', name: 'SWIFT Alliance Gateway', credentialConfigured: configured('SWIFT_SAG_PRIVATE_SIGNER_KEY'), status: configured('SWIFT_SAG_PRIVATE_SIGNER_KEY') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'interac', name: 'Interac Bulk Settlement', credentialConfigured: configured('INTERAC_BULK_HMAC_SECRET'), status: configured('INTERAC_BULK_HMAC_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: configured('FINTRAC_LVTR_REPORTING_SECRET'), status: configured('FINTRAC_LVTR_REPORTING_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configured('WISE_API_TOKEN') || (configured('WISE_CLIENT_ID') && configured('WISE_CLIENT_SECRET')), status: configured('WISE_API_TOKEN') || (configured('WISE_CLIENT_ID') && configured('WISE_CLIENT_SECRET')) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configuredWise, status: configuredWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: configured('STRIPE_SECRET_KEY'), status: configured('STRIPE_SECRET_KEY') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
   ];
+
+  const wise = gateways.find(gateway => gateway.id === 'wise');
+  if (wise?.credentialConfigured) {
+    try {
+      const auth = new WiseAuthProvider(getWiseApiToken(), process.env.WISE_ENVIRONMENT === 'sandbox');
+      const accessToken = await auth.getAccessToken();
+      const baseUrl = process.env.WISE_ENVIRONMENT === 'sandbox'
+        ? 'https://api.sandbox.wise.com'
+        : 'https://api.wise.com';
+      const response = await fetch(`${baseUrl}/v2/profiles`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (response.ok) {
+        const profiles = await response.json();
+        if (Array.isArray(profiles)) {
+          wise.authenticated = true;
+          wise.status = 'AUTHENTICATED';
+          (wise as any).evidence = 'WISE_READ_ONLY_PROFILES_API';
+          (wise as any).profileCount = profiles.length;
+        } else {
+          wise.status = 'DEGRADED';
+        }
+      } else if (response.status === 401 || response.status === 403) {
+        wise.status = response.status === 401 ? 'AUTH_FAILED' : 'PERMISSION_DENIED';
+      } else if (response.status === 429) {
+        wise.status = 'DEGRADED';
+      } else {
+        wise.status = 'UNAVAILABLE';
+      }
+    } catch (error: any) {
+      const message = String(error?.message || '');
+      wise.status = /timeout|network|fetch/i.test(message) ? 'NETWORK_UNREACHABLE' : 'AUTH_FAILED';
+    }
+  }
+
   return res.json({
     success: true,
     systemName: 'UNIFIED7',
     timestamp: new Date().toISOString(),
     gateways,
-    evidence: 'SERVER_SECRET_PRESENCE_ONLY',
-    note: 'Credentials are never returned. CONFIGURED_UNVERIFIED means the server can see a secret; it does not prove provider authentication, entitlement, connectivity, or settlement.'
+    evidence: 'SERVER_CREDENTIAL_PRESENCE_AND_PROVIDER_READ_ONLY_CHECKS',
+    note: 'A provider is marked AUTHENTICATED only after its read-only API responds successfully. No payment, transfer, filing, or ledger mutation is performed by this status check.'
   });
 });
 
