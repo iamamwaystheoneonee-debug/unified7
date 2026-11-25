@@ -2929,15 +2929,35 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
   try {
-    const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const result = await getWiseTotalCashUSD();
+    if (result.providerAuthenticated !== true || !Array.isArray(result.balances) || result.balances.length === 0) {
+      return res.status(503).json({ success: false, providerAuthenticated: false, error: 'WISE_LIVE_BALANCES_UNVERIFIED' });
+    }
+    return res.json({
+      success: true,
+      providerAuthenticated: true,
+      source: 'wise_live_api',
+      cadBalance: result.cadBalance,
+      usdBalance: result.usdBalance,
+      eurBalance: result.eurBalance,
+      gbpBalance: result.gbpBalance,
+      totalUSD: result.totalUSD,
+      cadToUsdRate: result.cadRate,
+      balances: result.balances,
+      fetchedAt: new Date().toISOString()
+    });
+  } catch (error: any) {
+    return res.status(503).json({
+      success: false,
+      providerAuthenticated: false,
+      error: 'WISE_LIVE_BALANCE_QUERY_FAILED',
+      message: error?.message || 'Wise live balance unavailable.'
+    });
   }
 });
-
 app.get('/api/coinbase/balances', async (req: any, res: any) => {
   try {
     res.json({
