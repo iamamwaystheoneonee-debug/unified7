@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 /**
  * Persistent Background Queue & Retry Worker
  * Manages webhook dispatches, email delivery, and multi-chain RPC requests
@@ -21,7 +22,7 @@ class PersistentQueueWorker {
 
   enqueue(type: QueueJob['type'], payload: any, maxAttempts = 3): QueueJob {
     const job: QueueJob = {
-      id: `job_${type.toLowerCase()}_${Date.now()}_${Math.random().toString(16).substring(2, 6)}`,
+      id: `job_${type.toLowerCase()}_${crypto.randomUUID()}`,
       type,
       payload,
       attempts: 0,
