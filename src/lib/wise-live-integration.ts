@@ -233,14 +233,6 @@ function getToken(): string {
   return isUsableWiseToken(candidate) ? candidate : '';
 }
 
-function getPersonalProfileId(): number {
-  return Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
-}
-
-function getBusinessProfileId(): number {
-  return Number(process.env.WISE_BUSINESS_PROFILE_ID || 101924589);
-}
-
 /**
  * Sanitize outgoing Wise payloads by removing custom internal fields 
  * (e.g. driftAmount, proofHash, merkleRoot) that are rejected by live Wise gateways.
@@ -357,29 +349,36 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
   const token = getToken();
   if (!token) return [];
 
-  const personalId = getPersonalProfileId();
-  const businessId = getBusinessProfileId();
   const results: WiseBalance[] = [];
-
-  const profilesToQuery: Array<{ id: number; type: string }> = [
-    { id: personalId, type: 'personal' },
-    { id: businessId, type: 'business' }
+  const profilesToQuery: Array<{ id: number; type: string }> = [];
+  const configuredProfiles = [
+    { id: Number(process.env.WISE_PERSONAL_PROFILE_ID || 0), type: 'personal' },
+    { id: Number(process.env.WISE_BUSINESS_PROFILE_ID || 0), type: 'business' }
   ];
+  for (const profile of configuredProfiles) {
+    if (Number.isSafeInteger(profile.id) && profile.id > 0 && !profilesToQuery.some(item => item.id === profile.id)) {
+      profilesToQuery.push(profile);
+    }
+  }
 
-  // Try dynamic profile discovery via Wise API
+  // Discover profiles from the authenticated Wise account. No profile IDs are invented.
   try {
     const liveProfiles = await wiseGet('/v2/profiles');
-    if (Array.isArray(liveProfiles) && liveProfiles.length > 0) {
-      for (const p of liveProfiles) {
-        const pId = Number(p.id);
-        const pType = String(p.type || 'personal').toLowerCase();
-        if (pId && !profilesToQuery.some(existing => existing.id === pId)) {
-          profilesToQuery.push({ id: pId, type: pType });
+    if (Array.isArray(liveProfiles)) {
+      for (const profile of liveProfiles) {
+        const id = Number(profile?.id);
+        const type = String(profile?.type || 'personal').toLowerCase();
+        if (Number.isSafeInteger(id) && id > 0 && !profilesToQuery.some(item => item.id === id)) {
+          profilesToQuery.push({ id, type });
         }
       }
     }
-  } catch (e: any) {
-    // Graceful silent fallback to configured personal and business profile IDs
+  } catch {
+    // Continue only with explicitly configured profile IDs.
+  }
+
+  if (profilesToQuery.length === 0) {
+    throw new Error('WISE_PROFILE_DISCOVERY_FAILED: no profile IDs returned by Wise or explicitly configured.');
   }
 
   const requests: Array<{ profileId: number; profileType: string; endpoint: string }> = [];
@@ -452,66 +451,28 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
-
   return results;
 }
 
-const FALLBACK_FX_RATES: Record<string, number> = {
-  'CAD_USD': 0.730,
-  'USD_CAD': 1.3698,
-  'EUR_USD': 1.085,
-  'USD_EUR': 0.9216,
-  'GBP_USD': 1.295,
-  'USD_GBP': 0.7722,
-  'AUD_USD': 0.655,
-  'USD_AUD': 1.5267,
-  'JPY_USD': 0.0065,
-  'USD_JPY': 153.85,
-  'CHF_USD': 1.130,
-  'USD_CHF': 0.8850,
-  'SGD_USD': 0.745,
-  'USD_SGD': 1.3410
-};
-
 /**
- * Get live exchange rate from Wise with resilient fallback rates
+ * Returns an exchange rate only when Wise supplies a current provider response.
+ * Static reference rates are not suitable for quotes, transfers, or settlement.
  */
 export async function getWiseExchangeRate(source: string, target: string): Promise<number> {
-  const s = String(source || 'USD').toUpperCase();
-  const t = String(target || 'USD').toUpperCase();
+  const s = String(source || '').trim().toUpperCase();
+  const t = String(target || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(s) || !/^[A-Z]{3}$/.test(t)) {
+    throw new Error('WISE_INVALID_CURRENCY_PAIR');
+  }
   if (s === t) return 1;
-
-  const directPair = `${s}_${t}`;
-  if (getToken()) {
-    try {
-      const rates = await wiseGet(`/v1/rates?source=${s}&target=${t}`);
-      const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
-      if (Number.isFinite(rate) && rate > 0) return rate;
-    } catch (e: any) {
-      // Soft fallback to reference rates table
-    }
+  if (!getToken()) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
+  const rates = await wiseGet('/v1/rates?source=' + encodeURIComponent(s) + '&target=' + encodeURIComponent(t));
+  const rate = Array.isArray(rates) && rates.length > 0 ? Number(rates[0].rate) : NaN;
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new Error('WISE_LIVE_RATE_UNAVAILABLE:' + s + '_' + t);
   }
-
-  if (FALLBACK_FX_RATES[directPair]) {
-    return FALLBACK_FX_RATES[directPair];
-  }
-
-  // Cross-rate via USD
-  const toUsdSource = s === 'USD' ? 1 : (FALLBACK_FX_RATES[`${s}_USD`] || 1.0);
-  const toUsdTarget = t === 'USD' ? 1 : (FALLBACK_FX_RATES[`${t}_USD`] || 1.0);
-  return toUsdTarget > 0 ? toUsdSource / toUsdTarget : 1.0;
+  return rate;
 }
-
 /**
  * Create a Wise quote for a transfer
  */
