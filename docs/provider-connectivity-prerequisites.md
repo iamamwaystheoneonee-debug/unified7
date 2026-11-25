@@ -64,3 +64,18 @@ Official references:
 3. Use provider-issued sandbox environments for contract testing. Sandbox success is not production authorization.
 4. Health checks must be read-only. Payment submission, reporting submission, or ledger posting requires a separate explicit operation and verified provider acknowledgments.
 5. Do not guess production URLs, API paths, certificate formats, OAuth grants, signature headers, or participant identifiers. Obtain them from the institution's onboarding package and store them as protected configuration.
+
+## Additional configured provider credentials and adapters
+
+The current repository configuration also includes credentials/configuration for:
+- **Exchange and custody:** Coinbase Exchange API key ID/secret, Coinbase Developer Platform key name/private key, Kraken API key/secret, and the server-side Marshall wallet private key.
+- **Bank and account-data APIs:** Plaid client ID/secret and Wise profile/token configuration.
+- **Digital-asset on/off ramps:** Transak and MoonPay API keys.
+- **Market-data/API access:** Gemini API key.
+- **Staking:** Kiln API token.
+- **Bitcoin infrastructure:** Bitcoin Core RPC URL/user/password and signing WIF.
+- **ATM network:** provider URL, API key, merchant ID and webhook secret.
+- **Payments and messaging:** Stripe secret/webhook keys, Twilio token, MailerSend/SMTP credentials, and Interac webhook signing material.
+- **Security and infrastructure:** GCP Secret Manager project/workload identity, FIPS HSM partition PIN, Taproot MuSig2 coordinator key, Nitro role ARN, encryption/JWT keys, and webhook/audit signing secrets.
+
+These names are derived from repository configuration and the server-side Secrets Manager inventory. Their presence in code or in a configured vault is not a claim that every provider account is authenticated, production-entitled, or reachable. The registry tracks those as separate verification states.
