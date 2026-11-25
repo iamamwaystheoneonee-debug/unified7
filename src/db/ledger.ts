@@ -247,7 +247,7 @@ class RelationalLedgerDatabase {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {
@@ -498,97 +498,26 @@ class RelationalLedgerDatabase {
   private maybeBootstrapUserMlaframboise() {
     const configuredOwnerId = String(process.env.OWNER_OPEN_ID || '').trim();
     const configuredOwnerEmail = String(process.env.OWNER_EMAIL || process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+
     if (!configuredOwnerId && !configuredOwnerEmail) {
-      console.warn('[LEDGER DATABASE] Owner identity is not configured; no user, wallet, balance, or address was seeded.');
+      console.warn('[LEDGER DATABASE] Owner identity is not configured; no user, wallet, bank account, balance, or address was seeded.');
       return;
     }
 
-    let user = this.state.users.find(candidate =>
+    const existingUser = this.state.users.find(candidate =>
       (configuredOwnerId && candidate.id === configuredOwnerId) ||
-      (configuredOwnerEmail && candidate.email.toLowerCase() === configuredOwnerEmail) ||
-      candidate.email.toLowerCase() === 'mlaframboisemm@gmail.com'
+      (configuredOwnerEmail && candidate.email.toLowerCase() === configuredOwnerEmail)
     );
 
-    if (!user) {
-      const defaultOwner: DBUser = {
-        id: 'user_marcel_main',
-        name: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        email: 'mlaframboisemm@gmail.com',
-        passwordHash: '',
-        salt: '',
-        twoFactorSecret: '',
-        twoFactorEnabled: true,
-        kycLevel: 3,
-        citizenship: 'CA',
-        identityLocked: true,
-        productionMode: 'live',
-        blockchainLinked: true,
-        lockedToEmail: 'mlaframboisemm@gmail.com',
-        lockedAt: new Date().toISOString(),
-        kycFullName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        kycAddress: '500 King Street North, Waterloo, ON N2J 4C6',
-        kycVerifiedAt: new Date().toISOString()
-      };
-      this.state.users.push(defaultOwner);
-      user = defaultOwner;
+    if (!existingUser) {
+      console.warn('[LEDGER DATABASE] Configured owner identity was not found in the existing ledger. No user, wallet, bank account, balance, or address was created.');
+      return;
     }
 
-    const userId = user.id;
-    const targetEmail = user.email.toLowerCase();
-
-    // Existing authoritative records are preserved. Missing wallets are created empty
-    // and unlinked until live provider or chain reconciliation supplies real data.
-    const walletDefaults = [
-      ['USD', '', ''],
-      ['USDC', '', ''],
-      ['ETH', '', ''],
-      ['BTC', '', '']
-    ] as const;
-
-    for (const [assetSymbol, publicAddressEthereum, publicAddressBitcoin] of walletDefaults) {
-      const wallet = this.state.wallets.find(candidate => candidate.userId === userId && candidate.assetSymbol === assetSymbol);
-      if (wallet) continue;
-      this.state.wallets.push({
-        id: `wallet-${userId}-${assetSymbol.toLowerCase()}`,
-        userId,
-        assetSymbol,
-        balance: 0,
-        publicAddressEthereum,
-        publicAddressBitcoin,
-        identityLocked: user.identityLocked,
-        productionMode: user.productionMode,
-        blockchainLinked: false,
-        lockedToEmail: targetEmail,
-        lockedAt: new Date().toISOString()
-      });
-    }
-
-    if (!this.state.bankAccounts) this.state.bankAccounts = [];
-    const hasManulife = this.state.bankAccounts.some(b => b.userId === userId && (b.bankName || '').includes('Manulife'));
-    if (!hasManulife) {
-      this.state.bankAccounts.push({
-        id: `bank-manulife-${userId}`,
-        userId,
-        accountName: 'Manulife Bank Primary Chequing (*5740)',
-        bankName: 'Manulife Bank of Canada',
-        accountType: 'Chequing',
-        transitNumber: '05012',
-        institutionNumber: '540',
-        routingNumber: '05012-540',
-        accountNumber: '1815740',
-        balance: 120450.00,
-        swiftCode: 'ROYCCAT2',
-        bankIdCode: '00300002',
-        intermediaryBankName: 'Royal Bank of Canada (MAIN BR-TORONTO 200 BAY ST)',
-        intermediaryCreditAccount: '1183326',
-        furtherCreditTo: 'MARCEL WILLIAM JOEY LAFRAMBOISE (Account #1815740)'
-      });
-    }
-
-    this.save();
-    console.warn(`[LEDGER DATABASE] Initialized owner profile without seeded balances or addresses for ${targetEmail}`);
+    // This method is intentionally verification-only. It must never synthesize
+    // an owner, wallet, bank account, balance, or blockchain-link assertion.
+    console.info('[LEDGER DATABASE] Existing configured owner identity found. Existing profile, KYC, lock, wallet, and bank records were left unchanged.');
   }
-
 
   public protectUserIdentity(userId: string, email: string): DBUser | null {
     const targetState = this.transactionSnapshot || this.state;
