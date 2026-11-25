@@ -691,9 +691,10 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    this.state = this.transactionSnapshot;
+    // transactionSnapshot is the isolated working copy; discard it and retain
+    // the previously persisted base state.
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. State safely reverted.');
+    console.log('[LEDGER DATABASE] Transaction rolled back. Uncommitted snapshot discarded; persisted state unchanged.');
   }
 
   /**
