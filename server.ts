@@ -1893,7 +1893,13 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
       return res.status(503).json({ success: false, status: 'UNVERIFIED', error: 'USER_BTC_INVENTORY_UNAVAILABLE', correlationId });
     }
 
-    const candidates = GITHUB_REAL_ADDRESSES
+    const candidates: Array<{
+      id: string;
+      label: string;
+      address: string;
+      source: 'U6_IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD';
+      expectedLedgerSats: number | null;
+    }> = GITHUB_REAL_ADDRESSES
       .filter((item: any) => item.networkBadge === 'BTC' || /bitcoin/i.test(String(item.network || '')))
       .map((item: any) => ({
         id: String(item.id),
