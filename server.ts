@@ -1860,7 +1860,6 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
       : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
     return res.status(200).json({
       success: status === 'SUCCESS', status, correlationId,
-      userId: String(req.user.id),
       evidence: 'READ_ONLY_RPC_OBSERVATIONS; WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
       chains
     });
