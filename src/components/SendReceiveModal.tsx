@@ -160,28 +160,15 @@ export default function SendReceiveModal({
       return configuredAddress.trim();
     }
 
-    // Check Address Hub / LocalStorage first for user-owned addresses
-    try {
-      const savedAddrs = localStorage.getItem('cb_addresses');
-      if (savedAddrs) {
-        const parsed = JSON.parse(savedAddrs);
-        const match = parsed.find((a: any) => a.coinSymbol === symbol || (symbol === 'BTC' && a.coinSymbol === 'BTC'));
-        if (match && match.address) return match.address;
-      }
-    } catch (e) {}
-
-    // Fallback to Environment Variables
-    if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+    // Deposit destinations must be explicitly configured for the selected network.
+    // Never fall back to an imported address, a test fixture, or another network's wallet.
+    if (symbol === 'BTC') return String((import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '').trim();
+    if (token.network.includes('Solana')) return String((import.meta as any).env?.VITE_MARSHALL_SOLANA_ADDRESS || '').trim();
+    if (token.network.includes('XRP')) return String((import.meta as any).env?.VITE_MARSHALL_XRP_ADDRESS || '').trim();
+    if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH') {
+      return String((import.meta as any).env?.VITE_MARSHALL_ADDRESS || '').trim();
     }
-
-    if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-    }
-
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
-
-    return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
+    return '';
   };
 
   const handleSendSubmit = () => {
@@ -221,7 +208,7 @@ export default function SendReceiveModal({
         setErrorMsg(`The ${sendSymbol} transfer was not broadcast. Check custody configuration and try again.`);
         return;
       }
-      setSuccessMsg(`Successfully broadcast on ${sendTokenInfo.network}! Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} ($${convertedFiatAmount.toFixed(2)}) to ${recipient}.`);
+      setSuccessMsg(`The ${sendSymbol} transaction was accepted for broadcast on ${sendTokenInfo.network}. This is not a confirmation of final settlement; verify the transaction hash and confirmations in the network explorer.`);
       setSendAmount('100');
     }).catch((err) => {
       setLoading(false);
@@ -304,7 +291,7 @@ export default function SendReceiveModal({
             <div className="flex flex-col items-center justify-center text-center py-6 space-y-4">
               <CheckCircle2 className="h-14 w-14 text-emerald-500" />
               <div>
-                <h4 className="text-base font-bold text-gray-900">Immutable Ledger Confirmed</h4>
+                <h4 className="text-base font-bold text-gray-900">Transaction Submitted</h4>
                 <p className="text-xs text-gray-500 mt-2 max-w-sm">{successMsg}</p>
               </div>
               <button
