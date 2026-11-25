@@ -43,6 +43,15 @@ async function main() {
   assert.deepEqual(tenantContexts, ['session-user-123'], 'tenant context must be transaction-local and session-derived');
   assert.equal(releaseCount, 1);
 
+  // Fractional token balances must pass canonical decimal validation.
+  const fractional = await store.persist('session-user-123', [{
+    ...results[0], observations: [{
+      ...observation, asset: 'USDC', contractAddress: '0x2222222222222222222222222222222222222222',
+      decimals: 6, rawAmount: '1234500', formattedAmount: '1.2345'
+    }]
+  }]);
+  assert.deepEqual(fractional, { inserted: 1, duplicates: 0, attempted: 1 });
+
   const empty = await store.persist('session-user-123', [{
     chainId: 10, chainName: 'Optimism', status: 'NOT_CONFIGURED', observations: [], errors: []
   }]);
