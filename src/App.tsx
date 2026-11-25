@@ -2230,12 +2230,10 @@ export default function App() {
     const coin = coins.find((c) => c && c.symbol === symbol);
     if (!coin) return false;
 
-    let broadcastSuccess = false;
     let txHash = '';
 
     if (type === 'SEND') {
       try {
-        const isBitcoin = symbol === 'BTC';
         showToast(`Preparing ${symbol} transfer through the server-side signer...`, 'info');
         const response = await fetch(buildApiUrl('/api/wallet/send'), {
           method: 'POST',
@@ -2254,7 +2252,6 @@ export default function App() {
           showToast(`Transfer preflight/broadcast failed: ${data.message || data.error || 'No transaction hash returned'}`, 'error');
           return false;
         }
-        broadcastSuccess = true;
         txHash = data.hash || data.txHash;
         showToast(`${symbol} transaction broadcast. Hash: ${txHash}`, 'success');
         syncCoinbaseBalances();
