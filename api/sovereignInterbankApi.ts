@@ -395,13 +395,16 @@ sovereignInterbankRouter.get('/prices', (_req, res) => {
  * Coinbase Exchange Integration Status
  */
 sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
-  const isConfigured = Boolean(process.env.COINBASE_API_KEY || process.env.CDP_API_KEY_NAME || true);
-  return res.json({
-    success: true,
-    isReady: true,
+  const isConfigured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  return res.status(isConfigured ? 200 : 503).json({
+    success: isConfigured,
+    isReady: false,
     isConfigured,
-    keyType: 'production_ecdsa',
-    environment: 'PRODUCTION'
+    authenticated: false,
+    status: isConfigured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    keyType: null,
+    environment: process.env.NODE_ENV || 'unknown',
+    message: 'Credential presence is not provider authentication; no live Coinbase handshake is asserted.'
   });
 });
 
@@ -410,14 +413,20 @@ sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
  * Authenticated Gateway Health Check
  */
 sovereignInterbankRouter.get('/gateways/health', (_req, res) => {
-  return res.json({
+  const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  const hasWise = Boolean(process.env.WISE_API_TOKEN || (process.env.WISE_CLIENT_ID && process.env.WISE_CLIENT_SECRET));
+  const hasLynx = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
+  const hasStripe = Boolean(process.env.STRIPE_SECRET_KEY);
+  const gateways = [
+    { name: 'Wise Multi-Currency API', status: hasWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Payments Canada Lynx RTGS', status: hasLynx ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Stripe Treasury', status: hasStripe ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { name: 'Coinbase CDP Exchange', status: hasCoinbase ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
+  ];
+  return res.status(200).json({
     success: true,
-    gateways: [
-      { name: 'Wise Multi-Currency API', status: 'CONNECTED', authenticated: true },
-      { name: 'Payments Canada Lynx RTGS', status: 'CONNECTED', authenticated: true },
-      { name: 'Stripe Treasury', status: 'CONNECTED', authenticated: true },
-      { name: 'Coinbase CDP Exchange', status: 'CONNECTED', authenticated: true }
-    ],
+    gateways,
+    note: 'Environment configuration is not proof of successful provider authentication or settlement.',
     timestamp: new Date().toISOString()
   });
 });

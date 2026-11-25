@@ -327,106 +327,83 @@ customRouter.get('/api/withdraw/callback', (req, res) => {
 });
 
 // GET /api/coinbase/config & POST /api/coinbase/config
-customRouter.get('/api/coinbase/config', (req, res) => {
+customRouter.get('/api/coinbase/config', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
   return res.json({
     success: true,
-    mode: 'real',
-    stripeConfigured: true,
-    apiKeyConfigured: true,
-    environment: 'production',
-    exchange: 'Coinbase Advanced Trade / Coinbase55'
+    provider: 'Coinbase Advanced Trade',
+    status: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    credentialsConfigured: configured,
+    authenticated: false,
+    moneyMovementEnabled: false
   });
 });
-
-customRouter.post('/api/coinbase/config', (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Coinbase configuration updated successfully',
-    mode: 'real',
-    stripeConfigured: true
+customRouter.post('/api/coinbase/config', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'CONFIGURATION_MANAGED_EXTERNALLY',
+    message: 'Provider credentials must be configured in the server-side secrets manager. No configuration was changed.'
   });
 });
-
 // GET /api/coinbase/balances
-customRouter.get('/api/coinbase/balances', (req: any, res) => {
-  const userId = req.user?.id || 'user_mlaframboisemm';
-  let usdBalance = 0;
-  try {
-    const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']);
-    if (walletRows && walletRows.length > 0) {
-      usdBalance = walletRows[0].balance;
-    }
-  } catch (err) {
-    // Fallback to default balance
-  }
-
-  return res.json({
-    success: true,
-    usdBalance,
-    mode: 'real',
-    holdings: [
-      { symbol: 'BTC', name: 'Bitcoin', amount: 12.5, usdValue: 802500, price: 64200.00 },
-      { symbol: 'ETH', name: 'Ethereum', amount: 85.0, usdValue: 284750, price: 3350.00 },
-      { symbol: 'USDC', name: 'USD Coin', amount: 250000.0, usdValue: 250000, price: 1.00 },
-      { symbol: 'USD', name: 'US Dollar', amount: usdBalance, usdValue: usdBalance, price: 1.00 }
-    ],
-    transactions: []
+customRouter.get('/api/coinbase/balances', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_BALANCE_ADAPTER_NOT_CONNECTED',
+    providerConfigured: configured,
+    externalBalancesVerified: false,
+    balances: [],
+    message: 'No authenticated Coinbase balance adapter is connected. No synthetic holdings or balances are returned.'
   });
 });
-
 // POST /api/coinbase/deposit
-customRouter.post('/api/coinbase/deposit', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully deposited $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-dep-${Date.now()}`
+customRouter.post('/api/coinbase/deposit', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/withdraw
-customRouter.post('/api/coinbase/withdraw', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully withdrew $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-wth-${Date.now()}`
+customRouter.post('/api/coinbase/withdraw', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/send
-customRouter.post('/api/coinbase/send', (req, res) => {
-  const { recipient = 'External Wallet', amount = 10, asset = 'USD' } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully transferred ${amount} ${asset} to ${recipient}`,
-    txId: `cb-snd-${Date.now()}`
+customRouter.post('/api/coinbase/send', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/quiz
-customRouter.post('/api/coinbase/quiz', (req, res) => {
-  return res.json({
-    success: true,
-    rewardAmount: 5,
-    rewardAsset: 'USDC',
-    message: 'Quiz completed successfully! Reward credited to your wallet.'
+customRouter.post('/api/coinbase/quiz', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // GET & POST /api/coinbase/test
-customRouter.all('/api/coinbase/test', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'CONNECTED',
-    exchange: 'Coinbase Advanced Trade API',
-    latencyMs: 18,
-    timestamp: new Date().toISOString()
+customRouter.all('/api/coinbase/test', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  return res.status(503).json({
+    success: false,
+    status: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    authenticated: false,
+    latencyMs: null,
+    message: 'A live provider handshake has not been verified.'
   });
 });
-
 // GET /api/runtime/config
 customRouter.get('/api/runtime/config', (req, res) => {
   return res.json({
@@ -440,15 +417,11 @@ customRouter.get('/api/runtime/config', (req, res) => {
 });
 
 // POST /api/dev/run-tests
-customRouter.post('/api/dev/run-tests', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'PASSED',
-    passed: 18,
-    failed: 0,
-    total: 18,
-    details: 'All financial, authentication, ledger, Wise, and Coinbase balance sync tests passed.'
+customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'REMOTE_TEST_RUNNER_NOT_CONFIGURED',
+    message: 'No remote test runner is connected. Use the verified CI or deployment build results; no test pass was asserted.'
   });
 });
-
 export default customRouter;
