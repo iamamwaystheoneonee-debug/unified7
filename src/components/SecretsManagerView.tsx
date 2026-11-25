@@ -298,8 +298,6 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
           </div>
         ) : (
           filteredSecrets.map((secret) => {
-            const isRevealed = Boolean(revealedSecretIds[secret.id]);
-            const isCopied = copiedId === secret.id;
 
             return (
               <div
@@ -350,8 +348,6 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="font-mono text-xs text-slate-300">••••••••••••••••••••••••</span>
                     <span className="text-[10px] text-slate-400">{serverSecretStatus[secret.envVariable]?.configured ? 'Present in server vault' : 'Not confirmed in server vault'}</span>
                   </div>
-                </div>
-
                 </div>
               </div>
             );
@@ -446,7 +442,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-slate-300">&bull;</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('passphrase')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Phrase
