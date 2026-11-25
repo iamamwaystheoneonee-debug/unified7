@@ -1138,7 +1138,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return next;
           });
         }
 
