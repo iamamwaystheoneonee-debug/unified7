@@ -29,6 +29,7 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 
 type SupportedProvider = 'coinbase' | 'wise' | 'stripe' | 'plaid';
 function isProviderMappedToUser(provider: SupportedProvider, userId: string): boolean {
@@ -1835,6 +1836,43 @@ app.use('/api/admin', strictLimiter);
 // Interbank and direct-banking account endpoints expose private financial data.
 app.use('/api/sovereign', requireAuth, sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', requireAuth, blockchainVaultRouter);
+
+// Read-only EVM balance scan. The watchlist is derived exclusively from the
+// authenticated user's persisted wallet rows; request-body addresses/userIds are ignored.
+app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    const rows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user.id)]) as any[];
+    if (!Array.isArray(rows)) {
+      return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
+    }
+    const targets = buildEvmWatchTargetsFromUserWallets(rows);
+    if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
+      return res.status(200).json({
+        success: false, status: 'NO_WATCH_TARGETS', correlationId,
+        message: 'No valid EVM public addresses are stored on this authenticated user account. No address was inferred.',
+        chains: []
+      });
+    }
+    const chains = await scanConfiguredEvmWatchlist(targets);
+    const status = chains.every((chain) => chain.status === 'SUCCESS') ? 'SUCCESS'
+      : chains.some((chain) => chain.observations.length > 0) ? 'PARTIAL'
+      : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
+    return res.status(200).json({
+      success: status === 'SUCCESS', status, correlationId,
+      userId: String(req.user.id),
+      evidence: 'READ_ONLY_RPC_OBSERVATIONS; WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
+      chains
+    });
+  } catch (error: any) {
+    console.error('[EVM_WATCH_SCAN_FAILED]', { correlationId, userId: String(req.user?.id), code: String(error?.code || 'SCAN_ERROR') });
+    return res.status(503).json({
+      success: false, status: 'FAILED', error: 'EVM_WATCH_SCAN_FAILED',
+      message: 'The scan could not be completed. No balance or transaction state was changed.',
+      correlationId
+    });
+  }
+});
 app.use('/api/sovereign/banking', requireAuth, directBankingRouter);
 app.use('/api/sovereign/analytics', requireAuth, treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', requireAuth, universalGatewayRouter);
