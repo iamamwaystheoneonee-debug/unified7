@@ -6,7 +6,6 @@ import express from 'express';
 import { secretsManager } from '../src/lib/secrets-manager.js';
 import { verifyStripeWebhookSignature } from '../src/lib/stripe-webhook-signature.js';
 import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
-import { getWiseApiToken, getWiseClientId, getWiseClientSecret } from '../src/lib/wise-env.js';
 
 export const universalGatewayRouter = express.Router();
 
@@ -35,17 +34,22 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     swiftSignerKey,
     interacHmacSecret,
     fintracReportingSecret,
-    stripeSecretFromVault
+    stripeSecretFromVault,
+    wiseApiToken,
+    wiseClientId,
+    wiseClientSecret
   ] = await Promise.all([
     secret('FEDNOW_MTLS_CERTIFICATE_B64'),
     secret('BOC_LYNX_PARTICIPANT_SECRET'),
     secret('SWIFT_SAG_PRIVATE_SIGNER_KEY'),
     secret('INTERAC_BULK_HMAC_SECRET'),
     secret('FINTRAC_LVTR_REPORTING_SECRET'),
-    secret('STRIPE_SECRET_KEY')
+    secret('STRIPE_SECRET_KEY'),
+    secret('WISE_API_TOKEN'),
+    secret('WISE_CLIENT_ID'),
+    secret('WISE_CLIENT_SECRET')
   ]);
-  const configured = (key: string) => Boolean(String(process.env[key] || '').trim());
-  const configuredWise = Boolean(getWiseApiToken() || (getWiseClientId() && getWiseClientSecret()));
+  const configuredWise = Boolean(wiseApiToken || (wiseClientId && wiseClientSecret));
   const gateways = [
     { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: Boolean(fednowCertificate), status: fednowCertificate ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'lynx', name: 'Payments Canada Lynx RTGS', credentialConfigured: Boolean(lynxParticipantSecret), status: lynxParticipantSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
@@ -53,13 +57,13 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     { id: 'interac', name: 'Interac Bulk Settlement', credentialConfigured: Boolean(interacHmacSecret), status: interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: Boolean(fintracReportingSecret), status: fintracReportingSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configuredWise, status: configuredWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: configured('STRIPE_SECRET_KEY'), status: configured('STRIPE_SECRET_KEY') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
+    { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: Boolean(String(stripeSecretFromVault || '').trim()), status: stripeSecretFromVault ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
   ];
 
   const wise = gateways.find(gateway => gateway.id === 'wise');
   if (wise?.credentialConfigured) {
     try {
-      const auth = new WiseAuthProvider(getWiseApiToken(), process.env.WISE_ENVIRONMENT === 'sandbox');
+      const auth = new WiseAuthProvider(wiseApiToken, process.env.WISE_ENVIRONMENT === 'sandbox');
       const accessToken = await auth.getAccessToken();
       const baseUrl = process.env.WISE_ENVIRONMENT === 'sandbox'
         ? 'https://api.sandbox.wise.com'
