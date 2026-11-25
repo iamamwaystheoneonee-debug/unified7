@@ -1159,7 +1159,7 @@ export default function UnifiedRepoHub({
                   SOV_PIN (Terminal Credential)
                 </span>
                 <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-blue-100 text-blue-800">
-                  Terminal Synced
+                  Backend managed
                 </span>
               </div>
               <p className="text-xs text-slate-600">Managed by the backend Secret Manager. No credential is stored or entered in this browser.</p>
@@ -1175,7 +1175,7 @@ export default function UnifiedRepoHub({
                   MAILERSEND_API_KEY
                 </span>
                 <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-purple-100 text-purple-800">
-                  Active Relay
+                  Backend managed
                 </span>
               </div>
               <p className="text-xs text-slate-600">Managed by the backend Secret Manager. Provider credentials are never entered or displayed here.</p>
