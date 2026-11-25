@@ -1868,7 +1868,7 @@ app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
 // Authenticated, read-only EVM watch scan. Wallet targets come only from the
 // session user's persisted wallet rows; no client-supplied userId/address is trusted.
-app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, res: any) => {
+app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, async (req: any, res: any) => {
   const correlationId = crypto.randomUUID();
   try {
     const rows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user.id)]) as any[];
