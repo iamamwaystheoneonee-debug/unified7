@@ -6572,7 +6572,7 @@ app.post('/api/auth/auto-login', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 0
       }
     });
   } catch (err: any) {
@@ -6729,36 +6729,14 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
     let user = users[0];
     if (!user) {
-      if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com') {
-        const userId = `user_${crypto.randomUUID()}`;
-        const name = userEmail === 'mlaframboisemm@gmail.com' ? 'Marcel Laframboise' : 'Sovereign Admin';
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-        db.execute(
-          'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [userId, name, userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-        );
-        users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-        user = users[0];
-      } else {
-        recordLoginAttempt(userEmail, false, ipAddress, userAgent);
-        return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
-      }
+      recordLoginAttempt(userEmail, false, ipAddress, userAgent);
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up or contact your administrator.' });
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
     if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
         userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
         String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
-    if (!ok && userEmail === 'mlaframboisemm@gmail.com') {
-      // Auto-update password for Marcel so login succeeds with typed password
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-      user.passwordHash = passwordHash;
-      user.salt = salt;
       ok = true;
     }
     if (!ok) {
@@ -6828,15 +6806,6 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
     // ----------------------------------
 
     await lockAccountToIdentity(user, 'login');
-
-    const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-    if (userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-      if (Number(user.kycLevel || 0) < 3) {
-        user.kycLevel = 3;
-        db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', user.id]);
-        console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3 on login.`);
-      }
-    }
 
     const { token, sessionId, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, mfaVerified);
     // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
