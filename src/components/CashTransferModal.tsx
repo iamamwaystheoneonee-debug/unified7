@@ -550,7 +550,8 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      if (!resData?.txId) throw new Error('Server returned no durable funding request ID. No local transaction was recorded.');
+      const pendingExternal = !(resData?.status === 'CONFIRMED' && resData?.providerVerified === true && typeof resData?.settlementProof === 'string' && resData.settlementProof.length > 0);
 
       setDepositProgressStep(2);
       setTimeout(() => setDepositProgressStep(3), 800);
@@ -559,7 +560,7 @@ export default function CashTransferModal({
         const netAmount = amountNum - fee;
 
         const tx: Transaction = {
-          id: resData.txId || `tx-dep-${Date.now()}`,
+          id: resData.txId,
           type: 'RECEIVE',
           assetSymbol: 'USD',
           amount: netAmount,
@@ -667,7 +668,7 @@ export default function CashTransferModal({
         const finalAmount = amountNum - fee;
 
         const tx: Transaction = {
-          id: resData.txId || `tx-wth-${Date.now()}`,
+          id: resData.txId,
           type: 'SEND',
           assetSymbol: 'USD',
           amount: amountNum,
