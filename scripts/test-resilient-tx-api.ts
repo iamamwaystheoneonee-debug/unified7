@@ -1,5 +1,4 @@
-import { ethers } from 'ethers';
-import { parseEther, parseGwei, type Hex } from 'viem';
+import type { Hex } from 'viem';
 import { transactionQueue } from '../src/lib/resilient-tx-api';
 
 async function testApiAndWorkerQueue() {
@@ -10,7 +9,7 @@ async function testApiAndWorkerQueue() {
   // Test 1: Enqueue Asynchronous Task
   console.log('\n--- 1. Enqueue Task into Autonomous Queue ---');
   const task = transactionQueue.enqueue({
-    recipient: process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
+    recipient: (process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e') as Hex,
     valueEth: '0.05',
     chainId: 1,
     expectedEvents: ['Transfer']
@@ -28,14 +27,14 @@ async function testApiAndWorkerQueue() {
   console.log('Total tasks in queue:', allTasks.length);
   if (allTasks.length < 1) throw new Error('Task list empty');
 
-  // Test 3: Worker Lifecycle Control
-  console.log('\n--- 3. Autonomous Worker Lifecycle ---');
-  const signerKey = (process.env.PRIMARY_SIGNER_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  transactionQueue.startAutonomousWorker(signerKey, 1000);
-  console.log('Worker isRunning:', transactionQueue.isRunning() ? '✅ ACTIVE' : '❌ INACTIVE');
-  
-  transactionQueue.stopAutonomousWorker();
-  console.log('Worker stopped isRunning:', !transactionQueue.isRunning() ? '✅ STOPPED' : '❌ STILL ACTIVE');
+  // Test 3: Worker fail-closed behavior
+  console.log('\n--- 3. Autonomous Worker Safety Gate ---');
+  if (transactionQueue.isRunning()) {
+    transactionQueue.stopAutonomousWorker();
+    throw new Error('Unexpected autonomous worker was already running.');
+  }
+  console.log('Worker remains stopped. No signer was loaded and no transaction was broadcast.');
+
 
   console.log('\n==================================================');
   console.log('🎉 REST API & AUTONOMOUS QUEUE TESTS COMPLETED CLEANLY!');

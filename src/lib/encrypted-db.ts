@@ -55,9 +55,28 @@ export class EncryptedStorage {
    */
   public static writeEncryptedFile(filePath: string, data: string, masterKey: string): void {
     const encryptedData = this.encrypt(data, masterKey);
-    const tempPath = `${filePath}.enc.tmp`;
-    fs.writeFileSync(tempPath, encryptedData, 'utf8');
-    fs.renameSync(tempPath, filePath);
+    const dir = path.dirname(filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tempPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.enc.tmp`;
+    let fd: number | null = null;
+    try {
+      fd = fs.openSync(tempPath, 'wx', 0o600);
+      fs.writeFileSync(fd, encryptedData, 'utf8');
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fd = null;
+      fs.renameSync(tempPath, filePath);
+      try {
+        const dirFd = fs.openSync(dir, 'r');
+        try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
+      } catch {
+        // Directory fsync is not supported on every runtime/filesystem.
+      }
+    } catch (error) {
+      if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+      try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+      throw error;
+    }
   }
 
   /**

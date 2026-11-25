@@ -13,8 +13,7 @@ import jwt from 'jsonwebtoken';
 
 // Google Wallet Issuer configuration
 // Using the merchant ID from the Google Pay & Wallet Console
-const ISSUER_ID = process.env.GOOGLE_WALLET_ISSUER_ID || '3388000000022795875'; // Default Aegis issuer
-const MERCHANT_ID = 'BCR2DN5T43O5JIZE';
+const ISSUER_ID = String(process.env.GOOGLE_WALLET_ISSUER_ID || '').trim();
 const CLASS_ID = `${ISSUER_ID}.sovereign_paydirect_loyalty`;
 
 export interface WalletPassData {
@@ -86,12 +85,9 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
     barcode: {
       type: 'QR_CODE',
       value: JSON.stringify({
-        type: 'sovereign_pay',
+        type: 'sovereign_wallet_identity',
         userId: data.userId,
-        email: data.userEmail,
-        walletAddress: data.walletAddress,
-        issuer: 'aegis_sovereign',
-        merchantId: MERCHANT_ID,
+        issuerId: ISSUER_ID,
         timestamp: now
       }),
       alternateText: `Sovereign PayDirect — ${data.userName}`
@@ -174,7 +170,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
 
   // Build JWT payload for Google Wallet
   const payload = {
-    iss: process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || `sovereign-paydirect@aegis-sovereign.iam.gserviceaccount.com`,
+    iss: process.env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL || '',
     aud: 'google',
     typ: 'savetowallet',
     iat: now,
@@ -185,7 +181,7 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
   };
 
   // Load service account private key from file or env
-  let privateKey = process.env.GOOGLE_WALLET_PRIVATE_KEY || '';
+  let privateKey = String(process.env.GOOGLE_WALLET_PRIVATE_KEY || '').replace(/\\n/g, '\n');
   
   if (!privateKey) {
     const candidatePaths = [
@@ -212,17 +208,21 @@ export async function generateSovereignWalletPassJWT(data: WalletPassData): Prom
       }
     }
 
-    if (!privateKey) {
-      privateKey = generateFallbackKey();
-    }
   }
 
-  try {
-    return jwt.sign(payload, privateKey, { algorithm: 'RS256' });
-  } catch (e) {
-    // Fallback: use HS256 with a secret
-    return jwt.sign(payload, 'sovereign-fallback-secret-' + MERCHANT_ID, { algorithm: 'HS256' });
+  if (!ISSUER_ID) {
+    throw new Error('GOOGLE_WALLET_ISSUER_ID_NOT_CONFIGURED');
   }
+  if (!payload.iss) {
+    throw new Error('GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL_NOT_CONFIGURED');
+  }
+  if (!privateKey || !privateKey.includes('BEGIN PRIVATE KEY')) {
+    throw new Error('GOOGLE_WALLET_SERVICE_ACCOUNT_PRIVATE_KEY_NOT_CONFIGURED');
+  }
+
+  // Google Wallet Save-to-Wallet tokens must be signed by the authorized
+  // issuer service account. Never fall back to a test key or HS256.
+  return jwt.sign(payload, privateKey, { algorithm: 'RS256' });
 }
 
 /**
@@ -236,20 +236,12 @@ export function getAddToWalletUrl(jwtToken: string): string {
  * Generate a QR code data URL for the sovereign pass
  * This QR code can be scanned by merchants to accept payment
  */
-export async function generatePassQRCode(data: WalletPassData): Promise<string> {
+export async function generatePassQRCode(walletUrl: string): Promise<string> {
+  if (!/^https:\/\/pay\.google\.com\/gp\/v\/save\//.test(String(walletUrl || ''))) {
+    throw new Error('GOOGLE_WALLET_SAVE_URL_INVALID');
+  }
   const QRCode = await import('qrcode');
-  const qrData = JSON.stringify({
-    type: 'sovereign_pay',
-    userId: data.userId,
-    email: data.userEmail,
-    walletAddress: data.walletAddress,
-    issuer: 'aegis_sovereign',
-    merchantId: MERCHANT_ID,
-    balance: data.usdBalance,
-    timestamp: Date.now()
-  });
-
-  return QRCode.default.toDataURL(qrData, {
+  return QRCode.default.toDataURL(walletUrl, {
     width: 300,
     margin: 2,
     color: {
@@ -258,16 +250,6 @@ export async function generatePassQRCode(data: WalletPassData): Promise<string> 
     },
     errorCorrectionLevel: 'M'
   });
-}
-
-/**
- * Generate a simple RSA key for signing (fallback when no service account)
- */
-function generateFallbackKey(): string {
-  // Use a deterministic key based on merchant ID for consistency
-  return `-----BEGIN RSA PRIVATE KEY-----
-MIIEowIBAAKCAQEA2a2rwplBQLzHPZe5ekSKj7n8KyKxJSPCpOBMGEBKmSCHQpFd
------END RSA PRIVATE KEY-----`;
 }
 
 /**

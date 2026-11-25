@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import axios from 'axios';
 import fs from 'fs';
+import path from 'path';
 import { performance } from 'perf_hooks';
 import { getWiseHttpsAgent } from './wise-live-integration';
 
@@ -16,7 +17,7 @@ export async function getSystemHealthReport(req: Request, res: Response) {
   };
 
   try {
-    // 1. Measure live mTLS Handshake latency to Wise Platform
+    // 1. Check public Wise web reachability only; this is not an authenticated API or mTLS proof.
     const startTime = performance.now();
     const httpsAgent = getWiseHttpsAgent();
     await axios.get('https://wise.com', {
@@ -24,19 +25,51 @@ export async function getSystemHealthReport(req: Request, res: Response) {
       httpsAgent
     });
     healthReport.modules.mtlsHandshake.latencyMs = Math.round(performance.now() - startTime);
-    healthReport.modules.mtlsHandshake.status = 'OPERATIONAL';
+    healthReport.modules.mtlsHandshake.status = 'PUBLIC_ENDPOINT_REACHABLE_AUTH_UNVERIFIED';
+    healthReport.status = 'DEGRADED';
   } catch (error) {
     healthReport.status = 'DEGRADED';
     healthReport.modules.mtlsHandshake.status = 'LATENCY_TIMEOUT_OR_DISCONNECTED';
   }
 
-  // 2. Audit persistent storage volume visibility
-  const dbPath = process.env.LEDGER_DB_PATH || (fs.existsSync('/data') ? '/data/ledger.sqlite' : './ledger_atomic.sqlite');
-  if (fs.existsSync('/data/ledger.sqlite') || fs.existsSync(dbPath) || fs.existsSync('/data')) {
-    healthReport.modules.persistentStorage.status = 'MOUNTED_READ_WRITE';
-  } else {
+  // 2. Inspect both independent database files. File presence is not proof
+  // that the runtime filesystem survives a redeploy or instance replacement.
+  const primaryDbConfigured = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+  const primaryDbPath = path.resolve(
+    process.cwd(),
+    primaryDbConfigured || path.join('src', 'db', 'database.json')
+  );
+  const transactionalDbConfigured = String(process.env.LEDGER_DB_PATH || '').trim();
+  const transactionalDbPath = path.resolve(
+    process.cwd(),
+    transactionalDbConfigured || 'ledger_atomic.sqlite'
+  );
+
+  const inspectDatabaseFile = (dbPath: string): string => {
+    if (!fs.existsSync(dbPath)) return 'MISSING';
+    try {
+      const stat = fs.statSync(dbPath);
+      if (!stat.isFile() || stat.size === 0) return 'INVALID';
+      fs.accessSync(dbPath, fs.constants.R_OK);
+      fs.accessSync(path.dirname(dbPath), fs.constants.W_OK);
+      return 'PRESENT_DURABILITY_UNVERIFIED';
+    } catch {
+      return 'NOT_READ_WRITE';
+    }
+  };
+
+  const primaryDbStatus = inspectDatabaseFile(primaryDbPath);
+  const transactionalDbStatus = inspectDatabaseFile(transactionalDbPath);
+  healthReport.modules.persistentStorage.status =
+    `PRIMARY_DB_${primaryDbStatus};TRANSACTIONAL_DB_${transactionalDbStatus};RESTART_DURABILITY_UNVERIFIED`;
+
+  if (primaryDbStatus === 'INVALID' || primaryDbStatus === 'NOT_READ_WRITE' ||
+      transactionalDbStatus === 'INVALID' || transactionalDbStatus === 'NOT_READ_WRITE') {
     healthReport.status = 'CRITICAL';
-    healthReport.modules.persistentStorage.status = 'VOLUME_MISSING_OR_CORRUPT';
+  } else {
+    // A missing file or an unverified restart-persistence mechanism is degraded,
+    // never reported as a mounted persistent volume.
+    if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
   }
 
   // 3. Verify public key verification cache file structure
@@ -45,12 +78,12 @@ export async function getSystemHealthReport(req: Request, res: Response) {
     fs.existsSync('./wise-public-key.pem') ||
     fs.existsSync('config/wise-public-key.pem')
   ) {
-    healthReport.modules.cryptoCertificates.status = 'ASYMMETRIC_KEYS_VALID';
+    healthReport.modules.cryptoCertificates.status = 'PUBLIC_KEY_FILE_PRESENT_UNVALIDATED';
   } else {
     if (healthReport.status !== 'CRITICAL') {
       healthReport.status = 'DEGRADED';
     }
-    healthReport.modules.cryptoCertificates.status = 'KEYS_MISSING_FALLBACK_ACTIVE';
+    healthReport.modules.cryptoCertificates.status = 'PUBLIC_KEY_FILE_MISSING';
   }
 
   const httpStatus = healthReport.status === 'CRITICAL' ? 500 : 200;

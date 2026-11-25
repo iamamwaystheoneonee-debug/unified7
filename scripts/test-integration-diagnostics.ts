@@ -28,13 +28,13 @@ async function runIntegrationDiagnostics() {
 
   // 1. Environmental Key Authority Binding Check
   console.log('--- 1. Environmental Keys & Authority Address Alignment ---');
-  const primarySignerKey = process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921';
+  const primarySignerKey = String(process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '').trim();
   const expectedAuthority = process.env.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
   
   assertCheck(
     'Primary Signing Key Format',
-    primarySignerKey.startsWith('0x') && primarySignerKey.length === 66,
-    `Key format valid secp256k1 hex: ${primarySignerKey.slice(0, 10)}...`
+    /^0x[0-9a-fA-F]{64}$/.test(primarySignerKey),
+    'Configured signer presence/format only; no secret value is logged and no transaction is submitted.'
   );
 
   assertCheck(
@@ -112,7 +112,7 @@ async function runIntegrationDiagnostics() {
   });
 
   assertCheck(
-    'Task Enqueue Pipeline',
+    'In-Memory Queue Data Structure (Not Durable)',
     enqueued.id.startsWith('txq_') && enqueued.status === 'QUEUED',
     `Task ID: ${enqueued.id}`
   );

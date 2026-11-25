@@ -1,12 +1,14 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { Server as HttpServer } from 'http';
 import { getWiseTotalCashUSD } from './wise-live-integration.js';
+import { authenticateSession } from '../../api/custom-api.js';
 
 interface WiseClientConnection {
   ws: WebSocket;
   ip: string;
   connectedAt: Date;
   isAlive: boolean;
+  userId: string;
 }
 
 const connectedClients = new Set<WiseClientConnection>();
@@ -17,30 +19,53 @@ let heartbeatTimer: NodeJS.Timeout | null = null;
 export async function fetchFormattedWiseBalances() {
   try {
     const result = await getWiseTotalCashUSD();
+    if (result.providerAuthenticated !== true || result.balanceSource !== 'WISE_API') {
+      throw new Error('WISE_PROVIDER_AUTHENTICATION_UNVERIFIED');
+    }
     return {
       success: true,
       source: 'wise_live_ws',
-      profileName: 'Marcel laframboise',
-      businessName: result.businessName || 'sovereigns',
-      profileId: result.profileId || 101924589,
-      accountNumber: result.accountNumber || '176576596814061',
-      routingNumber: result.routingNumber || '084009519',
-      bankName: result.bankName || 'Wise US Inc (Wilmington, DE, USA)',
+      providerAuthenticated: true,
+      balanceSource: 'WISE_API',
+      fxSource: 'WISE_API',
       cadBalance: result.cadBalance,
       usdBalance: result.usdBalance,
       totalUSD: result.totalUSD,
       cadToUsdRate: result.cadRate,
-      balances: result.balances || [],
+      balances: result.balances,
       fetchedAt: new Date().toISOString()
     };
   } catch (err: any) {
     return {
       success: false,
+      providerAuthenticated: false,
       error: 'WISE_WS_FETCH_FAILED',
       message: err.message || 'Failed to fetch live Wise balances',
       fetchedAt: new Date().toISOString()
     };
   }
+}
+
+function authenticateWiseOperator(req: any): Promise<any | null> {
+  return new Promise((resolve) => {
+    const res: any = {
+      status() { return this; },
+      json() { resolve(null); return this; }
+    };
+    authenticateSession(req, res, () => {
+      const user = req.user;
+      if (!user) return resolve(null);
+      const allowedEmails = [
+        String(process.env.SOVEREIGN_OPERATOR_EMAIL || ''),
+        ...String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+      ].map((email) => email.trim().toLowerCase()).filter(Boolean);
+      if (allowedEmails.length === 0 || user.mfa !== true ||
+          !allowedEmails.includes(String(user.email || '').trim().toLowerCase())) {
+        return resolve(null);
+      }
+      resolve(user);
+    });
+  });
 }
 
 export function broadcastWiseBalanceUpdate(data?: any) {
@@ -79,12 +104,19 @@ export function initWiseWebSocketServer(server: HttpServer) {
   console.log('[WiseWS] Real-Time Wise WebSocket Server mounted at /api/ws/wise');
 
   wssInstance.on('connection', async (ws: WebSocket, req) => {
+    const user = await authenticateWiseOperator(req);
+    if (!user) {
+      ws.close(1008, 'Authenticated sovereign operator MFA session required');
+      return;
+    }
+
     const clientIp = req.socket.remoteAddress || 'unknown';
     const client: WiseClientConnection = {
       ws,
       ip: clientIp,
       connectedAt: new Date(),
-      isAlive: true
+      isAlive: true,
+      userId: String(user.id)
     };
 
     connectedClients.add(client);

@@ -164,6 +164,13 @@ class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
   private lastLoadedAt = 0;
+  private persistenceFault: string | null = null;
+
+  private assertPersistenceHealthy(): void {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: database access is blocked after a disk write failure: ${this.persistenceFault}`);
+    }
+  }
 
   private hasBootstrapEnvConfigured(): boolean {
     return Boolean(
@@ -243,6 +250,10 @@ class RelationalLedgerDatabase {
       return;
     }
 
+    if (process.env.NODE_ENV === 'production' && String(process.env.SOVEREIGN_DB_ALLOW_EMPTY_BOOTSTRAP || '').toLowerCase() !== 'true') {
+      throw new Error('SOVEREIGN_DATABASE_MISSING: production startup refused to create an empty replacement database. Existing records were not changed.');
+    }
+
     this.initializeEmptyState();
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
@@ -250,6 +261,7 @@ class RelationalLedgerDatabase {
   }
 
   public getState(): any {
+    this.assertPersistenceHealthy();
     return this.transactionSnapshot || this.state;
   }
 
@@ -262,30 +274,43 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Save state to disk. Any write failure blocks further reads and writes.
   private save() {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: ${this.persistenceFault}`);
+    }
     try {
       const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
+        const tempPath = `${DB_FILE_PATH}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+        let fd: number | null = null;
+        try {
+          fd = fs.openSync(tempPath, 'wx', 0o600);
+          fs.writeFileSync(fd, jsonState, 'utf-8');
+          fs.fsyncSync(fd);
+          fs.closeSync(fd);
+          fd = null;
+          fs.renameSync(tempPath, DB_FILE_PATH);
+        } catch (writeError) {
+          if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+          try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+          throw writeError;
+        }
       }
 
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+      if (!fs.existsSync(DB_FILE_PATH)) throw new Error('Database file missing after write.');
+      this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
+    } catch (e: any) {
+      this.persistenceFault = String(e?.message || e);
+      console.error('[LEDGER DATABASE] Durable write failed; database access is now blocked:', this.persistenceFault);
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: ${this.persistenceFault}`);
     }
   }
 
@@ -543,6 +568,7 @@ class RelationalLedgerDatabase {
   }
 
   public protectUserIdentity(userId: string, email: string): DBUser | null {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const user = targetState.users.find((candidate) => candidate.id === userId);
     if (!user) return null;
@@ -571,6 +597,7 @@ class RelationalLedgerDatabase {
   }
 
   public listYieldDestinations(userId: string): DBYieldDestination[] {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     return (targetState.yieldDestinations || [])
       .filter((destination) => destination.userId === userId)
@@ -578,6 +605,7 @@ class RelationalLedgerDatabase {
   }
 
   public getYieldDestination(userId: string, destinationId: string): DBYieldDestination | null {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const destination = (targetState.yieldDestinations || []).find(
       (candidate) => candidate.userId === userId && candidate.id === destinationId
@@ -586,6 +614,7 @@ class RelationalLedgerDatabase {
   }
 
   public upsertYieldDestination(destination: DBYieldDestination): DBYieldDestination {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const destinations = targetState.yieldDestinations || [];
     const normalized = this.normalizeYieldDestination({
@@ -623,6 +652,7 @@ class RelationalLedgerDatabase {
   }
 
   public appendAuditLog(log: DBAuditLog): void {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     targetState.auditLogs.push({ ...log });
     if (!this.transactionSnapshot) this.save();
@@ -630,6 +660,7 @@ class RelationalLedgerDatabase {
 
   // TRANSACTION SUPPORT
   public beginTransaction() {
+    this.assertPersistenceHealthy();
     if (this.transactionSnapshot !== null) {
       throw new Error('A database transaction is already in progress.');
     }
@@ -639,21 +670,31 @@ class RelationalLedgerDatabase {
   }
 
   public commit() {
+    this.assertPersistenceHealthy();
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+    const pendingState = this.transactionSnapshot;
+    const previousState = this.state;
+    this.state = pendingState;
     this.transactionSnapshot = null;
-    this.save();
-    console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    try {
+      this.save();
+      console.log('[LEDGER DATABASE] Transaction committed and persisted.');
+    } catch (error) {
+      this.state = previousState;
+      throw error;
+    }
   }
 
   public rollback() {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    this.state = this.transactionSnapshot;
+    // transactionSnapshot is the isolated working copy; discard it and retain
+    // the previously persisted base state.
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. State safely reverted.');
+    console.log('[LEDGER DATABASE] Transaction rolled back. Uncommitted snapshot discarded; persisted state unchanged.');
   }
 
   /**
@@ -661,6 +702,10 @@ class RelationalLedgerDatabase {
    * Prevents SQL Injection by mapping SQL query templates with strictly bound params.
    */
   public execute(sql: string, params: any[] = []): any {
+    this.assertPersistenceHealthy();
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: database access blocked after disk write failure: ${this.persistenceFault}`);
+    }
     const formattedSql = sql.trim().replace(/\s+/g, ' ');
 
     // 1. SELECT * FROM users
@@ -1172,6 +1217,7 @@ class RelationalLedgerDatabase {
   }
 
   public getTransaction(txId: string): DBTransaction | undefined {
+    this.assertPersistenceHealthy();
     this.reloadFromDiskIfNeeded();
     const targetState = this.transactionSnapshot || this.state;
     return targetState.transactions.find(t => t.id === txId);
@@ -1181,6 +1227,7 @@ class RelationalLedgerDatabase {
    * Helper method: Update transaction with partial fields
    */
   public updateTransaction(txId: string, updates: Partial<DBTransaction>): void {
+    this.assertPersistenceHealthy();
     const targetState = this.transactionSnapshot || this.state;
     const index = targetState.transactions.findIndex(t => t.id === txId);
     

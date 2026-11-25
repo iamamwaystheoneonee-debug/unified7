@@ -3,8 +3,31 @@ import { parseEther, parseGwei, isAddress, type Hex } from 'viem';
 import { executeUnifiedTransactionWithAudit, AppGuardrailEngine, DEFAULT_GUARDRAIL_CONFIG } from './viem-resilient-provider.js';
 import { TransactionalLedgerEngine } from './transactional-ledger.js';
 import crypto from 'crypto';
+import { authenticateSession } from '../../api/custom-api.js';
 
 export const resilientTxRouter = Router();
+resilientTxRouter.use(authenticateSession);
+
+function requireSovereignOperator(req: Request, res: Response, next: () => void): void {
+  const user = (req as any).user;
+  if (!user) {
+    res.status(401).json({ success: false, error: 'AUTHENTICATION_REQUIRED' });
+    return;
+  }
+  const operatorEmails = [
+    String(process.env.SOVEREIGN_OPERATOR_EMAIL || ''),
+    ...String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+  ].map((email) => email.trim().toLowerCase()).filter(Boolean);
+  if (operatorEmails.length === 0) {
+    res.status(503).json({ success: false, error: 'OPERATOR_IDENTITY_NOT_CONFIGURED' });
+    return;
+  }
+  if (!operatorEmails.includes(String(user.email || '').trim().toLowerCase()) || user.mfa !== true) {
+    res.status(403).json({ success: false, error: 'SOVEREIGN_OPERATOR_MFA_REQUIRED' });
+    return;
+  }
+  next();
+}
 
 export interface QueuedTransactionTask {
   id: string;
@@ -174,7 +197,7 @@ export const transactionQueue = new TransactionQueueManager();
  * POST /api/v1/transactions/execute
  * Synchronously or asynchronously triggers a resilient multi-node transaction through the 3-phase pipeline.
  */
-resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res: Response): Promise<void> => {
+resilientTxRouter.post('/api/v1/transactions/execute', requireSovereignOperator, async (req: Request, res: Response): Promise<void> => {
   try {
     const { recipient, valueEth, data, chainId = 1, expectedEvents, asyncMode = false } = req.body;
 
@@ -189,28 +212,19 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
       return;
     }
 
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+    const configuredSigningKey = String(process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '').trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(configuredSigningKey)) {
+      res.status(503).json({ success: false, error: 'SIGNER_NOT_CONFIGURED', message: 'No valid server-side signer is configured; no transaction was signed or broadcast.' });
+      return;
+    }
+    const signingKey = configuredSigningKey as Hex;
 
-    // Asynchronous Execution via Queue
+    // The current queue is process-local and is not safe for financial execution.
     if (asyncMode) {
-      const task = transactionQueue.enqueue({
-        recipient: recipient as Hex,
-        valueEth,
-        data: data as Hex | undefined,
-        chainId: Number(chainId),
-        expectedEvents
-      });
-
-      res.status(202).json({
-        success: true,
-        message: 'Transaction queued for autonomous execution.',
-        task: {
-          id: task.id,
-          status: task.status,
-          recipient: task.recipient,
-          valueEth: task.valueEth,
-          createdAt: task.createdAt
-        }
+      res.status(503).json({
+        success: false,
+        error: 'PERSISTENT_TRANSACTION_QUEUE_UNAVAILABLE',
+        message: 'No task was queued because the queue is not durable across process restarts.'
       });
       return;
     }
@@ -255,7 +269,7 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
  * GET /api/v1/transactions/queue
  * Inspect all tasks in the queue or get a specific task by ID
  */
-resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response): void => {
+resilientTxRouter.get('/api/v1/transactions/queue', requireSovereignOperator, (req: Request, res: Response): void => {
   const taskId = req.query.id as string;
   if (taskId) {
     const task = transactionQueue.getTask(taskId);
@@ -279,23 +293,20 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * POST /api/v1/transactions/worker/start
  * Starts or controls the background autonomous task processor
  */
-resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
-
-  transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
-  res.status(200).json({
-    success: true,
-    message: 'Autonomous background queue worker is running.',
-    pollIntervalMs
+resilientTxRouter.post('/api/v1/transactions/worker/start', requireSovereignOperator, (_req: Request, res: Response): void => {
+  res.status(503).json({
+    success: false,
+    error: 'PERSISTENT_TRANSACTION_QUEUE_UNAVAILABLE',
+    message: 'Autonomous execution is disabled until a durable, restart-safe queue and audited authorization workflow are available.'
   });
+
 });
 
 /**
  * POST /api/v1/transactions/worker/stop
  * Halts the background worker
  */
-resilientTxRouter.post('/api/v1/transactions/worker/stop', (req: Request, res: Response): void => {
+resilientTxRouter.post('/api/v1/transactions/worker/stop', requireSovereignOperator, (req: Request, res: Response): void => {
   transactionQueue.stopAutonomousWorker();
   res.status(200).json({
     success: true,
