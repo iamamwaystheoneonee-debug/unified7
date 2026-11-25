@@ -137,6 +137,25 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
  * POST /api/sovereign/universal/stripe-payout-webhook
  * Payout state remains unchanged until a verified event-processing adapter is configured.
  */
+/**
+ * GET /api/sovereign/universal/secrets/inventory
+ * Authenticated metadata-only view of server-side secret availability.
+ * Secret material is never returned to the browser.
+ */
+universalGatewayRouter.get('/secrets/inventory', async (_req, res) => {
+  const inventory = await secretsManager.getSecretsInventory();
+  return res.json({
+    success: true,
+    timestamp: new Date().toISOString(),
+    secrets: inventory.map(item => ({
+      name: item.name,
+      configured: item.isMasked,
+      source: item.source,
+      lastRefreshedAt: item.lastRefreshedAt
+    }))
+  });
+});
+
 universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
   return res.status(503).json({
     success: false,
