@@ -1,0 +1,205 @@
+/**
+ * Read-only, multi-chain EVM watch scanner.
+ *
+ * This module never signs, broadcasts, approves, or transfers. It treats imported
+ * U6 addresses as watch candidates only (not ownership/whitelist proof), requires
+ * explicitly configured RPC URLs, verifies each endpoint's chain ID, and pins
+ * every balance read to a single observed block per chain.
+ */
+import { Contract, JsonRpcProvider, isAddress } from 'ethers';
+import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
+
+export type EvmChainId = 1 | 10 | 42161 | 8453;
+
+export interface EvmWatchTarget {
+  addressId: string;
+  address: string;
+  label: string;
+  network: string;
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED';
+}
+
+export interface EvmWatchToken {
+  chainId: EvmChainId;
+  address: string;
+  symbol: string;
+}
+
+export interface EvmBalanceObservation {
+  chainId: EvmChainId;
+  chainName: string;
+  addressId: string;
+  address: string;
+  asset: string;
+  contractAddress: string | null;
+  decimals: number;
+  rawAmount: string;
+  formattedAmount: string;
+  blockNumber: number;
+  blockHash: string;
+  blockTimestamp: number;
+  providerObservedAt: string;
+  evidence: 'RPC_READ_AT_BLOCK';
+}
+
+export interface EvmChainScanResult {
+  chainId: EvmChainId;
+  chainName: string;
+  status: 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED';
+  observations: EvmBalanceObservation[];
+  errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
+}
+
+const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string }> = {
+  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1' },
+  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10' },
+  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161' },
+  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453' },
+};
+
+const ERC20_ABI = [
+  'function balanceOf(address owner) view returns (uint256)',
+  'function decimals() view returns (uint8)',
+];
+
+function evmAddress(id: string): string | undefined {
+  const entry = GITHUB_REAL_ADDRESSES.find((item) => item.id === id);
+  return entry && isAddress(entry.address) ? entry.address : undefined;
+}
+
+/** Build network-specific watch jobs; the same address is deliberately repeated per chain. */
+export function buildEvmWatchTargets(): Record<EvmChainId, EvmWatchTarget[]> {
+  const definitions: Array<{ chainId: EvmChainId; id: string }> = [
+    { chainId: 1, id: 'addr-evm-marshall' },
+    { chainId: 10, id: 'addr-evm-marshall' },
+    { chainId: 42161, id: 'addr-evm-marshall' },
+    { chainId: 1, id: 'addr-evm-permanent' },
+    { chainId: 8453, id: 'addr-base-vault' },
+  ];
+
+  const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
+  for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
+    result[chainId] = definitions
+      .filter((item) => item.chainId === chainId)
+      .flatMap(({ id }) => {
+        const entry = GITHUB_REAL_ADDRESSES.find((item) => item.id === id);
+        const address = evmAddress(id);
+        return entry && address ? [{
+          addressId: id,
+          address,
+          label: entry.label,
+          network: CHAINS[chainId].name,
+          addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' as const,
+        }] : [];
+      });
+  }
+  return result;
+}
+
+function loadTokenConfig(): EvmWatchToken[] {
+  const raw = process.env.EVM_WATCH_TOKENS_JSON;
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error('EVM_WATCH_TOKENS_JSON must be a JSON array');
+  return parsed.map((item: any) => {
+    const chainId = Number(item?.chainId) as EvmChainId;
+    if (!(chainId in CHAINS) || !isAddress(String(item?.address || '')) ||
+        typeof item?.symbol !== 'string' || !/^[A-Z0-9._-]{2,20}$/.test(item.symbol)) {
+      throw new Error('Invalid EVM token entry; expected supported chainId, contract address, and uppercase symbol');
+    }
+    return { chainId, address: String(item.address), symbol: item.symbol };
+  });
+}
+
+function formatUnits(raw: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = raw / base;
+  const fraction = (raw % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return fraction ? whole.toString() + '.' + fraction : whole.toString();
+}
+
+/**
+ * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
+ * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
+ */
+export async function scanConfiguredEvmWatchlist(): Promise<EvmChainScanResult[]> {
+  const targets = buildEvmWatchTargets();
+  const tokens = loadTokenConfig();
+
+  return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
+    const chain = CHAINS[chainId];
+    const rpcUrl = process.env[chain.rpcEnv];
+    const chainTargets = targets[chainId];
+    if (!rpcUrl) {
+      return {
+        chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const,
+        observations: [],
+        errors: [{ code: 'RPC_NOT_CONFIGURED', message: chain.rpcEnv + ' is not configured' }],
+      };
+    }
+
+    let provider: JsonRpcProvider | undefined;
+    const observations: EvmBalanceObservation[] = [];
+    const errors: EvmChainScanResult['errors'] = [];
+    try {
+      provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
+      const network = await provider.getNetwork();
+      if (Number(network.chainId) !== chainId) {
+        throw new Error('RPC_CHAIN_ID_MISMATCH: expected ' + chainId + ', received ' + network.chainId);
+      }
+      const blockNumber = await provider.getBlockNumber();
+      const block = await provider.getBlock(blockNumber);
+      if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
+      const providerObservedAt = new Date().toISOString();
+
+      for (const target of chainTargets) {
+        try {
+          const raw = await provider.getBalance(target.address, blockNumber);
+          observations.push({
+            chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
+            asset: chainId === 1 ? 'ETH' : chainId === 10 ? 'ETH' : chainId === 42161 ? 'ETH' : 'ETH',
+            contractAddress: null, decimals: 18, rawAmount: raw.toString(),
+            formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
+            blockTimestamp: block.timestamp, providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
+          });
+        } catch (error: any) {
+          errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: String(error?.message || error) });
+        }
+      }
+
+      for (const token of tokens.filter((item) => item.chainId === chainId)) {
+        for (const target of chainTargets) {
+          try {
+            const contract = new Contract(token.address, ERC20_ABI, provider);
+            const [raw, decimalsRaw] = await Promise.all([
+              contract.balanceOf(target.address, { blockTag: blockNumber }),
+              contract.decimals({ blockTag: blockNumber }),
+            ]);
+            const decimals = Number(decimalsRaw);
+            if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('INVALID_TOKEN_DECIMALS');
+            const amount = BigInt(raw.toString());
+            observations.push({
+              chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
+              asset: token.symbol, contractAddress: token.address, decimals,
+              rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
+              blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
+              providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
+            });
+          } catch (error: any) {
+            errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: String(error?.message || error) });
+          }
+        }
+      }
+    } catch (error: any) {
+      errors.push({ code: 'CHAIN_SCAN_FAILED', message: String(error?.message || error) });
+    } finally {
+      await provider?.destroy();
+    }
+
+    const expectedReads = chainTargets.length * (1 + tokens.filter((item) => item.chainId === chainId).length);
+    const status = observations.length === expectedReads && errors.length === 0
+      ? 'SUCCESS' as const
+      : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
+    return { chainId, chainName: chain.name, status, observations, errors };
+  }));
+}
