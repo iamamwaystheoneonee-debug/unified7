@@ -1382,12 +1382,12 @@ export default function App() {
       const data = await res.json();
       if (res.ok && data.success === true && data.providerConfirmed === true && data.payoutId && data.status) {
         setPayoutProgress(100);
-        setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
+        setPayoutProgressStatus('Stripe accepted the payout request; bank settlement is pending.');
 
         const receiptObj = {
           payoutId: String(data.payoutId),
-          amountCad: amountNum,
-          amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
+          amountCad: Number(data.amountCad),
+          amountUsd: Number(data.amountUsd),
           bankName: String(data.bankName || ''),
           accountMask: String(data.accountMask || ''),
           beneficiary: String(data.beneficiary || ''),
