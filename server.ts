@@ -1892,7 +1892,7 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
-        message: 'No EVM addresses were found in the imported U6 registry or this authenticated user's wallet records.',
+        message: "No EVM addresses were found in the imported U6 registry or this authenticated user wallet records.",
         chains: []
       });
     }
