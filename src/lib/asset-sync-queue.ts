@@ -82,11 +82,12 @@ export function createAssetSyncQueue(pool: QueuePool) {
           `INSERT INTO asset_sync_jobs (user_id, job_type, dedupe_key, requested_chains, max_attempts)
            VALUES ($1, 'ASSET_SCAN', $2, $3, $4)
            ON CONFLICT (user_id, dedupe_key) DO UPDATE SET dedupe_key = EXCLUDED.dedupe_key
+           WHERE asset_sync_jobs.requested_chains = EXCLUDED.requested_chains
            RETURNING id, user_id, requested_chains, status, attempts, max_attempts,
                      lease_owner, lease_expires_at, checkpoint`,
           [identity(userIdInput), dedupeKey, chains, maxAttempts]
         );
-        if (!result.rows?.[0]) throw new Error('QUEUE_ENQUEUE_RETURNED_NO_ROW');
+        if (!result.rows?.[0]) throw new Error('IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD');
         return mapJob(result.rows[0]);
       });
     },
