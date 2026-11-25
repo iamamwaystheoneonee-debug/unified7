@@ -2423,7 +2423,7 @@ export default function SovereignIntelligenceView({
                         Copy
                       </button>
                     </div>
-                    <span className="text-cyan-400 font-bold text-sm tracking-wider">176576596814061</span>
+                    <span className="text-cyan-400 font-bold text-sm tracking-wider">Not provided by provider</span>
                     <span className="text-[9px] text-slate-500 block mt-0.5">Account Type: Deposit</span>
                   </div>
 
@@ -2803,32 +2803,9 @@ export default function SovereignIntelligenceView({
                   <div className="flex justify-end pt-2">
                     <button
                       onClick={() => {
-                        const proofObj = {
-                          accountHolder: 'Marcel laframboise',
-                          accountNumber: '176576596814061',
-                          routingNumber: '084009519',
-                          swiftBic: 'TRWIUS35XXX',
-                          bankAddress: 'Wise US Inc, 108 W 13th St, Wilmington, DE, 19801, United States',
-                          ledgerAccountId: 'acc_sovereign_hub_cash',
-                          walletId: 'wallet-user_032fbb1c-6da2-4d5b-816f-0546c1825286-usd',
-                          userId: 'user_032fbb1c-6da2-4d5b-816f-0546c1825286',
-                          lockedToEmail: 'tg-redirect-1784674331773@example.com',
-                          walletBalanceUsd: 0,
-                          status: '100% RECONCILED & SYNCHRONIZED',
-                          driftAmount: 0.00,
-                          totalReconciledUsdValue: 2478350.00,
-                          proofHash: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'proof')) : '0x...',
-                          merkleRoot: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle')) : '0x...',
-                          verifiedAt: new Date().toISOString()
-                        };
-                        const blob = new Blob([JSON.stringify(proofObj, null, 2)], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `wise-reconciliation-proof-marcel-${Date.now()}.json`;
-                        a.click();
-                        triggerNotification('Downloaded Cryptographic Wise Reconciliation Proof Certificate (JSON)', 'success');
+                        triggerNotification('No authenticated Wise statement or provider-issued bank details are available. A bank proof PDF cannot be generated from local placeholders.', 'error');
                       }}
+
                       className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-sans text-xs font-semibold rounded-lg transition flex items-center gap-1.5 cursor-pointer"
                     >
                       <Key className="w-3.5 h-3.5 text-emerald-400" />
