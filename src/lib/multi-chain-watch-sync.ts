@@ -215,6 +215,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
             blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
+            addressEvidence: target.addressEvidence,
           });
         } catch {
           errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
@@ -238,6 +239,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
               blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
               providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
+              addressEvidence: target.addressEvidence,
             });
           } catch {
             errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
