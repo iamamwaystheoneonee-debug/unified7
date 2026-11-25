@@ -99,7 +99,20 @@ class SovereignSecretsManager {
       'BTC_RPC_USER',
       'BTC_RPC_PASSWORD',
       'BTC_SIGNING_WIF',
-      'INTERAC_WEBHOOK_SECRET'
+      'INTERAC_WEBHOOK_SECRET',
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'SOVEREIGN_ADMIN_EMAILS',
+      'SMTP_HOST',
+      'SMTP_USER',
+      'WISE_PROFILE_NAME',
+      'TWILIO_ACCOUNT_SID',
+      'GOOGLE_WALLET_ISSUER_ID',
+      'TSL3_HARDWARE_ID',
+      'ATM_PROVIDER_API_URL',
+      'ATM_PROVIDER_MERCHANT_ID',
+      'VITE_RPC_ETHEREUM',
+      'VITE_TRANSAK_API_KEY',
+      'JWT_SECRET'
     ];
 
     let loadedCount = 0;
@@ -217,7 +230,20 @@ class SovereignSecretsManager {
       'BTC_RPC_USER',
       'BTC_RPC_PASSWORD',
       'BTC_SIGNING_WIF',
-      'INTERAC_WEBHOOK_SECRET'
+      'INTERAC_WEBHOOK_SECRET',
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
+      'SMTP_HOST',
+      'SMTP_USER',
+      'WISE_PROFILE_NAME',
+      'TWILIO_ACCOUNT_SID',
+      'GOOGLE_WALLET_ISSUER_ID',
+      'TSL3_HARDWARE_ID',
+      'ATM_PROVIDER_API_URL',
+      'ATM_PROVIDER_MERCHANT_ID',
+      'VITE_RPC_ETHEREUM',
+      'VITE_TRANSAK_API_KEY'
     ];
 
     const inventory: SecretMetadata[] = [];
