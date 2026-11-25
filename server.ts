@@ -29,8 +29,9 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { createAssetObservationStore } from './src/lib/asset-observation-store.js';
+import { createAssetSyncQueue } from './src/lib/asset-sync-queue.js';
 import { createAssetObservationPool } from './src/lib/asset-observation-pg.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
@@ -1875,11 +1876,13 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
     if (!Array.isArray(rows)) {
       return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
     }
-    const targets = mergeEvmWatchTargets(buildEvmWatchTargets(), buildEvmWatchTargetsFromUserWallets(rows));
+    // Only session-owned wallet records are eligible for this user's scan.
+    // Imported registry candidates remain unverified and are not tenant assets.
+    const targets = buildEvmWatchTargetsFromUserWallets(rows);
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
-        message: "No EVM addresses were found in the imported U6 registry or this authenticated user wallet records.",
+        message: "No EVM addresses were found in this authenticated user wallet inventory.",
         chains: []
       });
     }
@@ -1924,6 +1927,42 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
       success: false, status: 'FAILED', error: 'EVM_WATCH_SCAN_FAILED',
       message: 'The scan could not be completed. No balance or transaction state was changed.',
       correlationId
+    });
+  }
+});
+
+// Enqueue a durable read-only scan. The tenant identity comes only from requireAuth.
+// Client-supplied addresses and user IDs are deliberately ignored.
+app.post('/api/sovereign/blockchain/watch-scan/jobs', requireAuth, strictLimiter, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
+    const dedupeKey = String(req.get('Idempotency-Key') || '').trim();
+    if (!dedupeKey || dedupeKey.length < 8 || dedupeKey.length > 160) {
+      return res.status(400).json({ success: false, error: 'IDEMPOTENCY_KEY_REQUIRED', correlationId });
+    }
+    const requestedChains = req.body?.chains === undefined ? [1, 10, 42161, 8453] : req.body.chains;
+    if (!Array.isArray(requestedChains) || requestedChains.length > 4 ||
+        requestedChains.some((chain: unknown) => !Number.isInteger(chain))) {
+      return res.status(400).json({ success: false, error: 'CHAIN_SET_INVALID', correlationId });
+    }
+    const pool = createAssetObservationPool();
+    if (!pool) {
+      return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
+    }
+    const queue = createAssetSyncQueue(pool as any);
+    const job = await queue.enqueue(userId, { dedupeKey, chains: requestedChains as number[], maxAttempts: 8 });
+    return res.status(202).json({
+      success: true, status: job.status, jobId: job.id, chains: job.chains,
+      correlationId, message: 'Scan job queued; processing requires the separately deployed worker.'
+    });
+  } catch (error: any) {
+    const code = String(error?.message || error?.code || 'QUEUE_ENQUEUE_FAILED');
+    const clientError = ['CHAIN_SET_INVALID', 'DEDUPE_KEY_INVALID', 'MAX_ATTEMPTS_INVALID'].includes(code);
+    console.error('[ASSET_SCAN_ENQUEUE_FAILED]', { correlationId, code: sanitizeString(code, 80) });
+    return res.status(clientError ? 400 : 503).json({
+      success: false, error: clientError ? code : 'ASSET_SCAN_ENQUEUE_FAILED', correlationId
     });
   }
 });
