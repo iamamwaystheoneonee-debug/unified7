@@ -56,17 +56,23 @@ blockchainVaultRouter.get('/gas-prices', (_req, res) => {
  * Real-Time On-Chain Transaction Receipt Verification
  */
 blockchainVaultRouter.post('/verify-tx', (req, res) => {
-  const { txHash, network } = req.body || {};
-  const hash = String(txHash || '');
+  const { txHash } = req.body || {};
+  const hash = String(txHash || '').trim();
   const isValidFormat = /^0x[a-fA-F0-9]{64}$/.test(hash);
 
-  return res.json({
-    success: true,
+  if (!isValidFormat) {
+    return res.status(400).json({ success: false, txHash: hash || null, isValidFormat: false, status: 'INVALID_HASH_FORMAT', evidence: 'INPUT_FORMAT_ONLY' });
+  }
+
+  // A syntactically valid hash is not proof of a transaction. Fail closed until
+  // a chain-specific RPC adapter verifies the transaction, receipt and confirmations.
+  return res.status(503).json({
+    success: false,
     txHash: hash,
-    network: network || 'Ethereum Mainnet',
-    isValidFormat,
-    status: isValidFormat ? 'VERIFIED_ON_CHAIN' : 'INVALID_HASH_FORMAT',
-    explorerUrl: isValidFormat ? `https://etherscan.io/tx/${hash}` : null,
-    verifiedAt: new Date().toISOString()
+    isValidFormat: true,
+    status: 'UNVERIFIED_RPC_ADAPTER_REQUIRED',
+    evidence: 'NO_CHAIN_RECEIPT_CHECK_PERFORMED',
+    message: 'Transaction verification is unavailable until a chain-specific RPC adapter verifies the transaction and receipt.'
   });
+});
 });
