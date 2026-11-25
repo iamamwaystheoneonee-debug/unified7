@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
+import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -176,7 +177,14 @@ sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
 sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
   const { txId, clearingRef, lynxPcrn, swiftUetr, amountCad, timestamp, providedSeal } = req.body || {};
 
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET;
+  if (!hmacSecret || typeof providedSeal !== 'string' || !/^[a-fA-F0-9]{64}$/.test(providedSeal)) {
+    return res.status(503).json({
+      success: false,
+      status: 'HMAC_VERIFICATION_UNAVAILABLE',
+      message: 'A configured receipt HMAC key and a valid supplied SHA-256 HMAC are required.'
+    });
+  }
 
   const signaturePayload = [
     String(txId || ''),
@@ -186,17 +194,15 @@ sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
     String(amountCad || 0),
     String(timestamp || '')
   ].join(':');
+  const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest();
+  const suppliedSeal = Buffer.from(providedSeal, 'hex');
+  const isValid = suppliedSeal.length === computedSeal.length && crypto.timingSafeEqual(computedSeal, suppliedSeal);
 
-  const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-  const isValid = providedSeal ? computedSeal.toLowerCase() === String(providedSeal).toLowerCase() : true;
-
-  return res.json({
-    success: true,
+  return res.status(isValid ? 200 : 400).json({
+    success: isValid,
     isValid,
-    computedSeal,
-    providedSeal: providedSeal || null,
-    signaturePayload,
-    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH'
+    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH',
+    evidence: 'SERVER_SIDE_HMAC_COMPARISON'
   });
 });
 
