@@ -255,7 +255,7 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
       if (completion.rowCount === 1) processed++; else skipped++;
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 1000) : 'Provider webhook handler failed.';
-      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + make_interval(secs => LEAST(3600, 5 * power(2, GREATEST(attempts - 1, 0)))::int), last_error = $1 WHERE id = $2 AND state = 'processing' AND lease_token = $3`, [message, row.id, leaseToken]);
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, lease_token = NULL, next_attempt_at = NOW() + make_interval(secs => LEAST(3600, 5 * power(2, GREATEST(attempts - 1, 0)))::int), last_error = $1 WHERE id = $2 AND state = 'processing' AND lease_token = $3`, [message, row.id, leaseToken]);
       failed++;
     }
   }
