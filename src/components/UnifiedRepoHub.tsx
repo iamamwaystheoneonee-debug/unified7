@@ -252,72 +252,13 @@ export default function UnifiedRepoHub({
   // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
   // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    showToast('This screen cannot create credentials, bypass server startup checks, or enable financial rails. No credential or production state was changed.', 'error');
   };
 
   const handleToggleBlockState = () => {
-    setProdConfig((prev) => {
-      const nextBlocked = !prev.isBlocked;
-      const nextStatus = nextBlocked ? 'blocked' : 'operational';
-      showToast(
-        nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
-        nextBlocked ? 'error' : 'success'
-      );
-      return {
-        ...prev,
-        isBlocked: nextBlocked,
-        status: nextStatus,
-        interacStatus: nextBlocked ? 'standby' : 'operational'
-      };
-    });
+    showToast('Production safety state is controlled by authenticated server policy, not this browser-only switch. No production state was changed.', 'error');
   };
+
 
   // Portfolio calculations
   const holdingsValuation = holdings.map((h) => {
@@ -1853,33 +1794,33 @@ export default function UnifiedRepoHub({
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
-                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
+                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: NOT VERIFIED</span>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
+                  NOT VERIFIED
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
                 <div>
                   <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
+                  <span className="text-base font-black text-white">Not verified</span>
                 </div>
                 <div>
                   <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
+                  <span className="text-slate-200 font-bold">Not verified</span>
                 </div>
                 <div>
                   <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
+                  <span className="text-slate-200 font-bold">Not verified</span>
                 </div>
               </div>
 
               <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
-                <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
+                <span>Beneficiary: <strong>Not verified</strong></span>
+                <span>Bank: <strong>Not verified</strong></span>
+                <span>ACH & Fedwire: <strong>Not verified</strong></span>
               </div>
             </div>
 
@@ -1896,7 +1837,7 @@ export default function UnifiedRepoHub({
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
+                  UNVERIFIED
                 </span>
               </div>
 
@@ -1904,22 +1845,22 @@ export default function UnifiedRepoHub({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
+                    <span className="text-2xs text-emerald-400 font-bold">Audit status unverified</span>
                   </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
+                  <div className="text-sm font-black text-white font-mono">Not verified</div>
                   <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
+                    Custody source and asset backing have not been independently verified.
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
+                    <span className="text-2xs text-amber-400 font-bold">Attestation unverified</span>
                   </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
+                  <div className="text-sm font-black text-amber-300 font-mono">Not verified</div>
                   <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
+                    Custody details not verified
                   </div>
                 </div>
               </div>
@@ -2207,7 +2148,7 @@ export default function UnifiedRepoHub({
                 <label className="block text-xs font-bold text-gray-700 mb-1">Memo / PIN (Optional)</label>
                 <input
                   type="text"
-                  placeholder="e.g. 849201"
+                  placeholder="Optional non-sensitive address memo"
                   value={newAddrMemo}
                   onChange={(e) => setNewAddrMemo(e.target.value)}
                   className="w-full text-xs p-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:outline-none focus:border-[#0052FF] font-mono"
