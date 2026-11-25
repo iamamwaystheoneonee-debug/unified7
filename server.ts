@@ -1656,9 +1656,8 @@ function getTokenFromRequest(req: any): string | null {
 }
 
 /**
- * Proof of Presence (Tesla TSL-3 / 8GHz UWB)
- * Ensures that the CriticalOperationEnforcer gates all transaction execution commands
- * based on the physical proximity of the hardware wallet/terminal on the 8GHz UWB frequency.
+ * Hardware presence is not currently verifiable in this server deployment.
+ * Do not use environment flags or synthetic telemetry as transaction authority.
  */
 function verifyTeslaTSL3Presence(): boolean {
   // An environment flag is not hardware attestation. No verified cryptographic
