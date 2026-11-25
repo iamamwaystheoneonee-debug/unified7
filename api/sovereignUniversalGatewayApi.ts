@@ -59,7 +59,8 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     hsmPartitionPin,
     nitroRoleArn,
     taprootMasterXprv,
-    interacWebhookSecret
+    interacWebhookSecret,
+    stripeWebhookSecret
   ] = await Promise.all([
     secret('FEDNOW_MTLS_CERTIFICATE_B64'),
     secret('BOC_LYNX_PARTICIPANT_SECRET'),
@@ -93,7 +94,6 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     secret('INTERAC_WEBHOOK_SECRET'),
     secret('STRIPE_WEBHOOK_SECRET')
   ]);
-  const stripeWebhookSecret = String((await secret('STRIPE_WEBHOOK_SECRET')) || '').trim();
   const configuredWise = Boolean(wiseApiToken || (wiseClientId && wiseClientSecret));
   const gateways = [
     { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: Boolean(fednowCertificate), status: fednowCertificate ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
