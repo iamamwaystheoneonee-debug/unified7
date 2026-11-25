@@ -528,14 +528,7 @@ export default function App() {
       SystemOrchestrator.terminateOrchestrationThreads();
     };
   }, []);
-  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('cb_stripe_configured');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return false;
-    }
-  });
+  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(false);
   
   // Market search & filters
   const [marketFilter, setMarketFilter] = useState<'all' | 'gainers' | 'losers' | 'watchlist'>('all');
@@ -1106,7 +1099,12 @@ export default function App() {
       
       const isReal = config.mode === 'real';
       setRealCoinbaseMode(isReal);
-      setIsStripeConfigured(!!config.stripeConfigured);
+      const stripeHealthRes = await fetch(buildApiUrl('/api/stripe/config'), {
+        headers: buildAuthHeaders(), credentials: 'include', cache: 'no-store'
+      });
+      const stripeHealth = stripeHealthRes.ok ? await stripeHealthRes.json() : {};
+      setIsStripeConfigured(stripeHealth.providerAuthenticated === true);
+
 
       setIsRefreshingReal(true);
       const balRes = await fetch(buildApiUrl('/api/coinbase/balances'), {
@@ -1313,22 +1311,15 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
+        if (data.success !== true || data.providerAuthenticated !== true) throw new Error('Stripe provider balance was not authenticated.');
         const avail = data.available || 0;
         const pending = data.pending || 0;
-        if (avail > 0 || pending > 0 || data.stripeConfigured) {
-          setStripeAvailable(avail);
-          setStripePending(pending);
-        }
-        const stripeTotalUsd = data.total || 0;
-        const consolidatedTotalUsd = typeof data.consolidatedTotalUsd === 'number' ? data.consolidatedTotalUsd : stripeTotalUsd;
-        if (stripeTotalUsd > 0 || data.stripeConfigured) {
-          setStripeTotal(stripeTotalUsd);
-        }
-        if (consolidatedTotalUsd > 0) {
-          setUsdBalance(consolidatedTotalUsd);
-        }
+        const stripeTotalUsd = Number(data.total || 0);
+        setStripeAvailable(avail);
+        setStripePending(pending);
+        setStripeTotal(stripeTotalUsd);
         setHasStripeBalanceSnapshot(true);
-        setIsStripeConfigured(data.stripeConfigured ?? true);
+        setIsStripeConfigured(true);
         setLastStripeSyncTime(new Date());
 
         // Check Minimum Balance Alert Threshold
@@ -1344,11 +1335,8 @@ export default function App() {
         if (force) {
           showToast(data.message || 'Stripe balances synchronized successfully.', 'success');
         }
-      } else if (res.status === 501) {
+      } else {
         const data = await res.json().catch(() => ({}));
-        if (typeof data.consolidatedTotalUsd === 'number' && data.consolidatedTotalUsd > 0) {
-          setUsdBalance(data.consolidatedTotalUsd);
-        }
         setHasStripeBalanceSnapshot(false);
         setIsStripeConfigured(false);
         setLastStripeSyncTime(new Date());
