@@ -60,7 +60,8 @@
     "test:unified-provider-snapshot": "tsx scripts/test-unified-provider-snapshot.ts",
     "test:exchange-fill-verification": "tsx scripts/test-exchange-fill-verification.ts",
     "test:coinbase-trade-integrity": "tsx scripts/test-coinbase-trade-integrity.ts",
-    "audit:bitcoin-address-inventory": "tsx scripts/audit-bitcoin-address-inventory.ts"
+    "audit:bitcoin-address-inventory": "tsx scripts/audit-bitcoin-address-inventory.ts",
+    "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
