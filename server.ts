@@ -3812,6 +3812,67 @@ app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: an
  * Proxy to fetch live cryptocurrency rates from a secure public feed (Binance Public API).
  * Fallback to robust reference rates if there are external API or network interruptions.
  */
+app.get('/api/gas', async (_req, res) => {
+  const networks = [
+    { network: 'Ethereum Mainnet', symbol: 'ETH', rpc: process.env.ETHEREUM_RPC_URL || process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com' },
+    { network: 'Base (Coinbase L2)', symbol: 'ETH', rpc: process.env.BASE_RPC_URL || 'https://mainnet.base.org' },
+    { network: 'Optimism', symbol: 'ETH', rpc: process.env.OPTIMISM_RPC_URL || 'https://mainnet.optimism.io' },
+    { network: 'Arbitrum One', symbol: 'ETH', rpc: process.env.ARBITRUM_RPC_URL || 'https://arb1.arbitrum.io/rpc' },
+    { network: 'Polygon PoS', symbol: 'POL', rpc: process.env.POLYGON_RPC_URL || 'https://polygon-rpc.com' }
+  ];
+  const results = await Promise.all(networks.map(async (network) => {
+    try {
+      const response = await fetch(network.rpc, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_feeHistory', params: ['0x5', 'latest', [25, 75]] }),
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!response.ok) throw new Error(`RPC HTTP ${response.status}`);
+      const body: any = await response.json();
+      if (body?.error) throw new Error(String(body.error.message || 'RPC feeHistory error'));
+      const feeHistory = body?.result;
+      let standardGwei: number;
+      let fastGwei: number;
+      if (Array.isArray(feeHistory?.baseFeePerGas) && feeHistory.baseFeePerGas.length > 0) {
+        const baseFees = feeHistory.baseFeePerGas;
+        const rewards = Array.isArray(feeHistory.reward) ? feeHistory.reward : [];
+        const latestReward = rewards.length ? rewards[rewards.length - 1] : [];
+        const base = BigInt(baseFees[baseFees.length - 1]);
+        const p25 = BigInt(latestReward[0] || '0x0');
+        const p75 = BigInt(latestReward[1] || latestReward[0] || '0x0');
+        standardGwei = Number(base + p25) / 1e9;
+        fastGwei = Number(base + p75) / 1e9;
+      } else {
+        const gasPriceResponse = await fetch(network.rpc, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'eth_gasPrice', params: [] }),
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!gasPriceResponse.ok) throw new Error(`RPC gasPrice HTTP ${gasPriceResponse.status}`);
+        const gasBody: any = await gasPriceResponse.json();
+        const price = Number(BigInt(gasBody?.result || '0x0')) / 1e9;
+        if (!Number.isFinite(price) || price <= 0) throw new Error('RPC returned invalid gas price');
+        standardGwei = price;
+        fastGwei = price;
+      }
+      if (!Number.isFinite(standardGwei) || standardGwei <= 0 || !Number.isFinite(fastGwei) || fastGwei <= 0) throw new Error('RPC returned invalid fee estimates');
+      return { network: network.network, symbol: network.symbol, standardGwei, fastGwei, status: 'LIVE_RPC', source: 'eth_feeHistory' };
+    } catch (error: any) {
+      return { network: network.network, symbol: network.symbol, status: 'UNAVAILABLE', error: error?.message || 'RPC unavailable' };
+    }
+  }));
+  const liveNetworks = results.filter((item: any) => item.status === 'LIVE_RPC');
+  return res.status(liveNetworks.length ? 200 : 503).json({
+    success: liveNetworks.length > 0,
+    source: 'Live JSON-RPC',
+    networks: liveNetworks,
+    unavailable: results.filter((item: any) => item.status !== 'LIVE_RPC'),
+    updatedAt: new Date().toISOString()
+  });
+});
+
 app.get('/api/prices', async (_req, res) => {
   try {
     const response = await fetch('https://api.binance.com/api/v3/ticker/price', { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
