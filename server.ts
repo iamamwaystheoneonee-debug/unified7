@@ -16277,20 +16277,28 @@ async function startServer() {
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
+  app.get('/api/gateways/aggregated-sync', requireAuth, async (_req: any, res: any) => {
+    const correlationId = crypto.randomUUID();
+    // No real provider adapters are invoked by this aggregate handler yet.
+    // Fail closed instead of returning a synthetic SYNCHRONIZED result.
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      error: 'AGGREGATE_PROVIDER_ADAPTERS_NOT_CONFIGURED',
+      correlationId,
+      payloads: {
+        status: 'NOT_CONFIGURED',
+        providers: {
+          plaid: 'NOT_PROBED',
+          coinbase: 'NOT_PROBED',
+          wise: 'NOT_PROBED',
+          stripe: 'NOT_PROBED',
+          blockchain: 'NOT_PROBED'
         }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
+      },
+      evidenceClass: 'NO_EXTERNAL_PROVIDER_RESPONSES',
+      ledgerChanged: false
+    });
   });
 
   // Endpoint to resolve cross-referencing discrepancy with bank proof
