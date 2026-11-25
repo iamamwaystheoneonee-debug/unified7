@@ -5,6 +5,7 @@
  */
 import { db } from '../db/ledger.js';
 import crypto from 'crypto';
+import { getIntegrationEnvironment, environmentSecretKey } from './integration-environment.js';
 
 export type ExplicitIntegrationState =
   | 'NOT_CONFIGURED'
@@ -24,7 +25,7 @@ export interface ProviderIntegrationMeta {
   id: string;
   name: string;
   category: 'INTERBANK' | 'MULTI_CURRENCY' | 'EXCHANGE' | 'WEB3_RPC' | 'STAKING' | 'CARD_NETWORK' | 'SECRETS' | 'EMAIL' | 'SECURITY' | 'AI';
-  environment: 'production' | 'staging' | 'sandbox';
+  environment: 'production' | 'test' | 'sandbox';
   requiredEnvKeys: string[];
   capabilities: string[];
   status: ExplicitIntegrationState;
@@ -327,19 +328,29 @@ export class IntegrationRegistryManager {
     // Environment-variable presence is not a provider handshake. Until an
     // adapter performs a real authenticated, read-only request and validates
     // the provider response, report the integration as unverified.
-    const configured = item.requiredEnvKeys.length > 0 && item.requiredEnvKeys.every(key =>
-      Boolean(String(process.env[key] || '').trim())
-    );
+    let environment: ReturnType<typeof getIntegrationEnvironment>;
+    try {
+      environment = getIntegrationEnvironment();
+    } catch {
+      return this.updateStatus(id, 'UNKNOWN', undefined,
+        'UNIFIED7_INTEGRATION_ENV is missing or invalid. No provider credentials were read.');
+    }
 
+    const configured = item.requiredEnvKeys.length > 0 && item.requiredEnvKeys.every(key =>
+      Boolean(String(process.env[environmentSecretKey(key, environment)] || '').trim())
+    );
+    const runtimeItem = { ...item, environment: item.environment === 'sandbox' ? 'sandbox' as const : environment };
+
+    this.registry.set(id, runtimeItem);
     return this.updateStatus(
       id,
       configured ? 'UNKNOWN' : 'NOT_CONFIGURED',
       undefined,
       configured
-        ? 'Required configuration is present, but no authenticated provider request has been verified.'
+        ? `Required ${environment}-scoped configuration is present, but no authenticated provider request has been verified.`
         : item.requiredEnvKeys.length === 0
           ? 'No provider-specific configuration check is defined. No connection is asserted.'
-          : 'Required provider configuration is missing. No connection is asserted.'
+          : `Required ${environment}-scoped provider configuration is missing. No connection is asserted.`
     );
   }
   public async executeAllHealthChecks(): Promise<ProviderIntegrationMeta[]> {
