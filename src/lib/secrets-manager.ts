@@ -17,18 +17,36 @@ class SovereignSecretsManager {
   private gcpClient: SecretManagerServiceClient | null = null;
   private cache = new Map<string, { value: string; fetchedAt: number; source: SecretMetadata['source'] }>();
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
-  private projectId: string;
   private isInitialized = false;
 
   constructor() {
-    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID) {
+    // Client creation is lazy because the canonical project ID may be resolved
+    // from the existing Firebase applet config during server bootstrap. The
+    // Google client uses Application Default Credentials, including workload
+    // identity; no credential JSON file is required.
+  }
+
+  private getProjectId(): string | undefined {
+    const projectId = [
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID,
+      process.env.GCP_PROJECT_ID,
+      process.env.GOOGLE_CLOUD_PROJECT,
+      process.env.GCLOUD_PROJECT
+    ].find(value => typeof value === 'string' && value.trim().length > 0);
+    return projectId?.trim();
+  }
+
+  private getGcpClient(): SecretManagerServiceClient | null {
+    const projectId = this.getProjectId();
+    if (!projectId) return null;
+    if (!this.gcpClient) {
       try {
         this.gcpClient = new SecretManagerServiceClient();
       } catch (err: any) {
         console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
       }
     }
+    return this.gcpClient;
   }
 
   /**
@@ -46,6 +64,8 @@ class SovereignSecretsManager {
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'WISE_CLIENT_ID',
+      'WISE_CLIENT_SECRET',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
@@ -58,7 +78,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'WIRE_RECEIPT_HMAC_SECRET',
+      'STRIPE_WEBHOOK_SECRET'
     ];
 
     let loadedCount = 0;
@@ -87,10 +109,12 @@ class SovereignSecretsManager {
     }
 
     // 1. Try GCP Secret Manager if initialized
-    if (this.gcpClient && this.projectId) {
+    const projectId = this.getProjectId();
+    const gcpClient = this.getGcpClient();
+    if (gcpClient && projectId) {
       try {
-        const name = `projects/${this.projectId}/secrets/${key}/versions/latest`;
-        const [version] = await this.gcpClient.accessSecretVersion({ name });
+        const name = `projects/${projectId}/secrets/${key}/versions/latest`;
+        const [version] = await gcpClient.accessSecretVersion({ name });
         const secretValue = version.payload?.data?.toString();
         if (secretValue) {
           this.cache.set(key, { value: secretValue, fetchedAt: Date.now(), source: 'gcp_secret_manager' });
@@ -123,9 +147,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes of production credentials in UI/API metadata.
+    return val ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
@@ -140,6 +163,8 @@ class SovereignSecretsManager {
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'WISE_CLIENT_ID',
+      'WISE_CLIENT_SECRET',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
@@ -152,7 +177,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'WIRE_RECEIPT_HMAC_SECRET',
+      'STRIPE_WEBHOOK_SECRET'
     ];
 
     const inventory: SecretMetadata[] = [];
@@ -164,7 +191,7 @@ class SovereignSecretsManager {
         source: cached?.source || (val ? 'environment' : 'missing'),
         lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
         isMasked: Boolean(val && val.length > 0),
-        valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
+        valuePreview: val ? 'CONFIGURED_MASKED' : 'NOT_CONFIGURED'
       });
     }
 

@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { generateIso20022Pacs008Xml, Iso20022Pacs008Payload } from '../lib/iso20022-generator.js';
+import { safeJsonFetch } from '../lib/api-client.js';
 
 export interface WireVerificationResult {
   isValid: boolean;
-  computedSeal: string;
-  signaturePayload: string;
   status: string;
 }
 
@@ -26,18 +25,13 @@ export function useInterbankWireVerification() {
     setError(null);
 
     try {
-      const res = await fetch('/api/sovereign/audit/verify-hmac', {
+      const data = await safeJsonFetch('/api/sovereign/audit/verify-hmac', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-
-      const data = await res.json();
       if (data.success) {
         const result: WireVerificationResult = {
           isValid: Boolean(data.isValid),
-          computedSeal: data.computedSeal,
-          signaturePayload: data.signaturePayload,
           status: data.status
         };
         setVerificationResult(result);

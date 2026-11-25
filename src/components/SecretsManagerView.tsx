@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { safeJsonFetch } from '../lib/api-client';
 import { DealConfig, SovereignSecret, SecretCategory } from '../types';
 import { INITIAL_SOVEREIGN_SECRETS } from '../data/dealData';
 import { 
@@ -15,8 +16,6 @@ import {
   Download, 
   Upload, 
   Trash2, 
-  Eye, 
-  EyeOff, 
   Sparkles, 
   AlertTriangle, 
   Server, 
@@ -43,15 +42,37 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   onShowToast,
   onNavigateToTab,
 }) => {
-  // This screen is a metadata-only placeholder until a server-side secret backend is connected.
-  // Never store provider credentials in browser localStorage.
-  const [secrets] = useState<SovereignSecret[]>(INITIAL_SOVEREIGN_SECRETS);
+  // Secret values remain server-side. The browser receives metadata only.
+  const [secrets] = useState<SovereignSecret[]>(INITIAL_SOVEREIGN_SECRETS.map(secret => ({ ...secret, value: '' })));
+  const [serverSecretStatus, setServerSecretStatus] = useState<Record<string, { configured: boolean; source: string }>>({});
+  const [serverStatusError, setServerStatusError] = useState<string | null>(null);
+  const [serverInventoryLoaded, setServerInventoryLoaded] = useState(false);
+  useEffect(() => {
+    let active = true;
+    safeJsonFetch('/api/sovereign/universal/secrets/inventory', { method: 'GET', cache: 'no-store' })
+      .then((data: any) => {
+        if (!active) return;
+        if (!Array.isArray(data?.secrets)) throw new Error('Invalid server vault inventory response');
+        const next: Record<string, { configured: boolean; source: string }> = {};
+        for (const item of data.secrets) {
+          if (typeof item?.name === 'string') next[item.name] = { configured: item.configured === true, source: String(item.source || 'unknown') };
+        }
+        setServerSecretStatus(next);
+        setServerStatusError(null);
+        setServerInventoryLoaded(true);
+      })
+      .catch((error: any) => {
+        if (active) {
+          setServerStatusError(error?.message || 'Server vault status unavailable');
+          setServerInventoryLoaded(false);
+        }
+      });
+    return () => { active = false; };
+  }, []);
 
   // UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [revealedSecretIds, setRevealedSecretIds] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -79,30 +100,12 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
     'Legal, Identity & Compliance',
   ];
 
-  // Toggle reveal with automatic 15-second mask timeout
-  const toggleReveal = (id: string) => {
-    setRevealedSecretIds(prev => {
-      const nextState = !prev[id];
-      if (nextState) {
-        // Automatically hide after 15 seconds
-        setTimeout(() => {
-          setRevealedSecretIds(curr => ({ ...curr, [id]: false }));
-        }, 15000);
-      }
-      return { ...prev, [id]: nextState };
-    });
-  };
-
   const unavailable = () => onShowToast(
     'error',
-    'Secure secret backend not connected',
-    'This screen cannot store, reveal, copy, rotate, import, export, or delete credentials. No secret was changed.'
+    'Vault inventory is read-only',
+    'The server inventory connection is active, but secure write, reveal, rotation, import, export, and delete APIs are not yet enabled. No credential was changed.'
   );
 
-  const handleCopySecret = (_secret: SovereignSecret) => unavailable();
-  const handleRotateSecret = (_id: string) => unavailable();
-  const handleDeleteSecret = (_id: string, _name: string) => unavailable();
-  const handleGenerateSecretValue = (_type: 'hex' | 'token' | 'base64' | 'passphrase') => unavailable();
 
   const handleCreateSecret = (e: React.FormEvent) => {
     e.preventDefault();
@@ -135,9 +138,9 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
-      <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-        <strong>Metadata-only view — secure backend not connected.</strong>
-        <div className="mt-1">Credentials must be stored in the server-side Secrets Manager. This browser view does not persist or export secret values. Existing browser-local data from older versions is not read or modified.</div>
+      <div role={serverStatusError ? 'alert' : 'status'} className="rounded-xl border border-slate-300 bg-slate-50 p-4 text-sm text-slate-800">
+        <strong>{serverStatusError ? 'Server vault status unavailable.' : serverInventoryLoaded ? 'Server-side vault inventory connected.' : 'Checking server-side vault connection…'}</strong>
+        <div className="mt-1">Credential values remain in the backend vault and are never embedded in this browser page or returned by the inventory API. {serverStatusError || (serverInventoryLoaded ? 'Live server-side presence and source metadata received.' : 'Waiting for the authenticated inventory response.')}</div>
       </div>
 
       {/* Top Banner Ribbon */}
@@ -206,7 +209,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
             <KeyRound className="w-4 h-4 text-violet-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{secrets.length}</div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">100% Client-Side Enclave</div>
+          <div className="text-[11px] text-slate-500 font-semibold mt-0.5">Server-side vault inventory</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -303,8 +306,6 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
           </div>
         ) : (
           filteredSecrets.map((secret) => {
-            const isRevealed = Boolean(revealedSecretIds[secret.id]);
-            const isCopied = copiedId === secret.id;
 
             return (
               <div
@@ -349,63 +350,11 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                   {secret.description}
                 </p>
 
-                {/* Value Box & Actions Row */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                {/* Server-side credential status; secret material never enters the browser. */}
+                <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                   <div className="flex-1 bg-slate-900 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 overflow-hidden border border-slate-800">
-                    <div className="font-mono text-xs text-slate-300 truncate select-all">
-                      {isRevealed ? (
-                        <span className="text-emerald-400 font-medium">{secret.value}</span>
-                      ) : (
-                        <span className="text-slate-500 tracking-widest">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {isRevealed && (
-                        <span className="text-[10px] text-amber-400 bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800">
-                          Auto-mask in 15s
-                        </span>
-                      )}
-                      <button
-                        onClick={() => toggleReveal(secret.id)}
-                        className="p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
-                        title={isRevealed ? 'Hide secret value' : 'Reveal secret value'}
-                      >
-                        {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Button Toolbar */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => handleCopySecret(secret)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors cursor-pointer ${
-                        isCopied
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
-                      <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleRotateSecret(secret.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                      title="Generate new 256-bit entropy token"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
-                      <span className="hidden sm:inline">Rotate</span>
-                    </button>
-
-                    <button
-                      onClick={() => handleDeleteSecret(secret.id, secret.name)}
-                      className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                      title="Delete secret from vault"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <span className="font-mono text-xs text-slate-300">••••••••••••••••••••••••</span>
+                    <span className="text-[10px] text-slate-400">{serverSecretStatus[secret.envVariable]?.configured ? 'Present in server vault' : 'Not confirmed in server vault'}</span>
                   </div>
                 </div>
               </div>
@@ -425,7 +374,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-base">Add New Enclave Secret</h3>
-                  <p className="text-xs text-slate-500">Store credential in client-side secure enclave</p>
+                  <p className="text-xs text-slate-500">Credential values are stored only in the server-side vault</p>
                 </div>
               </div>
               <button
@@ -485,7 +434,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-[10px] text-slate-400">Generate:</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('token')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Token
@@ -493,7 +442,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-slate-300">&bull;</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('hex')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Hex256
@@ -501,7 +450,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                     <span className="text-slate-300">&bull;</span>
                     <button
                       type="button"
-                      onClick={() => handleGenerateSecretValue('passphrase')}
+                      onClick={unavailable}
                       className="text-[10px] text-violet-600 hover:underline font-semibold"
                     >
                       Phrase
