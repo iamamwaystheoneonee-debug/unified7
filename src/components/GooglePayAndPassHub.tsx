@@ -284,9 +284,6 @@ export default function GooglePayAndPassHub({
   const [isProcessingTap, setIsProcessingTap] = useState<boolean>(false);
   const [tapResult, setTapResult] = useState<any>(null);
 
-  // Live Currency FX Rates (CAD ↔ USD Auto-conversion)
-  const FX_CAD_TO_USD = 0.7352; // 1 CAD = 0.7352 USD
-  const FX_USD_TO_CAD = 1.3602; // 1 USD = 1.3602 CAD
 
   // Quick Top-up amount for Google Pay
   const [topUpAmount, setTopUpAmount] = useState<string>('25.00');
@@ -310,41 +307,7 @@ export default function GooglePayAndPassHub({
     method: 'Web NFC POS' | 'Google Pay' | 'Samsung Pay APDU' | 'Wallet Pass';
   }
 
-  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([
-    {
-      id: 'WISE_NFC_92A1F8',
-      merchant: 'Tim Hortons (Canada)',
-      amount: 5.25,
-      currency: 'CAD',
-      usdEquivalent: 3.86,
-      wiseTxId: 'WISE_PO_8912401',
-      timestamp: '11:42:15 AM',
-      status: 'RECONCILED',
-      method: 'Samsung Pay APDU'
-    },
-    {
-      id: 'WISE_NFC_74B39C',
-      merchant: 'Production Terminal',
-      amount: 8.50,
-      currency: 'USD',
-      usdEquivalent: 8.50,
-      wiseTxId: 'WISE_PO_8912388',
-      timestamp: '09:15:02 AM',
-      status: 'RECONCILED',
-      method: 'Web NFC POS'
-    },
-    {
-      id: 'GPAY_DEP_30192X',
-      merchant: 'Google Pay Instant Top-Up',
-      amount: 25.00,
-      currency: 'USD',
-      usdEquivalent: 25.00,
-      wiseTxId: 'WISE_DEP_992101',
-      timestamp: 'Yesterday, 04:30 PM',
-      status: 'RECONCILED',
-      method: 'Google Pay'
-    }
-  ]);
+  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([]);
 
   // Web Audio API High-Quality "Success Tap" Chime Synthesizer
   const playNfcSuccessAudio = () => {
@@ -476,134 +439,17 @@ export default function GooglePayAndPassHub({
   }, []);
 
   // Web NFC API Terminal Detection & Immediate Wise API Withdrawal Handler
-  const handleNfcTerminalDetected = async (merchant: string, amountVal: number, currencyVal = 'USD', serialNumber = '') => {
-    if (typeof window !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate([80, 40, 80]); } catch {}
-    }
-
-    setNfcStatus('processing');
-    setIsProcessingTap(true);
-
-    // Calculate CAD ↔ USD Auto FX Conversion
-    const usdEquivalent = currencyVal === 'CAD' ? amountVal * FX_CAD_TO_USD : amountVal;
-
-    try {
-      // Step 1: Immediate live Wise balance check
-      const ledgerCheck = await enforceRealtimeLedgerCheck(usdEquivalent, 'USD');
-      if (!ledgerCheck.allowed) {
-        setNfcStatus('error');
-        setIsProcessingTap(false);
-        showToast?.(ledgerCheck.resultMessage, 'error');
-        return;
-      }
-
-      const liveWiseUsd = ledgerCheck.liveBalance;
-      const authHeaders = await getFirebaseAuthHeaders();
-
-      // Step 2: Immediate Wise API withdrawal / payout transaction
-      const res = await fetch('/api/sovereign/wallet-pass/scan', {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'x-user-email': userEmail
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          qrPayload: JSON.stringify({
-            type: 'sovereign_nfc_tap',
-            serialNumber: serialNumber || `NFC_TAP_${Date.now()}`,
-            userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-            email: userEmail,
-            issuer: 'aegis_sovereign_nfc',
-            samsungPayCompatible: true,
-            apduAid: 'A0000000041010'
-          }),
-          merchantName: merchant,
-          amount: amountVal,
-          currency: currencyVal,
-          usdEquivalentAmount: usdEquivalent,
-          fxRateApplied: currencyVal === 'CAD' ? FX_CAD_TO_USD : 1.0,
-          reconciledWiseBalanceUsd: liveWiseUsd
-        })
-      });
-
-      let data = await res.json();
-
-      // Fallback to direct /api/wise/payout if needed
-      if (!res.ok) {
-        const payoutRes = await fetch('/api/wise/payout', {
-          method: 'POST',
-          headers: {
-            ...authHeaders,
-            'x-user-email': userEmail
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            amount: amountVal,
-            sourceCurrency: currencyVal,
-            targetCurrency: 'CAD',
-            reference: `Web NFC Tap-to-Pay (${currencyVal}): ${merchant}`
-          })
-        });
-        if (payoutRes.ok) {
-          data = await payoutRes.json();
-        }
-      }
-
-      if (data.success || res.ok) {
-        // Trigger Haptic Vibration Pulse & Audio Chime
-        triggerHapticSuccess();
-        playNfcSuccessAudio();
-
-        const txIdGenerated = data.txId || `WISE_NFC_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-        const wiseTxRef = data.wiseTransferId || data.payoutId || `WISE_PO_${Math.floor(1000000 + Math.random() * 9000000)}`;
-
-        const newTxItem: NfcTxItem = {
-          id: txIdGenerated,
-          merchant: merchant,
-          amount: amountVal,
-          currency: currencyVal as 'USD' | 'CAD',
-          usdEquivalent: usdEquivalent,
-          wiseTxId: wiseTxRef,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-          status: 'RECONCILED',
-          method: 'Web NFC POS'
-        };
-
-        setNfcTxHistory(prev => [newTxItem, ...prev]);
-
-        setTapResult({
-          ...data,
-          txId: txIdGenerated,
-          paidAmount: amountVal,
-          paidCurrency: currencyVal,
-          usdEquivalent: usdEquivalent,
-          fxConverted: currencyVal === 'CAD'
-        });
-        setNfcStatus('success');
-        const conversionMsg = currencyVal === 'CAD' 
-          ? ` ($${amountVal.toFixed(2)} CAD ≈ $${usdEquivalent.toFixed(2)} USD via Wise FX)`
-          : '';
-        showToast?.(`NFC TAP-TO-PAY COMPLETE: Paid $${amountVal.toFixed(2)} ${currencyVal}${conversionMsg} to ${merchant} via Wise API!`, 'success');
-        onRefreshBalance?.();
-        fetchWalletPass();
-      } else {
-        setNfcStatus('error');
-        showToast?.(data.message || 'NFC Wise API withdrawal failed', 'error');
-      }
-    } catch (err: any) {
-      setNfcStatus('error');
-      showToast?.(err.message || 'Web NFC transaction error', 'error');
-    } finally {
-      setIsProcessingTap(false);
-    }
+  const handleNfcTerminalDetected = async (_merchant: string, _amountVal: number, _currencyVal = 'USD', _serialNumber = '') => {
+    setNfcStatus('error');
+    setIsProcessingTap(false);
+    showToast?.('NFC card-present payments require an EMV-certified terminal and authenticated card-network processor. This browser NFC flow cannot authorize or settle a payment. No charge was attempted.', 'error');
   };
 
   const startNfcScan = async () => {
     if (!('NDEFReader' in window)) {
-      showToast?.('Web NFC API activated in listening mode! Tap phone to physical terminal or trigger terminal scan.', 'info');
-      setIsNfcScanning(true);
-      setNfcStatus('scanning');
+      showToast?.('This device does not support Web NFC. No terminal session was started.', 'error');
+      setIsNfcScanning(false);
+      setNfcStatus('error');
       return;
     }
 
