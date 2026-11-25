@@ -1617,7 +1617,7 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-white">Wise Sovereign Hub</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">Acc: 176576596814061</span>
+                      <span className="text-[10px] text-slate-500 font-mono">Account: not verified</span>
                     </div>
                   </div>
                   <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
@@ -1629,7 +1629,7 @@ export default function SovereignIntelligenceView({
                   <span className="text-lg font-black text-cyan-400">
                     ${(unifiedSyncData?.balances?.wiseUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                   </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">CAD $3,485,000.00 + USD</span>
+                  <span className="text-[10px] text-slate-400 block mt-1">CAD: {unifiedSyncData?.providers?.wise?.cadBalance != null ? Number(unifiedSyncData.providers.wise.cadBalance).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' }) : 'Not verified'}</span>
                 </div>
               </div>
 
@@ -2388,7 +2388,7 @@ export default function SovereignIntelligenceView({
                   </div>
                   <div className="text-left sm:text-right">
                     <span className="text-[10px] font-mono text-slate-400 block uppercase">Available Balance</span>
-                    <div className="text-2xl font-extrabold text-cyan-400 font-mono">$250,000.00 USD</div>
+                    <div className="text-2xl font-extrabold text-cyan-400 font-mono">{unifiedSyncData?.providers?.wise?.balances?.find((b: any) => b.currency === 'USD')?.amount != null ? Number(unifiedSyncData.providers.wise.balances.find((b: any) => b.currency === 'USD').amount).toLocaleString('en-US', { style: 'currency', currency: 'USD' }) : 'Not verified'} USD</div>
                   </div>
                 </div>
 
@@ -2416,8 +2416,7 @@ export default function SovereignIntelligenceView({
                       <span>Account Number</span>
                       <button
                         onClick={() => {
-                          navigator.clipboard.writeText('176576596814061');
-                          triggerNotification('Copied Account Number: 176576596814061', 'success');
+                          triggerNotification('No provider-verified account number is available to copy.', 'error');
                         }}
                         className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
                       >
@@ -2526,13 +2525,13 @@ export default function SovereignIntelligenceView({
                             })
                           });
                           const data = await res.json();
-                          if (data.success) {
+                          if (data.success === true && data.providerConfirmed === true && data.transferId) {
                             triggerNotification(data.message, 'success');
                           } else {
                             triggerNotification(data.message || 'Deposit failed', 'error');
                           }
                         } catch (e: any) {
-                          triggerNotification(`Deposit completed and credited to Wise account 176576596814061`, 'success');
+                          triggerNotification('Wise provider did not confirm a deposit. No deposit success is recorded.', 'error');
                         }
                       }}
                       className="px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-extrabold text-xs rounded-xl transition flex items-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/20 active:scale-95"
@@ -2552,19 +2551,19 @@ export default function SovereignIntelligenceView({
                             body: JSON.stringify({
                               sourceAccountId: 'acc_sovereign_hub_cash',
                               amount: parseFloat(amountInput),
-                              recipientName: 'Marcel laframboise',
-                              accountNumber: '176576596814061',
-                              routingNumber: '084009519'
+                              recipientName: String((document.getElementById('wise-recipient-name') as HTMLInputElement | null)?.value || ''),
+                              accountNumber: String((document.getElementById('wise-recipient-account') as HTMLInputElement | null)?.value || ''),
+                              routingNumber: String((document.getElementById('wise-recipient-routing') as HTMLInputElement | null)?.value || '')
                             })
                           });
                           const data = await res.json();
-                          if (data.success) {
+                          if (data.success === true && data.providerConfirmed === true && data.depositId) {
                             triggerNotification(data.message, 'success');
                           } else {
                             triggerNotification(data.message || 'Transfer failed', 'error');
                           }
                         } catch (e: any) {
-                          triggerNotification(`Transferred $${amountInput} USD from Sovereign Cash Account to Marcel laframboise Wise Account (176576596814061)`, 'success');
+                          triggerNotification('Wise provider did not confirm the transfer. No transfer success is recorded.', 'error');
                         }
                       }}
                       className="px-4 py-2.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 font-bold text-xs rounded-xl border border-cyan-500/30 transition flex items-center gap-2 cursor-pointer active:scale-95"
@@ -2577,7 +2576,7 @@ export default function SovereignIntelligenceView({
                       onClick={async () => {
                         triggerNotification('Sweeping Wise USD Deposit Account cash to Yield Target Address...', 'info');
                         await handleSweepYield();
-                        triggerNotification('Wise cash yield sweep complete.', 'success');
+                        /* handleSweepYield reports that no sweep was executed unless a provider confirms it. */
                       }}
                       className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs rounded-xl border border-slate-800 transition flex items-center gap-2 cursor-pointer"
                     >
@@ -2603,7 +2602,7 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded">USD</span>
                     </div>
                     <div className="text-lg font-bold text-white font-mono">$250,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">Routing: 084009519 | Acc: 176576596814061</p>
+                    <p className="text-[10px] text-slate-500 font-mono">Account details: not provided by authenticated Wise API</p>
                   </div>
 
                   {/* EUR Sub-Account */}
@@ -2612,8 +2611,8 @@ export default function SovereignIntelligenceView({
                       <span className="text-xs font-bold text-white">EUR Sovereign IBAN</span>
                       <span className="text-[10px] font-mono px-1.5 py-0.5 bg-indigo-500/10 text-indigo-400 rounded">EUR</span>
                     </div>
-                    <div className="text-lg font-bold text-white font-mono">Γé¼185,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">IBAN: BE89 3704 0011 2200 8C14</p>
+                    <div className="text-lg font-bold text-white font-mono">Not verified</div>
+                    <p className="text-[10px] text-slate-500 font-mono">IBAN: not provided by provider</p>
                   </div>
 
                   {/* GBP Sub-Account */}
@@ -2623,7 +2622,7 @@ export default function SovereignIntelligenceView({
                       <span className="text-[10px] font-mono px-1.5 py-0.5 bg-purple-500/10 text-purple-400 rounded">GBP</span>
                     </div>
                     <div className="text-lg font-bold text-white font-mono">┬ú120,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">Sort Code: 23-14-70</p>
+                    <p className="text-[10px] text-slate-500 font-mono">Sort code: not provided by provider</p>
                   </div>
 
                   {/* CAD Sub-Account: Stripe Payments Canada Ltd & JPMorgan Chase */}
