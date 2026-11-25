@@ -164,6 +164,7 @@ class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
   private lastLoadedAt = 0;
+  private persistenceFault: string | null = null;
 
   private hasBootstrapEnvConfigured(): boolean {
     return Boolean(
@@ -243,6 +244,10 @@ class RelationalLedgerDatabase {
       return;
     }
 
+    if (process.env.NODE_ENV === 'production' && String(process.env.SOVEREIGN_DB_ALLOW_EMPTY_BOOTSTRAP || '').toLowerCase() !== 'true') {
+      throw new Error('SOVEREIGN_DATABASE_MISSING: production startup refused to create an empty replacement database. Existing records were not changed.');
+    }
+
     this.initializeEmptyState();
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
@@ -250,6 +255,9 @@ class RelationalLedgerDatabase {
   }
 
   public getState(): any {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: reads are blocked to avoid presenting uncommitted in-memory state: ${this.persistenceFault}`);
+    }
     return this.transactionSnapshot || this.state;
   }
 
@@ -262,13 +270,14 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Save state to disk. Any write failure blocks further reads and writes.
   private save() {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: ${this.persistenceFault}`);
+    }
     try {
       const dir = path.dirname(DB_FILE_PATH);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
       const jsonState = JSON.stringify(this.state, null, 2);
@@ -276,16 +285,28 @@ class RelationalLedgerDatabase {
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
+        const tempPath = `${DB_FILE_PATH}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+        let fd: number | null = null;
+        try {
+          fd = fs.openSync(tempPath, 'wx', 0o600);
+          fs.writeFileSync(fd, jsonState, 'utf-8');
+          fs.fsyncSync(fd);
+          fs.closeSync(fd);
+          fd = null;
+          fs.renameSync(tempPath, DB_FILE_PATH);
+        } catch (writeError) {
+          if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+          try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+          throw writeError;
+        }
       }
 
-      if (fs.existsSync(DB_FILE_PATH)) {
-        this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
-      }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+      if (!fs.existsSync(DB_FILE_PATH)) throw new Error('Database file missing after write.');
+      this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
+    } catch (e: any) {
+      this.persistenceFault = String(e?.message || e);
+      console.error('[LEDGER DATABASE] Durable write failed; database access is now blocked:', this.persistenceFault);
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: ${this.persistenceFault}`);
     }
   }
 
@@ -642,9 +663,17 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+    const pendingState = this.transactionSnapshot;
+    const previousState = this.state;
+    this.state = pendingState;
     this.transactionSnapshot = null;
-    this.save();
-    console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    try {
+      this.save();
+      console.log('[LEDGER DATABASE] Transaction committed and persisted.');
+    } catch (error) {
+      this.state = previousState;
+      throw error;
+    }
   }
 
   public rollback() {
@@ -661,6 +690,9 @@ class RelationalLedgerDatabase {
    * Prevents SQL Injection by mapping SQL query templates with strictly bound params.
    */
   public execute(sql: string, params: any[] = []): any {
+    if (this.persistenceFault) {
+      throw new Error(`SOVEREIGN_DATABASE_PERSISTENCE_FAILED: database access blocked after disk write failure: ${this.persistenceFault}`);
+    }
     const formattedSql = sql.trim().replace(/\s+/g, ' ');
 
     // 1. SELECT * FROM users
