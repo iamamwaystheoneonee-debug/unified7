@@ -11,6 +11,17 @@ export const settlementCallbackRouter = express.Router();
  * Handles real-time callbacks from Payments Canada Lynx, Wise, Interac, and Banks.
  */
 settlementCallbackRouter.post('/callback', async (req, res) => {
+  // Fail closed: no environment-scoped, provider-authenticated settlement adapter is wired here.
+  // Never accept caller-supplied status, references, or amounts as settlement evidence.
+  return res.status(503).json({
+    success: false,
+    status: 'NOT_PROCESSED',
+    error: 'SETTLEMENT_PROVIDER_ADAPTER_NOT_CONFIGURED',
+    environment: process.env.UNIFIED7_INTEGRATION_ENV || null,
+    ledgerChanged: false,
+    externalRequestSent: false
+  });
+
   const {
     txId,
     clearingRef,
