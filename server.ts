@@ -9922,7 +9922,7 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
       const holdings = Array.from(holdingsMap.entries()).map(([symbol, amount]) => ({ symbol, amount }));
       const adjustment = await getSovereignsGatewayBalanceAdjustment();
       const usdBalance = (cashBalance || 0) + (adjustment || 0);
-      const transactions = await getTransactionsFromLedger();
+      const transactions = await getTransactionsFromLedger(req.user.id);
 
       let wiseInfo: any = null;
       try {
@@ -9969,7 +9969,7 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
       }
       const holdingsFb = Array.from(holdingsMapFallback.entries()).map(([symbol, amount]) => ({ symbol, amount }));
       const adjustmentFb = await getSovereignsGatewayBalanceAdjustment();
-      const transactionsFb = await getTransactionsFromLedger();
+      const transactionsFb = await getTransactionsFromLedger(req.user.id);
       return res.json({ mode: 'sovereign', usdBalance: cashBalanceFallback + (adjustmentFb || 0), holdings: holdingsFb, transactions: transactionsFb });
     }
 
@@ -9987,7 +9987,7 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
     const cbUsdBalance = usdAccount ? parseFloat(usdAccount.available_balance.value) : 0;
     const adjustment = await getSovereignsGatewayBalanceAdjustment();
     const usdBalance = cbUsdBalance + adjustment;
-    const transactions = await getTransactionsFromLedger();
+    const transactions = await getTransactionsFromLedger(req.user.id);
 
     return res.json({
       mode: 'real',
