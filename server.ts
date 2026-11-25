@@ -6649,11 +6649,18 @@ app.post('/api/auth/google', async (req, res) => {
       user = createdUser;
     }
 
+    let mfaVerified = false;
+    if (user.twoFactorEnabled) {
+      if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
+        return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid MFA code is required to complete Google sign-in.' });
+      }
+      mfaVerified = true;
+    }
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
       name: user.name
-    }, true);
+    }, mfaVerified);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
