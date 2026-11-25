@@ -58,7 +58,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'WIRE_RECEIPT_HMAC_SECRET',
+      'STRIPE_WEBHOOK_SECRET'
     ];
 
     let loadedCount = 0;
@@ -151,7 +153,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'WIRE_RECEIPT_HMAC_SECRET',
+      'STRIPE_WEBHOOK_SECRET'
     ];
 
     const inventory: SecretMetadata[] = [];
