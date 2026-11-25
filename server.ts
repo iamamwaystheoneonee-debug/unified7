@@ -3691,6 +3691,26 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     } else {
       const tokenInfo = resolveTokenInfo(submittedAsset);
       const contractAddress = String(tokenInfo?.contractAddress || '');
+      let configuredTokenAllowlist: any[] = [];
+      try {
+        const rawAllowlist = process.env.EVM_WATCH_TOKENS_JSON || '[]';
+        const parsedAllowlist = JSON.parse(rawAllowlist);
+        if (Array.isArray(parsedAllowlist)) configuredTokenAllowlist = parsedAllowlist;
+      } catch {
+        return res.status(503).json({ error: 'TOKEN_ALLOWLIST_INVALID', message: 'The server token allowlist is invalid; no transaction was sent.' });
+      }
+      const explicitlyAllowed = configuredTokenAllowlist.some((entry) =>
+        Number(entry?.chainId) === 1 &&
+        String(entry?.symbol || '').toUpperCase() === submittedAsset &&
+        ethers.isAddress(String(entry?.address || '')) &&
+        String(entry.address).toLowerCase() === contractAddress.toLowerCase()
+      );
+      if (!explicitlyAllowed) {
+        return res.status(400).json({
+          error: 'TOKEN_NOT_ALLOWLISTED',
+          message: `${submittedAsset} is not explicitly allowlisted for Ethereum Mainnet sends. Configure its verified contract in EVM_WATCH_TOKENS_JSON; no transaction was sent.`
+        });
+      }
       if (!tokenInfo || tokenInfo.isNativeL1 || !ethers.isAddress(contractAddress) ||
           !String(tokenInfo.network || '').toLowerCase().includes('ethereum')) {
         return res.status(400).json({
