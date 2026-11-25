@@ -81,6 +81,8 @@ export function createAssetObservationStore(pool: ObservationDbPool) {
       let inserted = 0;
       try {
         await client.query('BEGIN');
+        // Transaction-local tenant context prevents pooled-connection leakage.
+        await client.query("SELECT set_config('app.user_id', $1, true)", [userId]);
         for (const item of rows) {
           const assetKey = item.contractAddress
             ? item.contractAddress.toLowerCase()
