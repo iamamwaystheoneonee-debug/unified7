@@ -552,7 +552,7 @@ export default function GooglePayAndPassHub({
             <div className="bg-slate-800/90 border border-slate-700/80 px-3.5 py-2 rounded-2xl">
               <span className="text-[9px] uppercase font-extrabold text-slate-400 tracking-wider block">Wise CAD Balance</span>
               <span className="text-sm font-bold font-mono text-emerald-400">
-                CA$185,000.00
+                Not verified
               </span>
             </div>
 
@@ -561,7 +561,7 @@ export default function GooglePayAndPassHub({
               <div>
                 <span className="text-[9px] uppercase font-extrabold text-emerald-300 tracking-wider block">KYC Verification</span>
                 <span className="text-xs font-black text-white font-mono">
-                  REGISTERED TO KYC LIVE (Tier 3)
+                  Not verified by provider
                 </span>
               </div>
             </div>
