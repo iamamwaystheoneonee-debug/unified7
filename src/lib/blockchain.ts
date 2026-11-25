@@ -385,7 +385,7 @@ export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: strin
           const chainId = CHAIN_IDS[chain];
           const provider = new ethers.JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
           const feeData = await provider.getFeeData();
-          const gasPrice = feeData.gasPrice || ethers.parseUnits('20', 'gwei');
+          const gasPrice = feeData.gasPrice || feeData.maxFeePerGas;
           const standardGasLimit = 21000n; // Simple transfer
           const totalFeeWei = gasPrice * standardGasLimit;
           return {
@@ -396,21 +396,15 @@ export async function estimateNetworkFee(chain: ChainType): Promise<{ fee: strin
           console.warn(`Fee estimation failed on RPC ${rpcUrl}, trying next...`);
         }
       }
-      const fallbackFees: Record<string, string> = {
-        Ethereum: '0.003500',
-        Polygon: '0.015000',
-        Base: '0.000150',
-        'BNB Chain': '0.000500'
-      };
-      return { fee: fallbackFees[chain] || '0.001', symbol: config.symbol };
+      return { fee: 'UNAVAILABLE', symbol: config.symbol };
     } else if (chain === 'Solana') {
-      return { fee: '0.000005', symbol: 'SOL' }; // Static standard fee
+      return { fee: 'UNAVAILABLE', symbol: 'SOL' };
     } else {
-      return { fee: '0.0001', symbol: 'BTC' }; // Static standard fee
+      return { fee: 'UNAVAILABLE', symbol: 'BTC' };
     }
   } catch (error) {
     console.warn(`Error estimating fee for ${chain}:`, error);
-    return { fee: '0.001', symbol: CHAINS[chain].symbol };
+    return { fee: 'UNAVAILABLE', symbol: CHAINS[chain].symbol };
   }
 }
 
