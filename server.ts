@@ -1656,25 +1656,18 @@ function getTokenFromRequest(req: any): string | null {
 }
 
 /**
- * Proof of Presence (Tesla TSL-3 / 8GHz UWB)
- * Ensures that the CriticalOperationEnforcer gates all transaction execution commands
- * based on the physical proximity of the hardware wallet/terminal on the 8GHz UWB frequency.
+ * Hardware presence is not currently verifiable in this server deployment.
+ * Do not use environment flags or synthetic telemetry as transaction authority.
  */
 function verifyTeslaTSL3Presence(): boolean {
-  // Read UWB status from the configured hardware handshake signal
-  const uwbActive = process.env.TSL_UWB_HANDSHAKE_ACTIVE !== 'false';
-  return uwbActive;
+  // An environment flag is not hardware attestation. No verified cryptographic
+  // challenge-response adapter is currently present, so never claim physical presence.
+  return false;
 }
 
 function enforceTransactionAuth(req: any, res: any, next: any) {
-  // Gated by the physical proximity of the hardware wallet/terminal (Tesla TSL-3 / 8GHz UWB)
-  if (!verifyTeslaTSL3Presence()) {
-    return res.status(403).json({
-      error: 'UWB_PROXIMITY_LOCK',
-      message: 'TSL-3 Proof-of-Presence handshake inactive on 8GHz UWB frequency. Access denied.'
-    });
-  }
-
+  // Authenticate with the real session. Hardware proximity is not treated as
+  // an authentication factor until a cryptographic attestation adapter exists.
   const token = getTokenFromRequest(req);
   if (!token) {
     return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Missing session token.' });
@@ -1729,12 +1722,8 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
 }
 
 function enforceTransactionMfa(req: any, res: any, next: any) {
-  // Zero-Touch Auth: Proximity acts as the signature authority via 8GHz UWB
-  if (verifyTeslaTSL3Presence()) {
-    logSecurityEvent('LOGIN', { message: 'TSL-3 Proof-of-Presence handshake verified. Bypassing manual MFA input.' });
-    return next();
-  }
-
+  // Require the session's verified MFA claim. Unverified hardware signals
+  // must never bypass transaction MFA.
   if (!req.user?.mfa) {
     return res.status(403).json({ error: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for this transaction.' });
   }
@@ -2777,17 +2766,17 @@ app.get('/api/runtime/secret-bootstrap-status', requireAuth, requireMfa, (req: a
   });
 });
 
-app.get('/api/hardware/uwb-status', (req: any, res: any) => {
-  const isPresent = verifyTeslaTSL3Presence();
-  res.json({
-    success: true,
-    protocol: 'Tesla TSL-3 Proof-of-Presence',
-    frequency: '8.24 GHz (IEEE 802.15.4z UWB HRP)',
-    status: isPresent ? 'ACTIVE_PROXIMITY_VERIFIED' : 'GATED_OUT_OF_RANGE',
-    presenceVerified: isPresent,
-    signalQualityPercent: isPresent ? 99.8 : 0,
-    estimatedDistanceMeters: isPresent ? 0.38 : null,
-    hardwareSecurityModule: 'Secure Enclave Cryptographic Handshake Active',
+app.get('/api/hardware/uwb-status', (_req: any, res: any) => {
+  res.status(503).json({
+    success: false,
+    protocol: 'Hardware attestation',
+    status: 'UNCONFIGURED',
+    presenceVerified: false,
+    signalQualityPercent: null,
+    estimatedDistanceMeters: null,
+    hardwareSecurityModule: 'NOT_VERIFIED',
+    reason: 'NO_VERIFIED_HARDWARE_ATTESTATION_ADAPTER',
+    message: 'No cryptographic hardware challenge-response adapter is configured; transaction MFA remains required.',
     timestamp: new Date().toISOString()
   });
 });
@@ -14287,19 +14276,9 @@ async function startServer() {
   // =========================================================================
   const isDisableSchedulers = process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true';
   if (!isDisableSchedulers) {
-    // 1. TSL-3 UWB Connection Watchdog
-    setInterval(() => {
-      try {
-        const active = verifyTeslaTSL3Presence();
-        if (active) {
-          console.log('[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.');
-        } else {
-          console.warn('[Watchdog ALERT] Tesla TSL-3 UWB handshake lost on 8GHz band! Gated operations failing closed.');
-        }
-      } catch (e) {
-        console.error('[Watchdog ERROR] TSL-3 proximity verification worker error:', e);
-      }
-    }, 30000); // 30 seconds
+    // 1. Hardware attestation is not configured. Do not emit synthetic
+    // proximity/quality telemetry or treat an environment flag as proof.
+    console.warn('[Watchdog] Hardware proximity attestation NOT_CONFIGURED; transaction MFA remains required.');
 
     // 2. Automated Ledger Backup Watchdog
     let lastBackupTime = Date.now();
