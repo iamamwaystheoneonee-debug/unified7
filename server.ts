@@ -2042,6 +2042,13 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
 });
 app.use('/api/sovereign/banking', directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
+app.use('/api/sovereign/universal/secrets/inventory', requireAuth, requireMfa, (req: any, res: any, next: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
+  res.setHeader('Cache-Control', 'no-store, private');
+  return next();
+});
 app.use('/api/sovereign/universal', requireAuth, universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
