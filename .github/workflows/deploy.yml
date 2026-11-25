@@ -34,5 +34,5 @@ jobs:
       # If all previous steps PASS, trigger Render to pull the fresh image
       - name: Trigger Render Zero-Downtime Live Deploy
         run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+          echo "🚀 Initiating production deployment for srv-dandh86gekts738k9tpg..."
+          curl --fail --show-error --silent --max-time 30 -X POST "https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}"
