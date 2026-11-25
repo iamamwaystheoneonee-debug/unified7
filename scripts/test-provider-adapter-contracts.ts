@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { fetchWiseLiveBalances, getWiseExchangeRate, getWiseTotalCashUSD } from '../src/lib/wise-live-integration.js';
+import { getTransakWidgetUrl } from '../src/lib/transak-service.js';
 import {
   assertVerifiedAcknowledgement,
   classifyHttpTransport,
@@ -47,10 +48,24 @@ assert.deepEqual(registryById.get('ethereum_evm_rpc')?.requiredEnvKeys, ['VITE_M
 assert.deepEqual(registryById.get('bitcoin_segwit_node')?.requiredEnvKeys, ['BTC_RPC_URL'], 'Bitcoin node readiness must check RPC configuration, not only a public address');
 assert.ok(!registryById.get('wise_multicurrency_api')?.name.includes('101924589'), 'Wise registry metadata must not hard-code an account profile identifier');
 assert.ok(!registryById.get('kiln_staking_validator')?.name.includes('5.65%'), 'Staking registry metadata must not imply a fixed or guaranteed APY');
+assert.equal(registryById.get('gemini_ai_api')?.category, 'AI', 'Gemini API credential must be classified as AI, not an exchange account');
 assert.equal(registryById.get('coinbase_exchange_api')?.requiredEnvKeys.length, 2, 'Coinbase Exchange credentials must be represented independently');
 assert.equal(registryById.get('coinbase_developer_platform')?.requiredEnvKeys.length, 2, 'Coinbase CDP credentials must be represented independently');
 
 console.log('Provider adapter and registry contract tests passed (16 assertions).');
+
+const priorTransakKey = process.env.TRANSAK_API_KEY;
+try {
+  delete process.env.TRANSAK_API_KEY;
+  assert.throws(
+    () => getTransakWidgetUrl({ userId: 'test-user', walletAddress: '0x0000000000000000000000000000000000000001' }),
+    /TRANSAK_API_KEY_NOT_CONFIGURED/,
+    'Transak widget URL must not be generated using a placeholder key'
+  );
+} finally {
+  if (priorTransakKey === undefined) delete process.env.TRANSAK_API_KEY;
+  else process.env.TRANSAK_API_KEY = priorTransakKey;
+}
 
 const wiseTokenKeys = ['WISE_API_TOKEN', 'WISE_ALL_ACCESS_KEY', 'WISE_PERSONAL_TOKEN', 'WISE_ACCESS_TOKEN'];
 const priorWiseTokens = new Map(wiseTokenKeys.map(key => [key, process.env[key]]));
