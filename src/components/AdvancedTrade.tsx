@@ -24,7 +24,6 @@ export default function AdvancedTrade({
   coins,
   holdings,
   usdBalance,
-  onExecuteTrade,
   showToast
 }: AdvancedTradeProps) {
   const [selectedPair, setSelectedPair] = useState('BTC-USD');
@@ -44,8 +43,6 @@ export default function AdvancedTrade({
   const [liveSpotPrice, setLiveSpotPrice] = useState<number | null>(null);
 
   const baseSymbol = (selectedPair || 'BTC-USD').split('-')[0] || 'BTC';
-  // Placeholder values are not market quotes.
-  const activeCoin = coins.find((c) => c && c.symbol === baseSymbol) || coins[0] || ({ id: baseSymbol.toLowerCase(), symbol: baseSymbol, name: baseSymbol, price: 0, change24h: 0, volume24h: 0, marketCap: 0, history1D: [], color: '#64748b' } as Coin);
   const activePrice = liveSpotPrice ?? 0;
   const activeHolding = holdings.find((h) => h && h.symbol === baseSymbol);
 
