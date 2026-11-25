@@ -1,18 +1,59 @@
 /**
  * Sovereign Universal Gateway API Router
- * Aggregates live status and metrics across all internal ledgers and external payment rails
- * into a single unified telemetry endpoint.
+ * Aggregates gateway configuration and provider evidence without overstating connectivity.
  */
 import express from 'express';
 import crypto from 'crypto';
-import { db } from '../src/db/ledger.js';
-import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 
 export const universalGatewayRouter = express.Router();
 
+type RawBodyRequest = express.Request & { rawBody?: Buffer };
+
+function verifyStripeSignature(req: RawBodyRequest): { valid: boolean; reason?: string; timestamp?: number } {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) return { valid: false, reason: 'WEBHOOK_SECRET_NOT_CONFIGURED' };
+
+  const rawBody = req.rawBody;
+  if (!Buffer.isBuffer(rawBody)) return { valid: false, reason: 'RAW_REQUEST_BODY_UNAVAILABLE' };
+
+  const signatureHeader = req.header('stripe-signature');
+  if (!signatureHeader) return { valid: false, reason: 'STRIPE_SIGNATURE_HEADER_MISSING' };
+
+  let timestamp: number | undefined;
+  const signatures: string[] = [];
+  for (const part of signatureHeader.split(',')) {
+    const separator = part.indexOf('=');
+    if (separator < 1) continue;
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (key === 't' && /^\\d+$/.test(value)) timestamp = Number(value);
+    if (key === 'v1' && /^[a-f0-9]{64}$/i.test(value)) signatures.push(value);
+  }
+
+  if (!timestamp || !Number.isSafeInteger(timestamp) || signatures.length === 0) {
+    return { valid: false, reason: 'STRIPE_SIGNATURE_HEADER_MALFORMED' };
+  }
+
+  // Stripe signs "<timestamp>.<exact raw request bytes>"; parsed JSON must never be used.
+  const ageSeconds = Math.abs(Math.floor(Date.now() / 1000) - timestamp);
+  if (ageSeconds > 300) return { valid: false, reason: 'STRIPE_SIGNATURE_TIMESTAMP_OUT_OF_TOLERANCE', timestamp };
+
+  const expected = crypto.createHmac('sha256', secret)
+    .update(String(timestamp))
+    .update('.')
+    .update(rawBody)
+    .digest();
+
+  const valid = signatures.some((candidate) => {
+    const supplied = Buffer.from(candidate, 'hex');
+    return supplied.length === expected.length && crypto.timingSafeEqual(expected, supplied);
+  });
+  return valid ? { valid: true, timestamp } : { valid: false, reason: 'STRIPE_SIGNATURE_MISMATCH', timestamp };
+}
+
 /**
  * GET /api/sovereign/universal/gateway-status
- * Master Unified Gateway Status & Telemetry Endpoint
+ * Reports server-side credential presence only, never provider authentication.
  */
 universalGatewayRouter.get('/gateway-status', (_req, res) => {
   const configured = (key: string) => Boolean(process.env[key]);
@@ -37,10 +78,9 @@ universalGatewayRouter.get('/gateway-status', (_req, res) => {
 
 /**
  * POST /api/sovereign/universal/stripe-payout-webhook
- * Universal Payout Webhook Handler for Stripe Treasury & Crypto Payouts
+ * Payout state remains unchanged until a verified event-processing adapter is configured.
  */
 universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
-  // Payout state may only be advanced by a signature-verified provider event.
   return res.status(503).json({
     success: false,
     status: 'NOT_PROCESSED',
@@ -52,7 +92,7 @@ universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
 
 /**
  * GET /api/sovereign/universal/audit-report-stream
- * Real-Time Compliance Audit Event Stream
+ * Reports only attestations actually loaded by the service.
  */
 universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
   return res.json({
@@ -66,23 +106,27 @@ universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
 
 /**
  * POST /api/sovereign/universal/stripe-webhook-verify
- * Cryptographically Verified Stripe Webhook Endpoint (SEC-10 Recommendation)
+ * Verifies Stripe's timestamped v1 signature over the exact raw request body.
+ * This endpoint verifies authenticity only; it does not process events or mutate a ledger.
  */
-universalGatewayRouter.post('/stripe-webhook-verify', express.raw({ type: 'application/json' }), (req, res) => {
-  const sig = req.headers['stripe-signature'] as string;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_sovereign_test_secret';
-
-  try {
-    const bodyString = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body);
-    const computedHmac = crypto.createHmac('sha256', webhookSecret).update(bodyString).digest('hex');
-
-    return res.json({
-      success: true,
-      signatureVerified: true,
-      computedHmacSignature: computedHmac,
-      status: 'WEBHOOK_SIGNATURE_VALIDATED'
+universalGatewayRouter.post('/stripe-webhook-verify', (req, res) => {
+  const result = verifyStripeSignature(req as RawBodyRequest);
+  if (!result.valid) {
+    const status = result.reason === 'WEBHOOK_SECRET_NOT_CONFIGURED' ? 503
+      : result.reason === 'RAW_REQUEST_BODY_UNAVAILABLE' ? 500 : 400;
+    return res.status(status).json({
+      success: false,
+      signatureVerified: false,
+      status: 'WEBHOOK_SIGNATURE_REJECTED',
+      error: result.reason
     });
-  } catch (err: any) {
-    return res.status(400).json({ error: 'SIGNATURE_VERIFICATION_FAILED', message: err?.message || 'Invalid Stripe signature' });
   }
+
+  return res.json({
+    success: true,
+    signatureVerified: true,
+    status: 'WEBHOOK_SIGNATURE_VALIDATED',
+    timestamp: result.timestamp,
+    eventProcessing: 'NOT_PERFORMED'
+  });
 });
