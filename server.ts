@@ -9592,45 +9592,13 @@ const getLiveCryptoRates = () => ({
   USD: 1.00
 });
 
-// 1. Google Pay Web API Config
-app.get('/api/wallets/google-pay/config', async (req: any, res) => {
-  res.json({
-    success: true,
-    apiVersion: 2,
-    apiVersionMinor: 0,
-    allowedPaymentMethods: [
-      {
-        type: 'CARD',
-        parameters: {
-          allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-          allowedCardNetworks: ['VISA', 'MASTERCARD', 'AMEX', 'DISCOVER'],
-          billingAddressRequired: true,
-          billingAddressParameters: {
-            format: 'FULL',
-            phoneNumberRequired: true
-          }
-        },
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2023-10-16',
-            'stripe:publishableKey': process.env.STRIPE_PUBLISHABLE_KEY || 'pk_live_51P9xSovereignDirectGateway'
-          }
-        }
-      }
-    ],
-    merchantInfo: {
-      merchantId: 'BCR2DN4TXSOVEREIGN',
-      merchantName: 'Unified Finance & Crypto Hub',
-      merchantOrigin: req.headers.host || 'unified-finance.internal'
-    },
-    transactionInfo: {
-      currencyCode: 'USD',
-      countryCode: 'US',
-      totalPriceStatus: 'FINAL'
-    },
-    capabilities: ['NFC_TAP_TO_PAY', 'BIOMETRIC_PASSKEY', 'PUSH_PROVISIONING', 'WEAR_OS_READY']
+// Google Pay configuration is not advertised as active until the merchant/gateway configuration is verified.
+app.get('/api/wallets/google-pay/config', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'GOOGLE_PAY_CONFIGURATION_UNVERIFIED',
+    error: 'GOOGLE_PAY_MERCHANT_GATEWAY_NOT_VERIFIED',
+    message: 'Merchant registration, gateway tokenization configuration, and production approval have not been independently verified.'
   });
 });
 
@@ -10019,7 +9987,7 @@ app.post('/api/virtual-cards/:id/push-apple-wallet', async (req: any, res) => {
   });
 });
 
-app.post('/api/virtual-cards/:id/push-to-wallet', async (req: any, res) => {
+app.post('/api/virtual-cards/:id/push-to-wallet', requireAuth, async (req: any, res) => {
   const { id } = req.params;
   const { targetWallet } = req.body || {};
   const card = virtualCardsStore.find(c => c.id === id);
