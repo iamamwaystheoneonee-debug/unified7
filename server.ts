@@ -13375,7 +13375,7 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/payout', requireAuth, requireMfa, async (req: any, res) => {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
@@ -13448,8 +13448,8 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
     try {
       stripeAvailable = await fetchStripeAvailableUsd(stripeKey);
     } catch (e) {
-      console.warn('[PAYOUT ROUTER] Failed to fetch fresh Stripe balance, using cache:', e);
-      stripeAvailable = GLOBAL_STRIPE_BALANCE.available;
+      console.error('[PAYOUT ROUTER] Fresh Stripe balance check failed; payout blocked:', e);
+      return res.status(503).json({ error: 'STRIPE_BALANCE_UNVERIFIED', message: 'A fresh Stripe balance could not be verified. No payout was submitted.' });
     }
 
     let stripeAccountCountry = '';
@@ -13465,7 +13465,7 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
     // Payouts must be backed by currently available Stripe funds only.
     if (stripeAvailable < amountNum) {
       const refillNeeded = Number((amountNum - stripeAvailable).toFixed(2));
-      const autoTopupEnabled = String(process.env.STRIPE_AUTO_TOPUP_ENABLED || 'true').toLowerCase() !== 'false';
+      const autoTopupEnabled = String(process.env.STRIPE_AUTO_TOPUP_ENABLED || 'false').toLowerCase() !== 'false';
       let topupsSupported = false;
       let topupRequested = false;
       let topupStatus = '';
@@ -13528,7 +13528,7 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
       }
 
       if (stripeAvailable < amountNum) {
-        const fallbackEnabled = String(process.env.LEDGER_PAYOUT_EXTERNAL_FALLBACK_ENABLED || 'true').toLowerCase() !== 'false';
+        const fallbackEnabled = String(process.env.LEDGER_PAYOUT_EXTERNAL_FALLBACK_ENABLED || 'false').toLowerCase() !== 'false';
         const shouldAttemptExternalFallback = fallbackEnabled && (!topupRequested || Boolean(topupError));
 
         if (shouldAttemptExternalFallback) {
@@ -13929,24 +13929,22 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
 
     // Record ledger entry
     try {
-      const clearinghouse_reference_hash = '0x' + crypto.randomBytes(32).toString('hex');
       await recordLedgerEntry({
         type: "transfer",
-        status: "executed",
+        status: "pending",
         payload: {
-          action: "settlement.withdrawal",
+          action: "settlement.withdrawal.requested",
           method: "stripe",
           amount: amountNum,
-          currency: "CAD",
+          currency: payoutCurrency.toUpperCase(),
           userId: req.user.id,
-          referenceNotes: `Stripe payout triggered to connected bank account. Payout ID: ${payoutJson.id}`,
-          clearinghouseHash: clearinghouse_reference_hash
+          stripePayoutId: String(payoutJson.id),
+          referenceNotes: 'Stripe accepted the payout request; bank settlement remains pending.'
         },
         result: {
           state: "pending_settlement",
           recordedAt: new Date().toISOString(),
-          trackingReferenceId: clearinghouse_reference_hash,
-          amountDelta: `-$${amountNum.toFixed(2)} CAD`
+          stripePayoutId: String(payoutJson.id)
         }
       });
     } catch (ledgerErr) {
@@ -13955,8 +13953,14 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
 
     res.json({
       success: true,
-      status: 'pending',
-      message: 'Deduction verified. Payout dispatched to Stripe and pending settlement.',
+      providerConfirmed: true,
+      payoutId: String(payoutJson.id),
+      amountUsd: amountNum,
+      amountCad: payoutCurrency === 'cad' ? amountNum : Number((amountNum * DEFAULT_USD_CAD_RATE).toFixed(2)),
+      status: String(payoutJson.status || 'pending'),
+      timestamp: new Date().toISOString(),
+      ledgerReconciled: false,
+      message: 'Stripe accepted the payout request. Bank settlement is not yet confirmed.',
       payout: payoutJson,
       ledgerTransactionId: payoutTxId,
       diagnostics: {
