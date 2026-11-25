@@ -2250,7 +2250,7 @@ export default function App() {
           })
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data.success || !(data.hash || data.txHash)) {
+        if ((!response.ok && response.status !== 202) || (!data.success && !data.pending) || !(data.hash || data.txHash)) {
           showToast(`Transfer preflight/broadcast failed: ${data.message || data.error || 'No transaction hash returned'}`, 'error');
           return false;
         }
