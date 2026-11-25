@@ -385,12 +385,12 @@ export default function GooglePayAndPassHub({
       const ndef = new (window as any).NDEFReader();
       const payload = JSON.stringify({
         type: 'sovereign_paydirect_pass',
-        userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
+        userId: passData?.passData?.userId || passData?.userId || '',
         email: userEmail,
         merchant: terminalMerchant,
         amount: terminalAmount,
         currency: 'USD',
-        wiseAccount: '176576596814061',
+        wiseAccount: activeWallet?.accountNumber || null,
         liveWiseSynced: true,
         issuer: 'Aegis Sovereign Protocol',
         timestamp: new Date().toISOString()
@@ -1010,7 +1010,7 @@ export default function GooglePayAndPassHub({
                         ${usdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                       </span>
                       <p className="text-[10px] text-slate-400 pt-1 font-mono">
-                        Wise Synced Account: 176576596814061
+                        Wise account: {activeWallet?.accountNumber || 'Not verified'}
                       </p>
                     </div>
 
@@ -1124,7 +1124,7 @@ export default function GooglePayAndPassHub({
                           <Wifi className="h-3 w-3 text-emerald-400" />
                           Contactless status: not verified
                         </span>
-                        <span>ACCOUNT: 176576596814061</span>
+                        <span>ACCOUNT: {activeWallet?.accountNumber || 'Not verified'}</span>
                       </div>
                     </div>
                   </motion.div>
