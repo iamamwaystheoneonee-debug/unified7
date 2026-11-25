@@ -1,5 +1,5 @@
 import express from 'express';
-import { authenticateSession } from '../custom-api.js';
+import { authenticateSession } from './custom-api.js';
 
 export const blockchainVaultRouter = express.Router();
 
