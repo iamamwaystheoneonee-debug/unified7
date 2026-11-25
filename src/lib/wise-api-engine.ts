@@ -22,6 +22,16 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
+function createStableWiseIdempotencyUuid(flow: string, ledgerId: string): string {
+  const bytes = Buffer.from(
+    crypto.createHash('sha256').update(`unified7:wise:${flow}:${ledgerId}`, 'utf8').digest().subarray(0, 16)
+  );
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function normalizeTransferReference(reference: string | undefined, fallback: string): string {
   const value = String(reference || '').trim();
   const base = value.length > 0 ? value : fallback;
@@ -389,13 +399,17 @@ export class WiseApiEngine {
         `Ledger direct debit ${ledgerId}`
       );
 
+      const customerTransactionId = createStableWiseIdempotencyUuid('direct-debit', ledgerId);
       const transferResponse = await this.wiseFetch('/v1/transfers', {
         method: 'POST',
-        headers: this.baseHeaders,
+        headers: {
+          ...this.baseHeaders,
+          'X-Idempotency-UUID': customerTransactionId
+        },
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(), // Enforces idempotency
+          customerTransactionId,
           details: {
             reference: transferReference
           }
@@ -656,13 +670,17 @@ export class WiseApiEngine {
         `Ledger withdrawal ${ledgerId}`
       );
 
+      const customerTransactionId = createStableWiseIdempotencyUuid('outbound-transfer', ledgerId);
       const transferResponse = await this.wiseFetch('/v1/transfers', {
         method: 'POST',
-        headers: this.baseHeaders,
+        headers: {
+          ...this.baseHeaders,
+          'X-Idempotency-UUID': customerTransactionId
+        },
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(),
+          customerTransactionId,
           details: {
             reference: resolvedReference
           }
