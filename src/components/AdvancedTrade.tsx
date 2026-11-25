@@ -51,7 +51,7 @@ export default function AdvancedTrade({
     try {
       const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
       const [priceRes, bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
-        fetch('/api/v1/prices'),
+        fetch(`/api/v1/prices?symbol=${selectedPair}`),
         fetch(`/api/v1/orderbook/${selectedPair}`),
         fetch(`/api/v1/trades/${selectedPair}`),
         fetch(`/api/v1/candles/${selectedPair}?timeframe=${timeframe}`),
@@ -92,7 +92,7 @@ export default function AdvancedTrade({
   useEffect(() => {
     setLimitPrice(activePrice > 0 ? activePrice.toFixed(2) : '');
     fetchMarketData();
-    const interval = setInterval(fetchMarketData, 3000);
+    const interval = setInterval(fetchMarketData, 15000);
     return () => clearInterval(interval);
   }, [selectedPair, timeframe, baseSymbol]);
 
