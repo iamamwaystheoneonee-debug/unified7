@@ -176,6 +176,7 @@ export function createAssetSyncQueue(pool: QueuePool) {
              lease_owner = NULL, lease_expires_at = NULL,
              last_error_code = $3, updated_at = NOW()
            WHERE id = $1 AND user_id = $2 AND status = 'RUNNING' AND lease_owner = $5
+             AND lease_expires_at > NOW()
            RETURNING status`,
           [jobId, identity(userIdInput), safeCode, retryDelaySeconds, workerId]
         );
