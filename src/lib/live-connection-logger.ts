@@ -5,7 +5,6 @@
  * reconciliation claim is generated here. Entries must be supplied by real
  * provider-specific adapters after a successful check.
  */
-import { db } from '../db/ledger.js';
 
 export interface ActiveConnectionTelemetry {
   gatewayId: string;
