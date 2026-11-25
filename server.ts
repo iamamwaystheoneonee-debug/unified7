@@ -3986,7 +3986,7 @@ async function executeHardenedOrder(side: 'BUY' | 'SELL', symbol: string, amount
   try {
     const { address, balances } = req.body || {};
     
-    const syncId = 'sync_' + Math.random().toString(36).substring(2, 11);
+    const syncId = `sync_${crypto.randomUUID()}`;
     const timestamp = new Date().toISOString();
 
     // Try to retrieve actual balances if keys are provided
