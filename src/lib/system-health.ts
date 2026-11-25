@@ -32,29 +32,44 @@ export async function getSystemHealthReport(req: Request, res: Response) {
     healthReport.modules.mtlsHandshake.status = 'LATENCY_TIMEOUT_OR_DISCONNECTED';
   }
 
-  // 2. Inspect the configured ledger file without claiming mount durability.
-  const configuredLedgerPath = String(process.env.LEDGER_DB_PATH || '').trim();
-  const dbPath = path.resolve(process.cwd(), configuredLedgerPath || 'ledger_atomic.sqlite');
-  if (!fs.existsSync(dbPath)) {
-    healthReport.modules.persistentStorage.status = 'LEDGER_FILE_MISSING';
-    if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
-  } else {
+  // 2. Inspect both independent database files. File presence is not proof
+  // that the runtime filesystem survives a redeploy or instance replacement.
+  const primaryDbConfigured = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+  const primaryDbPath = path.resolve(
+    process.cwd(),
+    primaryDbConfigured || path.join('src', 'db', 'database.json')
+  );
+  const transactionalDbConfigured = String(process.env.LEDGER_DB_PATH || '').trim();
+  const transactionalDbPath = path.resolve(
+    process.cwd(),
+    transactionalDbConfigured || 'ledger_atomic.sqlite'
+  );
+
+  const inspectDatabaseFile = (dbPath: string): string => {
+    if (!fs.existsSync(dbPath)) return 'MISSING';
     try {
       const stat = fs.statSync(dbPath);
-      if (!stat.isFile() || stat.size === 0) {
-        healthReport.modules.persistentStorage.status = 'LEDGER_FILE_INVALID';
-        healthReport.status = 'CRITICAL';
-      } else {
-        fs.accessSync(dbPath, fs.constants.R_OK);
-        fs.accessSync(path.dirname(dbPath), fs.constants.W_OK);
-        // A readable file and writable directory do not prove persistence across redeploys.
-        healthReport.modules.persistentStorage.status = 'FILE_PRESENT_DURABILITY_UNVERIFIED';
-        if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
-      }
+      if (!stat.isFile() || stat.size === 0) return 'INVALID';
+      fs.accessSync(dbPath, fs.constants.R_OK);
+      fs.accessSync(path.dirname(dbPath), fs.constants.W_OK);
+      return 'PRESENT_DURABILITY_UNVERIFIED';
     } catch {
-      healthReport.modules.persistentStorage.status = 'LEDGER_FILE_NOT_READ_WRITE';
-      healthReport.status = 'CRITICAL';
+      return 'NOT_READ_WRITE';
     }
+  };
+
+  const primaryDbStatus = inspectDatabaseFile(primaryDbPath);
+  const transactionalDbStatus = inspectDatabaseFile(transactionalDbPath);
+  healthReport.modules.persistentStorage.status =
+    `PRIMARY_DB_${primaryDbStatus};TRANSACTIONAL_DB_${transactionalDbStatus};RESTART_DURABILITY_UNVERIFIED`;
+
+  if (primaryDbStatus === 'INVALID' || primaryDbStatus === 'NOT_READ_WRITE' ||
+      transactionalDbStatus === 'INVALID' || transactionalDbStatus === 'NOT_READ_WRITE') {
+    healthReport.status = 'CRITICAL';
+  } else {
+    // A missing file or an unverified restart-persistence mechanism is degraded,
+    // never reported as a mounted persistent volume.
+    if (healthReport.status !== 'CRITICAL') healthReport.status = 'DEGRADED';
   }
 
   // 3. Verify public key verification cache file structure
@@ -63,12 +78,12 @@ export async function getSystemHealthReport(req: Request, res: Response) {
     fs.existsSync('./wise-public-key.pem') ||
     fs.existsSync('config/wise-public-key.pem')
   ) {
-    healthReport.modules.cryptoCertificates.status = 'ASYMMETRIC_KEYS_VALID';
+    healthReport.modules.cryptoCertificates.status = 'PUBLIC_KEY_FILE_PRESENT_UNVALIDATED';
   } else {
     if (healthReport.status !== 'CRITICAL') {
       healthReport.status = 'DEGRADED';
     }
-    healthReport.modules.cryptoCertificates.status = 'KEYS_MISSING_FALLBACK_ACTIVE';
+    healthReport.modules.cryptoCertificates.status = 'PUBLIC_KEY_FILE_MISSING';
   }
 
   const httpStatus = healthReport.status === 'CRITICAL' ? 500 : 200;
