@@ -38,9 +38,11 @@ describe('integration adapters and webhook ingress', () => {
   });
 
   it('rejects an invalid HMAC signature', async () => {
-    const previousSecret = process.env.TEST_PROVIDER_WEBHOOK_SECRET;
+    const previousSecret = process.env.TEST_PROVIDER_WEBHOOK_SECRET_TEST;
+    const previousEnvironment = process.env.UNIFIED7_INTEGRATION_ENV;
     const previousAllowlist = process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS;
-    process.env.TEST_PROVIDER_WEBHOOK_SECRET = 'test-only-secret';
+    process.env.UNIFIED7_INTEGRATION_ENV = 'test';
+    process.env.TEST_PROVIDER_WEBHOOK_SECRET_TEST = 'test-only-secret';
     process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS = 'test-provider';
     const app = express();
     app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
@@ -59,8 +61,10 @@ describe('integration adapters and webhook ingress', () => {
       });
       expect(response.status).toBe(401);
     } finally {
-      if (previousSecret === undefined) delete process.env.TEST_PROVIDER_WEBHOOK_SECRET;
-      else process.env.TEST_PROVIDER_WEBHOOK_SECRET = previousSecret;
+      if (previousSecret === undefined) delete process.env.TEST_PROVIDER_WEBHOOK_SECRET_TEST;
+      else process.env.TEST_PROVIDER_WEBHOOK_SECRET_TEST = previousSecret;
+      if (previousEnvironment === undefined) delete process.env.UNIFIED7_INTEGRATION_ENV;
+      else process.env.UNIFIED7_INTEGRATION_ENV = previousEnvironment;
       if (previousAllowlist === undefined) delete process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS;
       else process.env.INTEGRATION_GENERIC_HMAC_PROVIDERS = previousAllowlist;
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
