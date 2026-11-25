@@ -109,7 +109,7 @@ export default function SovereignIntelligenceView({
 
   // No pending yield is shown without provider-reconciled reward data.
   const yieldCandidates: Array<{ symbol: string; name: string; pending: number }> = [];
-  const activeYield = null;
+  const activeYield: { symbol: string; name: string; pending: number } | null = null;
   const handleRunUnifiedSync = async () => {
     setIsSyncingUnified(true);
     triggerNotification('Executing Unified Centralized Ledger Sync (Coinbase, Wise, Plaid, Stripe)...', 'info');
