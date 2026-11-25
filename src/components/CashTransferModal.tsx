@@ -1848,7 +1848,7 @@ export default function CashTransferModal({
                               />
                             </div>
                             <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx credited to wallet: US${(cadToUsd(parseFloat(depositAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate > 0 ? usdCadRate.toFixed(4) : 'Unavailable'}
+                              Approx credited to wallet: {usdCadRate > 0 ? `US${cadToUsd(parseFloat(depositAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'} at FX {usdCadRate > 0 ? usdCadRate.toFixed(4) : 'Unavailable'}
                             </p>
                           </div>
 
@@ -2160,7 +2160,7 @@ export default function CashTransferModal({
                               </button>
                             </div>
                             <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx wallet debit: US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate.toFixed(4)}
+                              Approx wallet debit: {usdCadRate > 0 ? `US${cadToUsd(parseFloat(withdrawAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'} at FX {usdCadRate.toFixed(4)}
                             </p>
                           </div>
 
@@ -2236,7 +2236,7 @@ export default function CashTransferModal({
                             </div>
                             <div className="flex justify-between border-t border-gray-200/60 pt-1.5 text-blue-700">
                               <span>Estimated wallet debit</span>
-                              <span>US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                              <span>{usdCadRate > 0 ? `US${cadToUsd(parseFloat(withdrawAmount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'}</span>
                             </div>
                           </div>
 
