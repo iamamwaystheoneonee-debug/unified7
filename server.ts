@@ -2062,7 +2062,7 @@ function getRunnerDispatchConfig() {
   const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || RUNNER_ALLOWED_REPOSITORY).trim();
   const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main').trim();
   const token = String(process.env.RUNNER_GITHUB_TOKEN || '').trim();
-  const validRepository = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository);
+  const validRepository = repository === RUNNER_ALLOWED_REPOSITORY;
   const validBranch = branch.length > 0
     && branch.length <= 255
     && !branch.startsWith('-')
