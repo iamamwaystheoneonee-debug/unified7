@@ -75,4 +75,3 @@ blockchainVaultRouter.post('/verify-tx', (req, res) => {
     message: 'Transaction verification is unavailable until a chain-specific RPC adapter verifies the transaction and receipt.'
   });
 });
-});
