@@ -659,7 +659,8 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      if (!resData?.txId) throw new Error('Server returned no durable funding request ID. No local transaction was recorded.');
+      const pendingExternal = !(resData?.status === 'CONFIRMED' && resData?.providerVerified === true && typeof resData?.settlementProof === 'string' && resData.settlementProof.length > 0);
 
       setWithdrawProgressStep(2);
       setTimeout(() => setWithdrawProgressStep(3), 800);
