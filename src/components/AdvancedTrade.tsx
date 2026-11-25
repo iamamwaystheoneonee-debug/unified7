@@ -29,8 +29,8 @@ export default function AdvancedTrade({
   const [selectedPair, setSelectedPair] = useState('BTC-USD');
   const [orderSide, setOrderSide] = useState<'BUY' | 'SELL'>('BUY');
   const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP_LIMIT'>('LIMIT');
-  const [limitPrice, setLimitPrice] = useState('64230.50');
-  const [orderSize, setOrderSize] = useState('0.05');
+  const [limitPrice, setLimitPrice] = useState('');
+  const [orderSize, setOrderSize] = useState('');
   const [sliderPercent, setSliderPercent] = useState(25);
   const [timeframe, setTimeframe] = useState<'1m' | '5m' | '15m' | '1h' | '1d'>('1h');
 
@@ -172,12 +172,20 @@ export default function AdvancedTrade({
 
   const handleCancelOrder = async (orderId: string) => {
     try {
-      await fetch(`/api/v1/orders/${orderId}`, { method: 'DELETE' });
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const response = await fetch(`/api/v1/orders/${orderId}`, { method: 'DELETE', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        showToast(failure.message || failure.error || 'Order cancellation was not confirmed.', 'error');
+        return;
+      }
     } catch (e) {
       console.error(e);
+      showToast('Cancellation failed; local order status was not changed.', 'error');
+      return;
     }
     setActiveOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: 'CANCELLED' } : o)));
-    showToast(`Order ${orderId.slice(0, 10)} cancelled`, 'info');
+    showToast(`Cancellation acknowledged for ${orderId.slice(0, 10)}.`, 'info');
   };
 
   return (
