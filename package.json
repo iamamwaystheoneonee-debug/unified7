@@ -50,7 +50,8 @@
     "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
     "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts",
     "test:asset-sync-worker": "tsx scripts/test-asset-sync-worker.ts",
-    "test:asset-observation-store": "tsx scripts/test-asset-observation-store.ts"
+    "test:asset-observation-store": "tsx scripts/test-asset-observation-store.ts",
+    "test:asset-sync-queue": "tsx scripts/test-asset-sync-queue.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
