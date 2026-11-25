@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { DealConfig, SovereignSecret, SecretCategory } from '../types';
 import { INITIAL_SOVEREIGN_SECRETS } from '../data/dealData';
 import { 
@@ -43,28 +43,9 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   onShowToast,
   onNavigateToTab,
 }) => {
-  // Load secrets from localStorage or initial data
-  const [secrets, setSecrets] = useState<SovereignSecret[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.error('Failed to load secrets:', e);
-    }
-    return INITIAL_SOVEREIGN_SECRETS;
-  });
-
-  // Save to localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(secrets));
-    } catch (e) {
-      console.error('Failed to save secrets:', e);
-    }
-  }, [secrets]);
+  // This screen is a metadata-only placeholder until a server-side secret backend is connected.
+  // Never store provider credentials in browser localStorage.
+  const [secrets] = useState<SovereignSecret[]>(INITIAL_SOVEREIGN_SECRETS);
 
   // UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -112,137 +93,29 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
     });
   };
 
-  const handleCopySecret = (secret: SovereignSecret) => {
-    onCopy(secret.value, `Secret '${secret.name}' copied`);
-    setCopiedId(secret.id);
-    onShowToast('info', 'Secret Copied', 'Clipboard cleared of unmasked view for security');
-    setTimeout(() => setCopiedId(null), 2500);
-  };
+  const unavailable = () => onShowToast(
+    'error',
+    'Secure secret backend not connected',
+    'This screen cannot store, reveal, copy, rotate, import, export, or delete credentials. No secret was changed.'
+  );
 
-  const handleRotateSecret = (id: string) => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_#$!';
-    let generated = 'sov_rot_' + Array.from({ length: 32 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    
-    setSecrets(prev => prev.map(s => {
-      if (s.id === id) {
-        return {
-          ...s,
-          value: generated,
-          lastRotated: new Date().toISOString().split('T')[0],
-        };
-      }
-      return s;
-    }));
-
-    onShowToast('success', 'Secret Rotated', 'Generated new 256-bit entropy token and reset rotation timer');
-  };
-
-  const handleDeleteSecret = (id: string, name: string) => {
-    if (window.confirm(`Permanently remove secret '${name}' from vault?`)) {
-      setSecrets(prev => prev.filter(s => s.id !== id));
-      onShowToast('info', 'Secret Removed', `'${name}' purged from vault`);
-    }
-  };
-
-  const handleGenerateSecretValue = (type: 'hex' | 'token' | 'base64' | 'passphrase') => {
-    if (type === 'hex') {
-      const hex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      setNewSecretValue(`0x${hex}`);
-    } else if (type === 'token') {
-      const rand = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-      setNewSecretValue(`sov_live_${rand}_${Date.now()}`);
-    } else if (type === 'base64') {
-      const raw = Array.from({ length: 32 }, () => String.fromCharCode(Math.floor(Math.random() * 256))).join('');
-      setNewSecretValue(btoa(raw));
-    } else {
-      const words = ['sovereign', 'rtgs', 'enclave', 'taproot', 'quorum', 'lynx', 'fednow', 'interac', 'fips140', 'ledger'];
-      const chosen = Array.from({ length: 4 }, () => words[Math.floor(Math.random() * words.length)]).join('-');
-      setNewSecretValue(`${chosen}-${Math.floor(Math.random() * 9999)}`);
-    }
-  };
+  const handleCopySecret = (_secret: SovereignSecret) => unavailable();
+  const handleRotateSecret = (_id: string) => unavailable();
+  const handleDeleteSecret = (_id: string, _name: string) => unavailable();
+  const handleGenerateSecretValue = (_type: 'hex' | 'token' | 'base64' | 'passphrase') => unavailable();
 
   const handleCreateSecret = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSecretName || !newSecretValue) {
-      onShowToast('error', 'Missing Information', 'Secret Name and Value are required');
-      return;
-    }
-
-    const created: SovereignSecret = {
-      id: `sec-${Date.now().toString(36)}`,
-      name: newSecretName,
-      category: newSecretCategory,
-      value: newSecretValue,
-      description: newSecretDesc || 'Production sovereign credential',
-      envVariable: newSecretEnv.toUpperCase().replace(/\s+/g, '_'),
-      environment: newSecretEnvironment,
-      lastRotated: new Date().toISOString().split('T')[0],
-      rotationIntervalDays: Number(newSecretRotationDays),
-      sensitivity: newSecretSensitivity,
-    };
-
-    setSecrets(prev => [created, ...prev]);
-    setIsAddModalOpen(false);
-    // Reset form
     setNewSecretName('');
     setNewSecretValue('');
     setNewSecretDesc('');
-    setNewSecretEnv('PROD_API_KEY');
-    onShowToast('success', 'Secret Stored in Vault', `'${created.name}' securely cataloged`);
+    setIsAddModalOpen(false);
+    unavailable();
   };
 
-  const handleExportEnv = () => {
-    const envContent = [
-      `# ==============================================================================`,
-      `# ${config.projectName.toUpperCase()} — PRODUCTION ENVIRONMENT VAULT SECRETS`,
-      `# Founder & Title Owner: ${config.founderName}`,
-      `# Export Timestamp: ${new Date().toISOString()}`,
-      `# Target Valuation: $${config.targetValuation}M USD`,
-      `# ==============================================================================`,
-      '',
-      ...secrets.map(s => `# [${s.category}] - ${s.description}\n${s.envVariable}="${s.value}"\n`),
-    ].join('\n');
-
-    const blob = new Blob([envContent], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `.env.sovereign-vault-${Date.now()}.env`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    onShowToast('success', 'Environment File Exported', 'Downloaded secure .env configuration');
-  };
-
-  const handleExportJson = () => {
-    const jsonStr = JSON.stringify(secrets, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `sovereign-secrets-backup-${Date.now()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    onShowToast('success', 'Encrypted Vault JSON Exported', 'Full secrets payload ready for cold backup');
-  };
-
-  const handleImportJson = () => {
-    try {
-      const parsed = JSON.parse(importJsonText);
-      if (!Array.isArray(parsed)) throw new Error('Input must be a JSON array of secrets');
-      setSecrets(parsed);
-      setIsImportModalOpen(false);
-      setImportJsonText('');
-      onShowToast('success', 'Secrets Imported', `Restored ${parsed.length} secrets into local vault`);
-    } catch (err: any) {
-      onShowToast('error', 'Import Failed', err.message || 'Invalid JSON format');
-    }
-  };
+  const handleExportEnv = () => unavailable();
+  const handleExportJson = () => unavailable();
+  const handleImportJson = () => unavailable();
 
   // Filtered secrets
   const filteredSecrets = secrets.filter(sec => {
@@ -262,6 +135,11 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
+      <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+        <strong>Metadata-only view — secure backend not connected.</strong>
+        <div className="mt-1">Credentials must be stored in the server-side Secrets Manager. This browser view does not persist or export secret values. Existing browser-local data from older versions is not read or modified.</div>
+      </div>
+
       {/* Top Banner Ribbon */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
