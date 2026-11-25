@@ -425,3 +425,37 @@ export async function getCoinbaseLiveBalances() {
     fetchedAt: new Date().toISOString()
   };
 }
+
+
+/** Fetches actual Coinbase Advanced Trade fills, not local ledger guesses. */
+export async function getCoinbaseLiveFills(limit = 100) {
+  const creds = parseCoinbaseCredentials();
+  if (!creds.isValid) throw new Error(creds.error || 'COINBASE_CREDENTIALS_INVALID');
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const result = await coinbaseRequest<{ fills?: any[] }>({
+    method: 'GET',
+    path: `/api/v3/brokerage/orders/historical/fills?limit=${safeLimit}`,
+    keyId: creds.apiKeyId,
+    secretRaw: creds.privateKeyPem
+  });
+  if (!result.ok || !Array.isArray(result.data?.fills)) {
+    throw new Error(result.error || 'COINBASE_FILLS_QUERY_FAILED');
+  }
+  return {
+    success: true as const,
+    providerAuthenticated: true as const,
+    source: 'coinbase_advanced_trade_api' as const,
+    fills: result.data.fills.map((fill: any) => ({
+      fillId: String(fill.entry_id || fill.fill_id || ''),
+      orderId: String(fill.order_id || ''),
+      productId: String(fill.product_id || ''),
+      side: String(fill.side || '').toUpperCase(),
+      price: Number(fill.price),
+      size: Number(fill.size),
+      commission: Number(fill.commission || 0),
+      tradeTime: String(fill.trade_time || ''),
+      settled: fill.settled === true
+    })),
+    fetchedAt: new Date().toISOString()
+  };
+}
