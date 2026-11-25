@@ -615,17 +615,9 @@ export async function getWiseTotalCashUSD(): Promise<{
   businessName?: string;
   proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
+  const balances = await fetchWiseLiveBalances();
+  if (balances.length === 0) {
+    throw new Error('WISE_LIVE_BALANCES_UNAVAILABLE: no balances returned by the authenticated provider.');
   }
   const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
@@ -635,7 +627,7 @@ export async function getWiseTotalCashUSD(): Promise<{
   let gbpBalance = 0;
   let totalUSD = 0;
 
-  if (isLiveFromApi && balances.length > 0) {
+  {
     for (const b of balances) {
       if (b.currency === 'CAD') {
         cadBalance += b.amount;
@@ -656,14 +648,6 @@ export async function getWiseTotalCashUSD(): Promise<{
         totalUSD += b.amount * rate;
       }
     }
-  }
-
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
   }
 
   return {
