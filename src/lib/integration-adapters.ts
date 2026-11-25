@@ -132,10 +132,11 @@ function isGenericHmacProviderEnabled(provider: string): boolean {
   return enabled.includes(provider) && provider !== 'wise' && provider !== 'stripe';
 }
 
-function extractEventId(req: Request, payload: any): string {
-  const fromHeader = req.header('x-webhook-id') || req.header('x-event-id');
-  const fromBody = payload?.id || payload?.eventId || payload?.event_id;
-  const value = String(fromHeader || fromBody || '').trim();
+function extractEventId(_req: Request, payload: any): string {
+  // The HMAC covers the raw request body, not arbitrary headers. Only accept
+  // event identifiers inside that signed body so an unsigned header cannot
+  // override the durable idempotency key and bypass replay detection.
+  const value = String(payload?.id || payload?.eventId || payload?.event_id || '').trim();
   if (!value || value.length > 200) throw new Error('WEBHOOK_EVENT_ID_REQUIRED');
   return value;
 }
@@ -303,7 +304,7 @@ for (const [id, kind, keys, capabilities] of [
   ['stripe', 'external', ['STRIPE_SECRET_KEY'], ['balances.read', 'payouts.read', 'webhooks.receive']],
   ['coinbase', 'external', ['COINBASE_API_KEY_ID', 'COINBASE_API_SECRET_RAW'], ['accounts.read', 'orders.read']],
   ['kraken', 'external', ['KRAKEN_API_KEY', 'KRAKEN_API_SECRET'], ['balances.read', 'orders.read']],
-  ['evm-rpc', 'external', ['VITE_RPC_ETHEREUM'], ['chain.read', 'balances.read', 'receipts.read']],
+  ['evm-rpc', 'external', ['ETHEREUM_RPC_URL'], ['chain.read', 'balances.read', 'receipts.read']],
   ['bitcoin-rpc', 'external', ['BITCOIN_RPC_URL'], ['chain.read', 'utxos.read', 'transactions.read']],
   ['internal-ledger', 'internal', ['SOVEREIGN_DB_ENCRYPTION_KEY'], ['ledger.read', 'ledger.write', 'reconciliation']],
   ['internal-audit', 'internal', ['JWT_SECRET'], ['audit.write', 'events.read']],
@@ -339,7 +340,7 @@ for (const [id, kind, keys, capabilities] of [
   } else if (id === 'evm-rpc') {
     adapter.healthCheck = async () => {
       const started = Date.now();
-      const response = await fetch(String(process.env.VITE_RPC_ETHEREUM), {
+      const response = await fetch(String(process.env.ETHEREUM_RPC_URL), {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
         signal: AbortSignal.timeout(5000)
