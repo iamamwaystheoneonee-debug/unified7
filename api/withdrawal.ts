@@ -611,6 +611,20 @@ function requireRouterAuth(req: any, res: any, next: any) {
   return next();
 }
 
+function requireRouterOperator(req: any, res: any, next: any) {
+  const allowedEmails = [
+    String(process.env.SOVEREIGN_OPERATOR_EMAIL || ''),
+    ...String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+  ].map((email) => email.trim().toLowerCase()).filter(Boolean);
+  if (allowedEmails.length === 0) {
+    return res.status(503).json({ error: 'OPERATOR_IDENTITY_NOT_CONFIGURED' });
+  }
+  if (!allowedEmails.includes(String(req.user?.email || '').trim().toLowerCase()) || req.user?.mfa !== true) {
+    return res.status(403).json({ error: 'SOVEREIGN_OPERATOR_MFA_REQUIRED' });
+  }
+  return next();
+}
+
 function requireRouterMfa(req: any, res: any, next: any) {
   if (req.user?.mfa !== true) {
     return res.status(403).json({ error: 'MFA_REQUIRED', message: 'A verified MFA claim is required for money movement.' });
@@ -819,11 +833,11 @@ withdrawalRouter.get('/wise/webhooks/health', (_req, res) => {
   });
 });
 
-/** Live Wise accounts hub. Only provider-returned balances are exposed. */withdrawalRouter.get('/wise/hub', requireRouterAuth, async (_req, res) => {  const profileId = process.env.WISE_PROFILE_ID;  if (profileId == null || String(profileId).trim().length === 0) {    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', message: 'WISE_PROFILE_ID is not configured; no Wise account or balance data is available.' });  }  try {    const { getWiseTotalCashUSD } = await import('../src/lib/wise-live-integration.js');    const liveData = await getWiseTotalCashUSD();    if (liveData == null || Array.isArray(liveData.balances) === false) {      return res.status(503).json({ success: false, error: 'WISE_LIVE_DATA_UNAVAILABLE', message: 'Wise did not return authoritative balances; no account details or synthetic balance was returned.' });    }    return res.json({ success: true, profileId: String(profileId), status: 'live', balances: liveData.balances, usdBalance: liveData.usdBalance, cadBalance: liveData.cadBalance, lastSyncAt: new Date().toISOString() });  } catch (err: any) {    return res.status(502).json({ success: false, error: 'WISE_LIVE_READ_FAILED', message: err?.message || 'Wise live balance read failed.' });  }});
+/** Live Wise accounts hub. Only provider-returned balances are exposed. */withdrawalRouter.get('/wise/hub', requireRouterAuth, requireRouterOperator, async (_req, res) => {  const profileId = process.env.WISE_PROFILE_ID;  if (profileId == null || String(profileId).trim().length === 0) {    return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', message: 'WISE_PROFILE_ID is not configured; no Wise account or balance data is available.' });  }  try {    const { getWiseTotalCashUSD } = await import('../src/lib/wise-live-integration.js');    const liveData = await getWiseTotalCashUSD();    if (liveData == null || Array.isArray(liveData.balances) === false) {      return res.status(503).json({ success: false, error: 'WISE_LIVE_DATA_UNAVAILABLE', message: 'Wise did not return authoritative balances; no account details or synthetic balance was returned.' });    }    return res.json({ success: true, profileId: String(profileId), status: 'live', balances: liveData.balances, usdBalance: liveData.usdBalance, cadBalance: liveData.cadBalance, lastSyncAt: new Date().toISOString() });  } catch (err: any) {    return res.status(502).json({ success: false, error: 'WISE_LIVE_READ_FAILED', message: err?.message || 'Wise live balance read failed.' });  }});
 
 const generateWiseReconciliationProof = async (profileId: string) => {  if (profileId == null || String(profileId).trim().length === 0) {    throw new Error('WISE_PROFILE_ID is not configured.');  }  const { getWiseTotalCashUSD } = await import('../src/lib/wise-live-integration.js');  const liveData = await getWiseTotalCashUSD();  if (liveData == null || Array.isArray(liveData.balances) === false) {    throw new Error('Wise did not return authoritative balances.');  }  return { success: true, status: 'LIVE_DATA_RECEIVED', profileId: String(profileId), liveApiConnected: true, liveApiBalances: liveData.balances, balances: liveData.balances, proofOfReconciliation: null, note: 'Cryptographic proof is not asserted until provider records and ledger entries are reconciled by a verified adapter.' };};
 
-withdrawalRouter.get('/wise/reconcile', requireRouterAuth, async (_req, res) => {
+withdrawalRouter.get('/wise/reconcile', requireRouterAuth, requireRouterOperator, async (_req, res) => {
   const profileId = process.env.WISE_PROFILE_ID;
   const proof = await generateWiseReconciliationProof(profileId);
   return res.json(proof);
@@ -906,7 +920,7 @@ withdrawalRouter.post('/initiate', requireRouterAuth, requireRouterMfa, (_req: a
   });
 });
 
-withdrawalRouter.post('/wise/reconcile'withdrawalRouter.post('/wise/reconcile', requireRouterAuth, async (req: any, res) => {
+withdrawalRouter.post('/wise/reconcile'withdrawalRouter.post('/wise/reconcile', requireRouterAuth, requireRouterOperator, async (req: any, res) => {
   const profileId = process.env.WISE_PROFILE_ID;
   try {
     const proof = await generateWiseReconciliationProof(profileId);
@@ -1149,6 +1163,13 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
  */
 withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: any, res: any) => {
   const { transferId } = req.params;
+  const userId = String(req.user?.id || '').trim();
+  const ownedTransactions = (db.execute('SELECT * FROM transactions') as any[])
+    .filter((tx: any) => String(tx.userId || tx.user_id || '') === userId
+      && String(tx.wiseTransferId || '').trim() === String(transferId || '').trim());
+  if (ownedTransactions.length !== 1) {
+    return res.status(404).json({ success: false, error: 'WISE_TRANSFER_NOT_FOUND_FOR_USER' });
+  }
 
   try {
     if (!wiseApiEngine) {
@@ -1351,7 +1372,7 @@ withdrawalRouter.get('/health', (_req, res) => {
  * GET /api/withdrawal/wise-auth/health
  * Returns Wise auth posture and token lifecycle state without exposing secrets.
  */
-withdrawalRouter.get('/wise-auth/health', requireRouterAuth, (_req: any, res: any) => {
+withdrawalRouter.get('/wise-auth/health', requireRouterAuth, requireRouterOperator, (_req: any, res: any) => {
   if (!wiseApiEngine) {
     return res.status(503).json({
       error: 'SERVICE_UNAVAILABLE',
