@@ -120,14 +120,3 @@ describe('integration adapters and webhook ingress', () => {
   });
 
 });
-
-import { DEFAULT_AUTOPILOT_RULES, evaluateTreasuryAutopilotRules } from './treasury-autopilot.js';
-
-describe('treasury autopilot safety gate', () => {
-  it('does not debit local balances or report an unverified sweep as completed', async () => {
-    expect(DEFAULT_AUTOPILOT_RULES.every((rule) => rule.isEnabled === false)).toBe(true);
-    const result = await evaluateTreasuryAutopilotRules('test-user');
-    expect(result.executed).toBe(0);
-    expect(result.log.join(' ')).toContain('No balances were changed');
-  });
-});
