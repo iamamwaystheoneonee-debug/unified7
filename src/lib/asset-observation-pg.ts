@@ -12,6 +12,7 @@ import type { QueuePool } from './asset-sync-queue';
 
 let pool: Pool | null = null;
 let initialized = false;
+let roleVerification: Promise<void> | null = null;
 
 export function createAssetObservationPool(): (ObservationDbPool & QueuePool) | null {
   if (initialized) return pool as unknown as (ObservationDbPool & QueuePool) | null;
@@ -39,4 +40,34 @@ export function createAssetObservationPool(): (ObservationDbPool & QueuePool) | 
   });
 
   return pool as unknown as (ObservationDbPool & QueuePool);
+}
+
+/**
+ * RLS is not a tenant boundary when the runtime DB role is superuser or has
+ * BYPASSRLS. Refuse observation/queue operations under either role.
+ */
+export async function verifyAssetObservationRlsRole(
+  suppliedPool?: Pool | (ObservationDbPool & QueuePool) | null
+): Promise<void> {
+  const activePool = suppliedPool || pool;
+  if (!activePool) throw new Error('ASSET_OBSERVATION_DATABASE_NOT_CONFIGURED');
+  if (!roleVerification) {
+    roleVerification = (activePool as Pool).query<{
+      rolsuper: boolean;
+      rolbypassrls: boolean;
+    }>(
+      `SELECT rolsuper, rolbypassrls
+       FROM pg_roles
+       WHERE rolname = current_user`
+    ).then((result) => {
+      const role = result.rows[0];
+      if (!role || role.rolsuper || role.rolbypassrls) {
+        throw new Error('DATABASE_ROLE_BYPASSES_TENANT_RLS');
+      }
+    }).catch((error) => {
+      roleVerification = null;
+      throw error;
+    });
+  }
+  await roleVerification;
 }
