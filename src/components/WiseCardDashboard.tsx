@@ -618,7 +618,7 @@ Sovereigns Banking Hub / Wise Business`;
             <div className="bg-slate-800/90 border border-slate-700/80 px-4 py-2.5 rounded-2xl">
               <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Wise USD Available</span>
               <span className="text-lg font-black font-mono text-emerald-400">
-                ${primaryUsdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                {primaryUsdBalance !== null ? `${primaryUsdBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD` : 'Not verified'}
               </span>
             </div>
 
