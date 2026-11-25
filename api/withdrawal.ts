@@ -832,21 +832,41 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       amountUsd: Number(txn.amount),
       destinationAddress,
       network,
-      userId
+      userId,
+      idempotencyKey: `unified7-crypto-payout-${userId}-${txId}`
     });
+
+    const providerStatus = String(result.status || 'unknown').toLowerCase();
+    const externallySettled = providerStatus === 'posted' && Boolean(result.hash);
+    const ledgerStatus = externallySettled
+      ? 'settled'
+      : ['failed', 'canceled', 'cancelled'].includes(providerStatus)
+        ? 'failed'
+        : 'processing';
 
     db.execute(
       'UPDATE transactions SET status = ?, hash = ?, details = ? WHERE id = ?',
-      ['settled', result.hash || '', JSON.stringify({ stripePayoutId: result.payoutId, network, destinationAddress, settledAt: new Date().toISOString() }), txId]
+      [ledgerStatus, result.hash || '', JSON.stringify({
+        stripePayoutId: result.payoutId,
+        stripeProviderStatus: providerStatus,
+        network,
+        destinationAddress,
+        settlementVerified: externallySettled,
+        providerResponseAt: new Date().toISOString()
+      }), txId]
     );
 
-    return res.status(202).json({
+    return res.status(externallySettled ? 200 : 202).json({
       success: true,
       transactionId: txId,
-      status: 'settled',
+      status: ledgerStatus,
+      providerStatus,
+      settlementVerified: externallySettled,
       payoutId: result.payoutId,
-      hash: result.hash,
-      message: `Stripe USDC payout initiated on ${network}`
+      hash: result.hash || null,
+      message: externallySettled
+        ? 'Stripe reports the payout posted and supplied a transaction hash.'
+        : 'Stripe accepted or is processing the payout; settlement is not yet independently verified.'
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'CRYPTO_PAYOUT_FAILED', message: err.message });
