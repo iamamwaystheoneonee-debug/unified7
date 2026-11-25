@@ -72,3 +72,34 @@ All EVM addresses below are candidates found in app configuration, registry, vau
 4. Discover all token holdings from chain/indexer data, including unknown tokens; resolve metadata separately and avoid symbol-only matching.
 5. Persist timestamp, provider, chain/block/slot/ledger index, raw units, decimals, contract/mint, and error state. Never store provider errors as zero.
 6. Publish a read-only portfolio response with per-chain completeness and per-address ownership caveat. No financial operation may be enabled by this inventory.
+
+
+## Additional evidence from the user's 2026-11-25 app screenshot and public explorer lookup
+
+### App-reported Ethereum inventory (not chain-verified by this report)
+
+The screenshot shows the active address `0x742d35Cc6634C0532925a3b844Bc454e4438f44e`, Ethereum Mainnet, displayed block `26,492,959`, and combined balance `$2,183,797,593.47`. It lists 11 token rows:
+- USDC: 15,954,856.34882
+- USDT: 237,120,596.99191
+- DAI: 595.328763920006019382
+- LINK: 652,949.03754
+- SHIB: 40,000,892,027.24
+- UNI: 396,346.4526
+- MANA: 957.36952722
+- RPL: 4.21671988
+- MXC: 16,383,435.34819
+- LDO: 412,446.46357
+- FET: 1,698,213.17347
+
+The screenshot also shows native ETH `571415.6524 ETH` and a displayed price of `$3,350/ETH`. These figures are app UI claims, not independent chain evidence. Do not seed or overwrite on-chain observations from this screenshot.
+
+### Public explorer label and conflicting indexed snapshot
+
+A public Etherscan result for this exact address identifies it as `Bitfinex 2` / `Exchange` and displays an indexed snapshot of approximately `64,476.2752 ETH`, more than `372` Ethereum tokens, and multichain assets across many networks. Another indexed snapshot differs slightly, as expected for changing data. The page could not be opened directly in this audit because the explorer returned HTTP 403; therefore this is indexed explorer evidence, not a freshly fetched RPC response.
+
+Interpretation:
+- Keep the address in the user's requested watchlist.
+- Mark public label `Bitfinex 2 / Exchange` as external explorer metadata, not ownership proof.
+- Do not equate an exchange omnibus/custody address with an individual user's withdrawable assets.
+- Reconcile the app's 11-token/571,415 ETH figures against raw chain reads before showing them as live. The discrepancy is material.
+- Require explicit provenance and custody classification (self-custody signer, exchange omnibus, exchange deposit address, smart contract, unknown) for every address. A public explorer label is a clue, not definitive proof of custody relationship.
