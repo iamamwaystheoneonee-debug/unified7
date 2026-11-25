@@ -58,14 +58,15 @@ self.onmessage = async (event: MessageEvent) => {
     }
   } else if (type === 'AUDIT_LIVE_CONNECTIONS_HEALTH') {
     try {
-      // Perform background health audit of all live payment rails
-      const activeRails = [
-        { id: 'manulife_bank', name: 'Manulife Bank (*5740)', status: 'HEALTHY_ACTIVE', latencyMs: 3 },
-        { id: 'payments_canada_lynx', name: 'Payments Canada Lynx RTGS', status: 'HEALTHY_ACTIVE', latencyMs: 4 },
-        { id: 'wise_business_api', name: 'Wise Business API (#101924589)', status: 'HEALTHY_ACTIVE', latencyMs: 8 },
-        { id: 'evm_master_vault', name: 'Ethereum Mainnet Master Vault', status: 'HEALTHY_ACTIVE', latencyMs: 5 }
+      // A browser worker cannot perform authenticated bank/provider probes.
+      // Report absence of evidence; never fabricate health or latency measurements.
+      const rails = [
+        { id: 'manulife_bank', name: 'Manulife Bank', status: 'UNVERIFIED', latencyMs: null, evidence: 'NO_AUTHENTICATED_PROVIDER_PROBE' },
+        { id: 'payments_canada_lynx', name: 'Payments Canada Lynx RTGS', status: 'UNVERIFIED', latencyMs: null, evidence: 'NO_AUTHENTICATED_PROVIDER_PROBE' },
+        { id: 'wise_business_api', name: 'Wise Business API', status: 'UNVERIFIED', latencyMs: null, evidence: 'NO_AUTHENTICATED_PROVIDER_PROBE' },
+        { id: 'evm_master_vault', name: 'Ethereum Mainnet Master Vault', status: 'UNVERIFIED', latencyMs: null, evidence: 'NO_AUTHENTICATED_PROVIDER_PROBE' }
       ];
-      self.postMessage({ type: 'LIVE_CONNECTIONS_HEALTH_OK', rails: activeRails, timestamp: new Date().toISOString() });
+      self.postMessage({ type: 'LIVE_CONNECTIONS_HEALTH_UNVERIFIED', rails, reportedAt: new Date().toISOString() });
     } catch (error: any) {
       self.postMessage({ type: 'SYNC_ERROR', message: error?.message || 'Connection health audit failed' });
     }
