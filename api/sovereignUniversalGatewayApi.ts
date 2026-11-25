@@ -5,7 +5,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
-import { getWiseApiToken } from '../src/lib/wise-env.js';
+import { getWiseApiToken, getWiseClientId, getWiseClientSecret } from '../src/lib/wise-env.js';
 
 export const universalGatewayRouter = express.Router();
 
@@ -59,7 +59,7 @@ function verifyStripeSignature(req: RawBodyRequest): { valid: boolean; reason?: 
  */
 universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   const configured = (key: string) => Boolean(String(process.env[key] || '').trim());
-  const configuredWise = Boolean(getWiseApiToken() || (configured('WISE_CLIENT_ID') && configured('WISE_CLIENT_SECRET')));
+  const configuredWise = Boolean(getWiseApiToken() || (getWiseClientId() && getWiseClientSecret()));
   const gateways = [
     { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: configured('FEDNOW_MTLS_CERTIFICATE_B64'), status: configured('FEDNOW_MTLS_CERTIFICATE_B64') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'lynx', name: 'Payments Canada Lynx RTGS', credentialConfigured: configured('BOC_LYNX_PARTICIPANT_SECRET'), status: configured('BOC_LYNX_PARTICIPANT_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
