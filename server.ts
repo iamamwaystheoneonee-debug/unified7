@@ -966,7 +966,9 @@ async function loadSecretsFromSecretManager() {
       { target: 'SMTP_PASS', candidates: ['SMTP_PASS'] },
       { target: 'SOVEREIGN_ADMIN_EMAILS', candidates: ['SOVEREIGN_ADMIN_EMAILS', 'ADMIN_EMAILS'] },
       { target: 'SOVEREIGN_ENCRYPTION_KEY', candidates: ['SOVEREIGN_ENCRYPTION_KEY', 'ENCRYPTION_KEY'] },
-      { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] }
+      { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] },
+      { target: 'RUNNER_CONTROL_TOKEN', candidates: ['RUNNER_CONTROL_TOKEN'] },
+      { target: 'RUNNER_GITHUB_TOKEN', candidates: ['RUNNER_GITHUB_TOKEN'] }
     ];
 
     let loaded = 0;

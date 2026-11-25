@@ -107,7 +107,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
     ];
 
     let loadedCount = 0;
