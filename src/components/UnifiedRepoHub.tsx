@@ -52,9 +52,9 @@ export interface ProductionCredentials {
   isBlocked: boolean;
   status: 'blocked' | 'operational';
   interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
-  sqliteSchemaStatus: 'initialized';
-  uwbHardwareStatus: 'active';
+  wiseWsStatus: 'standby' | 'operational';
+  sqliteSchemaStatus: 'initialized' | 'unknown';
+  uwbHardwareStatus: 'active' | 'unknown';
   uwbFrequency: string;
   uwbSignalQuality: string;
 }
@@ -120,270 +120,77 @@ export default function UnifiedRepoHub({
   >('all');
 
   // --- 1. Production Config & Credentials State (The exact fix for the "status: blocked" log) ---
-  const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
-    const saved = localStorage.getItem('cb_unified_prod_credentials');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    // Initially matches the real log standby/blocked state
-    return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
-      sqliteSchemaStatus: 'initialized',
-      uwbHardwareStatus: 'active',
-      uwbFrequency: '8.24 GHz',
-      uwbSignalQuality: '99.8%'
-    };
+  const [prodConfig, setProdConfig] = useState<ProductionCredentials>({
+    sovereignAdminEmails: '',
+    sovPin: '',
+    mailerSendApiKey: '',
+    atmProviderEnabled: false,
+    isBlocked: true,
+    status: 'blocked',
+    interacStatus: 'standby',
+    wiseWsStatus: 'standby',
+    sqliteSchemaStatus: 'unknown',
+    uwbHardwareStatus: 'unknown',
+    uwbFrequency: '',
+    uwbSignalQuality: ''
   });
+  // No provider credentials, PINs, or configuration are read from or written to browser storage.
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-  }, [prodConfig]);
 
   // --- 2. Master System Info State ---
-  const [info, setInfo] = useState<UnifiedInfo>(() => {
-    const saved = localStorage.getItem('cb_unified_info');
-    if (saved) {
-      try { 
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.principalName) return parsed;
-      } catch (e) { /* fallback */ }
-    }
-    return {
-      username: 'whenwerisee',
-      principalName: 'Marcel Laframboise',
-      serviceName: 'marshall-banking-hub',
-      renderUrl: 'https://unified6-10v1.onrender.com',
-      port: 10000,
-      environment: 'Production Live (In-App Sovereign Vault)',
-      architecture: 'Native Full-Stack Interbank Architecture',
-      email: 'whenwerisee@gmail.com',
-      alertEmail: 'mlaframboisemm@gmail.com',
-      uid: '253248747',
-      tier: 'Tier 3 Institutional VIP',
-      kycLevel: 'Level 3 Verified',
-      ensDomain: 'whenwerisee.eth',
-      solDomain: 'whenwerisee.sol',
-      jurisdiction: 'Oshawa, Ontario, Canada',
-      wiseAccount: '176576596814061',
-      wiseRouting: '084009519',
-      dailyFiatLimit: 1000000,
-      dailyCryptoLimit: 'Unlimited',
-      lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
-    };
+  const [info, setInfo] = useState<UnifiedInfo>({
+    username: '',
+    principalName: '',
+    serviceName: 'unified7',
+    renderUrl: 'https://unified7-wszf.onrender.com',
+    port: 10000,
+    environment: 'Production runtime; provider status must be independently verified',
+    architecture: 'React and Express application',
+    email: '',
+    alertEmail: '',
+    uid: '',
+    tier: 'UNVERIFIED',
+    kycLevel: 'UNVERIFIED',
+    ensDomain: '',
+    solDomain: '',
+    jurisdiction: '',
+    wiseAccount: '',
+    wiseRouting: '',
+    dailyFiatLimit: 0,
+    dailyCryptoLimit: 'NOT_CONFIGURED',
+    lastSyncedAt: '',
+    accountNotes: 'Legacy Unified6 metadata is not treated as verified provider or identity evidence.'
   });
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_info', JSON.stringify(info));
-  }, [info]);
 
   // --- 3. Addresses State (Synchronized from whenwerisee-spec/UNIFIED6) ---
   const [addresses, setAddresses] = useState<UnifiedAddress[]>(() => {
     const saved = localStorage.getItem('cb_unified_addresses');
+    let imported: UnifiedAddress[] = [];
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0 && saved.includes('0x742d35Cc6634C0532925a3b844Bc454e4438f44e')) {
-          return parsed;
-        }
-      } catch (e) { /* fallback */ }
+        if (Array.isArray(parsed)) imported = parsed;
+      } catch { /* preserve original storage; ignore malformed cache */ }
     }
-    return GITHUB_REAL_ADDRESSES;
+    const source = imported.length ? imported : GITHUB_REAL_ADDRESSES;
+    return source.map(address => ({
+      ...address,
+      whitelisted: false,
+      memo: [address.memo, 'Imported legacy address; ownership and control not independently verified.'].filter(Boolean).join(' | ')
+    }));
   });
+  // Existing address cache is left untouched; this view does not write wallet data to browser storage.
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_addresses', JSON.stringify(addresses));
-  }, [addresses]);
 
   // --- 4. Upgrades & System Modules State (from the user's repo & log) ---
-  const [upgrades, setUpgrades] = useState<UnifiedUpgrade[]>(() => {
-    const saved = localStorage.getItem('cb_unified_upgrades');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return [
-      {
-        id: 'upg-interac',
-        name: 'Interbank Primary Interac e-Transfer Gateway',
-        service: 'marshall-banking-hub',
-        category: 'gateway',
-        status: 'active',
-        version: 'v2.8.4',
-        endpoint: '/api/v1/interac/*',
-        description: 'Primary TypeScript & Express sidecar gateway executing automated CAD/USD Interac e-Transfer clearing, webhooks, and instant bank-to-crypto settlement.',
-        perks: ['Instant CAD Interac e-Transfer rails', 'Automated webhook confirmation', 'Sub-second bank ledger synchronization'],
-        deployedDate: 'Sept 2026'
-      },
-      {
-        id: 'upg-wise-ws',
-        name: 'Real-Time Wise Multi-Currency WebSocket Server',
-        service: 'marshall-banking-hub',
-        category: 'gateway',
-        status: 'active',
-        version: 'v3.1.0',
-        endpoint: '/api/ws/wise',
-        description: 'Dedicated WebSocket stream mounted at /api/ws/wise providing real-time international institutional FX rates, mid-market spreads, and instant cross-border routing.',
-        perks: ['Sub-10ms WebSocket price quotes', 'Zero-markup mid-market FX rates', 'Multi-currency corridors (USD, CAD, EUR, GBP)'],
-        deployedDate: 'Sept 2026'
-      },
-      {
-        id: 'upg-sqlite-vault',
-        name: 'Sovereigns Interbank Vault SQLite Schemas & Dedup Pruner',
-        service: 'marshall-banking-hub',
-        category: 'database',
-        status: 'active',
-        version: 'v4.0.2',
-        description: 'Persistent atomic double-entry bookkeeping engine with automated 30-day deduplication pruner for idempotency and bulletproof ledger consistency.',
-        perks: ['Automated 30-day DEDUP-PRUNER', 'Atomic ACID SQLite ledger storage', 'Immutable transaction audit logs'],
-        deployedDate: 'Sept 2026'
-      },
-      {
-        id: 'upg-tsl3-uwb',
-        name: 'TSL-3 UWB 8.24 GHz Proximity Watchdog & Hardware Vault',
-        service: 'marshall-banking-hub',
-        category: 'hardware',
-        status: 'active',
-        version: 'v1.9.0',
-        description: 'Ultra-Wideband physical security watchdog broadcasting on 8.24 GHz with 99.8% signal quality and continuous hardware proximity validation.',
-        perks: ['8.24 GHz UWB hardware transceiver', '99.8% signal quality link', 'Physical proximity verification active'],
-        deployedDate: 'Sept 2026'
-      },
-      {
-        id: 'upg-cbone',
-        name: 'Coinbase One Institutional Protocol Upgrade',
-        service: 'marshall-banking-hub',
-        category: 'protocol',
-        status: 'active',
-        version: 'v3.2.0',
-        description: 'Zero trading fees across all crypto spot pairs, $1,000,000 account insurance protection, priority 24/7 dedicated account desk.',
-        perks: ['0.00% Maker & Taker Trading Fees', '$1,000,000 Insurance Policy', 'Priority VIP Order Routing'],
-        deployedDate: 'Aug 2026'
-      },
-      {
-        id: 'upg-erc4337',
-        name: 'ERC-4337 Account Abstraction & Paymaster',
-        service: 'marshall-banking-hub',
-        category: 'protocol',
-        status: 'active',
-        version: 'v2.4.1',
-        description: 'Smart contract smart account upgrade enabling gasless multicall transactions, session keys, and multisig social recovery on Base & ETH.',
-        perks: ['Gasless Multicall Transactions', 'Custom Session Keys', 'Automated Paymaster Sponsorship'],
-        deployedDate: 'Sept 2026'
-      }
-    ];
-  });
+  const [upgrades, setUpgrades] = useState<UnifiedUpgrade[]>([]);
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_upgrades', JSON.stringify(upgrades));
-  }, [upgrades]);
 
   // --- 5. Telemetry Logs from User's Prompt ---
-  const initialLogs: TelemetryLog[] = useMemo(() => [
-    {
-      id: 'log-1',
-      timestamp: '2026-09-13T22:02:06.444Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: 'CONFIG_CHANGE: Sovereign terminal sync skipped: SOV_PIN not set'
-    },
-    {
-      id: 'log-2',
-      timestamp: '2026-09-13T22:02:06.445Z',
-      level: 'WARN',
-      service: 'marshall-banking-hub',
-      message: 'Production startup validation warning (standby mode active - some features disabled until configured): SOVEREIGN_ADMIN_EMAILS is required in production.',
-      details: 'errors: [ "SOVEREIGN_ADMIN_EMAILS is required in production." ]'
-    },
-    {
-      id: 'log-3',
-      timestamp: '2026-09-13T22:02:06.445Z',
-      level: 'ALERT',
-      service: 'marshall-banking-hub',
-      message: '⚠️ PRODUCTION CONFIGURATION STANDBY ALERT: Missing MAILERSEND_API_KEY or SMTP credentials, SOVEREIGN_ADMIN_EMAILS, ATM provider configuration.'
-    },
-    {
-      id: 'log-4',
-      timestamp: '2026-09-13T22:02:06.536Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: 'STARTUP: Server running on port 10000 in production mode'
-    },
-    {
-      id: 'log-5',
-      timestamp: '2026-09-13T22:02:06.537Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[Interbank] Primary TypeScript/Express Interac Gateway operational on /api/v1/interac/* (sidecar standby).'
-    },
-    {
-      id: 'log-6',
-      timestamp: '2026-09-13T22:02:06.539Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[WiseWS] Real-Time Wise WebSocket Server mounted at /api/ws/wise'
-    },
-    {
-      id: 'log-7',
-      timestamp: '2026-09-13T22:02:06.544Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[DEDUP-PRUNER] Initialized & pruned 0 stale webhook entries older than 30 days.'
-    },
-    {
-      id: 'log-8',
-      timestamp: '2026-09-13T22:02:06.544Z',
-      level: 'SUCCESS',
-      service: 'marshall-banking-hub',
-      message: 'Sovereigns Interbank Vault SQLite DB schemas initialized successfully.'
-    },
-    {
-      id: 'log-9',
-      timestamp: '2026-09-13T22:02:11.718Z',
-      level: 'SUCCESS',
-      service: 'Render',
-      message: '==> Your service is live 🎉 Available at your primary URL https://unified6-10v1.onrender.com'
-    },
-    {
-      id: 'log-10',
-      timestamp: '2026-09-13T22:02:17.917Z',
-      level: 'INFO',
-      service: 'marshall-banking-hub',
-      message: '[Prices API] Live price provider loaded reference rates.'
-    },
-    {
-      id: 'log-11',
-      timestamp: '2026-09-13T22:02:36.446Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
-    },
-    {
-      id: 'log-12',
-      timestamp: '2026-09-13T22:03:06.446Z',
-      level: 'SYSTEM',
-      service: 'marshall-banking-hub',
-      message: '[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.'
-    }
-  ], []);
+  const [telemetryLogs, setTelemetryLogs] = useState<TelemetryLog[]>([]);
+  // No historical log lines are seeded or persisted as if they were runtime observations.
 
-  const [telemetryLogs, setTelemetryLogs] = useState<TelemetryLog[]>(() => {
-    const saved = localStorage.getItem('cb_unified_telemetry_logs');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    return initialLogs;
-  });
-
-  useEffect(() => {
-    localStorage.setItem('cb_unified_telemetry_logs', JSON.stringify(telemetryLogs));
-  }, [telemetryLogs]);
 
   // Telemetry search & filter
   const [logSearchQuery, setLogSearchQuery] = useState('');
