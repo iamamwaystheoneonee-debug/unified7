@@ -38,7 +38,7 @@ export interface EvmBalanceObservation {
   blockNumber: number;
   blockHash: string;
   blockTimestamp: number;
-  providerObservedAt: string;
+  providerObservedAt: string; // server-side observation time, not a provider-supplied timestamp
   evidence: 'RPC_READ_AT_BLOCK';
 }
 
@@ -174,24 +174,22 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       const blockNumber = await provider.getBlockNumber();
       const block = await provider.getBlock(blockNumber);
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
-      const providerObservedAt = new Date().toISOString();
+      const observedAt = new Date().toISOString();
 
       for (const target of chainTargets) {
         try {
           const raw = await provider.getBalance(target.address, blockNumber);
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
-            asset: 'ETH',
-            contractAddress: null, decimals: 18, rawAmount: raw.toString(),
+            asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
-            blockTimestamp: block.timestamp, providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
+            blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
           });
-        } catch (error: any) {
-          errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: 'RPC read failed; inspect server-side diagnostics using the request correlation ID' });
+        } catch {
+          errors.push({ addressId: target.addressId, asset: 'NATIVE', code: 'NATIVE_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
         }
       }
 
-      // Re-read the same height after all calls; discard if a reorg or provider inconsistency occurred.
       for (const token of tokens.filter((item) => item.chainId === chainId)) {
         for (const target of chainTargets) {
           try {
@@ -208,22 +206,24 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               asset: token.symbol, contractAddress: token.address, decimals,
               rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
               blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
-              providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
+              providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             });
-            const finalBlock = await provider.getBlock(blockNumber).catch(() => null);
+          } catch {
+            errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
+          }
+        }
+      }
+
+      // Re-read the same height after all calls; discard if a reorg or provider inconsistency occurred.
+      const finalBlock = await provider.getBlock(blockNumber).catch(() => null);
       if (!finalBlock?.hash || finalBlock.hash.toLowerCase() !== block.hash.toLowerCase()) {
         errors.push({ code: 'BLOCK_HASH_CHANGED_OR_UNAVAILABLE', message: 'Block consistency could not be confirmed after reads; observations were discarded' });
         observations.splice(0, observations.length);
       }
-    } catch (error: any) {
-            errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC operation failed; consult protected server diagnostics' });
-          }
-        }
-      }
-    } catch (error: any) {
-      errors.push({ code: 'CHAIN_SCAN_FAILED', message: String(error?.message || error) });
+    } catch {
+      errors.push({ code: 'CHAIN_SCAN_FAILED', message: 'RPC scan failed; consult protected server diagnostics' });
     } finally {
-      await provider?.destroy();
+      try { await provider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
     }
 
     const expectedReads = chainTargets.length * (1 + tokens.filter((item) => item.chainId === chainId).length);
