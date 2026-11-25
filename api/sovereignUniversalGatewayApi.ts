@@ -109,7 +109,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     { id: 'kraken', name: 'Kraken Exchange API', credentialConfigured: Boolean(krakenApiKey && krakenApiSecret), status: krakenApiKey && krakenApiSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'plaid', name: 'Plaid Financial Data API', credentialConfigured: Boolean(plaidClientId && plaidSecret), status: plaidClientId && plaidSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'transak', name: 'Transak On/Off-Ramp API', credentialConfigured: Boolean(transakApiKey), status: transakApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'gemini', name: 'Gemini API', credentialConfigured: Boolean(geminiApiKey), status: geminiApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'gemini', name: 'Google Gemini AI API', credentialConfigured: Boolean(geminiApiKey), status: geminiApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'moonpay', name: 'MoonPay API', credentialConfigured: Boolean(moonpayApiKey), status: moonpayApiKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'kiln', name: 'Kiln Staking API', credentialConfigured: Boolean(kilnApiToken), status: kilnApiToken ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'bitcoin_rpc', name: 'Bitcoin Core RPC', credentialConfigured: Boolean(btcRpcUrl), status: btcRpcUrl ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
