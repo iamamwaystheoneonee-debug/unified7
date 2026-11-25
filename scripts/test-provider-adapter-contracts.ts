@@ -49,7 +49,7 @@ try {
   assert.deepEqual(await fetchWiseLiveBalances(), [], 'Wise balances must be empty when no provider token is configured; never substitute balances');
   await assert.rejects(
     getWiseTotalCashUSD(),
-    /WISE_API_TOKEN_NOT_CONFIGURED/,
+    /WISE_LIVE_BALANCES_UNAVAILABLE/,
     'Wise total cash must fail closed without live provider data'
   );
   await assert.rejects(
