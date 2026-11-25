@@ -24,7 +24,8 @@ async function main() {
   nextRows = [{id:'5',user_id:'u1',requested_chains:[10,8453],status:'PENDING',attempts:0,max_attempts:8,lease_owner:null,lease_expires_at:null,checkpoint:{}}];
   const fetched = await queue.get('u1','5');
   assert.equal(fetched?.status,'PENDING');
-  await assert.rejects(() => queue.get('other-user','5'), /NOT_FOUND|/);
+  nextRows = [];
+  assert.equal(await queue.get('other-user','5'), null, 'a different tenant cannot read the job');
   assert.ok(calls.some(c => c.sql.includes('WHERE id = $1 AND user_id = $2')), 'job reads must be tenant scoped');
   assert.ok(calls.some(c => c.sql.includes('ON CONFLICT (user_id, dedupe_key)') && c.sql.includes('requested_chains = EXCLUDED.requested_chains')));
   nextRows=[];
