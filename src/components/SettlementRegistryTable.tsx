@@ -186,8 +186,8 @@ export const SettlementRegistryTable: React.FC = () => {
       doc.setFontSize(10);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('Account Principal: Marcel laframboise', 14, y);
-      doc.text('Wise Account #: 176576596814061', 120, y);
+      doc.text('Account principal: not externally verified', 14, y);
+      doc.text('Wise account: not verified', 120, y);
       y += 8;
 
       doc.setDrawColor(226, 232, 240);
@@ -250,14 +250,14 @@ export const SettlementRegistryTable: React.FC = () => {
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('Cryptographic Verification Seal:', 14, y);
+      doc.text('External provider confirmation:', 14, y);
       doc.setFont('Courier', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
-      doc.text('0xa3f2c5d1b7e901a8::0x8f1920a4b12c8234e56f7a8b9c0d1e2f3a4b5c6d', 14, y + 4.5);
+      doc.text('No externally verified settlement seal is available.', 14, y + 4.5);
 
       const timestamp = new Date().toISOString().split('T')[0];
-      doc.save(`SETTLEMENT_PROOFS_MARCEL_LAFRAMBOISE_${timestamp}.pdf`);
+      doc.save(`UNIFIED7_LOCAL_SETTLEMENT_REPORT_${timestamp}.pdf`);
     } catch (err) {
       console.error('Failed to export PDF:', err);
       alert('Failed to generate PDF proof document.');
