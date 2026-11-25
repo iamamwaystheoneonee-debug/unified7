@@ -123,9 +123,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes of production credentials in UI/API metadata.
+    return val ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
@@ -164,7 +163,7 @@ class SovereignSecretsManager {
         source: cached?.source || (val ? 'environment' : 'missing'),
         lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
         isMasked: Boolean(val && val.length > 0),
-        valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
+        valuePreview: val ? 'CONFIGURED_MASKED' : 'NOT_CONFIGURED'
       });
     }
 
