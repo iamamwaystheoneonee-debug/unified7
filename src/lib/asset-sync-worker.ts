@@ -1,9 +1,8 @@
 /**
  * Bounded, non-overlapping asset synchronization worker.
  *
- * This is an orchestration primitive only. The host must supply authenticated
- * watch targets and a durable persistence callback. It never signs or submits
- * transactions, mutates wallet configuration, or treats missing RPC data as 0.
+ * Orchestration only: the host supplies authenticated targets and durable
+ * persistence. This module never signs, broadcasts, trades, or mutates wallets.
  */
 import type { EvmChainScanResult, EvmWatchTarget, EvmChainId } from './multi-chain-watch-sync';
 
@@ -12,6 +11,8 @@ export interface AssetSyncWorkerOptions {
   scan: (targets: Record<EvmChainId, EvmWatchTarget[]>) => Promise<EvmChainScanResult[]>;
   persist: (results: EvmChainScanResult[]) => Promise<void>;
   intervalMs?: number;
+  retryBaseMs?: number;
+  retryMaxMs?: number;
   onCycle?: (summary: AssetSyncCycleSummary) => void;
   onError?: (error: unknown) => void;
 }
@@ -30,19 +31,31 @@ export interface AssetSyncWorker {
   runOnce(): Promise<AssetSyncCycleSummary>;
   start(): void;
   stop(): void;
+  stopAndDrain(): Promise<void>;
   isRunning(): boolean;
 }
 
 export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyncWorker {
   const intervalMs = options.intervalMs ?? 300_000;
+  const retryBaseMs = options.retryBaseMs ?? 30_000;
+  const retryMaxMs = options.retryMaxMs ?? 900_000;
   if (!Number.isInteger(intervalMs) || intervalMs < 30_000 || intervalMs > 3_600_000) {
     throw new Error('Asset sync interval must be between 30 seconds and 1 hour');
+  }
+  if (!Number.isInteger(retryBaseMs) || retryBaseMs < 1_000 ||
+      !Number.isInteger(retryMaxMs) || retryMaxMs < retryBaseMs || retryMaxMs > 3_600_000) {
+    throw new Error('Retry bounds must be integers between 1 second and 1 hour, with max >= base');
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: Promise<AssetSyncCycleSummary> | undefined;
   let started = false;
   let stopped = true;
+  let consecutiveFailures = 0;
+
+  const reportError = (error: unknown): void => {
+    try { options.onError?.(error); } catch { /* telemetry callbacks cannot break worker lifecycle */ }
+  };
 
   const runOnce = async (): Promise<AssetSyncCycleSummary> => {
     if (active) return active;
@@ -50,9 +63,8 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
     active = (async () => {
       const targets = await options.loadTargets();
       const results = await options.scan(targets);
-      // Persist only actual scanner output. The persistence layer must be
-      // append/upsert by (user, chain, address, asset, block), never overwrite
-      // wallet or ledger source records.
+      // Persistence must be append/upsert by user + chain + address + asset + block.
+      // It must never overwrite wallet or financial-ledger source records.
       await options.persist(results);
       const summary: AssetSyncCycleSummary = {
         startedAt,
@@ -63,10 +75,12 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
         failedChains: results.filter((item) => item.status === 'FAILED' || item.status === 'NOT_CONFIGURED').length,
         observations: results.reduce((sum, item) => sum + item.observations.length, 0)
       };
-      options.onCycle?.(summary);
+      consecutiveFailures = 0;
+      try { options.onCycle?.(summary); } catch (error) { reportError(error); }
       return summary;
     })().catch((error) => {
-      options.onError?.(error);
+      consecutiveFailures += 1;
+      reportError(error);
       throw error;
     }).finally(() => {
       active = undefined;
@@ -74,13 +88,26 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
     return active;
   };
 
-  const schedule = (): void => {
+  const nextDelay = (): number => {
+    if (consecutiveFailures === 0) return intervalMs;
+    const exponent = Math.min(consecutiveFailures - 1, 20);
+    return Math.min(retryMaxMs, retryBaseMs * (2 ** exponent));
+  };
+
+  const schedule = (delayMs: number): void => {
     if (stopped) return;
     timer = setTimeout(async () => {
-      try { await runOnce(); } catch { /* error is surfaced through onError */ }
-      schedule();
-    }, intervalMs);
+      timer = undefined;
+      try { await runOnce(); } catch { /* error is reported through onError */ }
+      schedule(nextDelay());
+    }, delayMs);
     (timer as any).unref?.();
+  };
+
+  const stop = (): void => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
   };
 
   return {
@@ -89,13 +116,14 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
       if (started) return;
       started = true;
       stopped = false;
-      void runOnce().catch(() => undefined);
-      schedule();
+      void runOnce().catch(() => undefined).finally(() => schedule(nextDelay()));
     },
-    stop(): void {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      timer = undefined;
+    stop,
+    async stopAndDrain(): Promise<void> {
+      stop();
+      if (active) {
+        try { await active; } catch { /* failure has already been reported */ }
+      }
     },
     isRunning(): boolean {
       return !stopped;
