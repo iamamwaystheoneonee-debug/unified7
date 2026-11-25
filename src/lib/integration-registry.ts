@@ -78,11 +78,11 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
   },
   {
     id: 'wise_multicurrency_api',
-    name: 'Wise Business Multi-Currency API (Profile ID 101924589)',
+    name: 'Wise Multi-Currency API',
     category: 'MULTI_CURRENCY',
     environment: 'production',
     requiredEnvKeys: ['WISE_API_TOKEN', 'WISE_PROFILE_ID'],
-    capabilities: ['USD/CAD/EUR/GBP/CHF Balances', 'Outbound Wire Payouts', 'mTLS OAuth2'],
+    capabilities: ['Authenticated profile discovery', 'Read-only account and balance data where permitted'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
@@ -101,28 +101,28 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Ethereum Mainnet EVM Node (Marshall Wallet)',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['VITE_MARSHALL_ADDRESS'],
+    requiredEnvKeys: ['VITE_MARSHALL_ADDRESS', 'VITE_RPC_ETHEREUM'],
     capabilities: ['EVM Contract Calls', 'ERC-20 Token Balances', 'Paymaster Gas Sponsorship'],
     status: 'NOT_CONFIGURED',
-    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
+    details: 'A public wallet address alone does not establish RPC connectivity or signing authority.'
   },
   {
     id: 'bitcoin_segwit_node',
     name: 'Bitcoin Native SegWit Core Node (bc1q905718...)',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['MARSHALL_BTC_ADDRESS'],
+    requiredEnvKeys: ['BTC_RPC_URL'],
     capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
     status: 'NOT_CONFIGURED',
-    details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
+    details: 'A wallet address alone does not establish a reachable Bitcoin Core RPC node.'
   },
   {
     id: 'kiln_staking_validator',
-    name: 'Kiln Ethereum Validator Staking Node (5.65% APY)',
+    name: 'Kiln Staking API',
     category: 'STAKING',
     environment: 'production',
     requiredEnvKeys: ['KILN_API_TOKEN'],
-    capabilities: ['PoS Validator Staking', 'Validator Reward Accrual', 'Deloitte SOC-2 Merkle Proofs'],
+    capabilities: ['Staking account and validator data subject to provider entitlement'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
   },
@@ -303,15 +303,14 @@ export class IntegrationRegistryManager {
     // Persist check in database health check log table
     try {
       db.execute(
-        'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        "INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, NULL, ?, ?)",
         [
           `health_${id}_${Date.now()}`,
           'system',
           'PROVIDER_HEALTH_CHECK',
           Date.now(),
-          '127.0.0.1',
           status,
-          `Provider ${existing.name} [${id}] status updated to ${status}. Latency: ${latencyMs || 0}ms. ${errorDetails || ''}`
+          `Provider ${existing.name} [${id}] status updated to ${status}. Latency: ${latencyMs || 0}ms.`
         ]
       );
     } catch (e) {
@@ -328,7 +327,7 @@ export class IntegrationRegistryManager {
     // Environment-variable presence is not a provider handshake. Until an
     // adapter performs a real authenticated, read-only request and validates
     // the provider response, report the integration as unverified.
-    const configured = item.requiredEnvKeys.every(key =>
+    const configured = item.requiredEnvKeys.length > 0 && item.requiredEnvKeys.every(key =>
       Boolean(String(process.env[key] || '').trim())
     );
 
@@ -337,8 +336,10 @@ export class IntegrationRegistryManager {
       configured ? 'UNKNOWN' : 'NOT_CONFIGURED',
       undefined,
       configured
-        ? 'Credentials appear configured, but no authenticated provider request has been verified.'
-        : 'Required provider configuration is missing. No connection is asserted.'
+        ? 'Required configuration is present, but no authenticated provider request has been verified.'
+        : item.requiredEnvKeys.length === 0
+          ? 'No provider-specific configuration check is defined. No connection is asserted.'
+          : 'Required provider configuration is missing. No connection is asserted.'
     );
   }
   public async executeAllHealthChecks(): Promise<ProviderIntegrationMeta[]> {
