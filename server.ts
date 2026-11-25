@@ -13947,28 +13947,32 @@ async function startServer() {
   // SECRETS MANAGER & SERVERLESS EMAIL ENGINE ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/secrets/inventory — Returns masked secrets metadata
-  app.get('/api/secrets/inventory', requireAuth, async (req: any, res: any) => {
+  // GET /api/secrets/inventory — Admin-only, MFA-protected metadata; never returns secret values.
+  app.get('/api/secrets/inventory', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+    }
+    res.setHeader('Cache-Control', 'no-store, private');
     try {
       const inventory = await secretsManager.getSecretsInventory();
       return res.json({ success: true, secrets: inventory, timestamp: new Date().toISOString() });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: e.message });
+    } catch {
+      return res.status(503).json({ success: false, error: 'SECRETS_INVENTORY_UNAVAILABLE' });
     }
   });
 
-  // POST /api/secrets/override — Update/override secret in memory
+  // Persistent Secret Manager version writes are not implemented. Do not claim that
+  // a process-local override has been saved to the durable vault.
   app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const { key, value } = req.body;
-      if (!key || value === undefined) {
-        return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'key and value are required.' });
-      }
-      secretsManager.setSecretInMemory(key, String(value));
-      return res.json({ success: true, key, message: `Secret ${key} updated successfully in Secrets Manager.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: e.message });
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
     }
+    res.setHeader('Cache-Control', 'no-store, private');
+    return res.status(501).json({
+      success: false,
+      error: 'PERSISTENT_SECRET_WRITE_NOT_CONFIGURED',
+      message: 'No credential was changed. Durable Secret Manager version writes are not enabled on this endpoint.'
+    });
   });
 
   // POST /api/email/serverless/send — Dispatch serverless email
