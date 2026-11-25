@@ -62,7 +62,16 @@ interface EsploraAddress {
  * range are rejected rather than silently adjusted.
  */
 export function btcBalanceToSats(value: unknown): number | null {
-  const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+  let raw = '';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER / 100_000_000) return null;
+    raw = value.toFixed(8);
+    if (Number(raw) !== value) return null;
+  } else if (typeof value === 'string') {
+    raw = value.trim();
+  } else {
+    return null;
+  }
   if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,8})?$/.test(raw)) return null;
   const [whole, fraction = ''] = raw.split('.');
   try {
