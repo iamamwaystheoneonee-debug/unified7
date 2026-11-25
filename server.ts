@@ -16505,38 +16505,30 @@ async function startServer() {
   // MISSING FRONTEND/BACKEND CONNECTIVITY ENDPOINTS
   // ═══════════════════════════════════════════════════════════════════
 
-  // Auto-sync all ledgers
-  app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      return res.json({
-        success: true,
-        syncedAt: new Date().toISOString(),
-        userEmail,
-        status: 'RECONCILED',
-        message: 'All ledger connections synchronized successfully.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTO_SYNC_ERROR', message: e.message });
-    }
+  // Fail closed until a real, authenticated ledger reconciliation adapter is wired.
+  app.post('/api/ledger/auto-sync-all', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'LEDGER_RECONCILIATION_ADAPTER_UNAVAILABLE',
+      message: 'No reconciliation was run and no ledger state was changed.'
+    });
   });
 
-  // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
+  // Destructive reset is intentionally unavailable through the public API.
+  app.post('/api/reset', requireAuth, async (_req: any, res: any) => {
+    return res.status(410).json({
+      success: false,
+      error: 'LEDGER_RESET_DISABLED',
+      message: 'Ledger reset is disabled. No user, wallet, balance, credential, or transaction data was changed.'
+    });
   });
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  // Plaid exchange requires the real Plaid adapter; never synthesize access tokens.
+  app.post('/api/plaid/exchange-public-token', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_EXCHANGE_ADAPTER_UNAVAILABLE',
+      message: 'No Plaid token was exchanged. Configure and verify the server-side Plaid adapter.'
     });
   });
 
@@ -16635,26 +16627,21 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
+  // A Wise deposit is a provider-side event; never fabricate completion.
+  app.post('/api/withdrawal/wise/deposit', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_DEPOSIT_ADAPTER_UNAVAILABLE',
+      message: 'No Wise deposit was created or credited.'
     });
   });
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
+  // No local success response may stand in for a Wise transfer.
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_TRANSFER_ADAPTER_UNAVAILABLE',
+      message: 'No Wise transfer was submitted and no ledger balance was changed.'
     });
   });
 
@@ -16680,36 +16667,12 @@ async function startServer() {
     });
   });
 
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
+  // Wire credits must originate from a verified bank/provider event, not a client POST.
+  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'BANK_DEPOSIT_CONFIRMATION_ADAPTER_UNAVAILABLE',
+      message: 'No deposit notification or ledger credit was created. Await an independently verified bank confirmation.'
     });
   });
 
@@ -16741,12 +16704,12 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      reconciled: true,
-      totalUsd: 2478350.00,
-      userEmail: 'mlaframboisemm@gmail.com'
+  // Reconciliation must compare authenticated provider data with ledger entries.
+  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'WISE_RECONCILIATION_ADAPTER_UNAVAILABLE',
+      message: 'No reconciliation was performed and no balance was changed.'
     });
   });
 
@@ -16777,7 +16740,7 @@ async function startServer() {
   });
 
   // Google Drive Live Production Folder Integration Endpoints
-  app.get('/api/drive/folder', async (req, res) => {
+  app.get('/api/drive/folder', requireAuth, async (req, res) => {
     const folderId = String(req.query.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
     const bearerToken = req.headers.authorization?.replace('Bearer ', '') || (req.headers['x-goog-authenticated-user-token'] as string);
     const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
@@ -16808,47 +16771,22 @@ async function startServer() {
       }
     }
 
-    return res.json({
-      success: true,
+    return res.status(502).json({
+      success: false,
+      error: bearerToken ? 'GOOGLE_DRIVE_API_UNVERIFIED' : 'GOOGLE_DRIVE_TOKEN_MISSING',
+      message: 'Google Drive did not return verified folder contents. No sample files are presented as live data.',
       folderId,
-      folderUrl,
-      files: [
-        {
-          id: 'drive_prod_app_build_01',
-          name: 'Sovereign_Production_Bundle_v4.2.tar.gz',
-          mimeType: 'application/gzip',
-          size: '14285900',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        },
-        {
-          id: 'drive_prod_config_02',
-          name: 'production_wise_and_ledger_config.json',
-          mimeType: 'application/json',
-          size: '4820',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        }
-      ],
-      liveApiStatus: 'LINKED_AND_READY',
-      oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-      syncedAt: new Date().toISOString()
+      folderUrl
     });
   });
 
-  app.post('/api/drive/sync', async (req, res) => {
-    const folderId = String(req.body?.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    return res.json({
-      success: true,
-      message: 'Google Drive production folder synchronized successfully.',
-      folderId,
-      folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
-      syncedAt: new Date().toISOString(),
-      activeScopes: ['https://www.googleapis.com/auth/drive.readonly']
+  app.post('/api/drive/sync', requireAuth, async (req, res) => {
+    const folderId = String(req.body?.folderId || '').trim();
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_DRIVE_SYNC_ADAPTER_UNAVAILABLE',
+      message: 'No Drive synchronization was run. No files were changed.',
+      folderId: folderId || null
     });
   });
 
@@ -16887,7 +16825,7 @@ async function startServer() {
   }
 
   function startManualPayoutQueueWorker(intervalMs = 60 * 1000) {
-    if (String(process.env.PAYOUT_QUEUE_WORKER_ENABLED || 'true').toLowerCase() === 'false') {
+    if (String(process.env.PAYOUT_QUEUE_WORKER_ENABLED || 'false').toLowerCase() !== 'true') {
       return;
     }
 
