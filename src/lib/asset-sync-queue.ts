@@ -70,6 +70,20 @@ async function inTenant<T>(pool: QueuePool, userIdInput: string, work: (client: 
 
 export function createAssetSyncQueue(pool: QueuePool) {
   return {
+    get(userIdInput: string, jobIdInput: string): Promise<AssetSyncJob | null> {
+      const jobId = String(jobIdInput || '').trim();
+      if (!/^\\d{1,20}$/.test(jobId)) throw new Error('JOB_ID_INVALID');
+      return inTenant(pool, userIdInput, async client => {
+        const result = await client.query(
+          `SELECT id, user_id, requested_chains, status, attempts, max_attempts,
+                  lease_owner, lease_expires_at, checkpoint
+           FROM asset_sync_jobs WHERE id = $1 AND user_id = $2 LIMIT 1`,
+          [jobId, identity(userIdInput)]
+        );
+        return result.rows?.[0] ? mapJob(result.rows[0]) : null;
+      });
+    },
+
     enqueue(userIdInput: string, input: EnqueueInput): Promise<AssetSyncJob> {
       const dedupeKey = String(input.dedupeKey || '').trim();
       const chains = [...new Set(input.chains || [])];
