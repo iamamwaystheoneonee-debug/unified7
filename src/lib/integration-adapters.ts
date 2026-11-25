@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express, { Request, Response, Router } from 'express';
 import { Pool } from 'pg';
 import { checkCoinbaseHealth } from './coinbase-service.js';
+import { assertProductionDatabaseTls, getEnvironmentWebhookSecret, getIntegrationDatabaseUrl, getIntegrationEnvironment } from './integration-environment.js';
 
 export type IntegrationKind = 'internal' | 'external';
 export type IntegrationState = 'configured' | 'unconfigured' | 'degraded';
@@ -30,10 +31,8 @@ let pool: Pool | null = null;
 let schemaReady = false;
 
 function getPool(): Pool {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error('INTEGRATION_DATABASE_UNAVAILABLE: DATABASE_URL is required for durable webhook delivery.');
-  }
+  const connectionString = getIntegrationDatabaseUrl();
+  assertProductionDatabaseTls();
   if (!pool) {
     pool = new Pool({
       connectionString,
@@ -122,8 +121,7 @@ function safeEqualHex(expected: string, actual: string): boolean {
 }
 
 function signatureSecret(provider: string): string {
-  const envName = `${provider.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_WEBHOOK_SECRET`;
-  return String(process.env[envName] || '').trim();
+  return getEnvironmentWebhookSecret(provider);
 }
 
 function isGenericHmacProviderEnabled(provider: string): boolean {
@@ -277,8 +275,10 @@ integrationsApiRouter.get('/status', async (_req: Request, res: Response) => {
       return { id: adapter.id, kind: adapter.kind, capabilities: adapter.capabilities, configured: true, connectivity: 'degraded' };
     }
   }));
-  const storageConfigured = Boolean(process.env.DATABASE_URL);
-  res.json({ success: true, timestamp: new Date().toISOString(), storage: { connectionConfigured: storageConfigured, schemaReady, durableWebhookInbox: storageConfigured && schemaReady }, adapters: inventory });
+  let environment: string | null = null;
+  let storageConfigured = false;
+  try { environment = getIntegrationEnvironment(); storageConfigured = Boolean(getIntegrationDatabaseUrl()); } catch { /* Fail closed; status reports missing environment/storage config. */ }
+  res.json({ success: true, environment, timestamp: new Date().toISOString(), storage: { connectionConfigured: storageConfigured, schemaReady, durableWebhookInbox: storageConfigured && schemaReady }, adapters: inventory });
 });
 
 integrationsApiRouter.post('/internal-events', async (req: Request, res: Response) => {
