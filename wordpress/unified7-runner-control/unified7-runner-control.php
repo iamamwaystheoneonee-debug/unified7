@@ -17,17 +17,26 @@ class Unified7_Runner_Control {
   public function menu() {
     add_menu_page('Unified7 Runner', 'Unified7 Runner', 'manage_options', 'unified7-runner', [$this, 'page'], 'dashicons-controls-play');
   }
+  public function sanitize_url($value) {
+    $parts = wp_parse_url(esc_url_raw((string)$value));
+    if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' ||
+        ($parts['host'] ?? '') !== 'unified7-wszf.onrender.com' ||
+        ($parts['path'] ?? '') !== '/api/runner') {
+      return '';
+    }
+    return 'https://unified7-wszf.onrender.com/api/runner';
+  }
   public function settings() {
-    register_setting('u7_runner_settings', self::OPT_URL, ['sanitize_callback' => 'esc_url_raw']);
+    register_setting('u7_runner_settings', self::OPT_URL, ['sanitize_callback' => [$this, 'sanitize_url']]);
     register_setting('u7_runner_settings', self::OPT_TOKEN, ['sanitize_callback' => function($v) { $v = sanitize_text_field($v); return $v !== '' ? $v : get_option(self::OPT_TOKEN, ''); }]);
   }
   private function api($path, $method = 'GET', $body = null) {
-    $base = rtrim((string)get_option(self::OPT_URL, ''), '/');
+    $base = rtrim($this->sanitize_url(get_option(self::OPT_URL, 'https://unified7-wszf.onrender.com/api/runner')), '/');
     $token = (string)get_option(self::OPT_TOKEN, '');
     if (!$base || !$token) return new WP_Error('missing_config', 'Configure the API URL and token first.');
     $args = ['method' => $method, 'timeout' => 15, 'headers' => ['X-Runner-Control-Token' => $token, 'Accept' => 'application/json']];
     if ($body !== null) { $args['headers']['Content-Type'] = 'application/json'; $args['body'] = wp_json_encode($body); }
-    return wp_remote_request($base . $path, $args);
+    return wp_safe_remote_request($base . $path, $args);
   }
   public function dispatch() {
     if (!current_user_can('manage_options')) wp_die('Forbidden', 403);
@@ -53,4 +62,9 @@ class Unified7_Runner_Control {
     </div><?php
   }
 }
+register_activation_hook(__FILE__, function() {
+  if (!get_option('u7_runner_api_url')) {
+    add_option('u7_runner_api_url', 'https://unified7-wszf.onrender.com/api/runner', '', false);
+  }
+});
 new Unified7_Runner_Control();
