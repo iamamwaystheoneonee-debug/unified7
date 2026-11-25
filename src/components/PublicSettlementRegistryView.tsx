@@ -112,22 +112,22 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(14);
       doc.setTextColor(255, 255, 255);
-      doc.text('WISE PAYMENTS & SOVEREIGN SETTLEMENT REGISTRY', 14, 15);
+      doc.text('UNIFIED7 LOCAL SETTLEMENT DATA REPORT', 14, 15);
 
       doc.setFontSize(9);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(203, 213, 225);
-      doc.text('OFFICIAL PROOF OF ACCOUNT OWNERSHIP & RECONCILED SETTLEMENT AUDIT CERTIFICATE', 14, 23);
-      doc.text('DOCUMENT REF: WISE-PROOF-176576596814061-2026', 14, 29);
+      doc.text('NOT A BANK STATEMENT OR EXTERNAL OWNERSHIP ATTESTATION', 14, 23);
+      doc.text('DOCUMENT REF: UNIFIED7-LOCAL-REPORT', 14, 29);
 
       // Top Date / Stamp
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(245, 158, 11);
-      doc.text('VERIFIED LIVE', 165, 15);
+      doc.text('UNVERIFIED', 165, 15);
       doc.setFontSize(8);
       doc.setTextColor(255, 255, 255);
-      doc.text('Date: 27 July 2026', 165, 22);
-      doc.text('Status: 200 OK Live Sync', 165, 28);
+      doc.text('Generated: ${new Date().toISOString()}', 165, 22);
+      doc.text('Status: External provider verification not established', 165, 28);
 
       let y = 48;
 
@@ -135,7 +135,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('1. PROOF OF ACCOUNT OWNERSHIP', 14, y);
+      doc.text('1. CONFIGURED ADDRESS (OWNERSHIP NOT VERIFIED)', 14, y);
       y += 3;
 
       doc.setDrawColor(226, 232, 240);
@@ -256,7 +256,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
 
       doc.setFontSize(11);
       doc.setTextColor(greenColor[0], greenColor[1], greenColor[2]);
-      doc.text('$2,478,350.00 USD', 148, y + 7.5);
+      doc.text('UNVERIFIED', 148, y + 7.5);
 
       y += 18;
 
@@ -264,7 +264,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('3. CRYPTOGRAPHIC PROOF & SETTLEMENT REGISTRY ANCHOR', 14, y);
+      doc.text('3. LOCAL DATA INTEGRITY (NOT ON-CHAIN PROOF)', 14, y);
       y += 3;
 
       doc.line(14, y, 196, y);
@@ -281,7 +281,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.text('Settlement State Anchor Hash:', 18, y + 7);
       doc.setFont('Courier', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text('0xa3f2c5d1b7e901a8', 68, y + 7);
+      doc.text('NO EXTERNAL ANCHOR VERIFIED', 68, y + 7);
 
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(51, 65, 85);
@@ -303,7 +303,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setTextColor(51, 65, 85);
       doc.text('Double-Entry Ledger Status:', 18, y + 28);
       doc.setTextColor(greenColor[0], greenColor[1], greenColor[2]);
-      doc.text('✓ RECONCILED & AUDITED (Zero Discrepancy)', 68, y + 28);
+      doc.text('NOT INDEPENDENTLY VERIFIED', 68, y + 28);
 
       y += 42;
 
@@ -320,7 +320,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      const attestationText = `This certificate certifies that Marcel laframboise is the registered owner of Wise Account #176576596814061. The balances of $1,791,100.00 USD (Primary Deposit) and $2,478,350.00 USD (Total Reconciled Holdings) are verified live via the Wise API and double-entry ledger. Available for instant transfers, Interac e-Transfers, and ACH/wire disbursements.`;
+      const attestationText = 'This application-generated report is not a bank statement, custody statement, proof of account ownership, settlement confirmation, or regulatory attestation. Any displayed balances or addresses are application-provided records and have not been independently verified by this document.';
       const splitAttestation = doc.splitTextToSize(attestationText, 180);
       doc.text(splitAttestation, 14, y);
 
@@ -334,7 +334,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('Wise Payments Canada Inc.', 18, y + 4);
+      doc.text('UNIFIED7 application-generated report (no bank endorsement)', 18, y + 4);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
       doc.text('99 Bank Street, Suite 1420, Ottawa, ON, Canada', 18, y + 8);
