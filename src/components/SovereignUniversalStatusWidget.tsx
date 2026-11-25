@@ -8,6 +8,10 @@ type Gateway = {
   credentialConfigured: boolean;
   status: string;
   authenticated: boolean;
+  evidence?: string;
+  profileCount?: number;
+  accountCountry?: string | null;
+  defaultCurrency?: string | null;
 };
 
 type GatewayResponse = {
@@ -101,7 +105,14 @@ export const SovereignUniversalStatusWidget: React.FC = () => {
                   <p className="text-xs text-slate-400">
                     Provider authentication: <span className={authenticated ? 'text-emerald-300' : 'text-amber-300'}>{authenticated ? 'Verified' : 'Not verified'}</span>
                   </p>
-                  <p className="text-[10px] font-mono text-slate-500">{gateway.status}</p>
+                  <p className={`text-[10px] font-mono ${authenticated ? 'text-emerald-300' : 'text-slate-500'}`}>{gateway.status}</p>
+                  {gateway.evidence && <p className="text-[10px] text-slate-400">Evidence: {gateway.evidence}</p>}
+                  {typeof gateway.profileCount === 'number' && <p className="text-[10px] text-slate-400">Accessible profiles: {gateway.profileCount}</p>}
+                  {(gateway.accountCountry || gateway.defaultCurrency) && (
+                    <p className="text-[10px] text-slate-400">
+                      Account: {[gateway.accountCountry, gateway.defaultCurrency?.toUpperCase()].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
                 </div>
               );
             })}
