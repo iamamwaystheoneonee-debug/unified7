@@ -60,7 +60,18 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     nitroRoleArn,
     taprootMasterXprv,
     interacWebhookSecret,
-    stripeWebhookSecret
+    stripeWebhookSecret,
+    mailerSendApiKey,
+    twilioAccountSid,
+    twilioAuthToken,
+    smtpHost,
+    smtpUser,
+    smtpPass,
+    googleWalletIssuerId,
+    tsl3HardwareId,
+    ethereumRpcUrl,
+    walletPrivateKey,
+    btcSigningWif
   ] = await Promise.all([
     secret('FEDNOW_MTLS_CERTIFICATE_B64'),
     secret('BOC_LYNX_PARTICIPANT_SECRET'),
@@ -92,7 +103,18 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     secret('NITRO_ENCLAVE_ROLE_ARN'),
     secret('TAPROOT_MUSIG2_MASTER_XPRV'),
     secret('INTERAC_WEBHOOK_SECRET'),
-    secret('STRIPE_WEBHOOK_SECRET')
+    secret('STRIPE_WEBHOOK_SECRET'),
+    secret('MAILERSEND_API_KEY'),
+    secret('TWILIO_ACCOUNT_SID'),
+    secret('TWILIO_AUTH_TOKEN'),
+    secret('SMTP_HOST'),
+    secret('SMTP_USER'),
+    secret('SMTP_PASS'),
+    secret('GOOGLE_WALLET_ISSUER_ID'),
+    secret('TSL3_HARDWARE_ID'),
+    secret('VITE_RPC_ETHEREUM'),
+    secret('MARSHALL_WALLET_PRIVATE_KEY'),
+    secret('BTC_SIGNING_WIF')
   ]);
   const configuredWise = Boolean(wiseApiToken || (wiseClientId && wiseClientSecret));
   const gateways = [
@@ -117,7 +139,14 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     { id: 'fips_hsm', name: 'FIPS HSM Partition', credentialConfigured: Boolean(hsmPartitionPin), status: hsmPartitionPin ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'nitro_enclave', name: 'AWS Nitro Enclave Role', credentialConfigured: Boolean(nitroRoleArn), status: nitroRoleArn ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'taproot_signing', name: 'Taproot MuSig2 Signing Material', credentialConfigured: Boolean(taprootMasterXprv), status: taprootMasterXprv ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'interac_webhook', name: 'Interac Webhook Signature', credentialConfigured: Boolean(interacWebhookSecret || interacHmacSecret), status: interacWebhookSecret || interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
+    { id: 'interac_webhook', name: 'Interac Webhook Signature', credentialConfigured: Boolean(interacWebhookSecret || interacHmacSecret), status: interacWebhookSecret || interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'email_dispatch', name: 'MailerSend / SMTP Email', credentialConfigured: Boolean(mailerSendApiKey || (smtpHost && smtpUser && smtpPass)), status: mailerSendApiKey || (smtpHost && smtpUser && smtpPass) ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'twilio_sms', name: 'Twilio SMS', credentialConfigured: Boolean(twilioAccountSid && twilioAuthToken), status: twilioAccountSid && twilioAuthToken ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'google_wallet', name: 'Google Wallet Issuer', credentialConfigured: Boolean(googleWalletIssuerId), status: googleWalletIssuerId ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'tsl3_hardware', name: 'TSL-3 Hardware Watchdog', credentialConfigured: Boolean(tsl3HardwareId), status: tsl3HardwareId ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'ethereum_rpc', name: 'Ethereum JSON-RPC', credentialConfigured: Boolean(ethereumRpcUrl), status: ethereumRpcUrl ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'wallet_signing_material', name: 'EVM Wallet Signing Material', credentialConfigured: Boolean(walletPrivateKey), status: walletPrivateKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'bitcoin_signing_material', name: 'Bitcoin Signing Material', credentialConfigured: Boolean(btcSigningWif), status: btcSigningWif ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
   ];
 
   const wise = gateways.find(gateway => gateway.id === 'wise');
