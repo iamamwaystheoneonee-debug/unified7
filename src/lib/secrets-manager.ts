@@ -3,6 +3,7 @@
  * Loads configured secrets from Google Cloud Secret Manager or environment variables.
  * In-memory overrides are process-local and are not durable secret storage.
  */
+import fs from 'node:fs';
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
@@ -47,8 +48,33 @@ class SovereignSecretsManager {
     }
     if (this.gcpClient || !configuredProjectId) return;
 
+    // Render does not provide Google ADC metadata by default. Do not create a
+    // client from project ID alone: that causes unhandled metadata-auth
+    // rejections at runtime. Require an explicit credential source, or an
+    // explicit opt-in for platforms that really provide attached ADC.
+    const credentialsJson =
+      process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+      process.env.GCP_SERVICE_ACCOUNT_JSON;
+    const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true';
+
     try {
-      this.gcpClient = new SecretManagerServiceClient();
+      if (credentialsJson) {
+        const credentials = JSON.parse(credentialsJson);
+        this.gcpClient = new SecretManagerServiceClient({
+          projectId: configuredProjectId,
+          credentials
+        });
+      } else if (credentialsPath && fs.existsSync(credentialsPath)) {
+        this.gcpClient = new SecretManagerServiceClient({
+          projectId: configuredProjectId,
+          keyFilename: credentialsPath
+        });
+      } else if (useAdc) {
+        this.gcpClient = new SecretManagerServiceClient({ projectId: configuredProjectId });
+      } else {
+        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
+      }
     } catch (err: any) {
       console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
     }
