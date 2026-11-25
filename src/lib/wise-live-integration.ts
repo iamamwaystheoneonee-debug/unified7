@@ -551,6 +551,9 @@ export async function executeWisePayout(params: {
 
   const profileId = getPersonalProfileId();
   const { sourceCurrency, targetCurrency, sourceAmount, recipientId, reference } = params;
+  if (!profileId || !Number.isInteger(recipientId) || recipientId <= 0 || !Number.isFinite(sourceAmount) || sourceAmount <= 0) {
+    return { success: false, error: 'WISE_PROFILE_RECIPIENT_AND_POSITIVE_AMOUNT_REQUIRED' };
+  }
 
   try {
     // Step 1: Create quote
