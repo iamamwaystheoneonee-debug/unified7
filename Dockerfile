@@ -4,7 +4,7 @@ WORKDIR /app
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 COPY package*.json ./
-RUN npm install
+RUN npm_config_build_from_source=true npm install
 
 COPY . .
 RUN npm run build
@@ -19,10 +19,13 @@ ENV PORT=10000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     dumb-init \
     ca-certificates \
+    python3 \
+    make \
+    g++ \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm install --omit=dev
+RUN npm_config_build_from_source=true npm install --omit=dev
 
 # Copy compiled artifacts from builder
 COPY --from=builder /app/dist ./dist
