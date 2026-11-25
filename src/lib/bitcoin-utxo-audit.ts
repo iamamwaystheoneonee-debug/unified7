@@ -1,11 +1,11 @@
 import * as bitcoin from 'bitcoinjs-lib';
 
-export type BitcoinAuditStatus = 'MATCHED' | 'DISCREPANCY' | 'UNVERIFIED';
+export type BitcoinAuditStatus = 'MATCHED' | 'CHAIN_CONSISTENT' | 'DISCREPANCY' | 'UNVERIFIED';
 export type BitcoinAuditNetwork = 'mainnet' | 'testnet';
 
 export interface BitcoinUtxoAuditOptions {
   address: string;
-  expectedLedgerSats: number;
+  expectedLedgerSats: number | null;
   network?: BitcoinAuditNetwork;
   baseUrl?: string;
   fetcher?: typeof fetch;
@@ -31,7 +31,7 @@ export interface BitcoinUtxoAuditResult {
   confirmedUtxoCount: number;
   unconfirmedUtxoCount: number;
   confirmedBalanceSats: number | null;
-  expectedLedgerSats: number;
+  expectedLedgerSats: number | null;
   varianceSats: number | null;
   chainStatsBalanceSats: number | null;
   utxos: BitcoinUtxoAuditOutput[];
@@ -129,8 +129,8 @@ export async function auditBitcoinAddressUtxos(
   };
 
   try {
-    if (!Number.isSafeInteger(options.expectedLedgerSats) || options.expectedLedgerSats < 0) {
-      throw new Error('expectedLedgerSats must be a non-negative safe integer.');
+    if (options.expectedLedgerSats !== null && (!Number.isSafeInteger(options.expectedLedgerSats) || options.expectedLedgerSats < 0)) {
+      throw new Error('expectedLedgerSats must be null or a non-negative safe integer.');
     }
     const bitcoinNetwork = network === 'testnet' ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
     // Address parsing checks the actual network and checksum, not just a prefix regex.
@@ -217,17 +217,17 @@ export async function auditBitcoinAddressUtxos(
     result.unconfirmedUtxoCount = unconfirmedCount;
     result.confirmedBalanceSats = confirmedBalanceSats;
     result.chainStatsBalanceSats = chainStatsBalanceSats;
-    result.varianceSats = confirmedBalanceSats - options.expectedLedgerSats;
+    result.varianceSats = options.expectedLedgerSats === null ? null : confirmedBalanceSats - options.expectedLedgerSats;
     result.utxos = confirmed;
 
     if (confirmedBalanceSats !== chainStatsBalanceSats) {
       errors.push('Confirmed UTXO sum does not equal Esplora confirmed address statistics.');
       result.status = 'DISCREPANCY';
-    } else if (confirmedBalanceSats !== options.expectedLedgerSats) {
+    } else if (options.expectedLedgerSats !== null && confirmedBalanceSats !== options.expectedLedgerSats) {
       errors.push('Confirmed blockchain UTXO sum does not equal the supplied ledger balance.');
       result.status = 'DISCREPANCY';
     } else {
-      result.status = 'MATCHED';
+      result.status = options.expectedLedgerSats === null ? 'CHAIN_CONSISTENT' : 'MATCHED';
     }
     return result;
   } catch (error) {
