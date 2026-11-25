@@ -8,12 +8,13 @@
  */
 import { Pool } from 'pg';
 import type { ObservationDbPool } from './asset-observation-store';
+import type { QueuePool } from './asset-sync-queue';
 
 let pool: Pool | null = null;
 let initialized = false;
 
-export function createAssetObservationPool(): ObservationDbPool | null {
-  if (initialized) return pool as unknown as ObservationDbPool | null;
+export function createAssetObservationPool(): (ObservationDbPool & QueuePool) | null {
+  if (initialized) return pool as unknown as (ObservationDbPool & QueuePool) | null;
   initialized = true;
 
   const connectionString = String(
@@ -37,5 +38,5 @@ export function createAssetObservationPool(): ObservationDbPool | null {
     });
   });
 
-  return pool as unknown as ObservationDbPool;
+  return pool as unknown as (ObservationDbPool & QueuePool);
 }
