@@ -328,7 +328,7 @@ export default function GooglePayAndPassHub({
       const ndef = new (window as any).NDEFReader();
       await ndef.scan();
       setIsNfcScanning(true);
-      showToast?.('Web NFC POS Reader Active! Hold your device against the terminal or NFC tag.', 'success');
+      showToast?.('NFC tag reader active. Reading an NDEF tag does not authorize or settle a payment.', 'info');
 
       ndef.addEventListener('readingerror', () => {
         showToast?.('NFC reading error. Please re-tap terminal.', 'error');
@@ -375,45 +375,7 @@ export default function GooglePayAndPassHub({
   };
 
   const handleWriteNfcTag = async () => {
-    if (!('NDEFReader' in window)) {
-      showToast?.('Web NFC API is active in Chrome on Android & PWA mode. Hold an NFC tag near your phone.', 'info');
-      return;
-    }
-
-    try {
-      setIsNfcWriting(true);
-      const ndef = new (window as any).NDEFReader();
-      const payload = JSON.stringify({
-        type: 'sovereign_paydirect_pass',
-        userId: passData?.passData?.userId || passData?.userId || '',
-        email: userEmail,
-        merchant: terminalMerchant,
-        amount: terminalAmount,
-        currency: 'USD',
-        wiseAccount: activeWallet?.accountNumber || null,
-        liveWiseSynced: true,
-        issuer: 'Aegis Sovereign Protocol',
-        timestamp: new Date().toISOString()
-      });
-
-      showToast?.('Hold an NFC tag against the back of your phone to program Sovereign PayDirect...', 'info');
-
-      await ndef.write({
-        records: [
-          {
-            recordType: 'text',
-            data: payload
-          }
-        ]
-      });
-
-      showToast?.(`SUCCESS: Sovereign PayDirect tag written for $${terminalAmount} USD to ${terminalMerchant}!`, 'success');
-    } catch (err: any) {
-      console.warn('[Web NFC Write Error]:', err);
-      showToast?.(`NFC Tag Write Status: ${err.message || err}`, 'info');
-    } finally {
-      setIsNfcWriting(false);
-    }
+    showToast?.('Writing an arbitrary NDEF tag does not provision a payment credential. NFC payment-tag issuance requires an authenticated issuer and card-network tokenization service. No tag was written.', 'error');
   };
 
   const handleInstallPWA = async () => {
@@ -441,8 +403,8 @@ export default function GooglePayAndPassHub({
         credentials: 'include'
       });
       const data = await res.json();
-      if (res.ok && data.success) {
-        showToast?.(`Wise balance synced! Total: $${data.wiseTotalUSD.toFixed(2)} USD (CAD ${data.wiseCADBalance.toFixed(2)} + USD ${data.wiseUSDBalance.toFixed(2)})`, 'success');
+      if (res.ok && data.success === true && data.providerAuthenticated === true && Number.isFinite(Number(data.wiseTotalUSD))) {
+        showToast?.(`Wise provider balance verified: ${Number(data.wiseTotalUSD).toFixed(2)} USD.`, 'success');
         onRefreshBalance?.();
         fetchWalletPass();
       } else {
