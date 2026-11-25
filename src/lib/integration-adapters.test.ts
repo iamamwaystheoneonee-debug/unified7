@@ -177,4 +177,29 @@ describe('integration adapters and webhook ingress', () => {
     }
   });
 
+  it('fails closed when internal events cannot be durably queued', async () => {
+    const previousDatabaseUrl = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    const app = express();
+    app.use(express.json());
+    app.use('/', integrationsApiRouter);
+    const server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Test server failed to bind.');
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/internal-events`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'internal-audit', eventId: 'evt_durable_required', eventType: 'test', payload: {} })
+      });
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toBe('INTERNAL_EVENT_STORAGE_UNAVAILABLE');
+    } finally {
+      if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousDatabaseUrl;
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
 });
