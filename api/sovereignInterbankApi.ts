@@ -12,9 +12,12 @@ function requireAuth(req: any, res: any, next: any) {
 
 function requireSovereignOperator(req: any, res: any, next: any) {
   if (!req.user) return res.status(401).json({ success: false, error: 'AUTHENTICATION_REQUIRED' });
-  const operatorEmail = String(process.env.SOVEREIGN_OPERATOR_EMAIL || '').trim().toLowerCase();
-  if (!operatorEmail) return res.status(503).json({ success: false, error: 'OPERATOR_IDENTITY_NOT_CONFIGURED' });
-  if (String(req.user.email || '').trim().toLowerCase() !== operatorEmail || req.user.mfa !== true) {
+  const operatorEmails = [
+    String(process.env.SOVEREIGN_OPERATOR_EMAIL || ''),
+    ...String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+  ].map((email) => email.trim().toLowerCase()).filter(Boolean);
+  if (operatorEmails.length === 0) return res.status(503).json({ success: false, error: 'OPERATOR_IDENTITY_NOT_CONFIGURED' });
+  if (!operatorEmails.includes(String(req.user.email || '').trim().toLowerCase()) || req.user.mfa !== true) {
     return res.status(403).json({ success: false, error: 'SOVEREIGN_OPERATOR_MFA_REQUIRED' });
   }
   next();
