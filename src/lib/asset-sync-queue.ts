@@ -95,6 +95,16 @@ export function createAssetSyncQueue(pool: QueuePool) {
       const workerId = worker(workerIdInput);
       if (!Number.isInteger(leaseSeconds) || leaseSeconds < 15 || leaseSeconds > 900) throw new Error('LEASE_SECONDS_INVALID');
       return inTenant(pool, userIdInput, async client => {
+        // Expired jobs that exhausted their retry budget must be terminalized
+        // before selecting a claimable job; otherwise they remain RUNNING forever.
+        await client.query(
+          `UPDATE asset_sync_jobs SET status = 'DEAD', lease_owner = NULL,
+             lease_expires_at = NULL, last_error_code = 'LEASE_EXPIRED_MAX_ATTEMPTS',
+             updated_at = NOW()
+           WHERE user_id = $1 AND status = 'RUNNING'
+             AND lease_expires_at < NOW() AND attempts >= max_attempts`,
+          [identity(userIdInput)]
+        );
         const result = await client.query(
           `WITH candidate AS (
              SELECT id FROM asset_sync_jobs
@@ -114,6 +124,26 @@ export function createAssetSyncQueue(pool: QueuePool) {
           [identity(userIdInput), workerId, leaseSeconds]
         );
         return result.rows?.[0] ? mapJob(result.rows[0]) : null;
+      });
+    },
+
+    renewLease(userIdInput: string, jobId: string, workerIdInput: string, leaseSeconds = 120): Promise<string> {
+      const workerId = worker(workerIdInput);
+      if (!Number.isInteger(leaseSeconds) || leaseSeconds < 15 || leaseSeconds > 900) {
+        throw new Error('LEASE_SECONDS_INVALID');
+      }
+      return inTenant(pool, userIdInput, async client => {
+        const result = await client.query<{ lease_expires_at: string }>(
+          `UPDATE asset_sync_jobs SET
+             lease_expires_at = NOW() + ($4 * INTERVAL '1 second'), updated_at = NOW()
+           WHERE id = $1 AND user_id = $2 AND status = 'RUNNING' AND lease_owner = $3
+             AND lease_expires_at > NOW()
+           RETURNING lease_expires_at`,
+          [jobId, identity(userIdInput), workerId, leaseSeconds]
+        );
+        const expiresAt = result.rows?.[0]?.lease_expires_at;
+        if (!expiresAt) throw new Error('JOB_LEASE_NOT_OWNED');
+        return String(expiresAt);
       });
     },
 
