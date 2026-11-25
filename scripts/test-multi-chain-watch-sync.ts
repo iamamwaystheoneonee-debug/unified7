@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
 
+const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
+delete process.env.EVM_WATCH_TOKENS_JSON;
 const tokens = loadTokenConfig();
+if (priorTokenConfig !== undefined) process.env.EVM_WATCH_TOKENS_JSON = priorTokenConfig;
 assert.deepEqual(tokens, [{
   chainId: 1,
   address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
