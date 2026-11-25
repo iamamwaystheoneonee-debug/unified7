@@ -57,6 +57,9 @@ Official references:
 - https://fintrac-canafe.canada.ca/reporting-declaration/info/api/api-eng
 - https://www148.fintrac-canafe.canada.ca/swagger
 
+
+- **Transak widget:** the backend widget URL helper now fails closed when `TRANSAK_API_KEY` is absent. The browser widget also requires an explicitly configured public `VITE_TRANSAK_API_KEY`; it no longer substitutes a placeholder staging key. Opening the widget is not proof that an order was created or completed.
+
 ## UNIFIED7 integration rules
 
 1. Resolve all secret material through the shared server-side Secrets Manager. Never send secret values to browser code or logs.
@@ -71,7 +74,7 @@ The current repository configuration also includes credentials/configuration for
 - **Exchange and custody:** Coinbase Exchange API key ID/secret, Coinbase Developer Platform key name/private key, Kraken API key/secret, and the server-side Marshall wallet private key.
 - **Bank and account-data APIs:** Plaid client ID/secret and Wise profile/token configuration.
 - **Digital-asset on/off ramps:** Transak and MoonPay API keys.
-- **Market-data/API access:** Gemini API key.
+- **AI services:** Google Gemini AI API key (used by the app's AI routes; it is not classified as a Gemini exchange account).
 - **Staking:** Kiln API token.
 - **Bitcoin infrastructure:** Bitcoin Core RPC URL/user/password and signing WIF.
 - **ATM network:** provider URL, API key, merchant ID and webhook secret.
