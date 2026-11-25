@@ -8,53 +8,8 @@ interface Web3GasHubProps {
 
 export default function Web3GasHub({ showToast }: Web3GasHubProps) {
   // Live gas ticker state
-  const [gasData, setGasData] = useState<NetworkGasInfo[]>([
-    {
-      network: 'Ethereum Mainnet',
-      symbol: 'ETH',
-      gweiStandard: 14,
-      gweiFast: 18,
-      usdEstimatedTransferFee: 1.15,
-      blockTimeSeconds: 12,
-      status: 'optimal'
-    },
-    {
-      network: 'Base (Coinbase L2)',
-      symbol: 'ETH (Base)',
-      gweiStandard: 0.004,
-      gweiFast: 0.006,
-      usdEstimatedTransferFee: 0.003,
-      blockTimeSeconds: 2,
-      status: 'optimal'
-    },
-    {
-      network: 'Solana High-Throughput',
-      symbol: 'SOL',
-      gweiStandard: 0.0001,
-      gweiFast: 0.0002,
-      usdEstimatedTransferFee: 0.00025,
-      blockTimeSeconds: 0.4,
-      status: 'optimal'
-    },
-    {
-      network: 'Arbitrum One',
-      symbol: 'ARB-ETH',
-      gweiStandard: 0.1,
-      gweiFast: 0.15,
-      usdEstimatedTransferFee: 0.04,
-      blockTimeSeconds: 0.25,
-      status: 'optimal'
-    },
-    {
-      network: 'Polygon PoS',
-      symbol: 'POL',
-      gweiStandard: 32,
-      gweiFast: 45,
-      usdEstimatedTransferFee: 0.015,
-      blockTimeSeconds: 2.1,
-      status: 'optimal'
-    }
-  ]);
+  const [gasData, setGasData] = useState<NetworkGasInfo[]>([]);
+  const [isRefreshingGas, setIsRefreshingGas] = useState(false);
 
   // Bridge calculator state
   const [bridgeFrom, setBridgeFrom] = useState('Ethereum Mainnet');
@@ -63,22 +18,31 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
   const [bridgeAmount, setBridgeAmount] = useState('500');
 
   // Web3 Wallet state
-  const [connectedWallet, setConnectedWallet] = useState<string | null>('Coinbase Smart Wallet (0x71C7...476B)');
+  const [connectedWallet, setConnectedWallet] = useState<string | null>(null);
 
-  // Gas refresh simulation
-  const handleRefreshGas = () => {
-    setGasData((prev) =>
-      prev.map((g) => ({
-        ...g,
-        gweiStandard: Math.max(0.001, +(g.gweiStandard + (Math.random() - 0.5) * (g.gweiStandard * 0.1)).toFixed(3)),
-        gweiFast: Math.max(0.002, +(g.gweiFast + (Math.random() - 0.5) * (g.gweiFast * 0.1)).toFixed(3))
-      }))
-    );
-    showToast('Network gas metrics refreshed from mempool', 'info');
+  const handleRefreshGas = async () => {
+    setIsRefreshingGas(true);
+    try {
+      const response = await fetch('/api/gas', { cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true || !Array.isArray(data.networks)) {
+        throw new Error(data.message || 'Live RPC gas estimates are unavailable.');
+      }
+      setGasData(data.networks);
+      if (data.networks.length === 0) throw new Error('No network returned a valid live gas estimate.');
+      showToast('Gas estimates refreshed from live chain RPC endpoints.', 'success');
+    } catch (error: any) {
+      setGasData([]);
+      showToast(error?.message || 'Live gas estimates unavailable. No synthetic values were substituted.', 'error');
+    } finally {
+      setIsRefreshingGas(false);
+    }
   };
 
+  useEffect(() => { void handleRefreshGas(); }, []);
+
   const handleSimulateBridge = () => {
-    showToast(`Simulated bridge of ${bridgeAmount} ${bridgeAsset} from ${bridgeFrom} to ${bridgeTo} completed in 1.4s!`, 'success');
+    showToast('Bridge execution is unavailable until a real bridge quote, signer, and provider submission adapter are connected. No assets were moved.', 'error');
   };
 
   return (
@@ -104,7 +68,7 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
               onClick={handleRefreshGas}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full border border-gray-200 text-gray-700 text-xs font-semibold hover:bg-gray-50 cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingGas ? 'animate-spin' : ''}`} />
               Refresh Mempool
             </button>
           </div>
@@ -120,17 +84,17 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
               <div className="font-bold text-gray-900 text-sm flex items-center gap-2">
                 Base L2 Network by Coinbase
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">
-                  99.4% Cheaper than L1
+                  Live fee comparison unavailable
                 </span>
               </div>
               <div className="text-xs text-gray-600 mt-0.5">
-                Standard transfer fee: <strong>$0.003</strong> • Finality time: <strong>&lt; 2 seconds</strong>
+                Fees and finality are shown only when measured from live provider responses.
               </div>
             </div>
           </div>
 
           <button
-            onClick={() => showToast('Switched default network preference to Base L2', 'success')}
+            onClick={() => { setBridgeFrom('Base (Coinbase L2)'); showToast('Base selected as the source network. No bridge transaction was executed.', 'info'); }}
             className="px-4 py-2 rounded-xl bg-[#0052FF] text-white text-xs font-semibold hover:bg-blue-600 cursor-pointer shrink-0"
           >
             Route via Base L2
@@ -143,6 +107,7 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
         <h2 className="text-lg font-bold text-gray-900 mb-4">Live Multi-Chain Gas Rates</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {gasData.length === 0 && <p className="text-sm text-gray-500">No live gas estimates are available. Static estimates are not shown.</p>}
           {gasData.map((net) => (
             <div
               key={net.network}
