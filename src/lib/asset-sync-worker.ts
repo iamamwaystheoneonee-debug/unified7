@@ -95,6 +95,7 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
 
   const schedule = (delayMs: number): void => {
     if (stopped) return;
+    if (timer) clearTimeout(timer);
     timer = setTimeout(async () => {
       timer = undefined;
       try { await runOnce(); } catch { /* error is reported through onError */ }
