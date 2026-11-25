@@ -72,7 +72,7 @@ export function createAssetSyncQueue(pool: QueuePool) {
   return {
     get(userIdInput: string, jobIdInput: string): Promise<AssetSyncJob | null> {
       const jobId = String(jobIdInput || '').trim();
-      if (!/^\\d{1,20}$/.test(jobId)) throw new Error('JOB_ID_INVALID');
+      if (!/^\d{1,20}$/.test(jobId)) throw new Error('JOB_ID_INVALID');
       return inTenant(pool, userIdInput, async client => {
         const result = await client.query(
           `SELECT id, user_id, requested_chains, status, attempts, max_attempts,
