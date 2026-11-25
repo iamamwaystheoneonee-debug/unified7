@@ -84,6 +84,9 @@ async function main() {
   await assert.rejects(() => store.persist('session-user-123', [{
     ...results[0], observations: [{ ...observation, addressEvidence: 'USER_ASSERTED' as any }]
   }]), /OBSERVATION_PAYLOAD_INVALID/);
+  await assert.rejects(() => store.persist('session-user-123', [{
+    ...results[0], observations: [{ ...observation, addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' }]
+  }]), /OBSERVATION_PAYLOAD_INVALID/);
   console.log('PASS: append-only observation store enforces authenticated identity, validation, and atomic idempotent writes.');
 }
 void main();
