@@ -3,6 +3,7 @@ import { ethers } from 'ethers';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
+import AssetSyncPanel from './AssetSyncPanel';
 import {
   UNIVERSAL_TOKEN_REGISTRY,
   calculateAutomatedGas,
@@ -649,6 +650,9 @@ export default function BlockchainWalletComponent({
 
   return (
     <div className={`bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl ${className}`}>
+      <div className="p-4 sm:p-5">
+        <AssetSyncPanel />
+      </div>
       {/* Header Bar */}
       <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
