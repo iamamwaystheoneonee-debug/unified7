@@ -4591,8 +4591,8 @@ function buildEmailVerificationUrl(token: string): string {
 }
 
 function shouldBypassEmailVerification(): boolean {
-  const hasMailProvider = Boolean(process.env.MAILERSEND_API_KEY || process.env.SMTP_HOST);
-  return process.env.NODE_ENV !== 'production' || process.env.BYPASS_EMAIL_VERIFICATION === 'true' || !hasMailProvider;
+  // Email verification may be bypassed only in non-production development environments.
+  return !IS_PRODUCTION && process.env.BYPASS_EMAIL_VERIFICATION === 'true';
 }
 
 async function lockAccountToIdentity(user: any, source: 'register' | 'login') {
