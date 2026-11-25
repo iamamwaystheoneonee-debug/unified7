@@ -67,6 +67,23 @@ async function main() {
   assert.equal(drained, true);
   assert.equal(draining.isRunning(), false);
 
-  console.log('PASS: asset sync worker validates bounds, prevents overlap, and drains safely.');
+  // stopAndDrain must permit a later restart; start must not leave duplicate timers.
+  let restartScans = 0;
+  const restartable = createAssetSyncWorker({
+    intervalMs: 30_000,
+    loadTargets: async () => emptyTargets,
+    scan: async () => { restartScans++; return success; },
+    persist: async () => undefined
+  });
+  restartable.start();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await restartable.stopAndDrain();
+  assert.equal(restartScans, 1);
+  restartable.start();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await restartable.stopAndDrain();
+  assert.equal(restartScans, 2, 'a drained worker must be restartable');
+
+  console.log('PASS: asset sync worker validates bounds, prevents overlap, drains safely, and restarts.');
 }
 void main();
