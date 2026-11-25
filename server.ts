@@ -1875,6 +1875,94 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
+
+// Read-only Bitcoin UTXO audit for BTC wallet rows belonging to the authenticated user.
+// Public-chain balance observations are compared with the same row's local ledger amount.
+// This does not prove private-key control or custody ownership and never mutates the ledger.
+app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ success: false, status: 'UNVERIFIED', error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
+    const btcWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [userId, 'BTC']
+    ) as any[];
+    if (!Array.isArray(btcWallets) || btcWallets.length === 0) {
+      return res.status(409).json({
+        success: false, status: 'UNVERIFIED', error: 'BTC_WALLET_NOT_REGISTERED', correlationId,
+        message: 'No BTC wallet records are registered to this authenticated account. No address or balance was inferred.'
+      });
+    }
+
+    const seen = new Set<string>();
+    const entries: Array<{ walletId: string; address: string; expectedLedgerSats: number }> = [];
+    for (const wallet of btcWallets) {
+      const walletId = String(wallet?.id || '').trim();
+      const address = String(wallet?.publicAddressBitcoin || '').trim();
+      const expectedLedgerSats = btcBalanceToSats(wallet?.balance);
+      if (!walletId || !address || expectedLedgerSats === null) {
+        return res.status(409).json({
+          success: false, status: 'UNVERIFIED', error: 'BTC_WALLET_RECORD_INVALID',
+          walletId: walletId || null, correlationId,
+          message: 'A BTC wallet row lacks a valid address or exact non-negative ledger balance. No partial total was reported.'
+        });
+      }
+      if (seen.has(address.toLowerCase())) {
+        return res.status(409).json({
+          success: false, status: 'UNVERIFIED', error: 'DUPLICATE_BTC_WALLET_ADDRESS',
+          correlationId, message: 'Duplicate BTC wallet addresses were found. No aggregate was produced.'
+        });
+      }
+      seen.add(address.toLowerCase());
+      entries.push({ walletId, address, expectedLedgerSats });
+    }
+
+    const audits = await Promise.all(entries.map(async (entry) => ({
+      walletId: entry.walletId,
+      address: entry.address,
+      expectedLedgerSats: entry.expectedLedgerSats,
+      audit: await auditBitcoinAddressUtxos({
+        address: entry.address,
+        expectedLedgerSats: entry.expectedLedgerSats,
+        network: 'mainnet'
+      })
+    })));
+    const safeSum = (values: number[]) => {
+      const sum = values.reduce((total, value) => total + value, 0);
+      return Number.isSafeInteger(sum) ? sum : null;
+    };
+    const expectedLedgerSats = safeSum(entries.map((entry) => entry.expectedLedgerSats));
+    const confirmedBalanceSats = audits.every((item) => item.audit.confirmedBalanceSats !== null)
+      ? safeSum(audits.map((item) => item.audit.confirmedBalanceSats as number)) : null;
+    const chainStatsBalanceSats = audits.every((item) => item.audit.chainStatsBalanceSats !== null)
+      ? safeSum(audits.map((item) => item.audit.chainStatsBalanceSats as number)) : null;
+    const status = expectedLedgerSats === null || confirmedBalanceSats === null || chainStatsBalanceSats === null
+      ? 'UNVERIFIED'
+      : audits.some((item) => item.audit.status === 'UNVERIFIED') ? 'UNVERIFIED'
+      : audits.some((item) => item.audit.status === 'DISCREPANCY') ? 'DISCREPANCY' : 'MATCHED';
+    return res.json({
+      success: status === 'MATCHED', status, correlationId,
+      network: 'Bitcoin mainnet',
+      provider: 'mempool.space Esplora',
+      evidenceClass: 'PUBLIC_BLOCKCHAIN_UTXO_OBSERVATION_VS_LOCAL_WALLET_RECORD',
+      ownershipConclusion: 'NOT_ESTABLISHED',
+      expectedLedgerSats, confirmedBalanceSats, chainStatsBalanceSats,
+      varianceSats: expectedLedgerSats !== null && confirmedBalanceSats !== null ? confirmedBalanceSats - expectedLedgerSats : null,
+      wallets: audits,
+      ledgerChanged: false,
+      signedTransaction: false,
+      broadcast: false
+    });
+  } catch (error: any) {
+    console.error('[BTC_UTXO_AUDIT_FAILED]', { correlationId, code: String(error?.code || 'AUDIT_ERROR') });
+    return res.status(503).json({
+      success: false, status: 'UNVERIFIED', error: 'BTC_UTXO_AUDIT_FAILED',
+      correlationId, ledgerChanged: false,
+      message: 'The read-only public-chain audit could not be completed.'
+    });
+  }
+});
 app.use('/api/sovereign/banking', directBankingRouter);
 app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
