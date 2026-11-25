@@ -3858,7 +3858,7 @@ app.get('/api/gas', async (_req, res) => {
         fastGwei = price;
       }
       if (!Number.isFinite(standardGwei) || standardGwei <= 0 || !Number.isFinite(fastGwei) || fastGwei <= 0) throw new Error('RPC returned invalid fee estimates');
-      return { network: network.network, symbol: network.symbol, standardGwei, fastGwei, status: 'LIVE_RPC', source: 'eth_feeHistory' };
+      return { network: network.network, symbol: network.symbol, gweiStandard: standardGwei, gweiFast: fastGwei, status: 'LIVE_RPC', source: 'eth_feeHistory' };
     } catch (error: any) {
       return { network: network.network, symbol: network.symbol, status: 'UNAVAILABLE', error: error?.message || 'RPC unavailable' };
     }
