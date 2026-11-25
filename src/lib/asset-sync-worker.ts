@@ -49,7 +49,6 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: Promise<AssetSyncCycleSummary> | undefined;
-  let started = false;
   let stopped = true;
   let consecutiveFailures = 0;
 
@@ -113,8 +112,7 @@ export function createAssetSyncWorker(options: AssetSyncWorkerOptions): AssetSyn
   return {
     runOnce,
     start(): void {
-      if (started) return;
-      started = true;
+      if (!stopped) return;
       stopped = false;
       void runOnce().catch(() => undefined).finally(() => schedule(nextDelay()));
     },
