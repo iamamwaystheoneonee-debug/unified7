@@ -54,7 +54,7 @@ export default function CrossChainControlCenter() {
         ]);
         const actualChainId = Number.parseInt(chainHex, 16);
         const blockNumber = Number.parseInt(blockHex, 16);
-        const state = actualChainId === network.chainId && Number.isSafeInteger(blockNumber) ? 'online' : 'mismatch';
+        const state: NetworkStatus['state'] = actualChainId === network.chainId && Number.isSafeInteger(blockNumber) ? 'online' : 'mismatch';
         return [network.id, {
           state, blockNumber, latencyMs: Date.now() - started, checkedAt: new Date().toISOString(),
           error: state === 'mismatch' ? 'RPC returned an unexpected chain ID or block height.' : undefined
