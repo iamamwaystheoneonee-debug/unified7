@@ -61,7 +61,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Payments Canada Lynx RTGS System',
     category: 'INTERBANK',
     environment: 'production',
-    requiredEnvKeys: ['LYNX_CLEARING_MEMBER_ID'],
+    requiredEnvKeys: ['LYNX_CLEARING_MEMBER_ID', 'BOC_LYNX_PARTICIPANT_SECRET'],
     capabilities: ['Wholesale Real-Time Gross Settlement', 'ISO 20022 pacs.008.001.08'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
@@ -111,7 +111,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Bitcoin Native SegWit Core Node (bc1q905718...)',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['VITE_MARSHALL_BTC_ADDRESS'],
+    requiredEnvKeys: ['MARSHALL_BTC_ADDRESS'],
     capabilities: ['Bech32 UTXO Indexing', 'BIP 84 Transaction Signing', 'Mempool.space Sync'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
@@ -141,7 +141,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Google Cloud Secret Manager & Enclave Vault',
     category: 'SECRETS',
     environment: 'production',
-    requiredEnvKeys: ['GOOGLE_APPLICATION_CREDENTIALS'],
+    requiredEnvKeys: [],
     capabilities: ['In-Memory Partition Keys', 'AES-256-GCM Hardware Vault', '18 Pre-Warmed Secrets'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
@@ -155,6 +155,96 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     capabilities: ['OTP Delivery', 'Security Alerts', 'Daily Audit Digest PDF Email'],
     status: 'NOT_CONFIGURED',
     details: 'No successful live provider handshake or external evidence has been recorded by this registry.'
+  },
+  {
+    id: 'coinbase_exchange_api',
+    name: 'Coinbase Exchange API',
+    category: 'EXCHANGE',
+    environment: 'production',
+    requiredEnvKeys: ['COINBASE_API_KEY_ID', 'COINBASE_API_SECRET_RAW'],
+    capabilities: ['Authenticated account and market data', 'Exchange API operations subject to account permissions'],
+    status: 'NOT_CONFIGURED',
+    details: 'Credential presence is not proof of account authentication or trading permission.'
+  },
+  {
+    id: 'coinbase_developer_platform',
+    name: 'Coinbase Developer Platform (CDP)',
+    category: 'EXCHANGE',
+    environment: 'production',
+    requiredEnvKeys: ['CDP_API_KEY_NAME', 'CDP_API_KEY_PRIVATE_KEY'],
+    capabilities: ['CDP API authentication', 'Wallet infrastructure where enabled'],
+    status: 'NOT_CONFIGURED',
+    details: 'CDP credentials are distinct from Coinbase Exchange API credentials.'
+  },
+  {
+    id: 'kraken_exchange_api',
+    name: 'Kraken Exchange API',
+    category: 'EXCHANGE',
+    environment: 'production',
+    requiredEnvKeys: ['KRAKEN_API_KEY', 'KRAKEN_API_SECRET'],
+    capabilities: ['Authenticated account and market data', 'Exchange operations subject to key permissions'],
+    status: 'NOT_CONFIGURED',
+    details: 'Credential presence is not proof of account authentication or trading permission.'
+  },
+  {
+    id: 'plaid_api',
+    name: 'Plaid Financial Data API',
+    category: 'MULTI_CURRENCY',
+    environment: 'sandbox',
+    requiredEnvKeys: ['PLAID_CLIENT_ID', 'PLAID_SECRET'],
+    capabilities: ['Institution connectivity and account data subject to product entitlement'],
+    status: 'NOT_CONFIGURED',
+    details: 'The configured Plaid environment must be checked before treating results as production data.'
+  },
+  {
+    id: 'transak_onramp',
+    name: 'Transak On-Ramp API',
+    category: 'MULTI_CURRENCY',
+    environment: 'production',
+    requiredEnvKeys: ['TRANSAK_API_KEY'],
+    capabilities: ['On-ramp quote and order status subject to provider entitlement'],
+    status: 'NOT_CONFIGURED',
+    details: 'Credential presence is not proof of an enabled production merchant account.'
+  },
+  {
+    id: 'gemini_api',
+    name: 'Gemini API',
+    category: 'EXCHANGE',
+    environment: 'production',
+    requiredEnvKeys: ['GEMINI_API_KEY'],
+    capabilities: ['Authenticated account data subject to API key permissions'],
+    status: 'NOT_CONFIGURED',
+    details: 'Credential presence is not proof of authenticated API access.'
+  },
+  {
+    id: 'moonpay_api',
+    name: 'MoonPay API',
+    category: 'MULTI_CURRENCY',
+    environment: 'production',
+    requiredEnvKeys: ['MOONPAY_API_KEY'],
+    capabilities: ['On-ramp and off-ramp capabilities subject to merchant entitlement'],
+    status: 'NOT_CONFIGURED',
+    details: 'Credential presence is not proof of enabled production settlement.'
+  },
+  {
+    id: 'bitcoin_rpc_node',
+    name: 'Bitcoin Core RPC',
+    category: 'WEB3_RPC',
+    environment: 'production',
+    requiredEnvKeys: ['BTC_RPC_URL'],
+    capabilities: ['Node RPC status and chain queries'],
+    status: 'NOT_CONFIGURED',
+    details: 'RPC URL presence is not proof of node reachability or signing/broadcast authority.'
+  },
+  {
+    id: 'atm_provider_api',
+    name: 'ATM Network Provider API',
+    category: 'MULTI_CURRENCY',
+    environment: 'production',
+    requiredEnvKeys: ['ATM_PROVIDER_API_URL', 'ATM_PROVIDER_API_KEY', 'ATM_PROVIDER_MERCHANT_ID'],
+    capabilities: ['ATM location and provider operations subject to merchant contract'],
+    status: 'NOT_CONFIGURED',
+    details: 'ATM live operations remain disabled unless the provider endpoint and merchant authorization are verified.'
   },
   {
     id: 'tsl3_uwb_watchdog',
