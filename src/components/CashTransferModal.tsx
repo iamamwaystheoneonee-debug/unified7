@@ -410,98 +410,13 @@ export default function CashTransferModal({
 
   const handlePlaidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-    setPlaidHandshakeStep(0);
-
-    try {
-      // Direct handoff to secure bank authorization
-      setLinkingStep('select-account');
-      setPushConfirmationStatus('waiting');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    // Use Plaid's real Link token flow; never fabricate public tokens or account details.
+    await openPlaidLinkSDK();
   };
 
   const handleConfirmPlaidAccount = async () => {
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-
-    const lastFour = selectedBankAccount === 'chequing' ? '4910' : selectedBankAccount === 'savings' ? '8271' : '1042';
-    const accountSubtype = selectedBankAccount === 'chequing' ? 'checking' : selectedBankAccount === 'savings' ? 'savings' : 'checking';
-    const directPublicToken = `public-live-${Date.now()}`;
-
-    try {
-      // 1. Link account via Plaid Link endpoint
-      const linkRes = await fetch(buildApiUrl('/api/plaid/link'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify({
-          public_token: directPublicToken,
-          metadata: {
-            institution: { name: plaidSelectedBank },
-            account: { mask: lastFour, subtype: accountSubtype }
-          }
-        })
-      });
-
-      if (!linkRes.ok) {
-        throw new Error('Failed to link bank account with secure database.');
-      }
-
-      const plaidAccountData = await linkRes.json();
-
-      // 2. Connect Plaid Bank Account to Stripe ACH Processor
-      let stripeRes: any = null;
-      try {
-        const stripeConnectRes = await fetch(buildApiUrl('/api/plaid/stripe-connect'), {
-          method: 'POST',
-          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-          credentials: 'include',
-          body: JSON.stringify({
-            public_token: directPublicToken,
-            access_token: plaidAccountData.access_token || `access-sandbox-${Date.now()}`,
-            account_id: plaidAccountData.account_id || `acc_${lastFour}`,
-            bank_name: plaidSelectedBank || 'Chase Bank',
-            last_four: lastFour,
-            currency: 'USD'
-          })
-        });
-        stripeRes = await stripeConnectRes.json().catch(() => null);
-      } catch (e: any) {
-        console.warn('[PLAID STRIPE] Inline connect note:', e?.message);
-      }
-
-      const newBank = {
-        id: stripeRes?.stripeBankAccountId || plaidAccountData.id || `bank-${Date.now()}`,
-        bankName: plaidSelectedBank || 'Chase Bank',
-        accountType: accountSubtype.toUpperCase(),
-        lastFour: lastFour,
-        stripeConnected: true,
-        stripeCustomerId: stripeRes?.stripeCustomerId,
-        bankAccountToken: stripeRes?.bankAccountToken
-      };
-
-      const updated = [...linkedBanks, newBank];
-      setLinkedBanks(updated);
-      try {
-        localStorage.setItem('cb_linked_banks', JSON.stringify(updated));
-      } catch (e) {
-        console.warn('Failed to save linked banks:', e);
-      }
-
-      setDepositBankId(newBank.id);
-      setWithdrawBankId(newBank.id);
-      setLinkingStep('success');
-      showToast(`Linked ${plaidSelectedBank} (••••${lastFour}) & connected to Stripe ACH!`, 'success');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    setLocalError('Manual account confirmation is disabled. Complete the secure Plaid Link provider flow to link a verified account.');
+    showToast('Manual bank linking is disabled. No account was added.', 'error');
   };
 
   // Close Plaid
