@@ -24,14 +24,13 @@ export default function AdvancedTrade({
   coins,
   holdings,
   usdBalance,
-  onExecuteTrade,
   showToast
 }: AdvancedTradeProps) {
   const [selectedPair, setSelectedPair] = useState('BTC-USD');
   const [orderSide, setOrderSide] = useState<'BUY' | 'SELL'>('BUY');
   const [orderType, setOrderType] = useState<'MARKET' | 'LIMIT' | 'STOP_LIMIT'>('LIMIT');
-  const [limitPrice, setLimitPrice] = useState('64230.50');
-  const [orderSize, setOrderSize] = useState('0.05');
+  const [limitPrice, setLimitPrice] = useState('');
+  const [orderSize, setOrderSize] = useState('');
   const [sliderPercent, setSliderPercent] = useState(25);
   const [timeframe, setTimeframe] = useState<'1m' | '5m' | '15m' | '1h' | '1d'>('1h');
 
@@ -215,30 +214,21 @@ export default function AdvancedTrade({
           <div>
             <span className="text-xs text-slate-400 block">Spot Price</span>
             <span className="text-xl font-black font-mono tracking-tight">
-              ${activePrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              {activePrice > 0 ? `${activePrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'}
             </span>
           </div>
 
           <div className="hidden md:block">
             <span className="text-xs text-slate-400 block">24h Change</span>
-            <span className={`text-sm font-bold font-mono flex items-center ${activeCoin.change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {activeCoin.change24h >= 0 ? <TrendingUp className="w-3.5 h-3.5 mr-1" /> : <TrendingDown className="w-3.5 h-3.5 mr-1" />}
-              {activeCoin.change24h >= 0 ? '+' : ''}{activeCoin.change24h.toFixed(2)}%
-            </span>
+            <span className="text-sm font-mono text-slate-400">Unavailable</span>
           </div>
-
           <div className="hidden lg:block">
             <span className="text-xs text-slate-400 block">24h High / Low</span>
-            <span className="text-xs font-mono text-slate-300">
-              ${(activePrice * 1.03).toFixed(2)} / ${(activePrice * 0.97).toFixed(2)}
-            </span>
+            <span className="text-xs font-mono text-slate-400">Unavailable</span>
           </div>
-
           <div className="hidden xl:block">
             <span className="text-xs text-slate-400 block">24h Volume ({baseSymbol})</span>
-            <span className="text-xs font-mono text-slate-300">
-              {(activeCoin.volume24h / activePrice).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </span>
+            <span className="text-xs font-mono text-slate-400">Unavailable</span>
           </div>
         </div>
 
