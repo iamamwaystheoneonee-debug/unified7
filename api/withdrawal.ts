@@ -710,6 +710,13 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   const payload = normalizeWiseWebhookPayload(req);
   const eventType = String(payload?.event_type || 'unknown').trim();
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
+  if (replayKeys.length === 0) {
+    return res.status(400).json({
+      status: 'rejected',
+      error: 'WISE_WEBHOOK_REPLAY_KEY_MISSING',
+      message: 'A provider delivery ID or stable event fingerprint is required.'
+    });
+  }
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
 
   if (duplicateKey) {
