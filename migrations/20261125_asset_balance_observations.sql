@@ -50,3 +50,23 @@ BEGIN
   END IF;
 END
 $$;
+
+-- Enforce append-only behavior at the database boundary. Application code and
+-- accidental maintenance queries cannot rewrite or erase historical evidence.
+CREATE OR REPLACE FUNCTION prevent_asset_balance_observation_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  RAISE EXCEPTION 'ASSET_OBSERVATIONS_APPEND_ONLY'
+    USING ERRCODE = '55000';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS asset_balance_observations_no_mutation
+  ON asset_balance_observations;
+
+CREATE TRIGGER asset_balance_observations_no_mutation
+  BEFORE UPDATE OR DELETE ON asset_balance_observations
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_asset_balance_observation_mutation();
