@@ -663,7 +663,7 @@ function requireRouterAuth(req: any, res: any, next: any) {
     return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The session token has no authenticated subject.' });
   }
 
-  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
   if (!users || users.length !== 1) {
     return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account does not exist. No fallback identity was assigned.' });
   }
