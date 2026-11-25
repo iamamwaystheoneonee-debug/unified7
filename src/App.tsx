@@ -1371,21 +1371,7 @@ export default function App() {
     setPayoutProgress(15);
     setPayoutProgressStatus('Securing cryptographic ledger lock & verifying funds...');
 
-    const intervalId = setInterval(() => {
-      setPayoutProgress((prev) => {
-        if (prev < 40) {
-          setPayoutProgressStatus('Routing interbank transfer via Stripe ACH Express...');
-          return prev + 12;
-        } else if (prev < 80) {
-          setPayoutProgressStatus('Executing ACH dispatch & submitting bank clearing queue...');
-          return prev + 10;
-        } else if (prev < 95) {
-          setPayoutProgressStatus('Finalizing interbank settlement queue & generating receipt...');
-          return prev + 3;
-        }
-        return prev;
-      });
-    }, 250);
+    setPayoutProgressStatus('Submitting request to the authenticated payment provider…');
 
     try {
       const res = await fetch(buildApiUrl('/api/stripe/payout'), {
@@ -1394,23 +1380,21 @@ export default function App() {
         body: JSON.stringify({ amount: amountNum })
       });
       const data = await res.json();
-      clearInterval(intervalId);
-
-      if (res.ok) {
+      if (res.ok && data.success === true && data.providerConfirmed === true && data.payoutId && data.status) {
         setPayoutProgress(100);
         setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
 
         const receiptObj = {
-          payoutId: data.payoutId || data.id || `po_stripe_ach_${Date.now().toString(36)}`,
+          payoutId: String(data.payoutId),
           amountCad: amountNum,
           amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
-          bankName: 'TD Canada Trust / Connected Checking',
-          accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
-          timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-          status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
-          clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-          auditHash: `audit_${(typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2)}`,
+          bankName: String(data.bankName || ''),
+          accountMask: String(data.accountMask || ''),
+          beneficiary: String(data.beneficiary || ''),
+          timestamp: String(data.timestamp || new Date().toISOString()),
+          status: String(data.status),
+          clearingMethod: String(data.clearingMethod || 'Stripe'),
+          auditHash: String(data.auditHash || ''),
           message: data.message || 'Payout reserved from ledger and queued for interbank settlement.'
         };
         setStripePayoutReceipt(receiptObj);
@@ -1420,14 +1404,16 @@ export default function App() {
         } else if (data.status === 'PENDING_EXTERNAL_SETTLEMENT' || data.status === 'PENDING_MANUAL_SETTLEMENT') {
           setStripePayoutSuccess(data.message || 'Payout reserved from ledger and queued for external settlement.');
         } else {
-          setStripePayoutSuccess(`Payout of CA$${amountNum.toFixed(2)} initiated successfully to your connected bank account!`);
+          setStripePayoutSuccess(data.message || 'The provider confirmed the payout request.');
         }
-        showToast(`Stripe payout of CA$${amountNum.toFixed(2)} queued for interbank settlement!`, 'success');
+        showToast(data.message || 'The provider confirmed the payout request.', 'success');
 
         const paidUsd = amountNum / DEFAULT_USD_CAD_RATE;
-        setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
-        setStripeTotal((prev) => Math.max(0, prev - paidUsd));
-        setUsdBalance((prev) => Math.max(0, prev - paidUsd));
+        if (data.ledgerReconciled === true) {
+          setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
+          setStripeTotal((prev) => Math.max(0, prev - paidUsd));
+          setUsdBalance((prev) => Math.max(0, prev - paidUsd));
+        }
 
         setStripePayoutAmount('');
         fetchStripeBalance(true);
@@ -1444,7 +1430,6 @@ export default function App() {
         setStripePayoutStep('preview');
       }
     } catch (err: any) {
-      clearInterval(intervalId);
       setStripePayoutError(err.message || 'Payout request failed.');
       setStripePayoutStep('preview');
     } finally {
