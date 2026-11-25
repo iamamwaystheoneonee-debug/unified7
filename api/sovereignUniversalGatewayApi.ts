@@ -237,17 +237,22 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
  * Secret material is never returned to the browser.
  */
 universalGatewayRouter.get('/secrets/inventory', async (_req, res) => {
-  const inventory = await secretsManager.getSecretsInventory();
-  return res.json({
-    success: true,
-    timestamp: new Date().toISOString(),
-    secrets: inventory.map(item => ({
-      name: item.name,
-      configured: item.isMasked,
-      source: item.source,
-      lastRefreshedAt: item.lastRefreshedAt
-    }))
-  });
+  res.setHeader('Cache-Control', 'no-store, private');
+  try {
+    const inventory = await secretsManager.getSecretsInventory();
+    return res.json({
+      success: true,
+      timestamp: new Date().toISOString(),
+      secrets: inventory.map(item => ({
+        name: item.name,
+        configured: item.isMasked,
+        source: item.source,
+        lastRefreshedAt: item.lastRefreshedAt
+      }))
+    });
+  } catch {
+    return res.status(503).json({ success: false, error: 'SECRETS_INVENTORY_UNAVAILABLE' });
+  }
 });
 
 universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
