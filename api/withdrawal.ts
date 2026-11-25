@@ -1069,8 +1069,8 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
         JSON.stringify({
           wiseTransferId,
           wisePayInMethod: payInMethod,
-          bankRouting,
-          bankAccount,
+          bankRoutingLast4: String(bankRouting || '').slice(-4),
+          bankAccountLast4: String(bankAccount || '').slice(-4),
           recipientName,
           transferReference: String(transferReference || '').trim() || undefined
         }),
@@ -1592,8 +1592,8 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       wiseTransferId,
       status: 'processing',
       recipientName,
-      bankRouting: bankDetails.routingNumber,
-      bankAccount: bankDetails.accountNumber
+      bankRoutingLast4: String(bankDetails.routingNumber || '').slice(-4),
+      bankAccountLast4: String(bankDetails.accountNumber || '').slice(-4)
     });
 
     logger.info('Outbound transfer initiated successfully', {
