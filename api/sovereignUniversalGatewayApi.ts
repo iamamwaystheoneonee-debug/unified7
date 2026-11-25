@@ -106,6 +106,37 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     }
   }
 
+  const stripe = gateways.find(gateway => gateway.id === 'stripe');
+  const stripeSecret = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (stripe?.credentialConfigured && stripeSecret) {
+    try {
+      const response = await fetch('https://api.stripe.com/v1/account', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${stripeSecret}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(7000)
+      });
+      if (response.ok) {
+        const account = await response.json() as { id?: string; country?: string; default_currency?: string };
+        stripe.authenticated = true;
+        stripe.status = 'AUTHENTICATED';
+        (stripe as any).evidence = 'STRIPE_READ_ONLY_ACCOUNT_API';
+        (stripe as any).accountCountry = account.country || null;
+        (stripe as any).defaultCurrency = account.default_currency || null;
+      } else if (response.status === 401) {
+        stripe.status = 'AUTH_FAILED';
+      } else if (response.status === 403) {
+        stripe.status = 'PERMISSION_DENIED';
+      } else if (response.status === 429) {
+        stripe.status = 'DEGRADED';
+      } else {
+        stripe.status = 'UNAVAILABLE';
+      }
+    } catch (error: any) {
+      const message = String(error?.message || '');
+      stripe.status = /timeout|network|fetch/i.test(message) ? 'NETWORK_UNREACHABLE' : 'UNAVAILABLE';
+    }
+  }
+
   return res.json({
     success: true,
     systemName: 'UNIFIED7',
