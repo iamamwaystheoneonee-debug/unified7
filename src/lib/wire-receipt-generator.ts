@@ -143,8 +143,11 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.text(splitInst, margin, y);
   y += (splitInst.length * 3.8) + 6;
 
-  // Cryptographic HMAC Seal
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  // Cryptographic HMAC Seal. Never sign receipts with a hard-coded or unrelated fallback key.
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET;
+  if (!hmacSecret || hmacSecret.length < 32) {
+    throw new Error('WIRE_RECEIPT_HMAC_SECRET_NOT_CONFIGURED');
+  }
 
   const signaturePayload = [
     details.txId,
