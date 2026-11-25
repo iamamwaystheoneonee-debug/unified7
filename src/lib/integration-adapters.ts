@@ -21,9 +21,14 @@ export interface IntegrationEvent {
   eventType: string;
   receivedAt: string;
   payload: unknown;
+  /** Stable key handlers must use to deduplicate any downstream side effect. */
+  idempotencyKey: string;
+  environment: 'test' | 'production';
 }
 
 type WebhookHandler = (event: IntegrationEvent) => Promise<void>;
+type WebhookHandlerOptions = { idempotent: true };
+const idempotentWebhookProviders = new Set<string>();
 
 const adapters = new Map<string, IntegrationAdapter>();
 const webhookHandlers = new Map<string, WebhookHandler>();
@@ -52,8 +57,11 @@ export function registerIntegrationAdapter(adapter: IntegrationAdapter): void {
   adapters.set(adapter.id, adapter);
 }
 
-export function registerWebhookHandler(provider: string, handler: WebhookHandler): void {
-  webhookHandlers.set(provider.toLowerCase(), handler);
+export function registerWebhookHandler(provider: string, handler: WebhookHandler, options?: WebhookHandlerOptions): void {
+  const key = provider.toLowerCase();
+  webhookHandlers.set(key, handler);
+  if (options?.idempotent === true) idempotentWebhookProviders.add(key);
+  else idempotentWebhookProviders.delete(key);
 }
 
 export function getIntegrationInventory() {
@@ -80,6 +88,7 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
       attempts INTEGER NOT NULL DEFAULT 0,
       received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       locked_at TIMESTAMPTZ,
+      lease_token TEXT,
       next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       processed_at TIMESTAMPTZ,
       last_error TEXT,
@@ -87,6 +96,7 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
     )
   `);
   await db.query(`ALTER TABLE integration_webhook_inbox ADD COLUMN IF NOT EXISTS locked_at TIMESTAMPTZ`);
+  await db.query(`ALTER TABLE integration_webhook_inbox ADD COLUMN IF NOT EXISTS lease_token TEXT`);
   await db.query(`ALTER TABLE integration_webhook_inbox ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
   await db.query(`
     CREATE INDEX IF NOT EXISTS idx_integration_webhook_pending
@@ -105,7 +115,7 @@ export async function initializeIntegrationInfrastructure(): Promise<void> {
   `);
   await db.query(`
     UPDATE integration_webhook_inbox
-    SET state = 'failed', locked_at = NULL,
+    SET state = 'failed', locked_at = NULL, lease_token = NULL,
         next_attempt_at = NOW() + INTERVAL '1 minute',
         last_error = 'Recovered stale processing lease after worker interruption.'
     WHERE state = 'processing' AND (locked_at IS NULL OR locked_at < NOW() - INTERVAL '5 minutes')
@@ -211,12 +221,15 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
   await initializeIntegrationInfrastructure();
   const db = getPool();
   let processed = 0, failed = 0, skipped = 0;
-  await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + INTERVAL '1 minute', last_error = 'Recovered stale processing lease.' WHERE state = 'processing' AND (locked_at IS NULL OR locked_at < NOW() - INTERVAL '5 minutes')`);
-  const registeredProviders = [...webhookHandlers.keys()];
+  await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, lease_token = NULL, next_attempt_at = NOW() + INTERVAL '1 minute', last_error = 'Recovered stale processing lease.' WHERE state = 'processing' AND (locked_at IS NULL OR locked_at < NOW() - INTERVAL '5 minutes')`);
+  // Only handlers that explicitly promise stable-key idempotency may execute.
+  // This prevents an at-least-once queue from silently replaying an unsafe side effect.
+  const registeredProviders = [...idempotentWebhookProviders];
   if (registeredProviders.length === 0) return { processed, failed, skipped };
   for (let index = 0; index < safeBatchSize; index++) {
     const client = await db.connect();
     let row: any;
+    let leaseToken = '';
     try {
       await client.query('BEGIN');
       const selected = await client.query(
@@ -226,7 +239,8 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
       if (!row) { await client.query('COMMIT'); break; }
       const handler = webhookHandlers.get(String(row.provider).toLowerCase());
       if (!handler) { skipped++; await client.query('COMMIT'); continue; }
-      await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', locked_at = NOW(), attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id]);
+      leaseToken = crypto.randomUUID();
+      await client.query(`UPDATE integration_webhook_inbox SET state = 'processing', locked_at = NOW(), lease_token = $2, attempts = attempts + 1, last_error = NULL WHERE id = $1`, [row.id, leaseToken]);
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -235,12 +249,13 @@ export async function processWebhookInboxBatch(batchSize = 20): Promise<{ proces
     try {
       const handler = webhookHandlers.get(String(row.provider).toLowerCase());
       if (!handler) { skipped++; continue; }
-      await handler({ provider: row.provider, eventId: row.event_id, eventType: row.event_type, receivedAt: new Date().toISOString(), payload: row.payload });
-      await db.query(`UPDATE integration_webhook_inbox SET state = 'processed', locked_at = NULL, processed_at = NOW(), last_error = NULL WHERE id = $1`, [row.id]);
-      processed++;
+      const environment = getIntegrationEnvironment();
+      await handler({ provider: row.provider, eventId: row.event_id, eventType: row.event_type, receivedAt: new Date().toISOString(), payload: row.payload, environment, idempotencyKey: `${environment}:${row.provider}:${row.event_id}` });
+      const completion = await db.query(`UPDATE integration_webhook_inbox SET state = 'processed', locked_at = NULL, lease_token = NULL, processed_at = NOW(), last_error = NULL WHERE id = $1 AND state = 'processing' AND lease_token = $2`, [row.id, leaseToken]);
+      if (completion.rowCount === 1) processed++; else skipped++;
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 1000) : 'Provider webhook handler failed.';
-      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + make_interval(secs => LEAST(3600, 5 * power(2, GREATEST(attempts - 1, 0)))::int), last_error = $1 WHERE id = $2`, [message, row.id]);
+      await db.query(`UPDATE integration_webhook_inbox SET state = 'failed', locked_at = NULL, next_attempt_at = NOW() + make_interval(secs => LEAST(3600, 5 * power(2, GREATEST(attempts - 1, 0)))::int), last_error = $1 WHERE id = $2 AND state = 'processing' AND lease_token = $3`, [message, row.id, leaseToken]);
       failed++;
     }
   }
@@ -373,4 +388,4 @@ registerWebhookHandler('internal-audit', async (event) => {
     `INSERT INTO integration_internal_events(provider,event_id,event_type,payload) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(provider,event_id) DO NOTHING`,
     [event.provider, event.eventId, event.eventType, JSON.stringify(event.payload ?? {})]
   );
-});
+}, { idempotent: true });
