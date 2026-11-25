@@ -15399,40 +15399,8 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTotalCashUSD();
-      return res.json({
-        success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
-      });
-    }
-  });
+  // Duplicate legacy Wise balances route removed. The first route above is the sole authenticated live-provider balance endpoint.
 
-  // GET /api/wise/ownership-proof — Fetch official Wise Proof of Account Ownership certificate
   app.get(['/api/wise/ownership-proof', '/api/wise/proof'], requireAuth, async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
@@ -15553,63 +15521,23 @@ async function startServer() {
   });
 
   // GET /api/wise/google-pay/config — Fetch Google Pay TapAndPay Whitelisting and SHA-256 Fingerprint metadata
-  app.get('/api/wise/google-pay/config', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getGooglePayWhitelistingConfig } = await import('./src/lib/wise-live-integration.js');
-      return res.json(getGooglePayWhitelistingConfig());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
+  app.get('/api/wise/google-pay/config', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false, providerAuthenticated: false,
+    status: 'GOOGLE_WALLET_ISSUER_NOT_VERIFIED',
+    error: 'GOOGLE_WALLET_ISSUER_ADAPTER_REQUIRED',
+    message: 'No provider-issued Wise card token and Google Wallet issuer provisioning response is available.'
   });
+});
 
-  // GET /api/wise/google-pay/sha-status — Check Google Pay Business Console SHA-256 approval status
-  app.get('/api/wise/google-pay/sha-status', requireAuth, async (req: any, res: any) => {
-    try {
-      const { checkGooglePayShaApprovalStatus } = await import('./src/lib/wise-live-integration.js');
-      return res.json(checkGooglePayShaApprovalStatus());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_SHA_STATUS_ERROR', message: e.message });
-    }
+  app.get('/api/wise/google-pay/sha-status', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false, verified: false,
+    error: 'GOOGLE_WALLET_ISSUER_APPROVAL_NOT_VERIFIED',
+    message: 'Issuer approval must be verified through the Google Wallet issuer console. No approval is asserted.'
   });
+});
 
-  // GET /api/sovereign/googlepay/config & GET /api/googlepay/config — Fetch active Google Pay configuration
-  const handleGooglePayConfig = async (req: any, res: any) => {
-    try {
-      const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'PRODUCTION';
-      const merchantId = process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE';
-      const merchantName = process.env.GOOGLE_PAY_MERCHANT_NAME || 'Aegis Sovereign Protocol';
-      const stripePubKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_51TYDUPI8MQ7TKrX3';
-
-      return res.json({
-        success: true,
-        status: 'ACTIVE_CONFIGURED',
-        apiVersion: 2,
-        apiVersionMinor: 0,
-        environment: gpayEnv,
-        merchantInfo: {
-          merchantId,
-          merchantName
-        },
-        allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-        allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2024-06-20',
-            'stripe:publishableKey': stripePubKey
-          }
-        },
-        pushProvisioning: {
-          enabled: true,
-          packageName: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-          sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
-  };
   app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
 
   // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
@@ -16104,167 +16032,17 @@ async function startServer() {
   });
 
   // GET /api/wise/rate — Get live exchange rate
-  app.get('/api/wise/rate', async (req: any, res: any) => {
-    try {
-      const { getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
-      const source = String(req.query.source || 'USD');
-      const target = String(req.query.target || 'CAD');
-      const rate = await getWiseExchangeRate(source, target);
-      return res.json({ success: true, source, target, rate, fetchedAt: new Date().toISOString() });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RATE_ERROR', message: e.message });
-    }
-  });
-
-  // ═══════════════════════════════════════════════════════════════════
-  // UNIFIED SYNCHRONIZATION TASK ROUTE (Coinbase + Wise + Plaid + Stripe)
-  // ═══════════════════════════════════════════════════════════════════
-  async function handleUnifiedSync(req: any, res: any) {
-    const userId = String(req.user?.id || req.user?.userId || '').trim();
-    if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_USER_REQUIRED' });
-
-    const providers: any = {
-      coinbase: { authenticated: false, status: 'UNVERIFIED', balances: [] },
-      wise: { authenticated: false, status: 'UNVERIFIED', balances: [], totalUSD: null },
-      stripe: { authenticated: false, status: 'UNVERIFIED', availableByCurrency: {} },
-      plaid: { authenticated: false, status: 'NOT_CONNECTED', localRecords: 0 }
-    };
-
-    try {
-      const { getCoinbaseLiveBalances } = await import('./src/lib/coinbase-service.js');
-      const coinbase = await getCoinbaseLiveBalances();
-      providers.coinbase = {
-        authenticated: true, status: 'AUTHENTICATED',
-        source: coinbase.source, balances: coinbase.balances,
-        accountsCount: coinbase.accountsCount
-      };
-    } catch (error: any) {
-      providers.coinbase.error = error?.message || 'Coinbase authentication or account query failed';
-    }
-
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wise = await getWiseTotalCashUSD();
-      providers.wise = {
-        authenticated: true, status: 'AUTHENTICATED',
-        source: wise.source, totalUSD: wise.totalUSD,
-        cadBalance: wise.cadBalance, usdBalance: wise.usdBalance,
-        balances: wise.balances
-      };
-    } catch (error: any) {
-      providers.wise.error = error?.message || 'Wise authentication or balance query failed';
-    }
-
-    const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
-    if (stripeKey) {
-      try {
-        const response = await fetch('https://api.stripe.com/v1/balance', {
-          headers: { Authorization: `Bearer ${stripeKey}`, Accept: 'application/json' },
-          signal: AbortSignal.timeout(8000)
-        });
-        if (!response.ok) throw new Error(`Stripe balance HTTP ${response.status}`);
-        const balance: any = await response.json();
-        const byCurrency = (items: any[]) => (items || []).reduce((out: Record<string, number>, item: any) => {
-          const currency = String(item.currency || '').toLowerCase();
-          const amount = Number(item.amount || 0) / 100;
-          if (currency && Number.isFinite(amount)) out[currency] = (out[currency] || 0) + amount;
-          return out;
-        }, {});
-        providers.stripe = {
-          authenticated: true, status: 'AUTHENTICATED',
-          source: 'Stripe API /v1/balance',
-          availableByCurrency: byCurrency(balance.available),
-          pendingByCurrency: byCurrency(balance.pending)
-        };
-      } catch (error: any) {
-        providers.stripe.error = error?.message || 'Stripe balance query failed';
-      }
-    } else {
-      providers.stripe.error = 'STRIPE_SECRET_KEY_NOT_CONFIGURED';
-    }
-
-    let localLedgerWallets: any[] = [];
-    let localTransactions: any[] = [];
-    try {
-      localLedgerWallets = (db.execute('SELECT id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin FROM wallets WHERE user_id = ?', [userId]) as any[]) || [];
-      localTransactions = (db.execute('SELECT id, type, asset_symbol, amount, fiat_amount, timestamp, status, hash, details FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]) as any[]) || [];
-    } catch (error: any) {
-      return res.status(503).json({ success: false, error: 'LOCAL_LEDGER_READ_FAILED', message: error?.message || 'Local ledger read failed.' });
-    }
-
-    let plaidLocalRecordCount = 0;
-    try {
-      const bankRows = (db.execute('SELECT id, institution_name, account_mask, balance FROM bank_accounts WHERE user_id = ?', [userId]) as any[]) || [];
-      plaidLocalRecordCount = bankRows.length;
-      providers.plaid = {
-        authenticated: false,
-        status: bankRows.length ? 'LOCAL_RECORDS_ONLY' : 'NOT_CONNECTED',
-        localRecords: bankRows.length,
-        externalProviderVerified: false
-      };
-    } catch {
-      providers.plaid = { authenticated: false, status: 'LOCAL_RECORDS_UNAVAILABLE', localRecords: 0, externalProviderVerified: false };
-    }
-
-    const crossReferencedTransactions = localTransactions.map((tx: any) => ({
-      id: String(tx.id),
-      date: tx.timestamp ? new Date(Number(tx.timestamp)).toISOString() : null,
-      ledgerRef: String(tx.id),
-      description: String(tx.details || tx.type || 'Local ledger transaction'),
-      provider: 'LOCAL_LEDGER',
-      category: String(tx.type || 'UNKNOWN'),
-      internalAmount: Number(tx.fiat_amount ?? tx.amount ?? 0),
-      currency: String(tx.asset_symbol || 'UNKNOWN'),
-      externalTxId: null,
-      matchStatus: 'LOCAL_LEDGER_ONLY',
-      externalProviderVerified: false,
-      confidenceScore: null,
-      discrepancyReason: 'No matching external provider transaction has been verified.',
-      settlementChannel: null,
-      hash: tx.hash || null
-    }));
-
-    const authenticatedProviders = Object.values(providers).filter((provider: any) => provider.authenticated === true).length;
-    return res.json({
-      success: true,
-      timestamp: new Date().toISOString(),
-      proofOfReconciliation: {
-        proofHash: null,
-        algorithm: null,
-        verifier: null,
-        verified: false,
-        reason: 'No complete external provider reconciliation has been performed.'
-      },
-      providers,
-      providerAuthenticationCount: authenticatedProviders,
-      balances: {
-        consolidatedTotalUsd: null,
-        consolidatedTotalVerified: false,
-        coinbaseNativeBalances: providers.coinbase.balances,
-        wiseUsd: providers.wise.totalUSD,
-        stripeAvailableByCurrency: providers.stripe.availableByCurrency || {},
-        plaidExternalBalance: null
-      },
-      localLedger: {
-        wallets: localLedgerWallets,
-        transactions: localTransactions,
-        source: 'LOCAL_DATABASE',
-        externalProviderVerified: false
-      },
-      holdings: providers.coinbase.balances.filter((balance: any) => balance.symbol !== 'USD'),
-      reconciliationSummary: {
-        totalCount: crossReferencedTransactions.length,
-        matchedCount: 0,
-        pendingCount: 0,
-        discrepancyCount: 0,
-        reconciliationRate: null,
-        totalMatchedUsd: null,
-        lastCrossReferenceTime: new Date().toISOString()
-      },
-      crossReferencedTransactions,
-      message: 'Provider balances and local ledger records are shown separately. No synthetic balances, cross-provider total, or reconciliation proof was created.'
-    });
+  app.get('/api/wise/rate', requireAuth, async (req: any, res: any) => {
+  try {
+    const { getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
+    const source = String(req.query.source || 'USD');
+    const target = String(req.query.target || 'CAD');
+    const rate = await getWiseExchangeRate(source, target);
+    return res.json({ success: true, providerAuthenticated: true, source, target, rate, fetchedAt: new Date().toISOString() });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, providerAuthenticated: false, error: 'WISE_RATE_ERROR', message: error?.message || 'Live Wise FX rate unavailable.' });
   }
+});
 
   app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
   app.get('/api/sync/unified', requireAuth, handleUnifiedSync);
@@ -16272,23 +16050,8 @@ async function startServer() {
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
-  });
+  app.get('/api/gateways/aggregated-sync', requireAuth, (req: any, res: any) => handleUnifiedSync(req, res));
 
-  // Endpoint to resolve cross-referencing discrepancy with bank proof
   app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
     try {
       const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
