@@ -694,6 +694,8 @@ export async function getWiseTotalCashUSD(): Promise<{
   cadBalanceString?: string;
   usdBalanceString?: string;
   totalUSDString?: string;
+  liveDataAvailable?: boolean;
+  sourceStatus?: 'LIVE_PROVIDER' | 'UNAVAILABLE';
   cadRate: number;
   eurRate?: number;
   gbpRate?: number;
@@ -750,14 +752,7 @@ export async function getWiseTotalCashUSD(): Promise<{
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
-
+  // Never substitute fabricated balances when Wise is unavailable or returns an empty result.
   return {
     cadBalance,
     usdBalance,
@@ -767,6 +762,8 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
+    liveDataAvailable: isLiveFromApi && balances.length > 0,
+    sourceStatus: isLiveFromApi && balances.length > 0 ? 'LIVE_PROVIDER' : 'UNAVAILABLE',
     cadRate: balances.length > 0 ? cadRate : 0,
     eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
     gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
