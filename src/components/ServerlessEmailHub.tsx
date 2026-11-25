@@ -304,10 +304,10 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-cyan-400 font-bold text-xs mb-1">
                 <Landmark className="w-4 h-4" />
-                Wise US $1.79M Wire
+                Legacy Wise notice (disabled)
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches Fedwire deposit notice for $1,791,100.00 USD from Wise US Inc (176576596814061 / 084009519).
+                Legacy template disabled. Wire notices are sent only from bank-confirmed settlement events.
               </p>
             </div>
             <button
@@ -367,10 +367,10 @@ export default function ServerlessEmailHub({ showToast, onNavigateToTab }: Serve
             <div>
               <div className="flex items-center gap-2 text-red-400 font-bold text-xs mb-1">
                 <ShieldAlert className="w-4 h-4" />
-                Security PIN 849201 Alert
+                Security alert template (disabled)
               </div>
               <p className="text-slate-400 text-[11px] leading-relaxed">
-                Dispatches high-priority security alert when Sovereign PIN 849201 is used to decrypt credentials or authorize liquidation.
+                Legacy template disabled. Security notices must originate from verified authentication or transaction events.
               </p>
             </div>
             <button
