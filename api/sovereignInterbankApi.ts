@@ -1,7 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
-import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -68,41 +67,17 @@ sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
 });
 
 sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
-  const { amountCad, txId, lynxPcrn, swiftUetr } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const id = String(txId || `swd_manulife_${Date.now()}`);
-
-  const xml = generateIso20022Pacs008Xml({
-    msgId: id,
-    timestamp: new Date().toISOString(),
-    amountCad: amount,
-    debtorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    debtorEmail: 'mlaframboisemm@gmail.com',
-    creditorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    creditorAccount: '1815740',
-    creditorTransit: '05012',
-    creditorInstitution: '540',
-    intermediarySwift: 'ROYCCAT2',
-    intermediaryBankId: '00300002',
-    uetr: swiftUetr || 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-    pcrn: lynxPcrn || 'CA20261014LYNX9920182701'
-  });
-
-  return res.json({
-    success: true,
-    txId: id,
-    amountCad: amount,
-    iso20022Schema: 'pacs.008.001.08',
-    xml
+  csovereignInterbankRouter.post('/iso20022/generate-pacs008', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'PAYMENT_INSTRUCTION_NOT_CONFIGURED',
+    transmitted: false,
+    settled: false,
+    message: 'Payment instruction generation is disabled until authenticated debtor and creditor account data, a valid UETR/PCRN allocation service, and a bank-authorized submission adapter are configured. Generating ISO 20022 XML alone does not transmit or settle funds.'
   });
 });
 
-/**
- * GET /api/sovereign/telemetry/channels-status
- * Real-Time Telemetry Status Across All 5 Payment Channels
- */
-sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
-  const channels = ['Interac', 'Payments Canada Lynx', 'Wise', 'EVM and Bitcoin RPC', 'Card issuing']
+onst channels = ['Interac', 'Payments Canada Lynx', 'Wise', 'EVM and Bitcoin RPC', 'Card issuing']
     .map((name) => ({ name, status: 'UNVERIFIED', authenticated: false, evidence: 'NO_PROVIDER_PROBE' }));
   return res.status(503).json({ success: false, channels, message: 'Provider connectivity is not asserted until authenticated provider-specific probes succeed.' });
 });
