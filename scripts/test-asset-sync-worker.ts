@@ -67,6 +67,16 @@ async function main() {
   assert.equal(drained, true);
   assert.equal(draining.isRunning(), false);
 
+  draining.start();
+  assert.equal(draining.isRunning(), true, 'start activates the worker');
+  draining.start();
+  await draining.stopAndDrain();
+  assert.equal(draining.isRunning(), false, 'stopAndDrain stops the worker');
+  draining.start();
+  assert.equal(draining.isRunning(), true, 'worker can restart after a clean drain');
+  await draining.stopAndDrain();
+  assert.equal(draining.isRunning(), false, 'restarted worker can drain again');
+
   console.log('PASS: asset sync worker validates bounds, prevents overlap, and drains safely.');
 }
 void main();
