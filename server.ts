@@ -2958,23 +2958,16 @@ app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
     });
   }
 });
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
+app.get('/api/coinbase/balances', requireAuth, async (_req: any, res: any) => {
   try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
+    const { getCoinbaseLiveBalances } = await import('./src/lib/coinbase-service.js');
+    const result = await getCoinbaseLiveBalances();
+    return res.json(result);
+  } catch (error: any) {
+    return res.status(503).json({ success: false, providerAuthenticated: false, error: 'COINBASE_LIVE_BALANCE_QUERY_FAILED', message: error?.message || 'Coinbase account balances unavailable.' });
   }
 });
 
-// Manulife Interac Atomic Direct Deposit Route Handler
 app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
   const { amountCad } = req.body || {};
   const amount = Number(amountCad || 1000);
@@ -7961,18 +7954,22 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
   }
 }
 
-app.get('/api/coinbase/config', async (req: any, res) => {
-  const readiness = await buildRuntimeReadinessReport(process.env);
-  const creds = parseCoinbaseCredentials();
-  res.json({
-    mode: 'real',
-    readiness,
-    isConfigured: creds.isValid,
-    keyType: creds.keyType,
-    apiKeyIdPreview: creds.apiKeyId ? `${creds.apiKeyId.slice(0, 8)}...${creds.apiKeyId.slice(-4)}` : undefined,
-    stripeConfigured: !!process.env.STRIPE_SECRET_KEY,
-    enforcement: getCriticalOperationsEnforcementState()
-  });
+app.get('/api/coinbase/config', requireAuth, async (_req: any, res: any) => {
+  try {
+    const { checkCoinbaseHealth, parseCoinbaseCredentials } = await import('./src/lib/coinbase-service.js');
+    const credentials = parseCoinbaseCredentials();
+    const health = await checkCoinbaseHealth();
+    const readiness = await buildRuntimeReadinessReport(process.env);
+    return res.status(health.isValid ? 200 : 503).json({
+      mode: 'production', isConfigured: credentials.isValid,
+      providerAuthenticated: health.isValid === true, keyType: credentials.keyType,
+      accountsCount: health.accountsCount || 0,
+      providerStatus: health.isValid ? 'AUTHENTICATED' : 'NOT_AUTHENTICATED',
+      error: health.error, readiness
+    });
+  } catch (error: any) {
+    return res.status(503).json({ isConfigured: false, providerAuthenticated: false, providerStatus: 'UNAVAILABLE', error: error?.message || 'COINBASE_HEALTH_CHECK_FAILED' });
+  }
 });
 
 app.get('/api/coinbase/health', async (req: any, res) => {
@@ -16528,57 +16525,64 @@ async function startServer() {
   });
 
   // Coinbase55 Endpoints
-  app.get('/api/coinbase55/summary', async (req: any, res: any) => {
+  app.get('/api/coinbase55/summary', requireAuth, async (_req: any, res: any) => {
+  const providers: any = {
+    coinbase: { authenticated: false, status: 'UNVERIFIED', balances: [] },
+    wise: { authenticated: false, status: 'UNVERIFIED', totalUSD: null, balances: [] },
+    stripe: { authenticated: false, status: 'UNVERIFIED', availableUsd: null },
+    plaid: { authenticated: false, status: 'NOT_CONNECTED', balances: [] }
+  };
+  try {
+    const { getCoinbaseLiveBalances } = await import('./src/lib/coinbase-service.js');
+    const coinbase = await getCoinbaseLiveBalances();
+    providers.coinbase = { authenticated: true, status: 'AUTHENTICATED', balances: coinbase.balances };
+  } catch (error: any) { providers.coinbase.error = error?.message || 'Coinbase unavailable'; }
+  try {
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const wise = await getWiseTotalCashUSD();
+    providers.wise = { authenticated: true, status: 'AUTHENTICATED', totalUSD: wise.totalUSD, balances: wise.balances };
+  } catch (error: any) { providers.wise.error = error?.message || 'Wise unavailable'; }
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (stripeKey) {
     try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD().catch(() => null);
-      const totalUSD = wiseData?.totalUSD ?? 0;
-      return res.json({
-        success: true,
-        connected: Boolean(wiseData),
-        totalBalanceUsd: totalUSD,
-        totalBtc: 0,
-        totalEth: 0,
-        activeWalletsCount: 0,
-        totalTxCount: 0,
-        status: wiseData ? 'CONNECTED' : 'UNCONFIGURED',
-        userEmail: req.user?.email || null,
-        kycStatus: wiseData ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'COINBASE55_SUMMARY_ERROR', message: e.message });
-    }
+      const response = await fetch('https://api.stripe.com/v1/balance', { headers: { Authorization: `Bearer ${stripeKey}` }, signal: AbortSignal.timeout(8000) });
+      if (!response.ok) throw new Error(`Stripe balance HTTP ${response.status}`);
+      const data: any = await response.json();
+      const availableUsd = (data.available || []).filter((item: any) => item.currency === 'usd').reduce((sum: number, item: any) => sum + Number(item.amount || 0), 0) / 100;
+      providers.stripe = { authenticated: true, status: 'AUTHENTICATED', availableUsd };
+    } catch (error: any) { providers.stripe.error = error?.message || 'Stripe unavailable'; }
+  }
+  const anyAuthenticated = Object.values(providers).some((provider: any) => provider.authenticated === true);
+  return res.status(anyAuthenticated ? 200 : 503).json({
+    success: anyAuthenticated, connected: anyAuthenticated,
+    totalBalanceUsd: null, consolidatedTotalVerified: false,
+    totalBtc: null, totalEth: null, activeWalletsCount: null, totalTxCount: null,
+    status: anyAuthenticated ? 'PARTIALLY_AUTHENTICATED' : 'NO_PROVIDER_AUTHENTICATION',
+    kycStatus: 'UNVERIFIED', providers,
+    message: 'Provider balances are reported separately. No consolidated total is calculated without complete, non-overlapping custody and liability evidence.'
   });
+});
 
-  app.get('/api/coinbase55/wallets', async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      wallets: []
-    });
-  });
+  app.get('/api/coinbase55/wallets', requireAuth, async (_req: any, res: any) => {
+  try {
+    const { getCoinbaseLiveBalances } = await import('./src/lib/coinbase-service.js');
+    const result = await getCoinbaseLiveBalances();
+    return res.json({ success: true, providerAuthenticated: true, source: result.source, wallets: result.balances });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, providerAuthenticated: false, wallets: [], error: error?.message || 'COINBASE_WALLETS_UNAVAILABLE' });
+  }
+});
 
-  app.get('/api/coinbase55/transactions', async (req: any, res: any) => {
-    try {
-      const txs = db.execute('SELECT * FROM transactions ORDER BY created_at DESC LIMIT 50') as any[];
-      return res.json({
-        success: true,
-        transactions: (txs || []).map(t => ({
-          id: t.id,
-          source: 'coinbase55',
-          type: t.type || 'TRANSFER',
-          amount: t.amount,
-          currency: t.currency || 'USD',
-          status: t.status || 'COMPLETED',
-          timestamp: t.created_at || new Date().toISOString(),
-          txHash: t.hash || t.transaction_hash || ''
-        }))
-      });
-    } catch (e: any) {
-      return res.json({ success: true, transactions: [] });
-    }
-  });
+  app.get('/api/coinbase55/transactions', requireAuth, async (_req: any, res: any) => {
+  try {
+    const { getCoinbaseLiveFills } = await import('./src/lib/coinbase-service.js');
+    const result = await getCoinbaseLiveFills(100);
+    return res.json({ success: true, providerAuthenticated: true, source: result.source, transactions: result.fills });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, providerAuthenticated: false, transactions: [], error: error?.message || 'COINBASE_FILL_HISTORY_UNAVAILABLE' });
+  }
+});
 
-  // Wise Withdrawal & Card Details Endpoints
   app.get('/api/withdrawal/wise/card/details', requireAuth, async (req: any, res: any) => {
     return res.json({
       success: true,
@@ -16622,83 +16626,21 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
-    });
-  });
+  app.post('/api/withdrawal/wise/deposit', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({ success: false, executed: false, ledgerMutation: false, error: 'WISE_DEPOSIT_ADAPTER_REQUIRED', message: 'No verified Wise deposit-funding flow is connected. No deposit was created.' });
+});
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
-    });
-  });
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({ success: false, executed: false, ledgerMutation: false, error: 'WISE_BALANCE_TRANSFER_ADAPTER_REQUIRED', message: 'No verified source-of-funds and Wise transfer adapter is connected. No transfer was created.' });
+});
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
-    });
-  });
+  app.get('/api/deposit/stripe-canada-details', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, bankDetailsVerified: false, error: 'STRIPE_CANADA_BANK_DETAILS_UNAVAILABLE', message: 'No provider-issued Stripe Canada bank funding instructions are available. Do not use hardcoded or legacy account details.' });
+});
 
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
-    });
-  });
+  app.post('/api/deposit/stripe-canada-wire', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({ success: false, executed: false, ledgerMutation: false, error: 'STRIPE_CANADA_WIRE_ADAPTER_REQUIRED', message: 'No verified Stripe Canada wire deposit adapter is connected. No deposit ID or receipt was created.' });
+});
 
   app.get('/api/withdrawal/wise/hub/config', requireAuth, async (req: any, res: any) => {
     return res.json({
