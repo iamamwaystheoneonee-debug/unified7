@@ -28,7 +28,7 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
-import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
@@ -1888,11 +1888,11 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
     if (!Array.isArray(rows)) {
       return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
     }
-    const targets = buildEvmWatchTargetsFromUserWallets(rows);
+    const targets = mergeEvmWatchTargets(buildEvmWatchTargets(), buildEvmWatchTargetsFromUserWallets(rows));
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
-        message: 'No valid EVM public addresses are stored on this authenticated user account. No address was inferred.',
+        message: 'No EVM addresses were found in the imported U6 registry or this authenticated user's wallet records.',
         chains: []
       });
     }
@@ -1902,7 +1902,7 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
       : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
     return res.status(200).json({
       success: status === 'SUCCESS', status, correlationId,
-      evidence: 'READ_ONLY_RPC_OBSERVATIONS; WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
+      evidence: 'PUBLIC_CHAIN_RPC_OBSERVATIONS; IMPORTED_REGISTRY_UNVERIFIED; USER_WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
       chains
     });
   } catch (error: any) {
