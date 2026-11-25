@@ -153,6 +153,13 @@ export default function SendReceiveModal({
   const getWalletAddress = (symbol: string) => {
     const token = resolveTokenInfo(symbol);
 
+    // Solana deposit addresses must be explicitly configured; do not reuse an
+    // imported/localStorage exchange account or token mint as a personal receive address.
+    if (token.network.includes('Solana')) {
+      const configuredAddress = (import.meta as any).env?.VITE_MARSHALL_SOLANA_ADDRESS || '';
+      return configuredAddress.trim();
+    }
+
     // Check Address Hub / LocalStorage first for user-owned addresses
     try {
       const savedAddrs = localStorage.getItem('cb_addresses');
@@ -172,12 +179,6 @@ export default function SendReceiveModal({
       return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
     }
 
-    // Never use a token mint or an exchange-owned account as a personal deposit address.
-    // Solana deposits require an explicitly configured wallet address.
-    if (token.network.includes('Solana')) {
-      const configuredAddress = (import.meta as any).env?.VITE_MARSHALL_SOLANA_ADDRESS || '';
-      return configuredAddress.trim();
-    }
     if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
 
     return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
