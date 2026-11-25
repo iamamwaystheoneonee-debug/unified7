@@ -147,7 +147,7 @@ export default function CashTransferModal({
   const [showStripePayoutConfirm, setShowStripePayoutConfirm] = useState<boolean>(false);
 
   const [localError, setLocalError] = useState<string | null>(null);
-  const [usdCadRate, setUsdCadRate] = useState<number>(1.365);
+  const [usdCadRate, setUsdCadRate] = useState<number>(0);
   const [successScreenData, setSuccessScreenData] = useState<{
     type: 'deposit' | 'withdraw';
     amount: number;
@@ -317,7 +317,7 @@ export default function CashTransferModal({
           setUsdCadRate(next);
         }
       } catch {
-        // Keep fallback static rate if live FX lookup fails.
+        // Leave FX unavailable; never substitute a static rate.
       }
     };
 
@@ -524,6 +524,10 @@ export default function CashTransferModal({
   // Handle Stripe payout execution
   const handleExecuteStripePayout = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(withdrawAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount to withdraw.');
@@ -585,95 +589,10 @@ export default function CashTransferModal({
 
   // Handle Interac e-Transfer withdrawal execution
   const handleExecuteEtransferWithdrawal = async () => {
-    setLocalError(null);
-    const amountCad = parseFloat(withdrawAmount);
-    if (isNaN(amountCad) || amountCad <= 0) {
-      setLocalError('Please enter a valid amount to withdraw.');
-      return;
-    }
-
-    const amountUsd = cadToUsd(amountCad);
-
-    if (!canCoverWithdrawal(amountUsd, usdBalance)) {
-      setLocalError(`Insufficient USD cash balance. You have US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ CA$${usdToCad(usdBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })}) available.`);
-      return;
-    }
-
-    setIsEtransferVerifying(true);
-    setEtransferStep(1);
-
-    try {
-      const response = await fetch(buildApiUrl('/api/coinbase/withdraw'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountUsd,
-          amountCad,
-          currency: 'CAD',
-          method: 'etransfer',
-          etransferEmail
-        })
-      });
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.message || resData.error || 'Server error');
-      }
-
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
-
-      setEtransferStep(2);
-      setTimeout(() => setEtransferStep(3), 800);
-      setTimeout(() => {
-        const tx: Transaction = {
-          id: resData.txId || `tx-etrans-w-${Date.now()}`,
-          type: 'SEND',
-          assetSymbol: 'USD',
-          amount: amountUsd,
-          fiatAmount: amountUsd,
-          timestamp: Date.now(),
-          details: pendingExternal
-            ? `Pending External Settlement: Interac withdrawal request (${resData.provider || 'provider'}) to ${etransferEmail} - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-            : `Interac e-Transfer Withdrawal to Scotiabank (${etransferEmail}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-        };
-
-        onAddTransaction(tx);
-        setIsEtransferVerifying(false);
-        setEtransferStep(0);
-
-        setSuccessScreenData({
-          type: 'withdraw',
-          amount: amountCad,
-          fee: 0,
-          netAmount: amountUsd,
-          bankName: `Interac Scotiabank (${etransferEmail})`,
-          speed: pendingExternal ? 'Pending External Settlement' : 'Interac Instant Dispatched (15 Mins)',
-          pendingExternal,
-          requestId: resData.txId
-        });
-
-        if (pendingExternal) {
-          showToast(`Interac withdrawal request submitted: CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ US$${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'info');
-        } else {
-          onUpdateUsdBalance(usdBalance - amountUsd);
-          showToast(`Withdrawal of CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (US$${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}) dispatched via Interac e-Transfer!`, 'success');
-        }
-
-        // Redirect to selected bank online banking portal
-        const targetUrl = bankUrls[etransferBankName] || 'https://www.scotiabank.com/online-banking';
-        window.open(targetUrl, '_blank');
-      }, 1600);
-    } catch (e: any) {
-      setIsEtransferVerifying(false);
-      setEtransferStep(0);
-      setLocalError(`Withdrawal failed: ${e.message}`);
-    }
+    setLocalError('Interac e-Transfer payout is not connected to a member-authorized provider. No payout was submitted and no balance was changed.');
+    showToast('Interac payout unavailable. No transfer was created.', 'error');
   };
 
-  // Handle deposit execution
   const handleExecuteDeposit = async () => {
     setLocalError(null);
     const amountNum = parseFloat(depositAmount);
@@ -777,6 +696,10 @@ export default function CashTransferModal({
   // Handle withdrawal execution
   const handleExecuteWithdrawal = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountNum = parseFloat(withdrawAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
       setLocalError('Please enter a valid amount to withdraw.');
@@ -942,6 +865,10 @@ export default function CashTransferModal({
 
   const handleInitiateSovereignsGateway = async (overrideKey?: string, overrideName?: string) => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(depositAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1000,6 +927,10 @@ export default function CashTransferModal({
 
   const handleStripeDeposit = async () => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = parseFloat(depositAmount);
     if (isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1039,6 +970,10 @@ export default function CashTransferModal({
 
   const handleInitiateSovereignsWithdrawal = async (overrideKey?: string, overrideName?: string) => {
     setLocalError(null);
+    if (usdCadRate <= 0) {
+      setLocalError('Live USD/CAD exchange rate is unavailable. No financial request was submitted.');
+      return;
+    }
     const amountCad = Number.parseFloat(withdrawAmount);
     if (Number.isNaN(amountCad) || amountCad <= 0) {
       setLocalError('Please enter a valid amount.');
@@ -1913,7 +1848,7 @@ export default function CashTransferModal({
                               />
                             </div>
                             <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx credited to wallet: US${(cadToUsd(parseFloat(depositAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate.toFixed(4)}
+                              Approx credited to wallet: US${(cadToUsd(parseFloat(depositAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate > 0 ? usdCadRate.toFixed(4) : 'Unavailable'}
                             </p>
                           </div>
 
