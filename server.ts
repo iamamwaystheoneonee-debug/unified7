@@ -86,6 +86,8 @@ import { fetchShakepayStatus, verifyShakepayIntegrationReady } from './server/sh
 import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/marshall-config.js';
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
+import { marketRouter } from './api/routes/market.js';
+import { tradingRouter } from './api/routes/trading.js';
 
 dotenv.config();
 
@@ -1841,6 +1843,11 @@ const tradeRateLimiter = PerUserTradeLimiter();
 const apiCallRateLimiter = PerUserApiCallLimiter();
 
 app.use('/api/', globalLimiter);
+
+// Public, read-only market data comes from Coinbase Exchange's public API.
+// Private order reads and mutations require an authenticated MFA session.
+app.use('/api/v1', marketRouter);
+app.use('/api/v1', requireAuth, enforceTransactionMfa, tradingRouter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
@@ -2234,9 +2241,9 @@ function getMarshallAddress(): string {
 // -------------------------------------------------------------
 
 // Mount withdrawal routing gateway
-// TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+// Withdrawals are financial operations and must never be mounted without
+// authenticated identity and MFA enforcement.
+app.use('/api/withdrawal', requireAuth, enforceTransactionMfa, withdrawalRouter);
 
 /**
  * Health check endpoint.
