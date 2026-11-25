@@ -1960,7 +1960,7 @@ app.post('/api/sovereign/blockchain/watch-scan/jobs', requireAuth, strictLimiter
   } catch (error: any) {
     const code = String(error?.message || error?.code || 'QUEUE_ENQUEUE_FAILED');
     const clientError = ['CHAIN_SET_INVALID', 'DEDUPE_KEY_INVALID', 'MAX_ATTEMPTS_INVALID'].includes(code);
-    console.error('[ASSET_SCAN_ENQUEUE_FAILED]', { correlationId, code: sanitizeString(code, 80) });
+    console.error('[ASSET_SCAN_ENQUEUE_FAILED]', { correlationId, code: sanitizeString(code).slice(0, 80) });
     return res.status(clientError ? 400 : 503).json({
       success: false, error: clientError ? code : 'ASSET_SCAN_ENQUEUE_FAILED', correlationId
     });
