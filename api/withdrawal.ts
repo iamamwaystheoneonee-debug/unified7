@@ -629,41 +629,62 @@ export function initializeWiseEngine() {
 }
 
 function requireRouterAuth(req: any, res: any, next: any) {
-  if (req.user?.id) {
-    trackSessionDurabilityContext(req);
-    return next();
+  const authorization = String(req.headers?.authorization || '');
+  let token = authorization.startsWith('Bearer ')
+    ? authorization.substring(7).trim()
+    : String(req.cookies?.cb_session || '').trim();
+
+  if (!token && typeof req.headers?.cookie === 'string') {
+    const cookiePart = req.headers.cookie.split(';').map((part: string) => part.trim())
+      .find((part: string) => part.startsWith('cb_session='));
+    if (cookiePart) {
+      try { token = decodeURIComponent(cookiePart.substring('cb_session='.length)); } catch { token = ''; }
+    }
   }
 
-  const token = req.headers?.authorization?.startsWith('Bearer ')
-    ? req.headers.authorization.substring(7).trim()
-    : (req.cookies?.cb_session || null);
-
-  if (token) {
-    try {
-      const jwtSecret = process.env.JWT_SECRET || 'sovereign-super-secret-jwt-key-change-in-production-2026';
-      const decoded = jwt.verify(token, jwtSecret) as any;
-      if (decoded && decoded.sub) {
-        req.user = {
-          id: decoded.sub,
-          email: decoded.email || 'mlaframboisemm@gmail.com',
-          name: decoded.name || 'Marcel Laframboise'
-        };
-        trackSessionDurabilityContext(req);
-        return next();
-      }
-    } catch (_) {}
+  if (!token) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'A valid session token is required.' });
   }
 
-  const headerUserId = String(req.header('X-User-ID') || '').trim();
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (jwtSecret.length < 32) {
+    return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
+  }
+
+  let decoded: any;
+  try {
+    decoded = jwt.verify(token, jwtSecret) as any;
+  } catch {
+    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
+  }
+
+  const userId = String(decoded?.sub || '').trim();
+  if (!userId) {
+    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The session token has no authenticated subject.' });
+  }
+
+  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
+  if (!users || users.length !== 1) {
+    return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account does not exist. No fallback identity was assigned.' });
+  }
+
+  const user = users[0];
   req.user = {
-    id: headerUserId || 'user_mlaframboisemm',
-    email: 'mlaframboisemm@gmail.com',
-    name: 'Marcel Laframboise'
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    mfa: decoded?.mfa === true
   };
   trackSessionDurabilityContext(req);
   return next();
 }
 
+function requireRouterMfa(req: any, res: any, next: any) {
+  if (req.user?.mfa !== true) {
+    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'A verified MFA claim is required for money movement.' });
+  }
+  return next();
+}
 /**
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
@@ -772,7 +793,7 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1087,7 +1108,7 @@ withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnav
  *
  * The withdrawal amount is sourced from the internal ledger transaction only.
  */
-withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const { bankRouting, bankAccount, recipientName, currency, address, transferReference } = req.body;
 
@@ -1266,7 +1287,7 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireLedg
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1360,7 +1381,7 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1444,7 +1465,7 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1520,7 +1541,7 @@ withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1632,7 +1653,7 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1808,7 +1829,7 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
  *   }
  * }
  */
-withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = req.user?.id;
 
@@ -2018,7 +2039,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireLed
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -2070,7 +2091,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIn
  * 1) optional Wise conversion quote to CAD
  * 2) Stripe CAD payout execution
  */
-withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { sourceCurrency, transferReference } = req.body || {};
@@ -2228,7 +2249,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireLedgerInteg
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};

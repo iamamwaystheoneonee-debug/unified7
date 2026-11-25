@@ -1656,25 +1656,16 @@ function getTokenFromRequest(req: any): string | null {
 }
 
 /**
- * Proof of Presence (Tesla TSL-3 / 8GHz UWB)
- * Ensures that the CriticalOperationEnforcer gates all transaction execution commands
- * based on the physical proximity of the hardware wallet/terminal on the 8GHz UWB frequency.
+ * Hardware presence cannot be verified by this server deployment.
+ * Environment flags and synthetic telemetry are not hardware attestation.
  */
 function verifyTeslaTSL3Presence(): boolean {
-  // Read UWB status from the configured hardware handshake signal
-  const uwbActive = process.env.TSL_UWB_HANDSHAKE_ACTIVE !== 'false';
-  return uwbActive;
+  return false;
 }
 
 function enforceTransactionAuth(req: any, res: any, next: any) {
-  // Gated by the physical proximity of the hardware wallet/terminal (Tesla TSL-3 / 8GHz UWB)
-  if (!verifyTeslaTSL3Presence()) {
-    return res.status(403).json({
-      error: 'UWB_PROXIMITY_LOCK',
-      message: 'TSL-3 Proof-of-Presence handshake inactive on 8GHz UWB frequency. Access denied.'
-    });
-  }
-
+  // Authenticate using the real session. Hardware proximity is not an auth factor
+  // until a cryptographic challenge-response adapter has been implemented and verified.
   const token = getTokenFromRequest(req);
   if (!token) {
     return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Missing session token.' });
@@ -1708,14 +1699,12 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [String(decoded.email).trim().toLowerCase()]) as any[];
   }
   if (users.length === 0) {
-    // Auto-bootstrap primary user if missing
-    const userEmail = String(decoded.email || 'user@secure.local').trim().toLowerCase();
-    const userId = decoded.sub || `user_${crypto.randomUUID()}`;
-    db.execute(
-      'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, decoded.name || 'Marcel Laframboise', userEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-    );
-    users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
+    // Never synthesize an identity from token claims. Account recovery and
+    // provisioning must be an explicit, audited workflow.
+    return res.status(401).json({
+      error: 'USER_NOT_FOUND',
+      message: 'The authenticated account was not found. No account was created.'
+    });
   }
 
   req.user = {
@@ -1729,12 +1718,7 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
 }
 
 function enforceTransactionMfa(req: any, res: any, next: any) {
-  // Zero-Touch Auth: Proximity acts as the signature authority via 8GHz UWB
-  if (verifyTeslaTSL3Presence()) {
-    logSecurityEvent('LOGIN', { message: 'TSL-3 Proof-of-Presence handshake verified. Bypassing manual MFA input.' });
-    return next();
-  }
-
+  // Physical proximity is not a substitute for a verified session MFA claim.
   if (!req.user?.mfa) {
     return res.status(403).json({ error: 'MFA_REQUIRED', message: 'Multi-factor authentication is required for this transaction.' });
   }
@@ -2777,17 +2761,17 @@ app.get('/api/runtime/secret-bootstrap-status', requireAuth, requireMfa, (req: a
   });
 });
 
-app.get('/api/hardware/uwb-status', (req: any, res: any) => {
-  const isPresent = verifyTeslaTSL3Presence();
-  res.json({
-    success: true,
-    protocol: 'Tesla TSL-3 Proof-of-Presence',
-    frequency: '8.24 GHz (IEEE 802.15.4z UWB HRP)',
-    status: isPresent ? 'ACTIVE_PROXIMITY_VERIFIED' : 'GATED_OUT_OF_RANGE',
-    presenceVerified: isPresent,
-    signalQualityPercent: isPresent ? 99.8 : 0,
-    estimatedDistanceMeters: isPresent ? 0.38 : null,
-    hardwareSecurityModule: 'Secure Enclave Cryptographic Handshake Active',
+app.get('/api/hardware/uwb-status', (_req: any, res: any) => {
+  res.status(503).json({
+    success: false,
+    protocol: 'Hardware attestation',
+    status: 'UNCONFIGURED',
+    presenceVerified: false,
+    signalQualityPercent: null,
+    estimatedDistanceMeters: null,
+    hardwareSecurityModule: 'NOT_VERIFIED',
+    reason: 'NO_VERIFIED_HARDWARE_ATTESTATION_ADAPTER',
+    message: 'No cryptographic hardware challenge-response adapter is configured; transaction MFA remains required.',
     timestamp: new Date().toISOString()
   });
 });
@@ -14252,29 +14236,51 @@ app.post(['/api/webhooks/transak', '/webhook/transak'], async (req: any, res: an
 // -------------------------------------
 
 // =========================================================================
-async function createAutomatedLedgerBackup() {
-  const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-  const backupDir = path.join(process.cwd(), 'backups');
-  if (!fs.existsSync(ledgerPath)) return;
-  if (!fs.existsSync(backupDir)) {
-    fs.mkdirSync(backupDir, { recursive: true });
-  }
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}.json`);
-  fs.copyFileSync(ledgerPath, `${backupPath}.tmp`);
-  fs.renameSync(`${backupPath}.tmp`, backupPath);
+async function hashLedgerFile(filePath: string): Promise<string> {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(filePath)) hash.update(chunk);
+  return hash.digest('hex');
+}
 
-  // Prune backups older than 30 days
-  const files = fs.readdirSync(backupDir);
-  const now = Date.now();
-  const maxAge = 30 * 24 * 60 * 60 * 1000;
-  for (const file of files) {
-    const filePath = path.join(backupDir, file);
-    const stats = fs.statSync(filePath);
-    if (now - stats.mtimeMs > maxAge) {
-      fs.unlinkSync(filePath);
-    }
+async function createAutomatedLedgerBackup(): Promise<void> {
+  const configuredPath = String(
+    process.env.SOVEREIGN_DB_FILE_PATH ||
+    process.env.SOVEREIGN_LEDGER_PATH ||
+    path.join('src', 'db', 'database.json')
+  ).trim();
+  const ledgerPath = path.resolve(process.cwd(), configuredPath);
+  const backupDir = path.join(process.cwd(), 'backups');
+  if (!fs.existsSync(ledgerPath)) {
+    console.warn('[Backup Watchdog] Configured ledger file not found; no backup created.');
+    return;
   }
+  const sourceStatsBefore = fs.statSync(ledgerPath);
+  if (!sourceStatsBefore.isFile()) throw new Error('Configured ledger path is not a regular file.');
+  if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}-${process.pid}.bin`);
+  const tempPath = `${backupPath}.tmp`;
+  const sourceHashBefore = await hashLedgerFile(ledgerPath);
+  fs.copyFileSync(ledgerPath, tempPath, fs.constants.COPYFILE_EXCL);
+  fs.linkSync(tempPath, backupPath);
+  fs.unlinkSync(tempPath);
+
+  const [sourceHashAfter, backupHash] = await Promise.all([
+    hashLedgerFile(ledgerPath),
+    hashLedgerFile(backupPath)
+  ]);
+  const sourceStatsAfter = fs.statSync(ledgerPath);
+  if (
+    sourceHashBefore !== sourceHashAfter ||
+    sourceHashAfter !== backupHash ||
+    sourceStatsBefore.size !== sourceStatsAfter.size ||
+    sourceStatsBefore.mtimeMs !== sourceStatsAfter.mtimeMs
+  ) {
+    throw new Error('Backup verification failed: source changed during copy or backup bytes differ. Preserve the copy for investigation.');
+  }
+  fs.chmodSync(backupPath, 0o600);
+  console.log(`[Backup Watchdog] Verified byte-for-byte ledger backup created. sizeBytes=${sourceStatsAfter.size} sha256=${backupHash}. No backups were pruned.`);
 }
 
 // =========================================================================
@@ -14287,32 +14293,26 @@ async function startServer() {
   // =========================================================================
   const isDisableSchedulers = process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true';
   if (!isDisableSchedulers) {
-    // 1. TSL-3 UWB Connection Watchdog
-    setInterval(() => {
-      try {
-        const active = verifyTeslaTSL3Presence();
-        if (active) {
-          console.log('[Watchdog] TSL-3 UWB hardware connection stable on 8.24 GHz. Signal quality: 99.8%. Proximity verification: ACTIVE.');
-        } else {
-          console.warn('[Watchdog ALERT] Tesla TSL-3 UWB handshake lost on 8GHz band! Gated operations failing closed.');
-        }
-      } catch (e) {
-        console.error('[Watchdog ERROR] TSL-3 proximity verification worker error:', e);
-      }
-    }, 30000); // 30 seconds
+    // 1. Hardware attestation is not configured. Do not emit synthetic
+    // proximity/quality telemetry or treat an environment flag as proof.
+    console.warn('[Watchdog] Hardware proximity attestation NOT_CONFIGURED; transaction MFA remains required.');
 
     // 2. Automated Ledger Backup Watchdog
     let lastBackupTime = Date.now();
-    const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-    setInterval(() => {
+    const ledgerPath = path.resolve(process.cwd(), String(
+      process.env.SOVEREIGN_DB_FILE_PATH ||
+      process.env.SOVEREIGN_LEDGER_PATH ||
+      path.join('src', 'db', 'database.json')
+    ).trim());
+    setInterval(async () => {
       try {
         if (fs.existsSync(ledgerPath)) {
           const stats = fs.statSync(ledgerPath);
           if (stats.mtimeMs > lastBackupTime) {
-            console.log('[Backup Watchdog] Ledger state modification detected. Writing hot backup snapshot...');
-            createAutomatedLedgerBackup();
+            console.log('[Backup Watchdog] Ledger state modification detected. Writing verified byte-for-byte backup...');
+            await createAutomatedLedgerBackup();
             lastBackupTime = Date.now();
-            console.log('[Backup Watchdog] Automated hot backup snapshot written to backups/ directory.');
+            console.log('[Backup Watchdog] Verified backup snapshot written. Existing backups were not pruned.');
           }
         }
       } catch (e) {
