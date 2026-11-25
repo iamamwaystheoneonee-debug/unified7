@@ -620,95 +620,63 @@ export async function getWiseTransferStatus(transferId: number): Promise<any> {
  * This is what gets shown as the "live Wise cash" in the app
  */
 export async function getWiseTotalCashUSD(): Promise<{
+  providerAuthenticated: true;
+  source: 'wise_live_api';
   cadBalance: number;
   usdBalance: number;
-  eurBalance?: number;
-  gbpBalance?: number;
+  eurBalance: number;
+  gbpBalance: number;
   totalUSD: number;
-  cadBalanceString?: string;
-  usdBalanceString?: string;
-  totalUSDString?: string;
+  cadBalanceString: string;
+  usdBalanceString: string;
+  totalUSDString: string;
   cadRate: number;
-  eurRate?: number;
-  gbpRate?: number;
+  eurRate: number;
+  gbpRate: number;
   balances: any[];
-  accountOwner?: string;
-  accountNumber?: string;
-  routingNumber?: string;
-  swiftBic?: string;
-  bankName?: string;
-  profileId?: number;
-  businessName?: string;
-  proofDocument?: any;
 }> {
-  let balances: WiseBalance[] = [];
-  let isLiveFromApi = false;
-  try {
-    balances = await fetchWiseLiveBalances();
-    if (balances && balances.length > 0) {
-      isLiveFromApi = true;
-    }
-  } catch (e: any) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE] Fetch live balances fallback:', e.message);
-    }
+  const balances: WiseBalance[] = await fetchWiseLiveBalances();
+  if (!Array.isArray(balances) || balances.length === 0) {
+    throw new Error('WISE_BALANCE_API_RETURNED_NO_AUTHENTICATED_ACCOUNTS');
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
 
-  let cadBalance = 0;
-  let usdBalance = 0;
-  let eurBalance = 0;
-  let gbpBalance = 0;
-  let totalUSD = 0;
+  let cadBalance = 0, usdBalance = 0, eurBalance = 0, gbpBalance = 0, totalUSD = 0;
+  let cadRate = 1, eurRate = 1, gbpRate = 1;
 
-  if (isLiveFromApi && balances.length > 0) {
-    for (const b of balances) {
-      if (b.currency === 'CAD') {
-        cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
-      } else if (b.currency === 'USD') {
-        usdBalance += b.amount;
-        totalUSD += b.amount;
-      } else if (b.currency === 'EUR') {
-        eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
-      } else if (b.currency === 'GBP') {
-        gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
-      } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
-      }
+  for (const balance of balances) {
+    const amount = Number(balance.amount);
+    const currency = String(balance.currency || '').toUpperCase();
+    if (!Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
+      throw new Error('WISE_PROVIDER_RETURNED_INVALID_BALANCE_RECORD');
+    }
+    if (currency === 'USD') { usdBalance += amount; totalUSD += amount; }
+    else if (currency === 'CAD') {
+      cadBalance += amount;
+      cadRate = await getWiseExchangeRate('CAD', 'USD');
+      totalUSD += amount * cadRate;
+    } else if (currency === 'EUR') {
+      eurBalance += amount;
+      eurRate = await getWiseExchangeRate('EUR', 'USD');
+      totalUSD += amount * eurRate;
+    } else if (currency === 'GBP') {
+      gbpBalance += amount;
+      gbpRate = await getWiseExchangeRate('GBP', 'USD');
+      totalUSD += amount * gbpRate;
+    } else {
+      totalUSD += amount * await getWiseExchangeRate(currency, 'USD');
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
-
+  if (!Number.isFinite(totalUSD) || totalUSD < 0) throw new Error('WISE_PROVIDER_BALANCE_TOTAL_INVALID');
   return {
-    cadBalance,
-    usdBalance,
-    eurBalance,
-    gbpBalance,
-    totalUSD,
+    providerAuthenticated: true,
+    source: 'wise_live_api',
+    cadBalance, usdBalance, eurBalance, gbpBalance, totalUSD,
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
-    balances: balances.map(b => ({
-      ...b,
-      amountString: b.amount.toFixed(2)
-    })),
-    proofDocument: null
+    cadRate, eurRate, gbpRate,
+    balances: balances.map(balance => ({ ...balance, amountString: Number(balance.amount).toFixed(2) }))
   };
 }
 
