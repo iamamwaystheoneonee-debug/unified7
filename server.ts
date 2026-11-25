@@ -29,7 +29,7 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
-import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { createAssetObservationStore } from './src/lib/asset-observation-store.js';
 import { createAssetSyncQueue } from './src/lib/asset-sync-queue.js';
 import { createAssetObservationPool } from './src/lib/asset-observation-pg.js';
@@ -1876,13 +1876,11 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
     if (!Array.isArray(rows)) {
       return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
     }
-    // Only session-owned wallet records are eligible for this user's scan.
-    // Imported registry candidates remain unverified and are not tenant assets.
-    const targets = buildEvmWatchTargetsFromUserWallets(rows);
+    const targets = mergeEvmWatchTargets(buildEvmWatchTargets(), buildEvmWatchTargetsFromUserWallets(rows));
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
-        message: "No EVM addresses were found in this authenticated user wallet inventory.",
+        message: "No EVM addresses were found in the imported U6 registry or this authenticated user wallet records.",
         chains: []
       });
     }
@@ -1891,22 +1889,23 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
       : chains.some((chain) => chain.observations.length > 0) ? 'PARTIAL'
       : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
 
-    // Persist observations separately from the financial ledger. The identity
-    // comes exclusively from requireAuth's verified session, never request data.
+    // Persist only observations with authenticated wallet-record provenance.
+    // Shared imported registry observations remain visible but are never
+    // assigned to this user's tenant or represented as ownership proof.
     let persistence: { status: 'SAVED' | 'NO_NEW_OBSERVATIONS' | 'NOT_CONFIGURED' | 'FAILED'; inserted?: number; duplicates?: number; attempted?: number; error?: string };
     const observationPool = createAssetObservationPool();
     if (!observationPool) {
-      persistence = { status: 'NOT_CONFIGURED', error: 'ASSET_OBSERVATIONS_DATABASE_URL or DATABASE_URL is not configured' };
+      persistence = { status: 'NOT_CONFIGURED', error: 'OBSERVATION_DATABASE_NOT_CONFIGURED' };
     } else {
       try {
-        const userScopedChains = chains.map((chain) => ({
+        const tenantResults = chains.map((chain) => ({
           ...chain,
-          // Never attach shared/imported registry-only addresses to a tenant.
           observations: chain.observations.filter((item) =>
-            item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED'
+            item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+            item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY'
           )
         }));
-        const saved = await createAssetObservationStore(observationPool).persist(String(req.user.id), userScopedChains);
+        const saved = await createAssetObservationStore(observationPool).persist(String(req.user.id), tenantResults);
         persistence = { status: saved.attempted === 0 ? 'NO_NEW_OBSERVATIONS' : 'SAVED', ...saved };
       } catch (persistError: any) {
         console.error('[ASSET_OBSERVATION_PERSIST_FAILED]', {
@@ -1915,7 +1914,6 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
         persistence = { status: 'FAILED', error: 'OBSERVATION_PERSISTENCE_FAILED' };
       }
     }
-
     return res.status(200).json({
       success: status === 'SUCCESS', status, correlationId, persistence,
       evidence: 'PUBLIC_CHAIN_RPC_OBSERVATIONS; IMPORTED_REGISTRY_UNVERIFIED; USER_WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
@@ -1927,43 +1925,6 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
       success: false, status: 'FAILED', error: 'EVM_WATCH_SCAN_FAILED',
       message: 'The scan could not be completed. No balance or transaction state was changed.',
       correlationId
-    });
-  }
-});
-
-// Enqueue a durable read-only scan. The tenant identity comes only from requireAuth.
-// Client-supplied addresses and user IDs are deliberately ignored.
-app.post('/api/sovereign/blockchain/watch-scan/jobs', requireAuth, strictLimiter, async (req: any, res: any) => {
-  const correlationId = crypto.randomUUID();
-  try {
-    const userId = String(req.user?.id || '').trim();
-    if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
-    const dedupeKey = String(req.get('Idempotency-Key') || '').trim();
-    if (!dedupeKey || dedupeKey.length < 8 || dedupeKey.length > 160) {
-      return res.status(400).json({ success: false, error: 'IDEMPOTENCY_KEY_REQUIRED', correlationId });
-    }
-    const requestedChains = req.body?.chains === undefined ? [1, 10, 42161, 8453] : req.body.chains;
-    if (!Array.isArray(requestedChains) || requestedChains.length > 4 ||
-        requestedChains.some((chain: unknown) => !Number.isInteger(chain))) {
-      return res.status(400).json({ success: false, error: 'CHAIN_SET_INVALID', correlationId });
-    }
-    const pool = createAssetObservationPool();
-    if (!pool) {
-      return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
-    }
-    const queue = createAssetSyncQueue(pool);
-    const job = await queue.enqueue(userId, { dedupeKey, chains: requestedChains as number[], maxAttempts: 8 });
-    return res.status(202).json({
-      success: true, status: job.status, jobId: job.id, chains: job.chains,
-      correlationId, message: 'Scan job queued; processing requires the separately deployed worker.'
-    });
-  } catch (error: any) {
-    const code = String(error?.message || error?.code || 'QUEUE_ENQUEUE_FAILED');
-    const conflict = code === 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD';
-    const clientError = conflict || ['CHAIN_SET_INVALID', 'DEDUPE_KEY_INVALID', 'MAX_ATTEMPTS_INVALID'].includes(code);
-    console.error('[ASSET_SCAN_ENQUEUE_FAILED]', { correlationId, code: sanitizeString(code).slice(0, 80) });
-    return res.status(conflict ? 409 : clientError ? 400 : 503).json({
-      success: false, error: clientError ? code : 'ASSET_SCAN_ENQUEUE_FAILED', correlationId
     });
   }
 });
