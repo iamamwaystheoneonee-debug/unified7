@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fetchWiseLiveBalances, getWiseExchangeRate } from '../src/lib/wise-live-integration.js';
 import {
   assertVerifiedAcknowledgement,
   classifyHttpTransport,
@@ -40,3 +41,27 @@ assert.equal(classifyHttpTransport(202), 'TRANSPORT_ACCEPTED');
 assert.equal(classifyHttpTransport(503), 'TRANSPORT_REJECTED');
 
 console.log('Provider adapter contract tests passed (9 assertions).');
+
+const wiseTokenKeys = ['WISE_API_TOKEN', 'WISE_ALL_ACCESS_KEY', 'WISE_PERSONAL_TOKEN', 'WISE_ACCESS_TOKEN'];
+const priorWiseTokens = new Map(wiseTokenKeys.map(key => [key, process.env[key]]));
+try {
+  for (const key of wiseTokenKeys) delete process.env[key];
+  assert.deepEqual(await fetchWiseLiveBalances(), [], 'Wise balances must be empty when no provider token is configured; never substitute balances');
+  await assert.rejects(
+    getWiseExchangeRate('CAD', 'USD'),
+    /WISE_API_TOKEN_NOT_CONFIGURED/,
+    'Wise FX lookup must fail closed without a provider token'
+  );
+  await assert.rejects(
+    getWiseExchangeRate('invalid', 'USD'),
+    /WISE_INVALID_CURRENCY_PAIR/,
+    'Wise FX lookup must reject malformed currency pairs'
+  );
+} finally {
+  for (const [key, value] of priorWiseTokens) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+console.log('Wise live-data no-fallback tests passed (3 assertions).');
