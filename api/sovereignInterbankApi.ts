@@ -29,7 +29,7 @@ sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
       bankIdCode: '00300002',
       creditAccount: '1183326'
     },
-    status: 'ACTIVE_CONNECTED_AUTODEPOSIT'
+    status: 'ACCOUNT_DETAILS_ONLY_NOT_PROVIDER_VERIFIED'
   });
 });
 
@@ -235,7 +235,7 @@ sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
     evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     bitcoinNativeSegWit: 'bc1q9057184275marcel001',
     supportedNetworks: ['Ethereum Mainnet', 'Arbitrum One', 'Optimism Mainnet', 'Base', 'Bitcoin'],
-    status: 'ACTIVE_RECONCILED'
+    status: 'ADDRESS_DIRECTORY_ONLY_NOT_RECONCILED'
   });
 });
 
@@ -268,8 +268,8 @@ sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
     success: true,
     totalAuditEntries: recentLogs.length,
     recentLogs,
-    masterHmacSeal: 'd9a8301726f501e81e0f5e0dc03d33ae51e561eedba7cde06928c22e30701b5',
-    status: 'INTEGRITY_VERIFIED'
+    masterHmacSeal: null,
+    status: 'AUDIT_LOGS_LISTED_INTEGRITY_NOT_VERIFIED'
   });
 });
 
@@ -278,13 +278,11 @@ sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
  * Triggers Treasury Autopilot Yield Sweep Simulation Rule
  */
 sovereignInterbankRouter.post('/treasury/autopilot-trigger', (_req, res) => {
-  return res.json({
-    success: true,
-    action: 'AUTOPILOT_YIELD_SWEEP_TRIGGERED',
-    destinationAccount: 'Manulife Bank Primary Chequing #1815740',
-    sweepThresholdCad: 5000000.00,
-    status: 'SWEEP_DISPATCHED_VIA_LYNX',
-    timestamp: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    action: 'NOT_EXECUTED',
+    status: 'LIVE_TREASURY_EXECUTION_ADAPTER_NOT_CONFIGURED',
+    message: 'No sweep, wire, or transfer is initiated by this endpoint.'
   });
 });
 
