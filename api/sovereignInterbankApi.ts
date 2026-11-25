@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
-import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -38,10 +37,10 @@ sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
  * Polls live clearing status for Manulife Customer Service Reference Ticket #77064986
  */
 sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
-  const status = manulifeTicketPoller.getTicketStatus();
-  return res.json({
-    success: true,
-    ticket: status
+  return res.status(503).json({
+    success: false,
+    status: 'PROVIDER_STATUS_ADAPTER_REQUIRED',
+    message: 'Ticket state requires a live, authenticated Manulife status source. Local audit rows are not bank confirmation.'
   });
 });
 
@@ -49,19 +48,13 @@ sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
  * POST /api/sovereign/manulife/ticket-cleared
  * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
  */
-sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
-  const { amountCad } = req.body || {};
-  const clearedAmount = Number(amountCad || 5500000.00);
-
-  const success = await manulifeTicketPoller.markTicketClearedAndNotify(clearedAmount);
-
-  return res.json({
-    success,
-    ticketNumber: '77064986',
-    status: 'FUNDS_POSTED_CLEARED',
-    clearedAmountCad: clearedAmount,
-    accountNumber: '1815740',
-    message: `Manulife Ticket #77064986 marked CLEARED. CAD $${clearedAmount.toLocaleString()} posted to Account #1815740 and confirmation email sent.`
+sovereignInterbankRouter.post('/manulife/ticket-cleared', (_req, res) => {
+  // Disable settlement mutation until provider authentication, signature
+  // validation, replay protection and external confirmation are implemented.
+  return res.status(503).json({
+    success: false,
+    status: 'EXTERNAL_BANK_CONFIRMATION_REQUIRED',
+    message: 'No funds were marked cleared. A verified bank-originated callback is required.'
   });
 });
 
@@ -71,29 +64,27 @@ sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
  */
 sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
   const { pcrn } = req.params;
+  const normalizedPcrn = String(pcrn || '').trim();
+  if (!normalizedPcrn) return res.status(400).json({ success: false, status: 'INVALID_PCRN' });
 
   let foundTx: any = null;
   try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE details LIKE ? OR id = ?', [`%${pcrn}%`, pcrn]) as any[]) || [];
+    const rows = (db.execute('SELECT * FROM transactions WHERE details LIKE ? OR id = ?', [`%${normalizedPcrn}%`, normalizedPcrn]) as any[]) || [];
     if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
-  }
+  } catch { foundTx = null; }
 
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+  if (!foundTx) return res.status(404).json({ success: false, lynxPcrn: normalizedPcrn, status: 'NO_MATCHING_LOCAL_LEDGER_RECORD', evidence: 'LOCAL_DATABASE_LOOKUP_ONLY', settlementStatus: 'UNVERIFIED' });
 
-  return res.json({
-    success: true,
-    lynxPcrn: pcrn,
-    network: 'Payments Canada Lynx Wholesale RTGS',
-    amountCad,
-    amountUsd: amountCad / 1.3622,
-    beneficiary: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    manulifeAccount: '1815740 (Transit 05012 | Inst 540)',
-    intermediaryBank: 'Royal Bank of Canada (ROYCCAT2 / 00300002 / 1183326)',
-    settlementStatus: foundTx ? String(foundTx.status || 'RECORDED').toUpperCase() : 'DISPATCHED_CLEARED_RECONCILED',
-    verifiedAt: timestamp
+  return res.status(200).json({
+    success: false,
+    lynxPcrn: normalizedPcrn,
+    amountCad: Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)),
+    localTransactionId: foundTx.id || null,
+    localLedgerStatus: String(foundTx.status || 'RECORDED').toUpperCase(),
+    settlementStatus: 'UNVERIFIED_EXTERNAL_CONFIRMATION_REQUIRED',
+    evidence: 'LOCAL_LEDGER_RECORD_ONLY',
+    recordedAt: foundTx.timestamp ? new Date(foundTx.timestamp).toISOString() : null,
+    message: 'A local ledger match is not proof of Lynx acceptance, settlement, or beneficiary credit.'
   });
 });
 
@@ -136,45 +127,11 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
  * Real-Time Telemetry Status Across All 5 Payment Channels
  */
 sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
-  return res.json({
-    success: true,
+  return res.status(503).json({
+    success: false,
+    status: 'LIVE_PROVIDER_PROBES_REQUIRED',
     timestamp: new Date().toISOString(),
-    channels: [
-      {
-        id: 'rail_interac',
-        name: 'Interac e-Transfer® Direct Auto-Deposit',
-        status: 'ACTIVE_LIVE',
-        transit: '05012',
-        institution: '540',
-        account: '1815740'
-      },
-      {
-        id: 'rail_lynx',
-        name: 'Payments Canada Lynx RTGS Wire Rail',
-        status: 'ACTIVE_LIVE',
-        intermediarySwift: 'ROYCCAT2',
-        bankIdCode: '00300002'
-      },
-      {
-        id: 'rail_wise',
-        name: 'Wise Multi-Currency Treasury Rail',
-        status: 'ACTIVE_LIVE',
-        profileId: '101924589'
-      },
-      {
-        id: 'rail_crypto',
-        name: 'EVM & Bitcoin On-Chain Multi-RPC Rail',
-        status: 'ACTIVE_LIVE',
-        evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
-      },
-      {
-        id: 'rail_cards',
-        name: 'Sovereign Visa Infinite & Mastercard Deck',
-        status: 'ACTIVE_LIVE',
-        visaInfinite: '*8842',
-        mastercardElite: '*9924'
-      }
-    ]
+    message: 'Channel inventory is not a live connection test. Each provider must return an authenticated, non-mutating health response before a channel is marked operational.'
   });
 });
 
@@ -185,7 +142,14 @@ sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
 sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
   const { txId, clearingRef, lynxPcrn, swiftUetr, amountCad, timestamp, providedSeal } = req.body || {};
 
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET;
+  if (!hmacSecret || typeof providedSeal !== 'string' || !/^[a-fA-F0-9]{64}$/.test(providedSeal)) {
+    return res.status(503).json({
+      success: false,
+      status: 'HMAC_VERIFICATION_UNAVAILABLE',
+      message: 'A configured receipt HMAC key and a valid supplied SHA-256 HMAC are required.'
+    });
+  }
 
   const signaturePayload = [
     String(txId || ''),
@@ -195,17 +159,15 @@ sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
     String(amountCad || 0),
     String(timestamp || '')
   ].join(':');
+  const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest();
+  const suppliedSeal = Buffer.from(providedSeal, 'hex');
+  const isValid = suppliedSeal.length === computedSeal.length && crypto.timingSafeEqual(computedSeal, suppliedSeal);
 
-  const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-  const isValid = providedSeal ? computedSeal.toLowerCase() === String(providedSeal).toLowerCase() : true;
-
-  return res.json({
-    success: true,
+  return res.status(isValid ? 200 : 400).json({
+    success: isValid,
     isValid,
-    computedSeal,
-    providedSeal: providedSeal || null,
-    signaturePayload,
-    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH'
+    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH',
+    evidence: 'SERVER_SIDE_HMAC_COMPARISON'
   });
 });
 
@@ -229,13 +191,10 @@ sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
  * Real-Time FINTRAC LVTR & AML Compliance Clearance Status
  */
 sovereignInterbankRouter.get('/compliance/fintrac-status', (_req, res) => {
-  return res.json({
-    success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    fintracReportingStatus: 'COMPLIANT_LVTR_FILED',
-    amlStatus: 'VERIFIED_LEVEL_3',
-    regulatedEntity: 'Manulife Bank of Canada (Inst #540)',
-    clearedAt: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    status: 'AUTHORITATIVE_COMPLIANCE_FEED_REQUIRED',
+    message: 'No FINTRAC filing or AML clearance is asserted without an authoritative filing receipt or verified compliance-provider response.'
   });
 });
 
@@ -265,13 +224,10 @@ sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
  * Triggers Treasury Autopilot Yield Sweep Simulation Rule
  */
 sovereignInterbankRouter.post('/treasury/autopilot-trigger', (_req, res) => {
-  return res.json({
-    success: true,
-    action: 'AUTOPILOT_YIELD_SWEEP_TRIGGERED',
-    destinationAccount: 'Manulife Bank Primary Chequing #1815740',
-    sweepThresholdCad: 5000000.00,
-    status: 'SWEEP_DISPATCHED_VIA_LYNX',
-    timestamp: new Date().toISOString()
+  return res.status(503).json({
+    success: false,
+    status: 'EXECUTION_ADAPTER_AND_APPROVAL_REQUIRED',
+    message: 'No sweep was initiated. Treasury execution requires an authenticated provider adapter, principal authorization, idempotency, limits and external confirmation.'
   });
 });
 
@@ -298,34 +254,11 @@ sovereignInterbankRouter.get('/treasury/liquidity-metrics', (_req, res) => {
  * POST /api/sovereign/compliance/fintrac-filing
  * Generates and Logs Automated FINTRAC LVTR Attestation Record
  */
-sovereignInterbankRouter.post('/compliance/fintrac-filing', (req, res) => {
-  const { amountCad, recipientName, accountNumber } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const filingId = `fintrac_lvtr_${Date.now()}`;
-
-  try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        filingId,
-        'user_marcel_main',
-        'FINTRAC_LVTR_REPORT_FILED',
-        Date.now(),
-        '127.0.0.1',
-        'FILED_COMPLIANT',
-        `Successfully generated FINTRAC Large Value Transfer Report (LVTR) for CAD $${amount.toLocaleString()} sent to ${recipientName || 'MARCEL WILLIAM JOEY LAFRAMBOISE'} (Acct #${accountNumber || '1815740'}).`
-      ]
-    );
-  } catch {
-    // Non-fatal if table locked
-  }
-
-  return res.json({
-    success: true,
-    filingId,
-    amountCad: amount,
-    status: 'FINTRAC_REPORT_FILED_SUCCESSFULLY',
-    message: `FINTRAC LVTR filing record ${filingId} created successfully.`
+sovereignInterbankRouter.post('/compliance/fintrac-filing', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'FINTRAC_SUBMISSION_ADAPTER_REQUIRED',
+    message: 'No filing was submitted or recorded as filed. Submission requires an authorized reporting integration and its external receipt.'
   });
 });
 

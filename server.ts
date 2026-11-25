@@ -1861,7 +1861,7 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
-app.use('/api/sovereign', sovereignInterbankRouter);
+app.use('/api/sovereign', requireAuth, sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
 // Authenticated, read-only EVM watch scan. Wallet targets come only from the
@@ -2236,9 +2236,8 @@ function getMarshallAddress(): string {
 // -------------------------------------------------------------
 
 // Mount withdrawal routing gateway
-// TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+// All withdrawal routes require an authenticated session and MFA in production.
+app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
 
 /**
  * Health check endpoint.
@@ -2265,26 +2264,12 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'LIVE_OTC_EXECUTION_ADAPTER_REQUIRED',
+    message: 'No OTC order was placed. Execution requires a configured, authenticated liquidity-provider adapter, firm quote, limits, idempotency and settlement confirmation.'
+  });
 });
 
 // ============================================================================
