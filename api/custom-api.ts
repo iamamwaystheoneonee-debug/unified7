@@ -284,25 +284,17 @@ interface PendingWithdrawal {
 const pendingWithdrawals = new Map<string, PendingWithdrawal>();
 
 // POST /api/withdraw/redirect (Protected Route)
-customRouter.post('/api/withdraw/redirect', requireAuth, (req: any, res) => {
-  const { amount, bankId } = req.body;
-  if (!amount || !bankId) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Amount and bankId are required' });
-  }
-
-  const state = `state_${crypto.randomUUID()}`;
-  pendingWithdrawals.set(state, {
-    userId: req.user.id,
-    amount: parseFloat(amount),
-    bankId,
-    state
-  });
-
-  const redirectUrl = `https://www.tangerine.ca/oauth/auth?state=${state}&operation_type=WITHDRAWAL&operation=WITHDRAWAL`;
-
-  return res.status(200).json({
-    state,
-    authorization_redirect_url: redirectUrl
+// Do not send users to a generic bank homepage with invented OAuth query parameters.
+// A production redirect requires the bank's registered authorization endpoint, client
+// registration, redirect URI, PKCE challenge, and a matching token-exchange adapter.
+customRouter.post('/api/withdraw/redirect', requireAuth, (_req: any, res) => {
+  return res.status(503).json({
+    success: false,
+    status: 'BANK_OAUTH_ADAPTER_NOT_CONFIGURED',
+    error: 'REGISTERED_BANK_AUTHORIZATION_ENDPOINT_REQUIRED',
+    authorizationRedirectUrl: null,
+    fundsMoved: false,
+    ledgerChanged: false
   });
 });
 
