@@ -33,6 +33,7 @@ import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatc
 import { createAssetObservationStore } from './src/lib/asset-observation-store.js';
 import { createAssetSyncQueue } from './src/lib/asset-sync-queue.js';
 import { createAssetObservationPool } from './src/lib/asset-observation-pg.js';
+import { verifyAssetObservationRlsRole } from './src/lib/asset-observation-pg.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
@@ -1898,6 +1899,7 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
       persistence = { status: 'NOT_CONFIGURED', error: 'OBSERVATION_DATABASE_NOT_CONFIGURED' };
     } else {
       try {
+        await verifyAssetObservationRlsRole(observationPool);
         const tenantResults = chains.map((chain) => ({
           ...chain,
           observations: chain.observations.filter((item) =>
@@ -1937,6 +1939,7 @@ app.get('/api/sovereign/blockchain/watch-scan/jobs/:jobId', requireAuth, strictL
     if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
     const pool = createAssetObservationPool();
     if (!pool) return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
+    await verifyAssetObservationRlsRole(pool);
     const job = await createAssetSyncQueue(pool).get(userId, String(req.params.jobId || ''));
     if (!job) return res.status(404).json({ success: false, error: 'ASSET_SCAN_JOB_NOT_FOUND', correlationId });
     return res.status(200).json({
@@ -1961,6 +1964,10 @@ app.post('/api/sovereign/blockchain/watch-scan/jobs/process-next', requireAuth, 
   if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
   const pool = createAssetObservationPool();
   if (!pool) return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
+  try { await verifyAssetObservationRlsRole(pool); }
+  catch {
+    return res.status(503).json({ success: false, error: 'DATABASE_TENANT_ISOLATION_UNAVAILABLE', correlationId });
+  }
 
   const queue = createAssetSyncQueue(pool);
   const workerId = 'session-' + crypto.randomUUID();
