@@ -288,13 +288,27 @@ integrationsApiRouter.post('/internal-events', async (req: Request, res: Respons
   if (!provider || !eventId || !eventType || eventId.length > 200 || eventType.length > 160) {
     return res.status(400).json({ error: 'INVALID_INTERNAL_EVENT' });
   }
-  const handler = webhookHandlers.get(provider);
-  if (!handler) return res.status(404).json({ error: 'INTERNAL_EVENT_HANDLER_NOT_REGISTERED' });
+  if (!webhookHandlers.has(provider)) return res.status(404).json({ error: 'INTERNAL_EVENT_HANDLER_NOT_REGISTERED' });
   try {
-    await handler({ provider, eventId, eventType, receivedAt: new Date().toISOString(), payload: req.body.payload ?? {} });
-    return res.status(202).json({ accepted: true, provider, eventId });
+    // Internal events use the same durable, unique inbox as provider webhooks.
+    // Never execute a handler inline: that would bypass persistence and replay protection.
+    await initializeIntegrationInfrastructure();
+    const result = await getPool().query(
+      `INSERT INTO integration_webhook_inbox(provider,event_id,event_type,payload)
+       VALUES($1,$2,$3,$4::jsonb)
+       ON CONFLICT(provider,event_id) DO NOTHING
+       RETURNING id`,
+      [provider, eventId, eventType, JSON.stringify(req.body.payload ?? {})]
+    );
+    return res.status(202).json({
+      accepted: true,
+      duplicate: result.rowCount === 0,
+      provider,
+      eventId,
+      state: result.rowCount === 0 ? 'already_received' : 'received'
+    });
   } catch {
-    return res.status(503).json({ error: 'INTERNAL_EVENT_HANDLER_FAILED' });
+    return res.status(503).json({ error: 'INTERNAL_EVENT_STORAGE_UNAVAILABLE', retry: true });
   }
 });
 
