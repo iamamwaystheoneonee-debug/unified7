@@ -198,7 +198,7 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
               onClick={handleSimulateBridge}
               className="w-full py-2.5 rounded-xl bg-[#0052FF] text-white text-xs font-semibold hover:bg-blue-600 transition-colors cursor-pointer shadow-xs"
             >
-              Estimate & Simulate Bridge
+              Bridge execution unavailable
             </button>
           </div>
         </div>
@@ -206,22 +206,22 @@ export default function Web3GasHub({ showToast }: Web3GasHubProps) {
         <div className="mt-5 p-4 rounded-xl bg-gray-50 border border-gray-200/70 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div>
             <span className="text-gray-500">Estimated Duration:</span>
-            <div className="font-bold text-gray-900 text-sm mt-0.5">~1-2 minutes (Optimistic Relay)</div>
+            <div className="font-bold text-gray-900 text-sm mt-0.5">Not available — no verified bridge quote</div>
           </div>
           <div>
             <span className="text-gray-500">Protocol Bridge Fee:</span>
-            <div className="font-bold text-emerald-600 text-sm mt-0.5">$0.00 (Zero Fee Promotion)</div>
+            <div className="font-bold text-emerald-600 text-sm mt-0.5">Not available — provider fee not verified</div>
           </div>
           <div>
             <span className="text-gray-500">Net Arrival:</span>
             <div className="font-bold text-gray-900 text-sm mt-0.5">
-              {bridgeAmount} {bridgeAsset}
+              Not calculated — no provider quote
             </div>
           </div>
         </div>
       </div>
 
-      {/* Web3 Wallet Simulator Card */}
+      {/* Injected Web3 wallet connection */}
       <div className="bg-white rounded-2xl border border-gray-200/80 p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
