@@ -874,14 +874,16 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 });
 
 withdrawalRouter.get('/wise/webhooks/health', (_req, res) => {
-  const publicKeyConfigured = Boolean(readWiseWebhookPublicKey());
-  return res.status(publicKeyConfigured ? 200 : 503).json({
-    ok: publicKeyConfigured,
-    publicKeyConfigured,
+  const publicKeyPresent = Boolean(readWiseWebhookPublicKey());
+  return res.status(publicKeyPresent ? 200 : 503).json({
+    ok: false,
+    publicKeyPresent,
+    publicKeyValidated: false,
     replayTtlMs: wiseWebhookReplayTtlMs,
     replayCacheSize: wiseWebhookReplayCache.size,
     replayProtection: 'PROCESS_LOCAL_ONLY',
-    restartSafeReplayStore: false
+    restartSafeReplayStore: false,
+    status: publicKeyPresent ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED'
   });
 });
 
@@ -1404,10 +1406,12 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
  * Health check endpoint
  */
 withdrawalRouter.get('/health', (_req, res) => {
-  const isReady = wiseApiEngine !== null;
-  return res.status(200).json({
-    ok: true,
-    wiseIntegration: isReady ? 'active' : 'disabled'
+  const configured = wiseApiEngine !== null;
+  return res.status(configured ? 200 : 503).json({
+    ok: false,
+    wiseIntegration: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    authenticated: false,
+    providerHandshake: 'NOT_PERFORMED'
   });
 });
 
