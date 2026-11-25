@@ -959,6 +959,8 @@ async function loadSecretsFromSecretManager() {
     { target: 'SMTP_PASS', candidates: ['SMTP_PASS'] },
     { target: 'SOVEREIGN_ADMIN_EMAILS', candidates: ['SOVEREIGN_ADMIN_EMAILS', 'ADMIN_EMAILS'] },
     { target: 'SOVEREIGN_ENCRYPTION_KEY', candidates: ['SOVEREIGN_ENCRYPTION_KEY', 'ENCRYPTION_KEY'] },
+    { target: 'WISE_PROFILE_ID', candidates: ['WISE_PROFILE_ID'] },
+    { target: 'WISE_PROFILE_NAME', candidates: ['WISE_PROFILE_NAME'] },
     { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] },
     { target: 'CDP_API_KEY_NAME', candidates: ['CDP_API_KEY_NAME'] },
     { target: 'CDP_API_KEY_PRIVATE_KEY', candidates: ['CDP_API_KEY_PRIVATE_KEY'] },
