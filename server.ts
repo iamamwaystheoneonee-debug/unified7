@@ -942,82 +942,58 @@ async function loadSecretsFromSecretManager() {
     return;
   }
 
-  try {
-    const version = firstNonEmptyEnv(['SOVEREIGN_SECRET_MANAGER_VERSION']) || 'latest';
-    if (!firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS'])) {
-      secretBootstrapStatus.skippedReason = process.env.NODE_ENV === 'production'
-        ? 'GOOGLE_APPLICATION_CREDENTIALS is not set; production secret bootstrap cannot proceed.'
-        : 'GOOGLE_APPLICATION_CREDENTIALS is not set in local/dev.';
-      secretBootstrapStatus.completedAt = new Date().toISOString();
-      logSystemEvent('CONFIG_CHANGE', { 
-        message: 'GOOGLE_APPLICATION_CREDENTIALS not set', 
-        environment: process.env.NODE_ENV || 'development',
-        status: process.env.NODE_ENV === 'production' ? 'blocked' : 'skipped'
-      });
-      return;
-    }
-    const { SecretManagerServiceClient } = await import('@google-cloud/secret-manager');
-    const client = new SecretManagerServiceClient();
+  // Use the shared Secrets Manager for every secret lookup. This keeps one
+  // project resolver, one ADC/workload-identity client, and one cache instead
+  // of a second client that required GOOGLE_APPLICATION_CREDENTIALS.
+  const secretsToLoad: Array<{ target: string; candidates: string[] }> = [
+    { target: 'COINBASE_API_KEY_ID', candidates: ['COINBASE_API_KEY_ID', 'COINBASE_API_KEY', 'COINBASE_KEY_ID'] },
+    { target: 'COINBASE_API_SECRET_RAW', candidates: ['COINBASE_API_SECRET_RAW', 'COINBASE_API_SECRET', 'COINBASE_SECRET_RAW', 'COINBASE_SECRET'] },
+    { target: 'KRAKEN_API_KEY', candidates: ['KRAKEN_API_KEY', 'KRAKEN_KEY'] },
+    { target: 'KRAKEN_API_SECRET', candidates: ['KRAKEN_API_SECRET', 'KRAKEN_SECRET'] },
+    { target: 'MARSHALL_WALLET_PRIVATE_KEY', candidates: ['MARSHALL_WALLET_PRIVATE_KEY', 'SOVEREIGN_WALLET_PRIVATE_KEY', 'WALLET_PRIVATE_KEY'] },
+    { target: 'VITE_RPC_ETHEREUM', candidates: ['VITE_RPC_ETHEREUM', 'ETHEREUM_RPC_URL', 'RPC_URL'] },
+    { target: 'MAILERSEND_API_KEY', candidates: ['MAILERSEND_API_KEY'] },
+    { target: 'SMTP_HOST', candidates: ['SMTP_HOST'] },
+    { target: 'SMTP_USER', candidates: ['SMTP_USER'] },
+    { target: 'SMTP_PASS', candidates: ['SMTP_PASS'] },
+    { target: 'SOVEREIGN_ADMIN_EMAILS', candidates: ['SOVEREIGN_ADMIN_EMAILS', 'ADMIN_EMAILS'] },
+    { target: 'SOVEREIGN_ENCRYPTION_KEY', candidates: ['SOVEREIGN_ENCRYPTION_KEY', 'ENCRYPTION_KEY'] },
+    { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] }
+  ];
 
-    const secretsToLoad: Array<{ target: string; candidates: string[] }> = [
-      { target: 'COINBASE_API_KEY_ID', candidates: ['COINBASE_API_KEY_ID', 'COINBASE_API_KEY', 'COINBASE_KEY_ID'] },
-      { target: 'COINBASE_API_SECRET_RAW', candidates: ['COINBASE_API_SECRET_RAW', 'COINBASE_API_SECRET', 'COINBASE_SECRET_RAW', 'COINBASE_SECRET'] },
-      { target: 'KRAKEN_API_KEY', candidates: ['KRAKEN_API_KEY', 'KRAKEN_KEY'] },
-      { target: 'KRAKEN_API_SECRET', candidates: ['KRAKEN_API_SECRET', 'KRAKEN_SECRET'] },
-      { target: 'MARSHALL_WALLET_PRIVATE_KEY', candidates: ['MARSHALL_WALLET_PRIVATE_KEY', 'SOVEREIGN_WALLET_PRIVATE_KEY', 'WALLET_PRIVATE_KEY'] },
-      { target: 'VITE_RPC_ETHEREUM', candidates: ['VITE_RPC_ETHEREUM', 'ETHEREUM_RPC_URL', 'RPC_URL'] },
-      { target: 'MAILERSEND_API_KEY', candidates: ['MAILERSEND_API_KEY'] },
-      { target: 'SMTP_HOST', candidates: ['SMTP_HOST'] },
-      { target: 'SMTP_USER', candidates: ['SMTP_USER'] },
-      { target: 'SMTP_PASS', candidates: ['SMTP_PASS'] },
-      { target: 'SOVEREIGN_ADMIN_EMAILS', candidates: ['SOVEREIGN_ADMIN_EMAILS', 'ADMIN_EMAILS'] },
-      { target: 'SOVEREIGN_ENCRYPTION_KEY', candidates: ['SOVEREIGN_ENCRYPTION_KEY', 'ENCRYPTION_KEY'] },
-      { target: 'JWT_SECRET', candidates: ['JWT_SECRET', 'SESSION_SECRET'] }
-    ];
+  let loaded = 0;
+  let attempted = 0;
+  for (const secret of secretsToLoad) {
+    if (firstNonEmptyEnv([secret.target])) continue;
 
-    let loaded = 0;
-    let attempted = 0;
-    for (const secret of secretsToLoad) {
-      if (firstNonEmptyEnv([secret.target])) {
-        continue;
-      }
-
-      for (const candidate of secret.candidates) {
-        attempted += 1;
-        try {
-          const [response] = await client.accessSecretVersion({
-            name: `projects/${projectId}/secrets/${candidate}/versions/${version}`
-          });
-          const payload = response.payload?.data?.toString('utf8').trim();
-          if (payload) {
-            process.env[secret.target] = payload;
-            loaded += 1;
-            secretBootstrapStatus.loadedTargets.push(secret.target);
-            break;
-          }
-        } catch {
-          continue;
+    for (const candidate of secret.candidates) {
+      attempted += 1;
+      try {
+        const payload = await secretsManager.getSecret(candidate);
+        if (payload) {
+          process.env[secret.target] = payload;
+          loaded += 1;
+          secretBootstrapStatus.loadedTargets.push(secret.target);
+          break;
         }
-      }
-
-      if (!firstNonEmptyEnv([secret.target])) {
-        secretBootstrapStatus.unresolvedTargets.push(secret.target);
+      } catch {
+        // Try the next documented alias; never log secret material.
       }
     }
 
-    secretBootstrapStatus.attempted = attempted;
-    secretBootstrapStatus.loaded = loaded;
-    secretBootstrapStatus.completedAt = new Date().toISOString();
-
-    if (loaded > 0) {
-      logSystemEvent('CONFIG_CHANGE', { message: `Loaded ${loaded} runtime secret(s) from Secret Manager`, loaded, attempted });
-    } else if (attempted > 0) {
-      logSystemEvent('WARNING', { message: 'Secret Manager reachable but no matching secrets loaded', attempted });
+    if (!firstNonEmptyEnv([secret.target])) {
+      secretBootstrapStatus.unresolvedTargets.push(secret.target);
     }
-  } catch (error: any) {
-    secretBootstrapStatus.lastError = error?.message || 'unknown error';
-    secretBootstrapStatus.completedAt = new Date().toISOString();
-    logSystemEvent('ERROR', { message: 'Secret Manager bootstrap failed open', error: error?.message || 'unknown error' });
+  }
+
+  secretBootstrapStatus.attempted = attempted;
+  secretBootstrapStatus.loaded = loaded;
+  secretBootstrapStatus.completedAt = new Date().toISOString();
+
+  if (loaded > 0) {
+    logSystemEvent('CONFIG_CHANGE', { message: `Loaded ${loaded} runtime secret(s) through shared Secrets Manager`, loaded, attempted });
+  } else if (attempted > 0) {
+    logSystemEvent('WARNING', { message: 'Shared Secrets Manager returned no matching runtime secrets', attempted });
   }
 }
 
@@ -1142,6 +1118,10 @@ async function syncSecretsFromSovereignTerminal() {
 }
 
 async function initializeRuntimeSecrets() {
+  // Resolve the canonical project before pre-warming known keys so the shared
+  // manager can read them on its first pass, including Firebase config fallback.
+  resolveSecretManagerProjectId();
+
   try {
     await secretsManager.initializeOnStartup();
   } catch (error: any) {
