@@ -2867,11 +2867,9 @@ app.get('/api/render/status', (req: any, res: any) => {
   });
 });
 
-app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
-  const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
-  let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
-
+app.post('/api/render/deploy', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, deployed: false, error: 'RENDER_DEPLOY_ADAPTER_NOT_ENABLED', message: 'In-app deployment is disabled until a verified Render deployment adapter and admin authorization policy are configured. No deployment was triggered.' });
+});
 // Wire verification shows only an existing local transaction record; it does not assert bank settlement.
 app.get('/verify-wire/:ref', (req: any, res: any) => {
   const ref = String(req.params.ref || '').trim();
@@ -2940,56 +2938,9 @@ app.get('/api/coinbase/balances', requireAuth, async (_req: any, res: any) => {
   }
 });
 
-app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
-  }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
-  });
+app.post('/api/sovereign/manulife/interac-atomic', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({ success: false, executed: false, ledgerMutation: false, externalConfirmation: null, error: 'MANULIFE_INTERAC_ADAPTER_NOT_CONNECTED', message: 'No authenticated Manulife or Interac provider adapter is connected. No bank transfer, transaction record, or ledger entry was created.' });
 });
-
 /**
  * Interbank telemetry endpoint.
  *
