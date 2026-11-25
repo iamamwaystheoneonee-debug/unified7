@@ -74,6 +74,15 @@ async function main() {
   assert.equal(changingTip.status, 'UNVERIFIED');
   assert.match(changingTip.errors.join(' '), /tip changed during the audit/);
 
+  const chainOnly = await auditBitcoinAddressUtxos({
+    address,
+    expectedLedgerSats: null,
+    fetcher: mockFetcher()
+  });
+  assert.equal(chainOnly.status, 'CHAIN_CONSISTENT');
+  assert.equal(chainOnly.expectedLedgerSats, null);
+  assert.equal(chainOnly.varianceSats, null);
+
   const ledgerMismatch = await auditBitcoinAddressUtxos({
     address,
     expectedLedgerSats: 3_557_312,
