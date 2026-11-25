@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
 
 const targets = buildEvmWatchTargets();
 assert.deepEqual(
@@ -29,7 +29,12 @@ const userTargets = buildEvmWatchTargetsFromUserWallets([
 for (const chainRows of Object.values(userTargets)) {
   assert.deepEqual(chainRows.map((row) => row.addressId), ['wallet-owned-record-a', 'wallet-owned-record-b']);
 }
-assert.equal(userTargets[10][0].addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
+assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
+
+const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
+assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
+assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
+assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
