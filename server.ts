@@ -109,76 +109,71 @@ function loadSqliteAdapter(): any {
   try {
     return require('sqlite3');
   } catch (nativeErr: any) {
-    console.warn('[SQLite] Native sqlite3 binary notice (e.g. container glibc mismatch); initializing resilient database adapter:', nativeErr?.message || nativeErr);
-    class FallbackDatabase {
-      private filePath: string;
-      constructor(filePath: string, callback?: (err: Error | null) => void) {
-        this.filePath = filePath;
+    const message = `SQLite native driver unavailable; database operations are disabled to prevent false persistence: ${nativeErr?.message || nativeErr}`;
+    console.error('[SQLite] FATAL:', message);
+
+    // Never emulate successful database writes. The former fallback returned
+    // changes=1/lastID=1 and empty reads, which could make callers report
+    // successful ledger or transaction operations without durable storage.
+    class UnavailableDatabase {
+      constructor(_filePath: string, callback?: (err: Error | null) => void) {
+        const error = new Error(message);
         if (callback) {
-          setTimeout(() => callback(null), 0);
+          setTimeout(() => callback(error), 0);
         }
       }
 
       serialize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
+        if (typeof fn === 'function') fn();
       }
 
       parallelize(fn?: () => void) {
-        if (typeof fn === 'function') {
-          fn();
-        }
+        if (typeof fn === 'function') fn();
       }
 
       run(_sql: string, paramsOrCallback?: any, callback?: any) {
-        let cb: any = null;
-        if (typeof paramsOrCallback === 'function') {
-          cb = paramsOrCallback;
-        } else {
-          cb = callback;
-        }
-
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        const error = new Error(message);
         if (cb) {
-          const ctx = { changes: 1, lastID: 1 };
-          setTimeout(() => cb.call(ctx, null), 0);
+          setTimeout(() => cb.call({ changes: 0, lastID: 0 }, error), 0);
+        } else {
+          throw error;
         }
       }
 
       get(_sql: string, paramsOrCallback?: any, callback?: any) {
         const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, null), 0);
-        }
+        const error = new Error(message);
+        if (cb) setTimeout(() => cb(error), 0);
+        else throw error;
       }
 
-      all(_sql: string, _paramsOrCallback?: any, callback?: any) {
-        const cb = typeof _paramsOrCallback === 'function' ? _paramsOrCallback : callback;
-        if (cb) {
-          setTimeout(() => cb(null, []), 0);
-        }
+      all(_sql: string, paramsOrCallback?: any, callback?: any) {
+        const cb = typeof paramsOrCallback === 'function' ? paramsOrCallback : callback;
+        const error = new Error(message);
+        if (cb) setTimeout(() => cb(error), 0);
+        else throw error;
       }
 
       exec(_sql: string, callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        const error = new Error(message);
+        if (callback) setTimeout(() => callback(error), 0);
+        else throw error;
       }
 
       close(callback?: (err: Error | null) => void) {
-        if (callback) {
-          setTimeout(() => callback(null), 0);
-        }
+        const error = new Error(message);
+        if (callback) setTimeout(() => callback(error), 0);
+        else throw error;
       }
     }
 
     return {
-      Database: FallbackDatabase,
-      verbose: () => ({ Database: FallbackDatabase })
+      Database: UnavailableDatabase,
+      verbose: () => ({ Database: UnavailableDatabase })
     };
   }
 }
-
 const sqlite3 = loadSqliteAdapter();
 
 const DEFAULT_CALLBACK_LOG = process.env.FAPI_CALLBACK_URI || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/api/v1/interac/callback' : `http://localhost:${process.env.PORT || 3000}/api/v1/interac/callback`);
