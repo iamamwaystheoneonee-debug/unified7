@@ -1,8 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight, 
-  Activity, Clock, ShieldCheck, ChevronDown, CheckCircle2, AlertCircle, RefreshCw, BarChart2
-} from 'lucide-react';
+import { Clock, BarChart2 } from 'lucide-react';
 import { OrderBook, TradeTapeItem, Candlestick, AdvancedOrder, Coin, Holding } from '../types';
 
 interface AdvancedTradeProps {
@@ -21,7 +18,6 @@ interface AdvancedTradeProps {
 }
 
 export default function AdvancedTrade({
-  coins,
   holdings,
   usdBalance,
   showToast
