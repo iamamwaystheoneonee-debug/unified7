@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import express from 'express';
 import crypto from 'node:crypto';
 import { createServer } from 'node:http';
-import { integrationsWebhookRouter, integrationsWorkerRouter, integrationsApiRouter, getIntegrationInventory } from './integration-adapters.js';
+import { integrationsWebhookRouter, integrationsWorkerRouter, integrationsApiRouter, getIntegrationInventory, registerWebhookHandler } from './integration-adapters.js';
 
 describe('integration adapters and webhook ingress', () => {
   it('reports provider configuration without claiming authentication or health', () => {
@@ -178,6 +178,7 @@ describe('integration adapters and webhook ingress', () => {
   });
 
   it('fails closed when internal events cannot be durably queued', async () => {
+    registerWebhookHandler('internal-audit', async () => undefined);
     const previousDatabaseUrl = process.env.DATABASE_URL;
     delete process.env.DATABASE_URL;
     const app = express();
