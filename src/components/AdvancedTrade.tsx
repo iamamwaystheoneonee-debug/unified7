@@ -51,12 +51,13 @@ export default function AdvancedTrade({
   // Fetch Order Book, Trades, and Candles from backend API
   const fetchMarketData = async () => {
     try {
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
       const [priceRes, bookRes, tradeRes, candleRes, orderRes] = await Promise.all([
         fetch('/api/v1/prices'),
         fetch(`/api/v1/orderbook/${selectedPair}`),
         fetch(`/api/v1/trades/${selectedPair}`),
         fetch(`/api/v1/candles/${selectedPair}?timeframe=${timeframe}`),
-        fetch(`/api/v1/orders?symbol=${selectedPair}`)
+        fetch(`/api/v1/orders?symbol=${selectedPair}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       ]);
 
       if (priceRes.ok) {
@@ -67,19 +68,19 @@ export default function AdvancedTrade({
       if (bookRes.ok) {
         const d = await bookRes.json();
         setOrderBook(d.data);
-      }
+      } else setOrderBook(null);
       if (tradeRes.ok) {
         const d = await tradeRes.json();
         setTrades(d.data);
-      }
+      } else setTrades([]);
       if (candleRes.ok) {
         const d = await candleRes.json();
         setCandles(d.data);
-      }
+      } else setCandles([]);
       if (orderRes.ok) {
         const d = await orderRes.json();
-        setActiveOrders(d.data);
-      }
+        setActiveOrders(Array.isArray(d.data) ? d.data : []);
+      } else setActiveOrders([]);
     } catch (error) {
       setLiveSpotPrice(null);
       setOrderBook(null);
@@ -354,7 +355,7 @@ export default function AdvancedTrade({
                   ) : (
                     <tr>
                       <td colSpan={7} className="py-6 text-center text-gray-400 font-sans">
-                        No active open orders for {selectedPair}.
+                        Order status unavailable until an authenticated exchange response is available.
                       </td>
                     </tr>
                   )}
