@@ -12,7 +12,9 @@ export type GatewayHealthState =
   | 'UNKNOWN'
   | 'DEGRADED'
   | 'MAINTENANCE'
-  | 'STATUS_PAGE_OPERATIONAL';
+  | 'STATUS_PAGE_OPERATIONAL'
+  | 'AUTHENTICATED'
+  | 'CAPABILITY_VERIFIED';
 
 export interface GatewayHealthStatus {
   gateway: string;
