@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
 
 jobs:
   test-and-deploy:
@@ -31,8 +34,5 @@ jobs:
       - name: Execute Cryptographic & Ledger Test Suite
         run: npm test
 
-      # If all previous steps PASS, trigger Render to pull the fresh image
-      - name: Trigger Render Zero-Downtime Live Deploy
-        run: |
-          echo "🚀 Initiating production deployment for srv-d99sus57vvec7386p2p0..."
-          curl -X POST https://api.render.com/deploy/srv-d99sus57vvec7386p2p0?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+      # Render's actual UNIFIED7 service already auto-deploys from main.
+      # Do not call a stale hard-coded deploy hook for a different service ID.
