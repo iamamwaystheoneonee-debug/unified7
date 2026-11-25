@@ -1,32 +1,17 @@
 /**
- * Flashbots Private RPC & MEV Protection Engine
- * Protects on-chain transactions from front-running, sandwich attacks,
- * and captures MEV arbitrage rebates back into liquid cash balances.
+ * MEV protection status is evidence-driven. No relay status, blocked-attack
+ * counters, or rebate amounts are asserted without provider telemetry.
  */
-
 export interface MevProtectionStatus {
   isPrivateRpcActive: boolean;
-  protectedRelay: string;
-  frontRunAttacksBlocked: number;
-  mevRebatesCapturedUsd: number;
+  protectedRelay: string | null;
+  frontRunAttacksBlocked: number | null;
+  mevRebatesCapturedUsd: number | null;
   lastShieldedTxHash?: string;
 }
-
 export function getMevProtectionStatus(): MevProtectionStatus {
-  return {
-    isPrivateRpcActive: true,
-    protectedRelay: 'https://rpc.flashbots.net/fast',
-    frontRunAttacksBlocked: 48,
-    mevRebatesCapturedUsd: 1428.50,
-    lastShieldedTxHash: '0x4598a6695be0b183776ed445dfad98110f7f44e39e85520fc8bea56fd589c102'
-  };
+  return { isPrivateRpcActive: false, protectedRelay: null, frontRunAttacksBlocked: null, mevRebatesCapturedUsd: null };
 }
-
-export function routeTransactionThroughPrivateRelay(rawTx: string): { success: boolean; privateTxHash: string; mevProtectionActive: boolean } {
-  const privateTxHash = `0xprivate_${Date.now()}_${Math.random().toString(16).substring(2, 10)}`;
-  return {
-    success: true,
-    privateTxHash,
-    mevProtectionActive: true
-  };
+export function routeTransactionThroughPrivateRelay(_rawTx: string): { success: false; error: string; submitted: false } {
+  return { success: false, error: 'PRIVATE_RELAY_ADAPTER_NOT_CONFIGURED', submitted: false };
 }
