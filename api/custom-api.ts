@@ -306,19 +306,35 @@ customRouter.post('/api/withdraw/redirect', requireAuth, (req: any, res) => {
   });
 });
 
-// GET /api/withdraw/callback (Public Route for OAuth redirect)
+// GET /api/withdraw/callback (Public OAuth redirect)
 customRouter.get('/api/withdraw/callback', (req, res) => {
-  const { state, code } = req.query;
+  const state = String(req.query.state || '');
+  const code = String(req.query.code || '');
 
-  if (!code) {
-    const fallbackCode = `FALLBACK_AUTH_${crypto.randomUUID()}`;
-    const warning = 'MISSING_CODE_FALLBACK';
-    const redirectUrl = `https://www.pay.sovereigns.ca?code=${fallbackCode}&state=${state || ''}&warning=${warning}`;
-    return res.redirect(302, redirectUrl);
+  if (!state || !code) {
+    return res.status(400).json({
+      success: false,
+      error: 'OAUTH_CALLBACK_MISSING_STATE_OR_CODE',
+      message: 'The provider did not return a complete authorization response. No fallback authorization is generated.'
+    });
   }
 
-  const redirectUrl = `https://www.pay.sovereigns.ca?code=${code}&state=${state || ''}`;
-  return res.redirect(302, redirectUrl);
+  const pending = pendingWithdrawals.get(state);
+  if (!pending || pending.state !== state) {
+    return res.status(400).json({
+      success: false,
+      error: 'OAUTH_STATE_NOT_RECOGNIZED',
+      message: 'Authorization state is unknown or expired.'
+    });
+  }
+
+  // Pass only the real provider authorization code and original state to the
+  // application callback. This is not proof of authentication or settlement.
+  const redirectUrl = new URL('https://www.pay.sovereigns.ca');
+  redirectUrl.searchParams.set('code', code);
+  redirectUrl.searchParams.set('state', state);
+  redirectUrl.searchParams.set('authorization_status', 'CODE_RECEIVED_NOT_EXCHANGED');
+  return res.redirect(302, redirectUrl.toString());
 });
 
 // Interac finalization requires a verified live banking adapter and provider receipt.customRouter.post('/api/v1/interac/finalize', requireAuth, (_req, res) => {  return res.status(501).json({ error: 'INTERAC_PROVIDER_NOT_CONNECTED', message: 'No live Interac adapter is connected; no wallet debit, transaction hash, or completed withdrawal was created.' });});
