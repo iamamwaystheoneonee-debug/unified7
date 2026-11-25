@@ -22,7 +22,7 @@ export async function runUnifiedGatewayHealthAudit() {
   const btcConfig = getBitcoinRpcConfig();
   console.log(`[BLOCKCHAIN] Bitcoin Core RPC Target: ${btcConfig.url} (User: ${btcConfig.rpcUser})`);
 
-  console.log('=== AUDIT COMPLETE: ALL SYSTEMS NOMINAL ===');
+  console.log('=== AUDIT COMPLETE: provider connectivity is only verified where authenticated evidence exists ===');
   return {
     maintenance,
     gatewaysCount: gateways.length,
