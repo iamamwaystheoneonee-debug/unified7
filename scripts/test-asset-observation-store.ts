@@ -68,6 +68,13 @@ async function main() {
   };
   await assert.rejects(() => createAssetObservationStore(failingPool).persist('user-1', results), /write failed/);
   assert.equal(rolledBack, true, 'partial batch must roll back atomically');
+
+  await assert.rejects(() => store.persist('session-user-123', [{
+    ...results[0], observations: [{ ...observation, formattedAmount: '9' }]
+  }]), /OBSERVATION_PAYLOAD_INVALID/);
+  await assert.rejects(() => store.persist('session-user-123', [{
+    ...results[0], observations: [{ ...observation, addressEvidence: 'USER_ASSERTED' as any }]
+  }]), /OBSERVATION_PAYLOAD_INVALID/);
   console.log('PASS: append-only observation store enforces authenticated identity, validation, and atomic idempotent writes.');
 }
 void main();
