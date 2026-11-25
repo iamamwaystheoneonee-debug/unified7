@@ -40,7 +40,7 @@ function validateUserId(userId: string): string {
 function formatRawAmount(rawAmount: string, decimals: number): string {
   const digits = rawAmount.padStart(decimals + 1, '0');
   if (decimals === 0) return digits;
-  const whole = digits.slice(0, -decimals).replace(/^0+(?=\\d)/, '');
+  const whole = digits.slice(0, -decimals).replace(/^0+(?=\d)/, '');
   const fraction = digits.slice(-decimals).replace(/0+$/, '');
   return fraction ? whole + '.' + fraction : whole;
 }
@@ -61,7 +61,7 @@ function validateObservation(result: EvmChainScanResult, item: EvmBalanceObserva
       !BLOCK_HASH.test(item.blockHash) ||
       !Number.isSafeInteger(item.blockTimestamp) || item.blockTimestamp < 0 ||
       !Number.isFinite(Date.parse(item.providerObservedAt)) ||
-      !/^\\d+(\\.\\d+)?$/.test(item.formattedAmount) ||
+      !/^\d+(\\.\d+)?$/.test(item.formattedAmount) ||
       item.formattedAmount !== formatRawAmount(item.rawAmount, item.decimals) ||
       !['IMPORTED_REGISTRY_UNVERIFIED', 'AUTHENTICATED_USER_WALLET_RECORD', 'USER_WALLET_AND_IMPORTED_REGISTRY'].includes(item.addressEvidence) ||
       item.evidence !== 'RPC_READ_AT_BLOCK') {
