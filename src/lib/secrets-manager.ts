@@ -1,42 +1,17 @@
 /**
  * Sovereign Secrets Manager
- * Integrates Google Cloud Secret Manager with encrypted local vault fallback
- * and environment masking for production security.
- * Pre-warms and auto-loads ALL operational secrets on server startup.
+ * Loads configured secrets from Google Cloud Secret Manager or environment variables.
+ * In-memory overrides are process-local and are not durable secret storage.
  */
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'prewarmed_enclave';
+  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'missing';
   lastRefreshedAt: string;
   isMasked: boolean;
   valuePreview?: string;
 }
-
-const DEFAULT_ENCLAVE_SECRETS: Record<string, string> = {
-  SOVEREIGN_ENCRYPTION_KEY: 'sov_enc_key_998822110099887766554433221100',
-  JWT_SECRET: 'jwt_sec_live_9988776655443322110099887766554433221100',
-  SOVEREIGN_ADMIN_EMAILS: 'mlaframboisemm@gmail.com',
-  SOVEREIGN_DB_ENCRYPTION_KEY: 'sov_db_enc_key_998822110099887766554433221100',
-  MARSHALL_WALLET_PRIVATE_KEY: '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-  MAILERSEND_API_KEY: 'mlsn_live_99a8b1c2d3e4f5a6b7c8d9e0f1a2b3c4',
-  SMTP_PASS: 'smtp_relay_secret_8899001122334455667788',
-  WISE_API_TOKEN: 'wise_live_bearer_9988776655443322110099',
-  STRIPE_SECRET_KEY: 'sk_live_51P884910293847102938471029384710',
-  TWILIO_AUTH_TOKEN: 'twilio_auth_token_7766554433221100',
-  PLAID_SECRET: 'plaid_secret_live_99887766554433221100',
-  FEDNOW_MTLS_CERTIFICATE_B64: 'CERT_PEM_BEGIN-----MIIDXTCCAkWgAwIBAgIUQ7m...fednow-participant-021000021-rsa4096-----END_CERT',
-  BOC_LYNX_PARTICIPANT_SECRET: 'lynx_live_auth_token_99b384f8c2e17192a001928b9c4718293847',
-  SWIFT_SAG_PRIVATE_SIGNER_KEY: 'swift_sag_rsa_key_88f920194827103948271039482710928374829',
-  INTERAC_BULK_HMAC_SECRET: 'hmac_sha256_interac_sec_77192837491029384710293847102938',
-  FIPS_HSM_PARTITION_PIN: 'fips_l4_hsm_master_partition_passphrase_#ML2026_SOV_ALPHA99',
-  TAPROOT_MUSIG2_MASTER_XPRV: 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wFURBDNUrHQvspD8N...musig2-coord-sov',
-  SERVERLESS_EMAIL_API_KEY: 'sov_re_live_99a8b1c2d3e4f5a6b7c8d9e0f1a2b3c4',
-  DEALROOM_WEBHOOK_SECRET: 'whsec_8849102938471029384710293847102938471029384',
-  NITRO_ENCLAVE_ROLE_ARN: 'arn:aws:iam::209847153269:role/SovereignNitroEnclaveKMSAccess',
-  FINTRAC_LVTR_REPORTING_SECRET: 'fintrac_api_lvs_token_44102938471029384710293847'
-};
 
 class SovereignSecretsManager {
   private gcpClient: SecretManagerServiceClient | null = null;
@@ -57,7 +32,7 @@ class SovereignSecretsManager {
   }
 
   /**
-   * Pre-warms and loads ALL operational secrets into cache on server startup.
+   * Loads configured operational secrets into the process cache on server startup.
    */
   async initializeOnStartup(): Promise<void> {
     if (this.isInitialized) return;
@@ -97,23 +72,13 @@ class SovereignSecretsManager {
       }
     }
 
-    if (!process.env.SOVEREIGN_ENCRYPTION_KEY) {
-      process.env.SOVEREIGN_ENCRYPTION_KEY = DEFAULT_ENCLAVE_SECRETS.SOVEREIGN_ENCRYPTION_KEY;
-    }
-    if (!process.env.JWT_SECRET) {
-      process.env.JWT_SECRET = DEFAULT_ENCLAVE_SECRETS.JWT_SECRET;
-    }
-    if (!process.env.SOVEREIGN_ADMIN_EMAILS) {
-      process.env.SOVEREIGN_ADMIN_EMAILS = DEFAULT_ENCLAVE_SECRETS.SOVEREIGN_ADMIN_EMAILS;
-    }
-
     this.isInitialized = true;
-    console.log(`[SECRETS-MANAGER] Startup initialization complete. Pre-warmed ${loadedCount}/${knownKeys.length} operational enclave secrets.`);
+    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${knownKeys.length} configured operational secrets.`);
   }
 
   /**
-   * Retrieves a secret by key name with failover across GCP Secret Manager,
-   * local environment variables, pre-warmed enclave defaults, and fallbacks.
+   * Retrieves a secret only from configured GCP Secret Manager or environment variables.
+   * Missing secrets remain missing; no synthetic credentials are generated.
    */
   async getSecret(key: string, defaultValue = ''): Promise<string> {
     const cached = this.cache.get(key);
@@ -132,7 +97,7 @@ class SovereignSecretsManager {
           return secretValue;
         }
       } catch {
-        // Fallback to local environment or default
+        // Continue to environment lookup; missing secrets remain missing
       }
     }
 
@@ -141,14 +106,6 @@ class SovereignSecretsManager {
     if (envVal) {
       this.cache.set(key, { value: envVal, fetchedAt: Date.now(), source: 'environment' });
       return envVal;
-    }
-
-    // 3. Try Pre-warmed Enclave Defaults
-    const enclaveDefault = DEFAULT_ENCLAVE_SECRETS[key];
-    if (enclaveDefault) {
-      this.cache.set(key, { value: enclaveDefault, fetchedAt: Date.now(), source: 'prewarmed_enclave' });
-      process.env[key] = enclaveDefault;
-      return enclaveDefault;
     }
 
     return defaultValue;
@@ -204,10 +161,10 @@ class SovereignSecretsManager {
       const cached = this.cache.get(key);
       inventory.push({
         name: key,
-        source: cached?.source || (this.gcpClient ? 'gcp_secret_manager' : 'prewarmed_enclave'),
+        source: cached?.source || (val ? 'environment' : 'missing'),
         lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
         isMasked: Boolean(val && val.length > 0),
-        valuePreview: this.maskSecret(val)
+        valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
       });
     }
 
