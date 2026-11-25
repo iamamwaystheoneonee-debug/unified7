@@ -467,6 +467,11 @@ export class WiseApiEngine {
           throw new Error(`WISE_SCA_REQUIRED:${sca.oneTimeToken || ''}`);
         }
 
+        if (fundResponse.status === 429 || fundResponse.status >= 500) {
+          const ambiguousBody = await fundResponse.text().catch(() => '');
+          throw new Error(`WISE_FUNDING_OUTCOME_UNKNOWN:${fundResponse.status}:${ambiguousBody.slice(0, 200)}`);
+        }
+
         const rawError = await fundResponse.text();
         let error: any = rawError;
         try {
