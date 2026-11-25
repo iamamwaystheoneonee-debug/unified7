@@ -190,6 +190,24 @@ class RelationalLedgerDatabase {
       yieldDestinations: []
     };
     this.load();
+    const fileExists = fs.existsSync(DB_FILE_PATH);
+    let fileBytes = 0;
+    try {
+      if (fileExists) fileBytes = fs.statSync(DB_FILE_PATH).size;
+    } catch {
+      // Diagnostic only; never alter or block ledger initialization here.
+    }
+    const dataMountPresent = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+    console.info('[LEDGER DATABASE] Storage diagnostic', {
+      path: DB_FILE_PATH,
+      storageMode: DB_FILE_PATH.startsWith('/data/') ? 'persistent_mount_path' : 'non_mount_path',
+      dataMountPresent,
+      fileExists,
+      fileBytes,
+      userCount: this.state.users.length,
+      walletCount: this.state.wallets.length,
+      transactionCount: this.state.transactions.length
+    });
   }
 
   // Synchronous load to simplify initialization
