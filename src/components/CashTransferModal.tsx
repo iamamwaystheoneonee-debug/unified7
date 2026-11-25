@@ -567,8 +567,8 @@ export default function CashTransferModal({
           fiatAmount: netAmount,
           timestamp: Date.now(),
           details: pendingExternal
-            ? `Pending External Settlement: ACH deposit request (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
-            : `ACH Cash Deposit from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
+            ? `Pending provider funding request — no ACH transfer has been submitted (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
+            : `Provider-confirmed funding settlement from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
         };
 
         onAddTransaction(tx);
@@ -580,27 +580,17 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: netAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing (1-3 Days)'),
+          speed: pendingExternal ? 'Provider funding request pending' : 'Provider settlement confirmed',
           pendingExternal,
           requestId: resData.txId
         });
         if (pendingExternal) {
-          showToast(`Deposit request submitted: $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
+          showToast(`Funding request recorded (wallet not credited): $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
         } else {
           onUpdateUsdBalance(usdBalance + netAmount);
           showToast(`Deposited $${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} successfully!`, 'success');
         }
 
-        // Redirect to selected bank online banking portal
-        const bankNameNormalized = bank?.bankName || '';
-        let targetUrl = 'https://www.scotiabank.com/online-banking';
-        for (const k of Object.keys(bankUrls)) {
-          if (bankNameNormalized.toLowerCase().includes(k.toLowerCase())) {
-            targetUrl = bankUrls[k];
-            break;
-          }
-        }
-        window.open(targetUrl, '_blank');
       }, 1600);
     } catch (e: any) {
       setIsDepositing(false);
@@ -676,8 +666,8 @@ export default function CashTransferModal({
           fiatAmount: amountNum,
           timestamp: Date.now(),
           details: pendingExternal
-            ? `Pending External Settlement: ACH withdrawal request (${resData.provider || 'provider'}) to ${bank.bankName} (****${bank.lastFour})`
-            : `ACH Cash Withdrawal to ${bank.bankName} (****${bank.lastFour}) using ${withdrawSpeed === 'instant' ? 'Instant' : 'Standard'} route`
+            ? `Pending provider payout request — no bank transfer has been submitted (${resData.provider || 'provider'}) to ${bank.bankName} (****${bank.lastFour})`
+            : `Provider-confirmed payout settlement to ${bank.bankName} (****${bank.lastFour}) using ${withdrawSpeed === 'instant' ? 'Instant' : 'Standard'} route`
         };
 
         onAddTransaction(tx);
@@ -689,27 +679,17 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: finalAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (withdrawSpeed === 'instant' ? 'Instant ACH' : 'Standard ACH (1-3 Days)'),
+          speed: pendingExternal ? 'Provider payout request pending' : 'Provider settlement confirmed',
           pendingExternal,
           requestId: resData.txId
         });
         if (pendingExternal) {
-          showToast(`Withdrawal request submitted: $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
+          showToast(`Payout request recorded (wallet not debited): $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 'info');
         } else {
           onUpdateUsdBalance(usdBalance - amountNum);
           showToast(`Withdrew $${amountNum.toLocaleString(undefined, { minimumFractionDigits: 2 })} successfully!`, 'success');
         }
 
-        // Redirect to selected bank online banking portal
-        const bankNameNormalized = bank?.bankName || '';
-        let targetUrl = 'https://www.scotiabank.com/online-banking';
-        for (const k of Object.keys(bankUrls)) {
-          if (bankNameNormalized.toLowerCase().includes(k.toLowerCase())) {
-            targetUrl = bankUrls[k];
-            break;
-          }
-        }
-        window.open(targetUrl, '_blank');
       }, 1600);
     } catch (e: any) {
       setIsWithdrawing(false);
