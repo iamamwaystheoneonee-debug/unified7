@@ -1884,19 +1884,27 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
   try {
     const userId = String(req.user?.id || '').trim();
     if (!userId) return res.status(401).json({ success: false, status: 'UNVERIFIED', error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
+
     const btcWallets = db.execute(
       'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
       [userId, 'BTC']
     ) as any[];
-    if (!Array.isArray(btcWallets) || btcWallets.length === 0) {
-      return res.status(409).json({
-        success: false, status: 'UNVERIFIED', error: 'BTC_WALLET_NOT_REGISTERED', correlationId,
-        message: 'No BTC wallet records are registered to this authenticated account. No address or balance was inferred.'
-      });
+    if (!Array.isArray(btcWallets)) {
+      return res.status(503).json({ success: false, status: 'UNVERIFIED', error: 'USER_BTC_INVENTORY_UNAVAILABLE', correlationId });
     }
 
-    const seen = new Set<string>();
-    const entries: Array<{ walletId: string; address: string; expectedLedgerSats: number }> = [];
+    const candidates = GITHUB_REAL_ADDRESSES
+      .filter((item: any) => item.networkBadge === 'BTC' || /bitcoin/i.test(String(item.network || '')))
+      .map((item: any) => ({
+        id: String(item.id),
+        label: String(item.label || 'Imported Bitcoin address'),
+        address: String(item.address || '').trim(),
+        source: 'U6_IMPORTED_REGISTRY_UNVERIFIED' as const,
+        expectedLedgerSats: null as number | null
+      }));
+
+    const seenWalletIds = new Set<string>();
+    const seenDbAddresses = new Set<string>();
     for (const wallet of btcWallets) {
       const walletId = String(wallet?.id || '').trim();
       const address = String(wallet?.publicAddressBitcoin || '').trim();
@@ -1908,19 +1916,47 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
           message: 'A BTC wallet row lacks a valid address or exact non-negative ledger balance. No partial total was reported.'
         });
       }
-      if (seen.has(address.toLowerCase())) {
+      if (seenWalletIds.has(walletId) || seenDbAddresses.has(address.toLowerCase())) {
         return res.status(409).json({
-          success: false, status: 'UNVERIFIED', error: 'DUPLICATE_BTC_WALLET_ADDRESS',
-          correlationId, message: 'Duplicate BTC wallet addresses were found. No aggregate was produced.'
+          success: false, status: 'UNVERIFIED', error: 'DUPLICATE_BTC_WALLET_RECORD',
+          correlationId, message: 'Duplicate BTC wallet IDs or addresses were found. No aggregate was produced.'
         });
       }
-      seen.add(address.toLowerCase());
-      entries.push({ walletId, address, expectedLedgerSats });
+      seenWalletIds.add(walletId);
+      seenDbAddresses.add(address.toLowerCase());
+      candidates.push({
+        id: walletId,
+        label: 'Authenticated user BTC wallet record',
+        address,
+        source: 'AUTHENTICATED_USER_WALLET_RECORD' as const,
+        expectedLedgerSats
+      });
     }
 
-    const audits = await Promise.all(entries.map(async (entry) => ({
-      walletId: entry.walletId,
+    const unique = new Map<string, typeof candidates[number]>();
+    for (const candidate of candidates) {
+      const key = candidate.address.toLowerCase();
+      const prior = unique.get(key);
+      if (!prior || (candidate.expectedLedgerSats !== null && prior.expectedLedgerSats === null)) {
+        unique.set(key, candidate);
+      }
+    }
+    const entries = [...unique.values()];
+    if (entries.length === 0) {
+      return res.status(409).json({
+        success: false, status: 'UNVERIFIED', error: 'NO_BTC_ADDRESS_CANDIDATES',
+        correlationId, message: 'No Bitcoin addresses were found in the authenticated wallet records or imported U6 registry.'
+      });
+    }
+
+    const wallets = await Promise.all(entries.map(async (entry) => ({
+      id: entry.id,
+      label: entry.label,
       address: entry.address,
+      source: entry.source,
+      addressEvidence: entry.source === 'AUTHENTICATED_USER_WALLET_RECORD'
+        ? 'USER_WALLET_RECORD_NOT_OWNERSHIP_PROOF'
+        : 'IMPORTED_REGISTRY_UNVERIFIED',
       expectedLedgerSats: entry.expectedLedgerSats,
       audit: await auditBitcoinAddressUtxos({
         address: entry.address,
@@ -1928,28 +1964,40 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
         network: 'mainnet'
       })
     })));
-    const safeSum = (values: number[]) => {
-      const sum = values.reduce((total, value) => total + value, 0);
-      return Number.isSafeInteger(sum) ? sum : null;
-    };
-    const expectedLedgerSats = safeSum(entries.map((entry) => entry.expectedLedgerSats));
-    const confirmedBalanceSats = audits.every((item) => item.audit.confirmedBalanceSats !== null)
-      ? safeSum(audits.map((item) => item.audit.confirmedBalanceSats as number)) : null;
-    const chainStatsBalanceSats = audits.every((item) => item.audit.chainStatsBalanceSats !== null)
-      ? safeSum(audits.map((item) => item.audit.chainStatsBalanceSats as number)) : null;
-    const status = expectedLedgerSats === null || confirmedBalanceSats === null || chainStatsBalanceSats === null
+
+    const complete = wallets.every((item) => item.audit.confirmedBalanceSats !== null && item.audit.chainStatsBalanceSats !== null);
+    const confirmedBalanceSats = complete
+      ? wallets.reduce((sum, item) => sum + (item.audit.confirmedBalanceSats as number), 0)
+      : null;
+    const chainStatsBalanceSats = complete
+      ? wallets.reduce((sum, item) => sum + (item.audit.chainStatsBalanceSats as number), 0)
+      : null;
+    const expectedEntries = wallets.filter((item) => item.expectedLedgerSats !== null);
+    const expectedLedgerSats = expectedEntries.length === wallets.length
+      ? expectedEntries.reduce((sum, item) => sum + (item.expectedLedgerSats as number), 0)
+      : null;
+    const allSafe = [confirmedBalanceSats, chainStatsBalanceSats, expectedLedgerSats]
+      .filter((value) => value !== null).every((value) => Number.isSafeInteger(value));
+    const status = !complete || !allSafe || wallets.some((item) => item.audit.status === 'UNVERIFIED')
       ? 'UNVERIFIED'
-      : audits.some((item) => item.audit.status === 'UNVERIFIED') ? 'UNVERIFIED'
-      : audits.some((item) => item.audit.status === 'DISCREPANCY') ? 'DISCREPANCY' : 'MATCHED';
+      : wallets.some((item) => item.audit.status === 'DISCREPANCY') ? 'DISCREPANCY'
+      : expectedLedgerSats === null ? 'CHAIN_CONSISTENT' : 'MATCHED';
+
     return res.json({
-      success: status === 'MATCHED', status, correlationId,
+      success: status === 'MATCHED' || status === 'CHAIN_CONSISTENT',
+      status,
+      correlationId,
       network: 'Bitcoin mainnet',
       provider: 'mempool.space Esplora',
-      evidenceClass: 'PUBLIC_BLOCKCHAIN_UTXO_OBSERVATION_VS_LOCAL_WALLET_RECORD',
+      evidenceClass: 'PUBLIC_BLOCKCHAIN_UTXO_OBSERVATION',
       ownershipConclusion: 'NOT_ESTABLISHED',
-      expectedLedgerSats, confirmedBalanceSats, chainStatsBalanceSats,
-      varianceSats: expectedLedgerSats !== null && confirmedBalanceSats !== null ? confirmedBalanceSats - expectedLedgerSats : null,
-      wallets: audits,
+      importedRegistryCandidatesIncluded: true,
+      expectedLedgerSats,
+      confirmedBalanceSats: allSafe ? confirmedBalanceSats : null,
+      chainStatsBalanceSats: allSafe ? chainStatsBalanceSats : null,
+      varianceSats: expectedLedgerSats !== null && confirmedBalanceSats !== null && allSafe
+        ? confirmedBalanceSats - expectedLedgerSats : null,
+      wallets,
       ledgerChanged: false,
       signedTransaction: false,
       broadcast: false
