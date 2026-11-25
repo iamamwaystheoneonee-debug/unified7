@@ -37,7 +37,7 @@ async function main() {
   nextRows=[{id:'5',user_id:'u1',requested_chains:[10],status:'RUNNING',attempts:1,max_attempts:8,lease_owner:'worker-a',lease_expires_at:'2026-11-25T10:00:00Z',checkpoint:{lastChain:1}}];
   const claimed=await queue.claim('u1','worker-a',60);
   assert.equal(claimed?.leaseOwner,'worker-a');
-  assert.ok(calls.some(c=>c.sql.includes('FOR UPDATE SKIP LOCKED')));
+  assert.ok(calls.some(c=>c.sql.includes('LIMIT 1 FOR UPDATE SKIP LOCKED')), 'claim query must use PostgreSQL SELECT clause ordering');
   assert.ok(calls.some(c=>c.sql.includes("status = 'DEAD'") && c.sql.includes('attempts >= max_attempts')), 'claim must terminalize expired exhausted leases');
   await assert.rejects(()=>queue.claim('u1','worker-a',2),/LEASE_SECONDS_INVALID/);
 
