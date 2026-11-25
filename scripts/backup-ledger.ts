@@ -17,7 +17,21 @@ const ledgerPath = path.resolve(process.cwd(), configuredPath);
 const backupDir = path.resolve(process.cwd(), 'backups');
 
 function sha256(filePath: string): string {
-  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(1024 * 1024);
+    let position = 0;
+    while (true) {
+      const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, position);
+      if (bytesRead === 0) break;
+      hash.update(buffer.subarray(0, bytesRead));
+      position += bytesRead;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
 }
 
 function copyAndSync(source: string, destination: string): void {
@@ -40,7 +54,11 @@ function copyAndSync(source: string, destination: string): void {
     fs.fsyncSync(output);
     fs.closeSync(output);
     output = undefined;
-    fs.renameSync(tempPath, destination);
+
+    // linkSync is atomic and fails if the destination already exists;
+    // unlike renameSync, it cannot silently replace an earlier backup.
+    fs.linkSync(tempPath, destination);
+    fs.unlinkSync(tempPath);
     fs.chmodSync(destination, 0o600);
     const dirFd = fs.openSync(path.dirname(destination), 'r');
     try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
@@ -57,8 +75,8 @@ if (!fs.existsSync(ledgerPath)) {
   console.error('[LEDGER BACKUP] Source ledger file not found; no backup created.');
   process.exit(1);
 }
-const sourceStats = fs.statSync(ledgerPath);
-if (!sourceStats.isFile()) {
+const sourceStatsBefore = fs.statSync(ledgerPath);
+if (!sourceStatsBefore.isFile()) {
   console.error('[LEDGER BACKUP] Configured ledger path is not a regular file.');
   process.exit(1);
 }
@@ -66,15 +84,26 @@ if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 
 fs.chmodSync(backupDir, 0o700);
 
 const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}.bin`);
+const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}-${process.pid}.bin`);
 try {
-  const sourceHash = sha256(ledgerPath);
+  const sourceHashBefore = sha256(ledgerPath);
   copyAndSync(ledgerPath, backupPath);
   const backupHash = sha256(backupPath);
+  const sourceHashAfter = sha256(ledgerPath);
+  const sourceStatsAfter = fs.statSync(ledgerPath);
   const backupSize = fs.statSync(backupPath).size;
-  if (sourceHash !== backupHash || sourceStats.size !== backupSize) {
-    throw new Error('Backup verification failed: source and backup bytes differ.');
+
+  // Detect a ledger write racing the copy; do not certify a mixed snapshot.
+  if (
+    sourceHashBefore !== sourceHashAfter ||
+    sourceHashAfter !== backupHash ||
+    sourceStatsBefore.size !== sourceStatsAfter.size ||
+    sourceStatsBefore.mtimeMs !== sourceStatsAfter.mtimeMs ||
+    sourceStatsAfter.size !== backupSize
+  ) {
+    throw new Error('Backup verification failed: source changed during copy or backup bytes differ. Preserve the backup for investigation; do not treat it as a consistent snapshot.');
   }
+
   const manifest = {
     format: 'byte-for-byte-ledger-backup',
     createdAt: new Date().toISOString(),
@@ -83,7 +112,7 @@ try {
     sizeBytes: backupSize,
     sha256: backupHash,
     contentInspected: false,
-    sourceModifiedAt: sourceStats.mtime.toISOString()
+    sourceModifiedAt: sourceStatsAfter.mtime.toISOString()
   };
   const manifestPath = `${backupPath}.manifest.json`;
   const manifestFd = fs.openSync(manifestPath, 'wx', 0o600);
