@@ -35,4 +35,4 @@ jobs:
       - name: Trigger Render Zero-Downtime Live Deploy
         run: |
           echo "🚀 Initiating production deployment for srv-dandh86gekts738k9tpg..."
-          curl -X POST https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}
+          curl --fail --show-error --silent --max-time 30 -X POST "https://api.render.com/deploy/srv-dandh86gekts738k9tpg?key=${{ secrets.RENDER_DEPLOY_HOOK_KEY }}"
