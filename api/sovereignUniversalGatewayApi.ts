@@ -12,17 +12,6 @@ export const universalGatewayRouter = express.Router();
 
 type RawBodyRequest = express.Request & { rawBody?: Buffer };
 
-function verifyStripeSignature(req: RawBodyRequest) {
-  try {
-    return verifyStripeWebhookSignature({
-      secret: process.env[environmentSecretKey('STRIPE_WEBHOOK_SECRET')],
-      rawBody: req.rawBody,
-      signatureHeader: req.header('stripe-signature')
-    });
-  } catch {
-    return { valid: false, reason: 'INTEGRATION_ENVIRONMENT_REQUIRED' };
-  }
-}
 
 /**
  * GET /api/sovereign/universal/gateway-status
@@ -292,8 +281,19 @@ universalGatewayRouter.get('/audit-report-stream', (_req, res) => {
  * Verifies Stripe's timestamped v1 signature over the exact raw request body.
  * This endpoint verifies authenticity only; it does not process events or mutate a ledger.
  */
-universalGatewayRouter.post('/stripe-webhook-verify', (req, res) => {
-  const result = verifyStripeSignature(req as RawBodyRequest);
+universalGatewayRouter.post('/stripe-webhook-verify', async (req, res) => {
+  let scopedWebhookSecret = '';
+  try {
+    const environment = getIntegrationEnvironment();
+    scopedWebhookSecret = await secretsManager.getSecret(environmentSecretKey('STRIPE_WEBHOOK_SECRET', environment));
+  } catch {
+    return res.status(503).json({ success: false, signatureVerified: false, error: 'INTEGRATION_ENVIRONMENT_REQUIRED' });
+  }
+  const result = verifyStripeWebhookSignature({
+    secret: scopedWebhookSecret,
+    rawBody: (req as RawBodyRequest).rawBody,
+    signatureHeader: req.header('stripe-signature')
+  });
   if (!result.valid) {
     const status = result.reason === 'INTEGRATION_ENVIRONMENT_REQUIRED' || result.reason === 'WEBHOOK_SECRET_NOT_CONFIGURED' ? 503
       : result.reason === 'RAW_REQUEST_BODY_UNAVAILABLE' ? 500 : 400;
