@@ -939,11 +939,20 @@ async function loadSecretsFromSecretManager() {
 
   try {
     const version = firstNonEmptyEnv(['SOVEREIGN_SECRET_MANAGER_VERSION']) || 'latest';
-    // Secret Manager supports Application Default Credentials (ADC), including
-    // workload identity / attached service accounts. A credentials-file path is
-    // optional and must not be required in production.
-    const { SecretManagerServiceClient } = await import('@google-cloud/secret-manager');
-    const client = new SecretManagerServiceClient();
+    // Reuse the singleton Secret Manager client. It only initializes when
+    // explicit credentials are configured, or ADC is deliberately enabled.
+    const hasCredentialSource = Boolean(
+      firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS_JSON', 'GCP_SERVICE_ACCOUNT_JSON']) ||
+      (firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS']) &&
+        fs.existsSync(String(firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS'])))) ||
+      process.env.GOOGLE_CLOUD_USE_ADC === 'true'
+    );
+    if (!hasCredentialSource) {
+      secretBootstrapStatus.skippedReason = 'No explicit Google credential source configured; Secret Manager lookups skipped.';
+      secretBootstrapStatus.completedAt = new Date().toISOString();
+      logSystemEvent('WARNING', { message: 'Secret Manager bootstrap skipped: Google credentials not configured', status: 'not_configured' });
+      return;
+    }
 
     const secretsToLoad: Array<{ target: string; candidates: string[] }> = [
       { target: 'COINBASE_API_KEY_ID', candidates: ['COINBASE_API_KEY_ID', 'COINBASE_API_KEY', 'COINBASE_KEY_ID'] },
@@ -971,10 +980,7 @@ async function loadSecretsFromSecretManager() {
       for (const candidate of secret.candidates) {
         attempted += 1;
         try {
-          const [response] = await client.accessSecretVersion({
-            name: `projects/${projectId}/secrets/${candidate}/versions/${version}`
-          });
-          const payload = response.payload?.data?.toString('utf8').trim();
+          const payload = (await secretsManager.getSecret(candidate)).trim();
           if (payload) {
             process.env[secret.target] = payload;
             loaded += 1;
@@ -998,7 +1004,7 @@ async function loadSecretsFromSecretManager() {
     if (loaded > 0) {
       logSystemEvent('CONFIG_CHANGE', { message: `Loaded ${loaded} runtime secret(s) from Secret Manager`, loaded, attempted });
     } else if (attempted > 0) {
-      logSystemEvent('WARNING', { message: 'Secret Manager reachable but no matching secrets loaded', attempted });
+      logSystemEvent('WARNING', { message: 'Secret Manager returned no configured secret values', attempted, status: 'no_values_returned' });
     }
   } catch (error: any) {
     secretBootstrapStatus.lastError = error?.message || 'unknown error';
