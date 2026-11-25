@@ -46,9 +46,9 @@ universalGatewayRouter.post('/stripe-payout-webhook', (_req, res) => {
   });
 });
 
-universalGatewayRouter.get('/audit-report-stream', authenticateSession, requireAuth, (_req, res) => {
+universalGatewayRouter.get('/audit-report-stream', authenticateSession, requireAuth, (req: any, res) => {
   try {
-    const logs = (db.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 100', []) as any[]) || [];
+    const logs = (db.execute('SELECT * FROM audit_logs WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100', [String(req.user?.id || '')]) as any[]) || [];
     return res.json({
       success: true,
       streamName: 'UNIFIED7 Local Audit Records',
