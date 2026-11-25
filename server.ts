@@ -2872,66 +2872,34 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
-// Interactive Wire Verification Endpoint
+// Wire verification shows only an existing local transaction record; it does not assert bank settlement.
 app.get('/verify-wire/:ref', (req: any, res: any) => {
-  const { ref } = req.params;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
+  const ref = String(req.params.ref || '').trim();
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  if (!hmacSecret) return res.status(503).type('text/plain').send('Wire verification unavailable: dedicated HMAC secret is not configured.');
+  if (!ref || ref.length > 256) return res.status(400).type('text/plain').send('Invalid verification reference.');
   let foundTx: any = null;
   try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
+    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ?', [ref, ref]) as any[]) || [];
     if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
+  } catch (error: any) {
+    console.error('[WIRE_VERIFY] Transaction lookup failed:', error?.message || error);
+    return res.status(503).type('text/plain').send('Wire verification unavailable: transaction store could not be queried.');
   }
-
-  const txId = foundTx?.id || ref;
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
-
-  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
+  if (!foundTx) return res.status(404).type('text/plain').send('No transaction record exists for this reference. No receipt or settlement confirmation is available.');
+  const txId = String(foundTx.id || '');
+  const amount = Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0));
+  const timestampValue = Number(foundTx.timestamp || 0);
+  const timestamp = timestampValue > 0 ? new Date(timestampValue).toISOString() : 'Not recorded';
+  const status = String(foundTx.status || 'unknown').toUpperCase();
+  const hash = String(foundTx.hash || 'Not recorded');
+  const signaturePayload = [txId, ref, String(amount), timestamp, status, hash].join(':');
   const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-
-  res.setHeader('Content-Type', 'text/html');
-  return res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
-    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
-    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
-    .label { color: #64748b; font-weight: 600; }
-    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
-    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
-    <h1>Official Wire Transfer Verification</h1>
-    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
-    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
-    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
-    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
-    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
-    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
-    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
-    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
-    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
-    <div class="seal">
-      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
-      ${computedHmac}
-    </div>
-  </div>
-</body>
-</html>`);
+  const escapeHtml = (value: string) => value.replace(/[&<>\"']/g, (char: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[char] || char));
+  const e = escapeHtml;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(200).send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local Transaction Record ${e(ref)}</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;padding:32px}.card{max-width:680px;margin:auto;background:#1e293b;border:1px solid #475569;border-radius:16px;padding:28px}.warning{color:#fbbf24;font-weight:700}.row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid #334155}.label{color:#94a3b8}.value{font-family:monospace;text-align:right;overflow-wrap:anywhere}.seal{margin-top:20px;padding:12px;background:#020617;border-radius:8px;overflow-wrap:anywhere}</style></head><body><main class="card"><p class="warning">LOCAL RECORD ONLY — BANK SETTLEMENT NOT VERIFIED</p><h1>Transaction Record Lookup</h1><p>This page displays a locally stored transaction record. It does not confirm that a bank, exchange, or payment rail received or settled funds.</p><div class="row"><span class="label">Reference</span><span class="value">${e(ref)}</span></div><div class="row"><span class="label">Transaction ID</span><span class="value">${e(txId)}</span></div><div class="row"><span class="label">Amount</span><span class="value">${Number.isFinite(amount) ? amount.toLocaleString('en-CA',{minimumFractionDigits:2,maximumFractionDigits:2}) : 'Unavailable'}</span></div><div class="row"><span class="label">Local status</span><span class="value">${e(status)}</span></div><div class="row"><span class="label">Transaction hash</span><span class="value">${e(hash)}</span></div><div class="row"><span class="label">Recorded at</span><span class="value">${e(timestamp)}</span></div><div class="seal"><strong>HMAC-SHA256 generated from this local record:</strong><br>${computedHmac}<br><small>This is a newly generated integrity digest, not verification of a prior bank signature.</small></div></main></body></html>`);
 });
-
 // Wise & Coinbase Balance API Route Handlers
 app.get('/api/wise/balances', requireAuth, async (_req: any, res: any) => {
   try {
