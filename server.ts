@@ -1896,7 +1896,14 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
       persistence = { status: 'NOT_CONFIGURED', error: 'ASSET_OBSERVATIONS_DATABASE_URL or DATABASE_URL is not configured' };
     } else {
       try {
-        const saved = await createAssetObservationStore(observationPool).persist(String(req.user.id), chains);
+        const userScopedChains = chains.map((chain) => ({
+          ...chain,
+          // Never attach shared/imported registry-only addresses to a tenant.
+          observations: chain.observations.filter((item) =>
+            item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED'
+          )
+        }));
+        const saved = await createAssetObservationStore(observationPool).persist(String(req.user.id), userScopedChains);
         persistence = { status: saved.attempted === 0 ? 'NO_NEW_OBSERVATIONS' : 'SAVED', ...saved };
       } catch (persistError: any) {
         console.error('[ASSET_OBSERVATION_PERSIST_FAILED]', {
