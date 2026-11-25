@@ -22,6 +22,7 @@ async function main() {
   const client: ObservationDbClient = {
     async query(sql: string, values?: unknown[]) {
       statements.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
+      if (sql.includes('set_config')) tenantContexts.push(String(values?.[0] || ''));
       if (sql.includes('INSERT INTO asset_balance_observations')) {
         insertedRows++;
         return { rowCount: 1 };
