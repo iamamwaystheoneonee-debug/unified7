@@ -21,7 +21,8 @@ function verifyStripeSignature(req: RawBodyRequest) {
 
 /**
  * GET /api/sovereign/universal/gateway-status
- * Reports server-side credential presence only, never provider authentication.
+ * Reports server-side credential presence for configured providers and performs
+ * authenticated read-only probes only for providers with implemented adapters.
  */
 universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   // Load the same server-side vault used by the application before checking
@@ -89,8 +90,10 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     secret('FIPS_HSM_PARTITION_PIN'),
     secret('NITRO_ENCLAVE_ROLE_ARN'),
     secret('TAPROOT_MUSIG2_MASTER_XPRV'),
-    secret('INTERAC_WEBHOOK_SECRET')
+    secret('INTERAC_WEBHOOK_SECRET'),
+    secret('STRIPE_WEBHOOK_SECRET')
   ]);
+  const stripeWebhookSecret = String((await secret('STRIPE_WEBHOOK_SECRET')) || '').trim();
   const configuredWise = Boolean(wiseApiToken || (wiseClientId && wiseClientSecret));
   const gateways = [
     { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: Boolean(fednowCertificate), status: fednowCertificate ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
@@ -100,6 +103,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
     { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: Boolean(fintracReportingSecret), status: fintracReportingSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configuredWise, status: configuredWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: Boolean(String(stripeSecretFromVault || '').trim()), status: stripeSecretFromVault ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'stripe_webhook', name: 'Stripe Webhook Signature Verification', credentialConfigured: Boolean(stripeWebhookSecret), status: stripeWebhookSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'coinbase_exchange', name: 'Coinbase Exchange API', credentialConfigured: Boolean(coinbaseKeyId && coinbaseSecret), status: coinbaseKeyId && coinbaseSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'coinbase_cdp', name: 'Coinbase Developer Platform', credentialConfigured: Boolean(cdpKeyName && cdpPrivateKey), status: cdpKeyName && cdpPrivateKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'kraken', name: 'Kraken Exchange API', credentialConfigured: Boolean(krakenApiKey && krakenApiSecret), status: krakenApiKey && krakenApiSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
