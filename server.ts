@@ -18,6 +18,7 @@ import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
 import { withdrawalRouter, initializeWiseEngine } from './api/withdrawal.js';
 import { settlementCallbackRouter } from './api/settlementCallback.js';
+import { runnerControlRouter } from './api/runnerControl.js';
 import { sovereignInterbankRouter } from './api/sovereignInterbankApi.js';
 import { blockchainVaultRouter } from './api/blockchainVaultApi.js';
 import { directBankingRouter } from './api/directBankingApi.js';
@@ -2045,6 +2046,7 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+app.use('/api/runner', runnerControlRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
 app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
