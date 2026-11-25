@@ -49,19 +49,13 @@ sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
  * POST /api/sovereign/manulife/ticket-cleared
  * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
  */
-sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
-  const { amountCad } = req.body || {};
-  const clearedAmount = Number(amountCad || 5500000.00);
-
-  const success = await manulifeTicketPoller.markTicketClearedAndNotify(clearedAmount);
-
-  return res.json({
-    success,
-    ticketNumber: '77064986',
-    status: 'FUNDS_POSTED_CLEARED',
-    clearedAmountCad: clearedAmount,
-    accountNumber: '1815740',
-    message: `Manulife Ticket #77064986 marked CLEARED. CAD $${clearedAmount.toLocaleString()} posted to Account #1815740 and confirmation email sent.`
+sovereignInterbankRouter.post('/manulife/ticket-cleared', async (_req, res) => {
+  // Disable settlement mutation until provider authentication, signature
+  // validation, replay protection and external confirmation are implemented.
+  return res.status(503).json({
+    success: false,
+    status: 'EXTERNAL_BANK_CONFIRMATION_REQUIRED',
+    message: 'No funds were marked cleared. A verified bank-originated callback is required.'
   });
 });
 
