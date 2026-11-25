@@ -42,3 +42,27 @@ The existing ledger API is synchronous and many callers depend on that behavior.
 - Require TLS for connections.
 - Monitor connection failures, snapshot revision conflicts, integrity failures, and backup age.
 - Do not store private keys, seed phrases, or raw provider credentials in ledger snapshots.
+
+
+## Non-destructive backup utility
+
+`npm run ledger:backup` now creates a byte-for-byte copy of the configured ledger file
+(`SOVEREIGN_DB_FILE_PATH`, then `SOVEREIGN_LEDGER_PATH`, then the legacy default),
+writes a SHA-256 manifest, applies restrictive local permissions, and verifies the
+copy against the source. It does not decrypt, normalize, rewrite, or prune any ledger
+file or older backup. The manifest explicitly records that content was not inspected.
+This is a local backup only; on an ephemeral host, immediately copy it to approved
+off-instance encrypted storage before any migration.
+
+`npm run storage:check` performs a read-only PostgreSQL connection and checks whether
+the snapshot table exists. It does not create schema or write records.
+
+## Legacy ledger risks requiring a separate reviewed change
+
+The current synchronous ledger loader includes a committed fallback encryption key
+and falls back to reading the file as plaintext if decryption fails. Do not interpret
+that behavior as safe recovery. Before changing it, operators must establish whether
+the current production file is encrypted or plaintext and verify a backup with the
+currently active key. The migration must not silently rewrite the file or replace
+the key. A follow-up security change should fail closed on decryption errors, but
+only after a controlled compatibility plan is approved.
