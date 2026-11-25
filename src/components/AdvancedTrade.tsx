@@ -24,7 +24,6 @@ export default function AdvancedTrade({
   coins,
   holdings,
   usdBalance,
-  onExecuteTrade,
   showToast
 }: AdvancedTradeProps) {
   const [selectedPair, setSelectedPair] = useState('BTC-USD');
@@ -236,9 +235,9 @@ export default function AdvancedTrade({
         </div>
 
         <div className="flex items-center space-x-2 text-xs font-semibold">
-          <span className="flex items-center text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-2.5 py-1 rounded-lg">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse mr-1.5" />
-            Matching Engine Live (sub-1ms)
+          <span className="flex items-center text-amber-300 bg-amber-950/40 border border-amber-800 px-2.5 py-1 rounded-lg">
+            <span className="w-2 h-2 rounded-full bg-amber-400 mr-1.5" />
+            Exchange execution unavailable
           </span>
         </div>
       </div>
@@ -303,15 +302,7 @@ export default function AdvancedTrade({
               })}
             </div>
 
-            {/* Depth Chart Indicator */}
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-400 font-mono">
-              <span className="text-emerald-400 font-semibold">Total Bids: $1.84M (58%)</span>
-              <span className="text-red-400 font-semibold">Total Asks: $1.33M (42%)</span>
-            </div>
-            <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden flex mt-1.5">
-              <div className="bg-emerald-500 h-full w-[58%]" />
-              <div className="bg-red-500 h-full w-[42%]" />
-            </div>
+            <div className="mt-4 text-xs text-slate-400">Depth totals are unavailable until verified provider data is received.</div>
           </div>
 
           {/* Active Orders Table */}
