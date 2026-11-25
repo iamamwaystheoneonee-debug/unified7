@@ -763,8 +763,17 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (String(txn.userId || '') !== userId) return res.status(403).json({ error: 'FORBIDDEN' });
     if (String(txn.status || '') !== 'pending') return res.status(409).json({ error: 'CONFLICT', message: `Status is ${txn.status}` });
 
-    if (!destinationAddress || !['polygon', 'ethereum'].includes(network)) {
-      return res.status(400).json({ error: 'INVALID_PARAMS', message: 'destinationAddress and valid network (polygon/ethereum) are required.' });
+    if (!destinationAddress || !/^0x[0-9a-fA-F]{40}$/.test(String(destinationAddress)) || !['polygon', 'ethereum'].includes(network)) {
+      return res.status(400).json({ error: 'INVALID_PARAMS', message: 'A valid EVM destination address and supported network (polygon/ethereum) are required.' });
+    }
+
+    const payoutAmountUsd = Number(txn.amount);
+    if (!Number.isFinite(payoutAmountUsd) || payoutAmountUsd <= 0) {
+      return res.status(400).json({ error: 'INVALID_PAYOUT_AMOUNT', message: 'The pending ledger transaction must contain a positive payout amount.' });
+    }
+    const payoutAsset = String((txn as any).assetSymbol || (txn as any).currency || '').trim().toUpperCase();
+    if (!['USDC', 'USD'].includes(payoutAsset)) {
+      return res.status(409).json({ error: 'PAYOUT_ASSET_MISMATCH', message: 'This payout adapter only supports ledger transactions denominated in USDC or USD.' });
     }
 
     const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
@@ -774,7 +783,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 
     const result = await dispatchStripeCryptoPayout({
       stripeKey,
-      amountUsd: Number(txn.amount),
+      amountUsd: payoutAmountUsd,
       destinationAddress,
       network,
       userId,
