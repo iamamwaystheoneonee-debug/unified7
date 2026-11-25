@@ -16907,7 +16907,8 @@ async function startServer() {
   const startListener = (port: number, attemptedPorts = new Set<number>()) => {
     const server = app.listen(port, '0.0.0.0', () => {
       console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
-      secretsManager.initializeOnStartup();
+      // Runtime secrets were already initialized and awaited before the listener starts.
+      // Do not launch a second unawaited Secret Manager request from the listen callback.
       logSystemEvent('STARTUP', {
         port,
         environment: process.env.NODE_ENV || 'development',
