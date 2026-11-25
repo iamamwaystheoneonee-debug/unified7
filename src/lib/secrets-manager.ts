@@ -17,18 +17,36 @@ class SovereignSecretsManager {
   private gcpClient: SecretManagerServiceClient | null = null;
   private cache = new Map<string, { value: string; fetchedAt: number; source: SecretMetadata['source'] }>();
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
-  private projectId: string;
   private isInitialized = false;
 
   constructor() {
-    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT) {
+    // Client creation is lazy because the canonical project ID may be resolved
+    // from the existing Firebase applet config during server bootstrap. The
+    // Google client uses Application Default Credentials, including workload
+    // identity; no credential JSON file is required.
+  }
+
+  private getProjectId(): string | undefined {
+    const projectId = [
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID,
+      process.env.GCP_PROJECT_ID,
+      process.env.GOOGLE_CLOUD_PROJECT,
+      process.env.GCLOUD_PROJECT
+    ].find(value => typeof value === 'string' && value.trim().length > 0);
+    return projectId?.trim();
+  }
+
+  private getGcpClient(): SecretManagerServiceClient | null {
+    const projectId = this.getProjectId();
+    if (!projectId) return null;
+    if (!this.gcpClient) {
       try {
         this.gcpClient = new SecretManagerServiceClient();
       } catch (err: any) {
         console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
       }
     }
+    return this.gcpClient;
   }
 
   /**
@@ -91,10 +109,12 @@ class SovereignSecretsManager {
     }
 
     // 1. Try GCP Secret Manager if initialized
-    if (this.gcpClient && this.projectId) {
+    const projectId = this.getProjectId();
+    const gcpClient = this.getGcpClient();
+    if (gcpClient && projectId) {
       try {
-        const name = `projects/${this.projectId}/secrets/${key}/versions/latest`;
-        const [version] = await this.gcpClient.accessSecretVersion({ name });
+        const name = `projects/${projectId}/secrets/${key}/versions/latest`;
+        const [version] = await gcpClient.accessSecretVersion({ name });
         const secretValue = version.payload?.data?.toString();
         if (secretValue) {
           this.cache.set(key, { value: secretValue, fetchedAt: Date.now(), source: 'gcp_secret_manager' });
