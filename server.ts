@@ -30,6 +30,8 @@ import { generateVerificationReport, validateReport } from './src/lib/truth-base
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
+import { createAssetObservationStore } from './src/lib/asset-observation-store.js';
+import { createAssetObservationPool } from './src/lib/asset-observation-pg.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
@@ -1885,8 +1887,27 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
     const status = chains.every((chain) => chain.status === 'SUCCESS') ? 'SUCCESS'
       : chains.some((chain) => chain.observations.length > 0) ? 'PARTIAL'
       : chains.every((chain) => chain.status === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
+
+    // Persist observations separately from the financial ledger. The identity
+    // comes exclusively from requireAuth's verified session, never request data.
+    let persistence: { status: 'SAVED' | 'NO_NEW_OBSERVATIONS' | 'NOT_CONFIGURED' | 'FAILED'; inserted?: number; duplicates?: number; attempted?: number; error?: string };
+    const observationPool = createAssetObservationPool();
+    if (!observationPool) {
+      persistence = { status: 'NOT_CONFIGURED', error: 'ASSET_OBSERVATIONS_DATABASE_URL or DATABASE_URL is not configured' };
+    } else {
+      try {
+        const saved = await createAssetObservationStore(observationPool).persist(String(req.user.id), chains);
+        persistence = { status: saved.attempted === 0 ? 'NO_NEW_OBSERVATIONS' : 'SAVED', ...saved };
+      } catch (persistError: any) {
+        console.error('[ASSET_OBSERVATION_PERSIST_FAILED]', {
+          correlationId, code: String(persistError?.code || 'PERSISTENCE_ERROR')
+        });
+        persistence = { status: 'FAILED', error: 'OBSERVATION_PERSISTENCE_FAILED' };
+      }
+    }
+
     return res.status(200).json({
-      success: status === 'SUCCESS', status, correlationId,
+      success: status === 'SUCCESS', status, correlationId, persistence,
       evidence: 'PUBLIC_CHAIN_RPC_OBSERVATIONS; IMPORTED_REGISTRY_UNVERIFIED; USER_WALLET_RECORDS_ARE_NOT_OWNERSHIP_PROOF',
       chains
     });
