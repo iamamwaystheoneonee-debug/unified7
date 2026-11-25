@@ -3,6 +3,7 @@
  * Aggregates gateway configuration and provider evidence without overstating connectivity.
  */
 import express from 'express';
+import { secretsManager } from '../src/lib/secrets-manager.js';
 import { verifyStripeWebhookSignature } from '../src/lib/stripe-webhook-signature.js';
 import { WiseAuthProvider } from '../src/lib/wise-auth-provider.js';
 import { getWiseApiToken, getWiseClientId, getWiseClientSecret } from '../src/lib/wise-env.js';
@@ -24,14 +25,33 @@ function verifyStripeSignature(req: RawBodyRequest) {
  * Reports server-side credential presence only, never provider authentication.
  */
 universalGatewayRouter.get('/gateway-status', async (_req, res) => {
+  // Load the same server-side vault used by the application before checking
+  // credentials. Do not require the UI to expose or re-enter secret values.
+  await secretsManager.initializeOnStartup();
+  const secret = (key: string) => secretsManager.getSecret(key);
+  const [
+    fednowCertificate,
+    lynxParticipantSecret,
+    swiftSignerKey,
+    interacHmacSecret,
+    fintracReportingSecret,
+    stripeSecretFromVault
+  ] = await Promise.all([
+    secret('FEDNOW_MTLS_CERTIFICATE_B64'),
+    secret('BOC_LYNX_PARTICIPANT_SECRET'),
+    secret('SWIFT_SAG_PRIVATE_SIGNER_KEY'),
+    secret('INTERAC_BULK_HMAC_SECRET'),
+    secret('FINTRAC_LVTR_REPORTING_SECRET'),
+    secret('STRIPE_SECRET_KEY')
+  ]);
   const configured = (key: string) => Boolean(String(process.env[key] || '').trim());
   const configuredWise = Boolean(getWiseApiToken() || (getWiseClientId() && getWiseClientSecret()));
   const gateways = [
-    { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: configured('FEDNOW_MTLS_CERTIFICATE_B64'), status: configured('FEDNOW_MTLS_CERTIFICATE_B64') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'lynx', name: 'Payments Canada Lynx RTGS', credentialConfigured: configured('BOC_LYNX_PARTICIPANT_SECRET'), status: configured('BOC_LYNX_PARTICIPANT_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'swift', name: 'SWIFT Alliance Gateway', credentialConfigured: configured('SWIFT_SAG_PRIVATE_SIGNER_KEY'), status: configured('SWIFT_SAG_PRIVATE_SIGNER_KEY') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'interac', name: 'Interac Bulk Settlement', credentialConfigured: configured('INTERAC_BULK_HMAC_SECRET'), status: configured('INTERAC_BULK_HMAC_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: configured('FINTRAC_LVTR_REPORTING_SECRET'), status: configured('FINTRAC_LVTR_REPORTING_SECRET') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'fednow', name: 'FedNow mTLS', credentialConfigured: Boolean(fednowCertificate), status: fednowCertificate ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'lynx', name: 'Payments Canada Lynx RTGS', credentialConfigured: Boolean(lynxParticipantSecret), status: lynxParticipantSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'swift', name: 'SWIFT Alliance Gateway', credentialConfigured: Boolean(swiftSignerKey), status: swiftSignerKey ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'interac', name: 'Interac Bulk Settlement', credentialConfigured: Boolean(interacHmacSecret), status: interacHmacSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
+    { id: 'fintrac', name: 'FINTRAC / FinCEN Reporting', credentialConfigured: Boolean(fintracReportingSecret), status: fintracReportingSecret ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'wise', name: 'Wise Multi-Currency API', credentialConfigured: configuredWise, status: configuredWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
     { id: 'stripe', name: 'Stripe Treasury / Payouts', credentialConfigured: configured('STRIPE_SECRET_KEY'), status: configured('STRIPE_SECRET_KEY') ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
   ];
@@ -73,7 +93,7 @@ universalGatewayRouter.get('/gateway-status', async (_req, res) => {
   }
 
   const stripe = gateways.find(gateway => gateway.id === 'stripe');
-  const stripeSecret = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  const stripeSecret = String(stripeSecretFromVault || '').trim();
   if (stripe?.credentialConfigured && stripeSecret) {
     try {
       const response = await fetch('https://api.stripe.com/v1/account', {
