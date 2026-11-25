@@ -1049,7 +1049,13 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     }
 
     const ledgerCurrency = String((txn as any).assetSymbol || (txn as any).currency || '').trim().toUpperCase();
-    if (ledgerCurrency && ledgerCurrency !== String(sourceCurrency).trim().toUpperCase()) {
+    if (!ledgerCurrency) {
+      return res.status(409).json({
+        error: 'LEDGER_CURRENCY_MISSING',
+        message: 'The pending ledger transaction has no authoritative source currency.'
+      });
+    }
+    if (ledgerCurrency !== String(sourceCurrency).trim().toUpperCase()) {
       return res.status(400).json({
         error: 'SOURCE_CURRENCY_MISMATCH',
         message: 'The requested source currency must match the pending ledger transaction currency.'
