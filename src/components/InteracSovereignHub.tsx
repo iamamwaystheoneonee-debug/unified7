@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 
 type InteracStatus = {
@@ -13,7 +13,7 @@ export const InteracSovereignHub: React.FC<{
   const [status, setStatus] = useState<InteracStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshStatus = async () => {
+  const refreshStatus = useCallback(async () => {
     setLoading(true);
     try {
       const response = await fetch('/api/sovereign/telemetry/channels-status', {
@@ -32,11 +32,11 @@ export const InteracSovereignHub: React.FC<{
     } finally {
       setLoading(false);
     }
-  };
+  }, [triggerNotification]);
 
   useEffect(() => {
     void refreshStatus();
-  }, []);
+  }, [refreshStatus]);
 
   return (
     <div className="bg-slate-950 border border-amber-500/20 rounded-3xl p-8 space-y-6 shadow-xl">
