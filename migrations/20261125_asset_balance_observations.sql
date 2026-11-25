@@ -29,3 +29,13 @@ CREATE INDEX IF NOT EXISTS asset_observations_user_chain_recorded_idx
 
 CREATE INDEX IF NOT EXISTS asset_observations_address_block_idx
   ON asset_balance_observations (chain_id, address, block_number DESC);
+
+-- Enforce tenant scope in PostgreSQL as defense in depth. The application
+-- connection must not be a superuser; FORCE also applies policy to table owner.
+ALTER TABLE asset_balance_observations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE asset_balance_observations FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY asset_observations_tenant_isolation
+  ON asset_balance_observations
+  USING (user_id = current_setting('app.user_id', true))
+  WITH CHECK (user_id = current_setting('app.user_id', true));
