@@ -1931,6 +1931,45 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
   }
 });
 
+// Enqueue a durable read-only scan. The tenant identity comes only from requireAuth.
+// Client-supplied addresses and user IDs are deliberately ignored.
+app.post('/api/sovereign/blockchain/watch-scan/jobs', requireAuth, strictLimiter, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    const userId = String(req.user?.id || '').trim();
+    if (!userId) return res.status(401).json({ success: false, error: 'AUTHENTICATED_IDENTITY_REQUIRED', correlationId });
+    const dedupeKey = String(req.get('Idempotency-Key') || '').trim();
+    if (!dedupeKey || dedupeKey.length < 8 || dedupeKey.length > 160) {
+      return res.status(400).json({ success: false, error: 'IDEMPOTENCY_KEY_REQUIRED', correlationId });
+    }
+    const requestedChains = req.body?.chains === undefined ? [1, 10, 42161, 8453] : req.body.chains;
+    if (!Array.isArray(requestedChains) || requestedChains.length > 4 ||
+        requestedChains.some((chain: unknown) => !Number.isInteger(chain))) {
+      return res.status(400).json({ success: false, error: 'CHAIN_SET_INVALID', correlationId });
+    }
+    const pool = createAssetObservationPool();
+    if (!pool) {
+      return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
+    }
+    await verifyAssetObservationRlsRole(pool);
+    const job = await createAssetSyncQueue(pool).enqueue(userId, {
+      dedupeKey, chains: requestedChains as number[], maxAttempts: 8
+    });
+    return res.status(202).json({
+      success: true, status: job.status, jobId: job.id, chains: job.chains,
+      correlationId, message: 'Scan job queued for authenticated-user processing.'
+    });
+  } catch (error: any) {
+    const code = String(error?.message || error?.code || 'QUEUE_ENQUEUE_FAILED');
+    const conflict = code === 'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD';
+    const clientError = conflict || ['CHAIN_SET_INVALID', 'DEDUPE_KEY_INVALID', 'MAX_ATTEMPTS_INVALID'].includes(code);
+    console.error('[ASSET_SCAN_ENQUEUE_FAILED]', { correlationId, code: sanitizeString(code).slice(0, 80) });
+    return res.status(conflict ? 409 : clientError ? 400 : 503).json({
+      success: false, error: clientError ? code : 'ASSET_SCAN_ENQUEUE_FAILED', correlationId
+    });
+  }
+});
+
 // Authenticated job status: the URL is scoped by the verified session, not a body userId.
 app.get('/api/sovereign/blockchain/watch-scan/jobs/:jobId', requireAuth, strictLimiter, async (req: any, res: any) => {
   const correlationId = crypto.randomUUID();
