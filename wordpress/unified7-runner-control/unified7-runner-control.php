@@ -19,7 +19,7 @@ class Unified7_Runner_Control {
   }
   public function settings() {
     register_setting('u7_runner_settings', self::OPT_URL, ['sanitize_callback' => 'esc_url_raw']);
-    register_setting('u7_runner_settings', self::OPT_TOKEN, ['sanitize_callback' => function($v) { return sanitize_text_field($v); }]);
+    register_setting('u7_runner_settings', self::OPT_TOKEN, ['sanitize_callback' => function($v) { $v = sanitize_text_field($v); return $v !== '' ? $v : get_option(self::OPT_TOKEN, ''); }]);
   }
   private function api($path, $method = 'GET', $body = null) {
     $base = rtrim((string)get_option(self::OPT_URL, ''), '/');
@@ -47,7 +47,7 @@ class Unified7_Runner_Control {
       <h2>Connection</h2><pre style="white-space:pre-wrap"><?php echo esc_html($status); ?></pre>
       <h2>Settings</h2><form method="post" action="options.php"><?php settings_fields('u7_runner_settings'); ?>
         <table class="form-table"><tr><th>Runner API URL</th><td><input class="regular-text" type="url" name="<?php echo esc_attr(self::OPT_URL); ?>" value="<?php echo esc_attr(get_option(self::OPT_URL, '')); ?>" placeholder="https://your-api-host/api/runner"></td></tr>
-        <tr><th>Control token</th><td><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPT_TOKEN); ?>" value="<?php echo esc_attr(get_option(self::OPT_TOKEN, '')); ?>"></td></tr></table><?php submit_button('Save settings'); ?></form>
+        <tr><th>Control token</th><td><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo esc_attr(self::OPT_TOKEN); ?>" value="" placeholder="Leave blank to keep saved token"></td></tr></table><?php submit_button('Save settings'); ?></form>
       <h2>CI</h2><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"><?php echo '<input type="hidden" name="action" value="u7_runner_ci">'; wp_nonce_field('u7_runner_ci'); ?><?php submit_button('Dispatch CI workflow'); ?></form>
       <p>Dispatch is limited to the configured CI workflow. This panel does not expose deployment, financial, wallet, or ledger operations.</p>
     </div><?php
