@@ -101,7 +101,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Ethereum Mainnet EVM Node (Marshall Wallet)',
     category: 'WEB3_RPC',
     environment: 'production',
-    requiredEnvKeys: ['VITE_MARSHALL_ADDRESS', 'VITE_RPC_ETHEREUM'],
+    requiredEnvKeys: ['MARSHALL_ADDRESS', 'ETHEREUM_RPC_URL'],
     capabilities: ['EVM Contract Calls', 'ERC-20 Token Balances', 'Paymaster Gas Sponsorship'],
     status: 'NOT_CONFIGURED',
     details: 'A public wallet address alone does not establish RPC connectivity or signing authority.'
@@ -201,7 +201,7 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Transak On-Ramp API',
     category: 'MULTI_CURRENCY',
     environment: 'production',
-    requiredEnvKeys: ['TRANSAK_API_KEY', 'VITE_TRANSAK_API_KEY'],
+    requiredEnvKeys: ['TRANSAK_API_KEY'],
     capabilities: ['On-ramp quote and order status subject to provider entitlement'],
     status: 'NOT_CONFIGURED',
     details: 'Credential presence is not proof of an enabled production merchant account.'
