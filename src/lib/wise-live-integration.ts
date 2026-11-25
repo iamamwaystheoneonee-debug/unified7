@@ -627,7 +627,7 @@ export async function findWiseCadStatementCredits(params: {
   const start = new Date(anchor.getTime() - windowMs).toISOString();
   const end = new Date(anchor.getTime() + windowMs).toISOString();
 
-  const profiles = await wiseGet('/v2/profiles');
+  const profiles = await wiseGet('/2026Q4/profiles');
   if (!Array.isArray(profiles) || profiles.length === 0) throw new Error('WISE_PROFILES_UNAVAILABLE');
   const matches: Array<{ profileId: number; balanceId: number; date: string; amount: number; currency: string; reference: string; type: string }> = [];
   const errors: string[] = [];
@@ -638,7 +638,7 @@ export async function findWiseCadStatementCredits(params: {
     if (!Number.isSafeInteger(profileId) || profileId <= 0) continue;
     let balances: any[] = [];
     try {
-      const response = await wiseGet(`/v4/profiles/${profileId}/balances?types=STANDARD`);
+      const response = await wiseGet(`/2026Q4/profiles/${profileId}/balances?types=STANDARD`);
       balances = Array.isArray(response) ? response : [];
     } catch (e: any) {
       errors.push(`profile_${profileId}:BALANCE_LOOKUP_FAILED`);
@@ -651,7 +651,7 @@ export async function findWiseCadStatementCredits(params: {
       queriedBalances++;
       try {
         const qs = new URLSearchParams({ currency: 'CAD', intervalStart: start, intervalEnd: end, type: 'COMPACT', statementLocale: 'en' });
-        const statement = await wiseGet(`/v1/profiles/${profileId}/balance-statements/${balanceId}/statement.json?${qs.toString()}`);
+        const statement = await wiseGet(`/2026Q4/profiles/${profileId}/balance-statements/${balanceId}/statement.json?${qs.toString()}`);
         for (const tx of Array.isArray(statement?.transactions) ? statement.transactions : []) {
           const txAmount = Number(tx?.amount?.value ?? tx?.amount);
           const txCurrency = String(tx?.amount?.currency || currency).toUpperCase();
