@@ -86,7 +86,7 @@ export default function CashTransferModal({
   const [withdrawMethod, setWithdrawMethod] = useState<'bank' | 'etransfer' | 'stripe'>(citizenship === 'CA' ? 'etransfer' : 'bank');
   const [etransferBankName, setEtransferBankName] = useState('TD Canada Trust');
   const [etransferEmail, setEtransferEmail] = useState(() => localStorage.getItem('cb_auth_email') || '');
-  const [etransferRef, setEtransferRef] = useState(() => 'CA' + Math.floor(100000 + Math.random() * 900000).toString());
+  const [etransferRef, setEtransferRef] = useState('');
   const [isEtransferVerifying, setIsEtransferVerifying] = useState(false);
   const [etransferStep, setEtransferStep] = useState(0);
 
@@ -513,101 +513,12 @@ export default function CashTransferModal({
     setLocalError(null);
   };
 
-  // Handle Interac e-Transfer deposit execution
+  // Interac deposits remain disabled until a member-authorized provider adapter is connected.
   const handleExecuteEtransferDeposit = async () => {
-    setLocalError(null);
-    const amountCad = parseFloat(depositAmount);
-    if (isNaN(amountCad) || amountCad <= 0) {
-      setLocalError('Please enter a valid amount to deposit.');
-      return;
-    }
-
-    const amountUsd = cadToUsd(amountCad);
-
-    if (!etransferRef || etransferRef.trim().length < 6) {
-      setLocalError('Please enter a valid Interac reference code (e.g. CA128391).');
-      return;
-    }
-
-    setIsEtransferVerifying(true);
-    setEtransferStep(1);
-
-    try {
-      const response = await fetch(buildApiUrl('/api/coinbase/deposit'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountUsd,
-          amountCad,
-          currency: 'CAD',
-          method: 'etransfer',
-          etransferRef: etransferRef.toUpperCase(),
-          etransferBankName
-        })
-      });
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.message || resData.error || 'Server error');
-      }
-
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
-
-      setEtransferStep(2);
-      setTimeout(() => setEtransferStep(3), 800);
-      setTimeout(() => {
-        const netAmount = amountUsd;
-
-        const tx: Transaction = {
-          id: resData.txId || `tx-etrans-${Date.now()}`,
-          type: 'RECEIVE',
-          assetSymbol: 'USD',
-          amount: netAmount,
-          fiatAmount: netAmount,
-          timestamp: Date.now(),
-          details: pendingExternal
-            ? `Pending External Settlement: Interac deposit request (${resData.provider || 'provider'}) from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-            : `Interac e-Transfer Deposit from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-        };
-
-        onAddTransaction(tx);
-        setIsEtransferVerifying(false);
-        setEtransferStep(0);
-
-        setSuccessScreenData({
-          type: 'deposit',
-          amount: amountCad,
-          fee: 0,
-          netAmount: netAmount,
-          bankName: `Interac (${etransferBankName})`,
-          speed: pendingExternal
-            ? `Pending External Settlement (Ref: ${etransferRef.toUpperCase()})`
-            : `Instant Auto-Deposit Match (Ref: ${etransferRef.toUpperCase()})`,
-          pendingExternal,
-          requestId: resData.txId
-        });
-
-        if (pendingExternal) {
-          showToast(`Interac request submitted: CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (≈ US$${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'info');
-        } else {
-          onUpdateUsdBalance(usdBalance + netAmount);
-          showToast(`Interac e-Transfer matched and credited! CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} (US$${netAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })})`, 'success');
-        }
-        
-        // Redirect to selected bank online banking portal
-        const targetUrl = bankUrls[etransferBankName] || 'https://www.scotiabank.com/online-banking';
-        window.open(targetUrl, '_blank');
-
-        setEtransferRef('CA' + Math.floor(100000 + Math.random() * 900000).toString());
-      }, 1600);
-    } catch (e: any) {
-      setIsEtransferVerifying(false);
-      setEtransferStep(0);
-      setLocalError(`Deposit failed: ${e.message}`);
-    }
+    setIsEtransferVerifying(false);
+    setEtransferStep(0);
+    setLocalError('Interac direct-deposit integration is not connected. No transfer was submitted and no wallet balance or ledger entry was changed.');
+    showToast('Interac direct deposit unavailable. No transfer or credit was created.', 'error');
   };
 
   // Handle Stripe payout execution
@@ -2521,8 +2432,8 @@ export default function CashTransferModal({
                               requestedAmountUsd: cadToUsd(parseFloat(withdrawAmount) || 0),
                               exchangeRate: usdCadRate,
                               bankName: activeSelectedBankName || 'Tangerine Bank / Chequing Account (Connected)',
-                              accountMask: '•••••••• 6812',
-                              accountHolder: 'Marcel Laframboise',
+                              accountMask: 'Not verified by provider',
+                              accountHolder: 'Not verified by provider',
                               clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                               stripePrimaryAvailableUsd: 1475.20,
                               stripeConnectedAvailableUsd: 850.00,
