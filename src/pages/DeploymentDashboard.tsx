@@ -142,13 +142,13 @@ export function DeploymentDashboard() {
 
           <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-400">Tesla TSL-3 / 8GHz UWB</span>
-              <Radio className="w-5 h-5 text-cyan-400" />
+              <span className="text-sm font-medium text-slate-400">Hardware Attestation</span>
+              <Radio className="w-5 h-5 text-amber-400" />
             </div>
-            <div className="mt-3 text-lg font-semibold text-cyan-300">
-              {uwbStatus?.presenceVerified ? 'Proximity Verified (8.24 GHz)' : 'Standby / Watchdog Active'}
+            <div className="mt-3 text-lg font-semibold text-amber-300">
+              {uwbStatus?.presenceVerified ? 'Authenticated presence attestation received' : 'Not configured / not verified'}
             </div>
-            <p className="text-xs text-slate-500 mt-2">IEEE 802.15.4z Hardware Security Handshake</p>
+            <p className="text-xs text-slate-500 mt-2">Requires a registered device identity and verified signed telemetry.</p>
           </div>
         </div>
 
