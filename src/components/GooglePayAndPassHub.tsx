@@ -1285,9 +1285,9 @@ export default function GooglePayAndPassHub({
                       <div className="flex justify-between text-[10px] text-amber-400/90">
                         <span className="flex items-center gap-1 font-bold">
                           <Zap className="h-3 w-3 text-amber-400" />
-                          Transit & Store Tap Enabled
+                          Transit status: not verified
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono">Issuer ID not verified</span>
                       </div>
                     </div>
                   </motion.div>
