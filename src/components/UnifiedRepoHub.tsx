@@ -123,7 +123,11 @@ export default function UnifiedRepoHub({
   const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
     const saved = localStorage.getItem('cb_unified_prod_credentials');
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
+      try {
+        const parsed = JSON.parse(saved);
+        // Credentials are backend-managed; discard any legacy browser-stored values.
+        return { ...parsed, sovPin: '', mailerSendApiKey: '' };
+      } catch (e) { /* fallback */ }
     }
     // Initially matches the real log standby/blocked state
     return {
@@ -1158,12 +1162,7 @@ export default function UnifiedRepoHub({
                   Terminal Synced
                 </span>
               </div>
-              <input
-                type="password"
-                value={prodConfig.sovPin}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovPin: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
+              <p className="text-xs text-slate-600">Managed by the backend Secret Manager. No credential is stored or entered in this browser.</p>
               <p className="text-2xs text-slate-500">
                 Restores sovereign terminal synchronization via UWB hardware.
               </p>
@@ -1179,12 +1178,7 @@ export default function UnifiedRepoHub({
                   Active Relay
                 </span>
               </div>
-              <input
-                type="password"
-                value={prodConfig.mailerSendApiKey}
-                onChange={(e) => setProdConfig({ ...prodConfig, mailerSendApiKey: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
+              <p className="text-xs text-slate-600">Managed by the backend Secret Manager. Provider credentials are never entered or displayed here.</p>
               <p className="text-2xs text-slate-500">
                 Transactional interbank receipt dispatch and 2FA emails.
               </p>
