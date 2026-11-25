@@ -147,6 +147,20 @@ export function createAssetSyncQueue(pool: QueuePool) {
       });
     },
 
+    reapExhaustedLeases(userIdInput: string): Promise<number> {
+      return inTenant(pool, userIdInput, async client => {
+        const result = await client.query(
+          `UPDATE asset_sync_jobs SET status = 'DEAD', lease_owner = NULL,
+             lease_expires_at = NULL, last_error_code = 'LEASE_EXPIRED_MAX_ATTEMPTS',
+             updated_at = NOW()
+           WHERE user_id = $1 AND status = 'RUNNING'
+             AND lease_expires_at < NOW() AND attempts >= max_attempts`,
+          [identity(userIdInput)]
+        );
+        return result.rowCount ?? 0;
+      });
+    },
+
     fail(userIdInput: string, jobId: string, workerIdInput: string,
       errorCode: string, retryDelaySeconds: number): Promise<AssetSyncJobStatus> {
       const workerId = worker(workerIdInput);
