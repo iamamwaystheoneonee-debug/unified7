@@ -65,29 +65,27 @@ sovereignInterbankRouter.post('/manulife/ticket-cleared', async (_req, res) => {
  */
 sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
   const { pcrn } = req.params;
+  const normalizedPcrn = String(pcrn || '').trim();
+  if (!normalizedPcrn) return res.status(400).json({ success: false, status: 'INVALID_PCRN' });
 
   let foundTx: any = null;
   try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE details LIKE ? OR id = ?', [`%${pcrn}%`, pcrn]) as any[]) || [];
+    const rows = (db.execute('SELECT * FROM transactions WHERE details LIKE ? OR id = ?', [`%${normalizedPcrn}%`, normalizedPcrn]) as any[]) || [];
     if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
-  }
+  } catch { foundTx = null; }
 
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+  if (!foundTx) return res.status(404).json({ success: false, lynxPcrn: normalizedPcrn, status: 'NO_MATCHING_LOCAL_LEDGER_RECORD', evidence: 'LOCAL_DATABASE_LOOKUP_ONLY', settlementStatus: 'UNVERIFIED' });
 
-  return res.json({
-    success: true,
-    lynxPcrn: pcrn,
-    network: 'Payments Canada Lynx Wholesale RTGS',
-    amountCad,
-    amountUsd: amountCad / 1.3622,
-    beneficiary: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    manulifeAccount: '1815740 (Transit 05012 | Inst 540)',
-    intermediaryBank: 'Royal Bank of Canada (ROYCCAT2 / 00300002 / 1183326)',
-    settlementStatus: foundTx ? String(foundTx.status || 'RECORDED').toUpperCase() : 'DISPATCHED_CLEARED_RECONCILED',
-    verifiedAt: timestamp
+  return res.status(200).json({
+    success: false,
+    lynxPcrn: normalizedPcrn,
+    amountCad: Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)),
+    localTransactionId: foundTx.id || null,
+    localLedgerStatus: String(foundTx.status || 'RECORDED').toUpperCase(),
+    settlementStatus: 'UNVERIFIED_EXTERNAL_CONFIRMATION_REQUIRED',
+    evidence: 'LOCAL_LEDGER_RECORD_ONLY',
+    recordedAt: foundTx.timestamp ? new Date(foundTx.timestamp).toISOString() : null,
+    message: 'A local ledger match is not proof of Lynx acceptance, settlement, or beneficiary credit.'
   });
 });
 
