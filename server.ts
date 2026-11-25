@@ -938,7 +938,6 @@ async function loadSecretsFromSecretManager() {
   }
 
   try {
-    const version = firstNonEmptyEnv(['SOVEREIGN_SECRET_MANAGER_VERSION']) || 'latest';
     // Reuse the singleton Secret Manager client. It only initializes when
     // explicit credentials are configured, or ADC is deliberately enabled.
     const hasCredentialSource = Boolean(
