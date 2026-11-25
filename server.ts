@@ -25,6 +25,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
+import { integrationsApiRouter, integrationsWebhookRouter, integrationsWorkerRouter } from './src/lib/integration-adapters.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -2042,6 +2043,9 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+app.use('/api/integrations/webhooks', strictLimiter, integrationsWebhookRouter);
+app.use('/api/integrations/worker', strictLimiter, integrationsWorkerRouter);
+app.use('/api/integrations', requireAuth, requireMfa, integrationsApiRouter);
 app.use('/api/runner', runnerControlRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
