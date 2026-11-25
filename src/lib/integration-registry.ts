@@ -4,7 +4,6 @@
  * structured server logging, and operational evidence persistence.
  */
 import { db } from '../db/ledger.js';
-import { secretsManager } from './secrets-manager.js';
 import crypto from 'crypto';
 
 export type ExplicitIntegrationState =
@@ -176,7 +175,6 @@ export class IntegrationRegistryManager {
     INITIAL_INTEGRATION_REGISTRY.forEach(item => {
       this.registry.set(item.id, {
         ...item
-
       });
     });
   }
