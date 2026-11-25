@@ -2758,19 +2758,19 @@ export default function SovereignIntelligenceView({
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                     <span className="text-[10px] text-slate-500 block uppercase">Reconciled Account Holder</span>
                     <span className="text-white font-bold text-xs mt-0.5 block">Marcel laframboise</span>
-                    <span className="text-[9px] text-cyan-400 block mt-1">Wise Acc: 176576596814061</span>
+                    <span className="text-[9px] text-cyan-400 block mt-1">Wise account: not verified</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                     <span className="text-[10px] text-slate-500 block uppercase">Reconciled USD Equivalent</span>
-                    <span className="text-emerald-400 font-bold text-sm mt-0.5 block">$2,478,350.00 USD</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Ledger Wallet + Wise Accounts</span>
+                    <span className="text-emerald-400 font-bold text-sm mt-0.5 block">Not verified</span>
+                    <span className="text-[9px] text-slate-400 block mt-1">No authenticated combined balance feed</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                     <span className="text-[10px] text-slate-500 block uppercase">Real Ledger Wallet ID</span>
-                    <span className="text-cyan-400 font-bold text-[10px] mt-0.5 block truncate">wallet-user_032fbb1c...</span>
-                    <span className="text-[9px] text-emerald-400 block mt-1">Balance: $1,791,100.00 USD</span>
+                    <span className="text-cyan-400 font-bold text-[10px] mt-0.5 block truncate">Not verified</span>
+                    <span className="text-[9px] text-emerald-400 block mt-1">Balance: not verified</span>
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
