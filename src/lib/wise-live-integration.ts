@@ -195,7 +195,7 @@ loadProcessedWebhookEvents();
  * 4. Balance reconciliation: app wallet syncs to Wise live balance after payout
  */
 
-const WISE_BASE = 'https://api.transferwise.com';
+const WISE_BASE = 'https://api.wise.com';
 
 export interface WiseBalance {
   balanceId: number;
