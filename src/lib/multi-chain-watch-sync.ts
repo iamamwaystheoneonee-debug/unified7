@@ -193,6 +193,9 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     let provider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
+    if (!tokens.some((item) => item.chainId === chainId)) {
+      errors.push({ code: 'TOKEN_CATALOG_NOT_CONFIGURED', message: 'No ERC-20 contract catalog is configured for this chain; native balance alone is not a complete token inventory' });
+    }
     try {
       provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
       const network = await provider.getNetwork();
