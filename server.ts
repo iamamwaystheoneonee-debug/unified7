@@ -16645,25 +16645,11 @@ async function startServer() {
     });
   });
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
+  app.get('/api/deposit/stripe-canada-details', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'STRIPE_CANADA_BENEFICIARY_UNVERIFIED',
+      message: 'No independently verified Stripe Canada beneficiary or receiving-bank coordinates are available. Do not use stored sample instructions.'
     });
   });
 
