@@ -42,14 +42,18 @@ class GlobalSystemOrchestrator {
   }
 
   /**
-   * Queries all active production-ready integration gateways concurrently.
+   * Attempts the aggregate provider endpoint and ingests data only when the server supplies an explicit verified success.
    */
   private async triggerConcurrentGatewaySync(): Promise<void> {
     try {
       const globalResponse = await fetch('/api/gateways/aggregated-sync');
       if (globalResponse.ok) {
         const metadata = await globalResponse.json();
-        
+        if (metadata?.success !== true || metadata?.payloads?.status !== 'SYNCHRONIZED') {
+          console.warn('[ORCHESTRATOR] Gateway aggregate is not verified; no provider data was ingested.');
+          return;
+        }
+
         // Push the raw payload directly down into the isolated Web Worker thread
         const syncWorker = usePortfolioStore.getState().getSyncWorkerInstance?.();
         if (syncWorker) {
@@ -77,10 +81,8 @@ class GlobalSystemOrchestrator {
 
     this.syncIntervalId = setInterval(async () => {
       // Parallel invocation of banking sync loops and multi-chain gas-price refreshes
-      await Promise.all([
-        this.triggerConcurrentGatewaySync(),
-        fetch('/api/stripe/sync', { method: 'POST' }).catch(() => null)
-      ]);
+      // Stripe synchronization is privileged server-side work, not a browser heartbeat.
+      await this.triggerConcurrentGatewaySync();
     }, this.HEARTBEAT_THROTTLE_MS);
   }
 

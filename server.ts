@@ -16277,49 +16277,60 @@ async function startServer() {
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
+  app.get('/api/gateways/aggregated-sync', requireAuth, async (_req: any, res: any) => {
+    const correlationId = crypto.randomUUID();
+    // No real provider adapters are invoked by this aggregate handler yet.
+    // Fail closed instead of returning a synthetic SYNCHRONIZED result.
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      error: 'AGGREGATE_PROVIDER_ADAPTERS_NOT_CONFIGURED',
+      correlationId,
+      payloads: {
+        status: 'NOT_CONFIGURED',
+        providers: {
+          plaid: 'NOT_PROBED',
+          coinbase: 'NOT_PROBED',
+          wise: 'NOT_PROBED',
+          stripe: 'NOT_PROBED',
+          blockchain: 'NOT_PROBED'
         }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
+      },
+      evidenceClass: 'NO_EXTERNAL_PROVIDER_RESPONSES',
+      ledgerChanged: false
+    });
   });
 
   // Endpoint to resolve cross-referencing discrepancy with bank proof
   app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
-    try {
-      const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      const proofRaw = `${txId}:${action}:${Date.now()}:${userEmail}`;
-      const resolutionProofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
-
-      logSystemEvent('DISCREPANCY_RESOLVED', {
-        txId,
-        action,
-        notes,
-        userEmail,
-        resolutionProofHash
+    const txId = typeof req.body?.txId === 'string' ? req.body.txId.trim() : '';
+    if (!txId || txId.length > 200) {
+      return res.status(400).json({
+        success: false,
+        error: 'INVALID_TRANSACTION_REFERENCE',
+        matchStatus: 'NOT_CROSS_REFERENCED',
+        ledgerChanged: false
       });
-
-      return res.json({
-        success: true,
-        txId,
-        matchStatus: 'RECONCILED',
-        confidenceScore: 100,
-        resolutionProofHash,
-        message: `Cross-reference discrepancy for ${txId} successfully resolved and verified against bank clearance proof.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RESOLVE_DISCREPANCY_ERROR', message: e.message });
     }
+
+    logSystemEvent('RECONCILIATION_ATTEMPT_BLOCKED', {
+      txId,
+      userId: req.user?.id || null,
+      evidenceClass: 'NO_EXTERNAL_BANK_PROOF_ADAPTER',
+      ledgerChanged: false
+    });
+
+    return res.status(503).json({
+      success: false,
+      error: 'EXTERNAL_RECONCILIATION_NOT_CONFIGURED',
+      txId,
+      matchStatus: 'NOT_CROSS_REFERENCED',
+      confidenceScore: null,
+      resolutionProofHash: null,
+      ledgerChanged: false,
+      externalExecution: false,
+      message: 'No authenticated bank/provider evidence was retrieved. No transaction was marked reconciled and no ledger state was changed.'
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════

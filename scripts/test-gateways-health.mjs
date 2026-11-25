@@ -7,7 +7,7 @@ async function run() {
   for (const h of health) {
     console.log(`   * [${h.category}] ${h.gateway} (${h.endpoint}): ${h.status}`);
   }
-  console.log('[SUCCESS] Non-Stripe gateways health audit passed successfully.');
+  console.log('[COMPLETE] Status-feed availability and authenticated account connectivity are reported separately.');
 }
 
 run().catch((err) => {

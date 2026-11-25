@@ -8,10 +8,15 @@ describe('Non-Stripe Gateways Health & Integration Audit', () => {
     
     const shakepayHealth = health.find(h => h.gateway === 'shakepay');
     expect(shakepayHealth).toBeDefined();
-    expect(shakepayHealth?.status).toBe('operational');
+    expect(['operational', 'degraded', 'unknown']).toContain(shakepayHealth?.status);
+    expect(shakepayHealth?.evidenceClass).toBe('PUBLIC_STATUS_FEED_ONLY');
+    expect(shakepayHealth?.accountConnectionVerified).toBe(false);
 
     const plaidHealth = health.find(h => h.gateway === 'plaid');
     expect(plaidHealth).toBeDefined();
-    expect(plaidHealth?.status).toBe('connected');
+    expect(plaidHealth?.status).toBe('unknown');
+    expect(plaidHealth?.lastChecked).toBeNull();
+    expect(plaidHealth?.accountConnectionVerified).toBe(false);
+    expect(plaidHealth?.evidenceClass).toBe('NO_AUTHENTICATED_PROVIDER_PROBE');
   });
 });
