@@ -16780,14 +16780,57 @@ async function startServer() {
     });
   });
 
-  app.post('/api/drive/sync', requireAuth, async (req, res) => {
+  app.post('/api/drive/sync', requireAuth, async (req: any, res: any) => {
     const folderId = String(req.body?.folderId || '').trim();
-    return res.status(503).json({
-      success: false,
-      error: 'GOOGLE_DRIVE_SYNC_ADAPTER_UNAVAILABLE',
-      message: 'No Drive synchronization was run. No files were changed.',
-      folderId: folderId || null
-    });
+    const bearerToken = String(req.headers['x-google-access-token'] || req.headers['x-goog-authenticated-user-token'] || '').trim();
+    if (!folderId) {
+      return res.status(400).json({ success: false, error: 'GOOGLE_DRIVE_FOLDER_ID_REQUIRED' });
+    }
+    if (!bearerToken || bearerToken.toLowerCase().includes('placeholder')) {
+      return res.status(503).json({
+        success: false,
+        error: 'GOOGLE_DRIVE_ACCESS_TOKEN_MISSING',
+        message: 'No Google Drive API request was made because an OAuth access token was not supplied.'
+      });
+    }
+
+    try {
+      const query = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+      const driveApiUrl = `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink)&pageSize=100`;
+      const gRes = await fetch(driveApiUrl, {
+        headers: { Authorization: `Bearer ${bearerToken}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!gRes.ok) {
+        const responseText = await gRes.text().catch(() => '');
+        return res.status(gRes.status === 401 || gRes.status === 403 ? 502 : 503).json({
+          success: false,
+          error: 'GOOGLE_DRIVE_PROVIDER_REJECTED',
+          providerStatus: gRes.status,
+          message: responseText.slice(0, 300) || 'Google Drive rejected the read-only folder query.'
+        });
+      }
+      const driveData = await gRes.json() as any;
+      const files = Array.isArray(driveData.files) ? driveData.files : [];
+      return res.json({
+        success: true,
+        status: 'READ_ONLY_PROVIDER_QUERY_COMPLETE',
+        syncPerformed: false,
+        folderId,
+        folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
+        files,
+        fileCount: files.length,
+        provider: 'GOOGLE_DRIVE_API',
+        queriedAt: new Date().toISOString(),
+        note: 'Live read-only provider data was retrieved; no files or local ledger records were modified.'
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: 'GOOGLE_DRIVE_READ_FAILED',
+        message: String(err?.message || 'Google Drive read-only query failed.')
+      });
+    }
   });
 
   // ═══════════════════════════════════════════════════════════════════
