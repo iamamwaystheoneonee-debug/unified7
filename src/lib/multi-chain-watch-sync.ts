@@ -97,19 +97,40 @@ export function buildEvmWatchTargets(): Record<EvmChainId, EvmWatchTarget[]> {
   return result;
 }
 
-function loadTokenConfig(): EvmWatchToken[] {
-  const raw = process.env.EVM_WATCH_TOKENS_JSON;
-  if (!raw) return [];
-  const parsed: unknown = JSON.parse(raw);
+// Canonical Ethereum USDC proxy contract. This is the address users call for
+// ERC-20 balances/transfers; its implementation contract is not a second token.
+const BUILT_IN_EVM_WATCH_TOKENS: EvmWatchToken[] = [
+  {
+    chainId: 1,
+    address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    symbol: 'USDC',
+  },
+];
+
+/**
+ * Combine audited built-in token contracts with deployment-configured additions.
+ * Environment entries with the same chain/address override the built-in symbol;
+ * duplicate contracts are never scanned twice.
+ */
+export function loadTokenConfig(): EvmWatchToken[] {
+  const configured = process.env.EVM_WATCH_TOKENS_JSON;
+  const parsed: unknown = configured ? JSON.parse(configured) : [];
   if (!Array.isArray(parsed)) throw new Error('EVM_WATCH_TOKENS_JSON must be a JSON array');
-  return parsed.map((item: any) => {
+
+  const tokens = new Map<string, EvmWatchToken>();
+  for (const item of BUILT_IN_EVM_WATCH_TOKENS) {
+    tokens.set(item.chainId + ':' + item.address.toLowerCase(), item);
+  }
+  for (const item of parsed) {
     const chainId = Number(item?.chainId) as EvmChainId;
     if (!(chainId in CHAINS) || !isAddress(String(item?.address || '')) ||
         typeof item?.symbol !== 'string' || !/^[A-Z0-9._-]{2,20}$/.test(item.symbol)) {
       throw new Error('Invalid EVM token entry; expected supported chainId, contract address, and uppercase symbol');
     }
-    return { chainId, address: String(item.address), symbol: item.symbol };
-  });
+    const token = { chainId, address: String(item.address), symbol: item.symbol };
+    tokens.set(chainId + ':' + token.address.toLowerCase(), token);
+  }
+  return [...tokens.values()];
 }
 
 function formatUnits(raw: bigint, decimals: number): string {
