@@ -18,6 +18,8 @@ In the Render service environment for `unified7`, add:
 - `RUNNER_GITHUB_REPOSITORY`: optional; if set, must be exactly `whenwerisee-spec/unified7`. Other repositories are rejected.
 - `RUNNER_GITHUB_BRANCH`: optional; defaults to `main`; must be a valid Git ref name.
 
+- `SOVEREIGN_ADMIN_EMAILS`: in production, this must contain the operator's exact account email in the comma-separated admin allowlist. Runner control deliberately fails closed when this setting is absent and does not inherit the legacy hard-coded admin-email fallback. Preserve existing authorized administrators when updating this value.
+
 Do not put the token in WordPress content, client-side JavaScript, source control, or chat. Do not replace the existing Render environment-variable set; add the new key using the merge/update operation. Restrict the token to this repository and rotate it if it is ever exposed.
 
 ## Operator steps
