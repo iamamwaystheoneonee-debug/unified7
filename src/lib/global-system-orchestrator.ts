@@ -42,7 +42,7 @@ class GlobalSystemOrchestrator {
   }
 
   /**
-   * Queries all active production-ready integration gateways concurrently.
+   * Attempts the aggregate provider endpoint and ingests data only when the server supplies an explicit verified success.
    */
   private async triggerConcurrentGatewaySync(): Promise<void> {
     try {
