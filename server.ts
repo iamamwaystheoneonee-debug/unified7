@@ -1951,7 +1951,7 @@ app.post('/api/sovereign/blockchain/watch-scan/jobs', requireAuth, strictLimiter
     if (!pool) {
       return res.status(503).json({ success: false, error: 'ASSET_QUEUE_DATABASE_NOT_CONFIGURED', correlationId });
     }
-    const queue = createAssetSyncQueue(pool as any);
+    const queue = createAssetSyncQueue(pool);
     const job = await queue.enqueue(userId, { dedupeKey, chains: requestedChains as number[], maxAttempts: 8 });
     return res.status(202).json({
       success: true, status: job.status, jobId: job.id, chains: job.chains,
