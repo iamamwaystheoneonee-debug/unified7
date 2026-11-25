@@ -2,7 +2,6 @@ import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
-import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
@@ -49,7 +48,7 @@ sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
  * POST /api/sovereign/manulife/ticket-cleared
  * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
  */
-sovereignInterbankRouter.post('/manulife/ticket-cleared', async (_req, res) => {
+sovereignInterbankRouter.post('/manulife/ticket-cleared', (_req, res) => {
   // Disable settlement mutation until provider authentication, signature
   // validation, replay protection and external confirmation are implemented.
   return res.status(503).json({
