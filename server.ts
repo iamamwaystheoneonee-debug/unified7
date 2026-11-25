@@ -3707,117 +3707,82 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
  */
 app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: any, res: any) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute settlement broadcasts.' });
-  }
-
-  const { wallets, totalValue, stateHash } = req.body;
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  const providerUrl = 'https://ethereum-rpc.publicnode.com';
-
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+  const privateKey = String(process.env.MARSHALL_WALLET_PRIVATE_KEY || '').trim();
+  const rpcUrl = String(process.env.ETHEREUM_RPC_URL || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com');
+  if (!privateKey) return res.status(503).json({ success: false, error: 'ANCHOR_SIGNER_NOT_CONFIGURED', broadcast: false });
   try {
-    const provider = new ethers.JsonRpcProvider(providerUrl, 1, { staticNetwork: true });
-    
-    // Fetch real-time on-chain parameters for proof of live settlement
-    const blockNumber = await provider.getBlockNumber();
+    const provider = new ethers.JsonRpcProvider(rpcUrl, 1, { staticNetwork: true });
+    const [blockNumber, feeData] = await Promise.all([provider.getBlockNumber(), provider.getFeeData()]);
     const latestBlock = await provider.getBlock(blockNumber);
-    const blockHash = latestBlock?.hash || ethers.ZeroHash;
-    const gasPriceResult = await provider.getFeeData();
-    const currentGasPrice = gasPriceResult.gasPrice ? ethers.formatUnits(gasPriceResult.gasPrice, 'gwei') : '25.0';
+    if (!latestBlock?.hash || !feeData.gasPrice) throw new Error('Live Ethereum block or gas data could not be verified.');
 
-    if (!privKey) {
-      return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real state anchor execution is required.' });
+    const userId = String(req.user.id);
+    const wallets = (db.execute(
+      'SELECT asset_symbol, balance, public_address_ethereum, public_address_bitcoin FROM wallets WHERE user_id = ? ORDER BY asset_symbol',
+      [userId]
+    ) as any[]) || [];
+    const transactions = (db.execute(
+      'SELECT id, type, asset_symbol, amount, fiat_amount, timestamp, status, hash FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100',
+      [userId]
+    ) as any[]) || [];
+    const canonicalPayload = JSON.stringify({ userId, wallets, transactions });
+    const stateHash = ethers.keccak256(ethers.toUtf8Bytes(canonicalPayload));
+
+    const wallet = new ethers.Wallet(privateKey, provider);
+    const configuredAddress = String(process.env.SOVEREIGN_EVM_VAULT_ADDRESS || process.env.VITE_MARSHALL_ADDRESS || '').trim();
+    if (configuredAddress && wallet.address.toLowerCase() !== configuredAddress.toLowerCase()) {
+      return res.status(409).json({ success: false, error: 'ANCHOR_SIGNER_ADDRESS_MISMATCH', broadcast: false });
     }
 
-    // Execute an actual, live 0-ETH broadcast anchoring the State Hash on the Ethereum blockchain
-    try {
-      const wallet = new ethers.Wallet(privKey, provider);
-      const balanceReport = Array.isArray(wallets) 
-        ? wallets.map((w: any) => `${w.address}:${w.balance}ETH`).join('|') 
-        : '';
-      const payloadStr = `SOVEREIGN-SETTLE:ST:${stateHash || 'UNKNOWN'}:${balanceReport}`;
-      const dataHex = ethers.hexlify(ethers.toUtf8Bytes(payloadStr));
-      
-      const tx = await wallet.sendTransaction({
-        to: wallet.address,
-        value: 0n,
-        data: dataHex
-      });
+    const payload = `UNIFIED7-STATE-ANCHOR:${stateHash}`;
+    const tx = await wallet.sendTransaction({
+      to: wallet.address,
+      value: 0n,
+      data: ethers.hexlify(ethers.toUtf8Bytes(payload))
+    });
 
-      // Apply external blockchain verification
-      const enforcer = createEnforcer('blockchain');
-      const verificationResult = await enforcer.executeBlockchainTransfer(
-        'ethereum',
-        tx.hash,
-        '0',
-        wallet.address,
-        req.user.id
-      );
-
-      if (isFinancialOperationVerified(verificationResult)) {
-        return res.json({
-          success: true,
-          hash: tx.hash,
-          blockNumber,
-          blockHash,
-          gasPrice: currentGasPrice,
-          stateHash: stateHash || '0x',
-          isRealBroadcast: true,
-          from: wallet.address,
-          verification: {
-            verdict: verificationResult.verdict,
-            status: verificationResult.externalProof?.status,
-            confirmations: verificationResult.externalProof?.confirmations
-          },
-          message: 'Settlement broadcast verified on blockchain',
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'rejected',
-        payload: {
-          action: 'settlement.broadcast',
-          method: 'wallet_settle_broadcast',
-          stateHash: stateHash || '0x',
-          txHash: tx.hash,
-          userId: req.user.id
-        },
-        result: {
-          rejectedAt: new Date().toISOString(),
-          verification: verificationResult.externalProof
-        }
-      });
-
-      return res.status(202).json({
-        success: false,
-        pending: true,
-        hash: tx.hash,
+    const verificationResult = await createEnforcer('blockchain').executeBlockchainTransfer(
+      'ethereum', tx.hash, '0', wallet.address, userId
+    );
+    const verified = isFinancialOperationVerified(verificationResult);
+    await recordLedgerEntry({
+      type: 'transfer',
+      status: verified ? 'executed' : 'pending',
+      payload: {
+        action: 'settlement.state_anchor',
+        method: 'ethereum_mainnet',
+        stateHash,
+        txHash: tx.hash,
+        userId
+      },
+      result: {
+        state: verified ? 'confirmed' : 'pending_confirmation',
         blockNumber,
-        blockHash,
-        gasPrice: currentGasPrice,
-        stateHash: stateHash || '0x',
-        isRealBroadcast: true,
-        from: wallet.address,
-        verification: {
-          verdict: verificationResult.verdict,
-          status: verificationResult.externalProof?.status,
-          confirmations: verificationResult.externalProof?.confirmations
-        },
-        message: 'Settlement broadcast pending verification',
-        timestamp: new Date().toISOString()
-      });
-    } catch (broadcastErr: any) {
-      console.error('Real settlement broadcast failed:', broadcastErr);
-      return res.status(500).json({
-        error: `On-chain broadcast failed: ${broadcastErr.message || broadcastErr}`
-      });
-    }
+        blockHash: latestBlock.hash,
+        confirmations: verificationResult.externalProof?.confirmations || 0
+      }
+    });
 
+    return res.status(verified ? 200 : 202).json({
+      success: true,
+      broadcast: true,
+      providerConfirmed: true,
+      confirmed: verified,
+      hash: tx.hash,
+      stateHash,
+      blockNumber,
+      blockHash: latestBlock.hash,
+      gasPriceWei: feeData.gasPrice.toString(),
+      from: wallet.address,
+      verification: verificationResult.externalProof,
+      status: verified ? 'CONFIRMED' : 'PENDING_CONFIRMATION',
+      message: verified ? 'State anchor confirmed on Ethereum mainnet.' : 'Transaction broadcast; awaiting external blockchain confirmation.',
+      timestamp: new Date().toISOString()
+    });
   } catch (error: any) {
-    console.error('Failed to perform settlement anchoring:', error);
-    res.status(500).json({ error: error.message || 'Failed to perform blockchain settlement anchoring' });
+    console.error('[STATE_ANCHOR] Broadcast failed:', error?.message || error);
+    return res.status(503).json({ success: false, broadcast: false, error: 'STATE_ANCHOR_BROADCAST_FAILED', message: error?.message || 'Ethereum state anchor failed.' });
   }
 });
 
