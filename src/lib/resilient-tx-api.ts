@@ -14,12 +14,15 @@ function requireSovereignOperator(req: Request, res: Response, next: () => void)
     res.status(401).json({ success: false, error: 'AUTHENTICATION_REQUIRED' });
     return;
   }
-  const operatorEmail = String(process.env.SOVEREIGN_OPERATOR_EMAIL || '').trim().toLowerCase();
-  if (!operatorEmail) {
+  const operatorEmails = [
+    String(process.env.SOVEREIGN_OPERATOR_EMAIL || ''),
+    ...String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+  ].map((email) => email.trim().toLowerCase()).filter(Boolean);
+  if (operatorEmails.length === 0) {
     res.status(503).json({ success: false, error: 'OPERATOR_IDENTITY_NOT_CONFIGURED' });
     return;
   }
-  if (String(user.email || '').trim().toLowerCase() !== operatorEmail || user.mfa !== true) {
+  if (!operatorEmails.includes(String(user.email || '').trim().toLowerCase()) || user.mfa !== true) {
     res.status(403).json({ success: false, error: 'SOVEREIGN_OPERATOR_MFA_REQUIRED' });
     return;
   }
