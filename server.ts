@@ -2267,28 +2267,9 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, executed: false, ledgerMutation: false, error: 'OTC_LIQUIDITY_ADAPTER_NOT_CONNECTED', message: 'No authenticated OTC liquidity provider or settlement confirmation adapter is connected. No trade was executed.' });
 });
-
 // ============================================================================
 // INTERAC SOVEREIGN HUB: MULTI-BANK ATOMIC e-TRANSFER
 // ============================================================================
@@ -2303,34 +2284,12 @@ const INTERAC_BANKS = [
   { id: 'tangerine', name: 'Tangerine Bank', transit: '00005', inst: '614', account: '****8294' }
 ];
 
-app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
-  res.json({ success: true, banks: INTERAC_BANKS });
+app.get('/api/sovereign/interac/banks', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, status: 'INTERAC_PROVIDER_NOT_CONNECTED', banks: [], error: 'INTERAC_BANK_DIRECTORY_ADAPTER_REQUIRED' });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
-    const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
-
-    // ATOMIC LIQUIDATION LOGIC
-    const amountUsd = amountCad / 1.38;
-    const selectedAsset = amountUsd < 5000 ? 'USDF' : 'ETH';
-
-    console.log(`[INTERAC HUB] Atomic e-Transfer to ${bank.name}: CA$${amountCad}`);
-    const txId = `interac_hub_${crypto.randomBytes(12).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      transactionId: txId,
-      amountCad,
-      bankName: bank.name,
-      liquidatedAsset: selectedAsset,
-      status: 'SENT_INSTANT',
-      message: `CA$${amountCad} successfully moved to ${bank.name} account ${bank.account} via Interac Hub.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'INTERAC_HUB_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({ success: false, executed: false, ledgerMutation: false, externalConfirmation: null, error: 'INTERAC_MEMBER_ADAPTER_NOT_CONNECTED', message: 'No authenticated Interac member API is connected. No e-Transfer was sent and no bank balance or ledger entry was changed.' });
 });
 
 // ============================================================================
