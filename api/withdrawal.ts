@@ -697,6 +697,15 @@ withdrawalRouter.get('/cashout/verify/:payoutId', requireRouterAuth, async (req:
   if (!/^po_[A-Za-z0-9_]{8,120}$/.test(payoutId)) {
     return res.status(400).json({ status: 'INVALID_REFERENCE', error: 'A valid Stripe payout ID is required.' });
   }
+  const userId = String(req.user?.id || '').trim();
+  if (!userId) return res.status(401).json({ status: 'UNAUTHORIZED' });
+  const ownedRecords = db.execute(
+    'SELECT id FROM transactions WHERE user_id = ? AND (id = ? OR details LIKE ?)',
+    [userId, payoutId, `%${payoutId}%`]
+  ) as any[];
+  if (!Array.isArray(ownedRecords) || ownedRecords.length !== 1) {
+    return res.status(404).json({ status: 'PAYOUT_REFERENCE_NOT_FOUND_FOR_USER' });
+  }
   const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
   if (!isUsableStripeKey(stripeKey)) {
     return res.status(503).json({ status: 'STRIPE_NOT_CONFIGURED', error: 'Stripe read-only verification is unavailable.' });
