@@ -15,7 +15,7 @@ The console does not provide wallet signing, transfers, trading, ledger writes, 
 In the Render service environment for `unified7`, add:
 
 - `RUNNER_GITHUB_TOKEN`: a fine-grained GitHub personal access token restricted to `whenwerisee-spec/unified7`, with **Actions: Read and write** and **Metadata: Read-only**.
-- `RUNNER_GITHUB_REPOSITORY`: optional; if set, must be a valid `owner/repository` path. The runner console is intended for `whenwerisee-spec/unified7`.
+- `RUNNER_GITHUB_REPOSITORY`: optional; if set, must be exactly `whenwerisee-spec/unified7`. Other repositories are rejected.
 - `RUNNER_GITHUB_BRANCH`: optional; defaults to `main`; must be a valid Git ref name.
 
 Do not put the token in WordPress content, client-side JavaScript, source control, or chat. Do not replace the existing Render environment-variable set; add the new key using the merge/update operation. Restrict the token to this repository and rotate it if it is ever exposed.
@@ -39,4 +39,4 @@ Do not put the token in WordPress content, client-side JavaScript, source contro
 
 ## Security boundaries
 
-The browser sends only the existing UNIFIED7 bearer session token. GitHub credentials remain on the server. Every endpoint checks session authentication, MFA, and admin authorization. The dispatch endpoint accepts only the named workflow, uses the server-configured branch, and has a per-process rate limit.
+The browser sends only the existing UNIFIED7 bearer session token. GitHub credentials remain on the server. Every endpoint checks session authentication, MFA, and admin authorization. The dispatch endpoint is pinned to `whenwerisee-spec/unified7` and `runner-ci.yml`, validates the configured branch, uses a 10-second GitHub request timeout, suppresses raw upstream error bodies, and returns `Cache-Control: no-store`. Its rate limit is per process; use a shared rate-limit store before relying on a global quota across multiple service instances.
