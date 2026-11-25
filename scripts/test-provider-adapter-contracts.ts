@@ -5,6 +5,7 @@ import {
   classifyHttpTransport,
   providerEventIdempotencyKey
 } from '../src/lib/provider-adapter-contracts.js';
+import { INITIAL_INTEGRATION_REGISTRY } from '../src/lib/integration-registry.js';
 
 const valid = {
   rail: 'lynx' as const,
@@ -40,7 +41,16 @@ assert.throws(() => providerEventIdempotencyKey('interac', ''), /INVALID_PROVIDE
 assert.equal(classifyHttpTransport(202), 'TRANSPORT_ACCEPTED');
 assert.equal(classifyHttpTransport(503), 'TRANSPORT_REJECTED');
 
-console.log('Provider adapter contract tests passed (9 assertions).');
+const registryById = new Map(INITIAL_INTEGRATION_REGISTRY.map(item => [item.id, item]));
+assert.equal(registryById.size, 22, 'Provider registry should include the expanded integration inventory');
+assert.deepEqual(registryById.get('ethereum_evm_rpc')?.requiredEnvKeys, ['VITE_MARSHALL_ADDRESS', 'VITE_RPC_ETHEREUM'], 'EVM node readiness must include RPC configuration, not only a public wallet address');
+assert.deepEqual(registryById.get('bitcoin_segwit_node')?.requiredEnvKeys, ['BTC_RPC_URL'], 'Bitcoin node readiness must check RPC configuration, not only a public address');
+assert.ok(!registryById.get('wise_multicurrency_api')?.name.includes('101924589'), 'Wise registry metadata must not hard-code an account profile identifier');
+assert.ok(!registryById.get('kiln_staking_validator')?.name.includes('5.65%'), 'Staking registry metadata must not imply a fixed or guaranteed APY');
+assert.equal(registryById.get('coinbase_exchange_api')?.requiredEnvKeys.length, 2, 'Coinbase Exchange credentials must be represented independently');
+assert.equal(registryById.get('coinbase_developer_platform')?.requiredEnvKeys.length, 2, 'Coinbase CDP credentials must be represented independently');
+
+console.log('Provider adapter and registry contract tests passed (16 assertions).');
 
 const wiseTokenKeys = ['WISE_API_TOKEN', 'WISE_ALL_ACCESS_KEY', 'WISE_PERSONAL_TOKEN', 'WISE_ACCESS_TOKEN'];
 const priorWiseTokens = new Map(wiseTokenKeys.map(key => [key, process.env[key]]));
