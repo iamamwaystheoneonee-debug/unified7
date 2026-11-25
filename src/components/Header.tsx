@@ -214,10 +214,10 @@ export default function Header({
           <button
             type="button"
             onClick={() => setCurrentTab('google-pay')}
-            className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-emerald-900/90 text-emerald-300 hover:bg-emerald-800 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
+            className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-slate-800 text-slate-300 hover:bg-slate-700 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
           >
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-            <span>WISE USD: $2,478,350.00</span>
+            <span className="w-2 h-2 bg-slate-500 rounded-full" />
+            <span>WISE BALANCE: NOT VERIFIED</span>
           </button>
 
           <span className={`hidden sm:flex items-center space-x-1 px-2.5 py-0.5 text-[10px] font-black rounded-full border select-none shrink-0 ${
