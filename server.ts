@@ -29,7 +29,7 @@ import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVe
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { createAssetObservationStore } from './src/lib/asset-observation-store.js';
 import { createAssetObservationPool } from './src/lib/asset-observation-pg.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
@@ -1875,7 +1875,9 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, strictLimiter, asyn
     if (!Array.isArray(rows)) {
       return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
     }
-    const targets = mergeEvmWatchTargets(buildEvmWatchTargets(), buildEvmWatchTargetsFromUserWallets(rows));
+    // Only session-owned wallet records are eligible for a user's persisted scan.
+    // Imported registry candidates remain unverified and must not be attributed to this user.
+    const targets = buildEvmWatchTargetsFromUserWallets(rows);
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
