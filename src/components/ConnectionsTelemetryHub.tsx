@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { LIVE_GATEWAYS_TELEMETRY, ActiveConnectionTelemetry } from '../lib/live-connection-logger';
+import { ActiveConnectionTelemetry } from '../lib/live-connection-logger';
 import { Network, ShieldCheck, RefreshCw, CheckCircle2, Zap, Landmark, CreditCard, Activity, Cpu, Lock, Search, Filter, Server, Database, Clock, HardDrive, Terminal } from 'lucide-react';
 
 interface ConnectionsTelemetryHubProps {
@@ -28,7 +28,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
         const data = await res.json();
         if (data.success && Array.isArray(data.telemetry)) {
           setTelemetryList(data.telemetry);
-          showToast('Live backend connectivity & health checks audited successfully!', 'success');
+          showToast('Backend audit response received. Review each provider evidence state; this is not a blanket connection confirmation.', 'info');
         } else {
           setTelemetryList([]);
           showToast('Provider audit returned no verified telemetry. No connection is asserted.', 'error');
