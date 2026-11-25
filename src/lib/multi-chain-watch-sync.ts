@@ -71,8 +71,8 @@ function evmAddress(id: string): string | undefined {
 export function buildEvmWatchTargets(): Record<EvmChainId, EvmWatchTarget[]> {
   const definitions: Array<{ chainId: EvmChainId; id: string }> = [
     { chainId: 1, id: 'addr-evm-marshall' },
-    { chainId: 10, id: 'addr-evm-marshall' },
-    { chainId: 42161, id: 'addr-evm-marshall' },
+    { chainId: 10, id: 'addr-op-reserve' },
+    { chainId: 42161, id: 'addr-arb-reserve' },
     { chainId: 1, id: 'addr-evm-permanent' },
     { chainId: 8453, id: 'addr-base-vault' },
   ];
@@ -130,7 +130,7 @@ export async function scanConfiguredEvmWatchlist(): Promise<EvmChainScanResult[]
     const chain = CHAINS[chainId];
     const rpcUrl = process.env[chain.rpcEnv];
     const chainTargets = targets[chainId];
-    if (!rpcUrl) {
+    if (chainTargets.length === 0) {\n      return { chainId, chainName: chain.name, status: 'FAILED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No valid imported watch targets are configured for this chain' }] };\n    }\n    if (!rpcUrl) {
       return {
         chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const,
         observations: [],
@@ -157,7 +157,7 @@ export async function scanConfiguredEvmWatchlist(): Promise<EvmChainScanResult[]
           const raw = await provider.getBalance(target.address, blockNumber);
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
-            asset: chainId === 1 ? 'ETH' : chainId === 10 ? 'ETH' : chainId === 42161 ? 'ETH' : 'ETH',
+            asset: 'ETH',
             contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
             blockTimestamp: block.timestamp, providerObservedAt, evidence: 'RPC_READ_AT_BLOCK',
