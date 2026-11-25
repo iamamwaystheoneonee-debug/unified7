@@ -35,3 +35,5 @@ jobs:
         run: npm run build
       - name: Verification and security regression suite
         run: npm test
+      - name: Shared integration gateway regression tests
+        run: npm run test:integrations
