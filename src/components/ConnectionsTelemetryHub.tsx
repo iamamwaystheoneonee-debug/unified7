@@ -43,12 +43,9 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
   };
 
   const fallbackLocalAudit = () => {
-    setTelemetryList(LIVE_GATEWAYS_TELEMETRY.map(g => ({
-      ...g,
-      latencyMs: Math.floor(2 + Math.random() * 12),
-      lastHeartbeat: new Date().toISOString()
-    })));
-    showToast('Audited all 17 live gateways via non-mutating health probes!', 'info');
+    // No local fixture data is presented as a live provider health check.
+    setTelemetryList([]);
+    showToast('Live provider telemetry is unavailable; no connection status has been verified.', 'error');
   };
 
   useEffect(() => {
