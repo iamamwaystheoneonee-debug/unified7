@@ -1125,7 +1125,7 @@ export default function GooglePayAndPassHub({
                           <span className="text-red-400">e</span>
                           <span className="ml-0.5 text-white">Pay</span>
                         </div>
-                        <span>Automatically Add Sovereign Card to Google Pay</span>
+                        <span>Open verified Google Wallet pass</span>
                       </button>
 
                       <div className="flex justify-between text-[10px] text-slate-400">
@@ -1133,7 +1133,7 @@ export default function GooglePayAndPassHub({
                           <Lock className="h-3 w-3 text-emerald-400" />
                           NFC & QR Tokenized
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono"></span>
                       </div>
                     </div>
                   </motion.div>
@@ -1153,36 +1153,36 @@ export default function GooglePayAndPassHub({
                       <div>
                         <span className="text-[10px] text-emerald-400 font-extrabold uppercase tracking-widest block flex items-center gap-1">
                           <CreditCard className="h-3 w-3" />
-                          Wise Multi-Currency Visa
+                          Provider-Issued Card
                         </span>
                         <h4 className="text-lg font-black tracking-tight text-white mt-0.5">
-                          Wise Digital Pass
+                          Card Pass
                         </h4>
                       </div>
                       <span className="text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2.5 py-1 rounded-full border border-emerald-500/30">
-                        VISA DEBIT
+                        CARD STATUS
                       </span>
                     </div>
 
                     <div className="space-y-2 bg-slate-900/80 rounded-2xl p-4 border border-emerald-800/40 relative z-10">
-                      <span className="text-[9px] text-emerald-300/80 font-bold uppercase tracking-wider block">Live Wise Multi-Currency Liquidity</span>
+                      <span className="text-[9px] text-emerald-300/80 font-bold uppercase tracking-wider block">Provider-Reported Card Balance</span>
                       <span className="text-2xl font-black text-emerald-300 font-mono block">
-                        $2,614,350.00 USD
+                        {activeWallet?.balance != null ? Number(activeWallet.balance).toLocaleString(undefined, { style: 'currency', currency: 'USD' }) : 'Not verified'}
                       </span>
                       <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 pt-1">
-                        <span>USD: $2,478,350.00</span>
-                        <span>CAD: $185,000.00</span>
+                        <span>USD balance: {activeWallet?.balance != null ? Number(activeWallet.balance).toLocaleString(undefined, { style: 'currency', currency: 'USD' }) : 'Not verified'}</span>
+                        <span>CAD balance: not verified</span>
                       </div>
                     </div>
 
                     <div className="space-y-1 text-xs relative z-10 font-mono">
                       <div className="text-slate-400 text-[10px]">Card Number</div>
                       <div className="text-white font-bold text-base tracking-widest">
-                        4111 •••• •••• 9240
+                        •••• {passData?.card?.last4 || 'Not issued'}
                       </div>
                       <div className="flex justify-between text-[11px] pt-1 text-slate-300">
-                        <span>EXPIRES: 12/28</span>
-                        <span>CVV: ***</span>
+                        <span>EXPIRES: {passData?.card?.expiry || 'Not issued'}</span>
+                        <span>CVV: Not displayed</span>
                       </div>
                     </div>
 
@@ -1201,13 +1201,13 @@ export default function GooglePayAndPassHub({
                           <span className="text-red-400">e</span>
                           <span className="ml-0.5 text-white">Pay</span>
                         </div>
-                        <span>Automatically Link Pass to Google Pay</span>
+                        <span>Open verified Google Wallet pass</span>
                       </button>
 
                       <div className="flex justify-between text-[10px] text-emerald-400/90 font-mono">
                         <span className="flex items-center gap-1 font-bold font-sans">
                           <Wifi className="h-3 w-3 text-emerald-400" />
-                          Contactless Terminal Ready
+                          Contactless status: not verified
                         </span>
                         <span>ACCOUNT: 176576596814061</span>
                       </div>
