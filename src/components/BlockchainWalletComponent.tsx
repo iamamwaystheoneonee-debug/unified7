@@ -448,6 +448,10 @@ export default function BlockchainWalletComponent({
     try {
       // Connect to resilient provider
       const { provider } = await getResilientProvider(activeRpc);
+      const rpcNetwork = await provider.getNetwork();
+      if (Number(rpcNetwork.chainId) !== selectedNetwork.chainId) {
+        throw new Error(`RPC chain mismatch: endpoint reports ${rpcNetwork.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}).`);
+      }
 
       // 1. Fetch Native Currency Balance (ETH/POL/etc.)
       const nativeBalance = await provider.getBalance(walletAddress);
@@ -469,7 +473,9 @@ export default function BlockchainWalletComponent({
       let discovered = 0;
 
       // Combine Common + User Imported
-      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens];
+      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token =>
+        ethers.isAddress(token.address) && token.address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
+      );
 
       // Multi-call batching simulation
       const promises = allTokensToScan.map(async (token) => {
@@ -842,7 +848,7 @@ export default function BlockchainWalletComponent({
         </button>
       </div>
 
-      {/* TAB 1: OVERVIEW & HOLDINGS WITH LIVE PRICES */}
+      {/* TAB 1: OVERVIEW & HOLDINGS WITH INDICATIVE PRICES */}
       {activeTab === 'overview' && (
         <div className="p-5 space-y-4">
           {/* Native ETH Card */}
@@ -1132,7 +1138,7 @@ export default function BlockchainWalletComponent({
                <span>Cross-Chain Smart Routing</span>
                <div className="flex items-center gap-1 text-emerald-500">
                   <Sparkles className="h-3 w-3" />
-                  <span>Best Rate Found</span>
+                  <span>Routing unavailable — quote not verified</span>
                </div>
              </div>
 
@@ -1170,7 +1176,7 @@ export default function BlockchainWalletComponent({
                 <div className="bg-slate-900/80 border border-slate-700 p-4 rounded-xl">
                    <div className="flex justify-between items-center mb-3">
                       <span className="text-[10px] text-slate-400 font-bold uppercase">You Receive</span>
-                      <span className="text-[10px] text-slate-500 font-bold italic">Est. Price Impact: {"<0.1%"}</span>
+                      <span className="text-[10px] text-slate-500 font-bold italic">Indicative value only — no live quote</span>
                    </div>
                    <div className="flex justify-between items-center">
                       <div className="text-xl font-bold text-slate-500">
@@ -1194,16 +1200,16 @@ export default function BlockchainWalletComponent({
              <div className="p-3 bg-slate-950/40 rounded-xl space-y-2 border border-slate-800/50">
                 <div className="flex justify-between text-[10px]">
                    <span className="text-slate-500 font-bold uppercase">Execution Route</span>
-                   <span className="text-blue-400 font-black">UNIFIED-LIQUIDITY (DEX)</span>
+                   <span className="text-amber-400 font-black">NO EXECUTION ROUTE CONNECTED</span>
                 </div>
                 <div className="flex justify-between text-[10px]">
                    <span className="text-slate-500 font-bold uppercase">Gas Estimate</span>
-                   <span className="text-slate-300 font-bold">~ $1.42 USD</span>
+                   <span className="text-slate-300 font-bold">Not available (live quote required)</span>
                 </div>
              </div>
 
-             <button className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-lg shadow-blue-900/20 cursor-pointer">
-                Swap Assets Now
+             <button type="button" disabled className="w-full py-4 bg-slate-700 text-slate-400 rounded-2xl text-xs font-black uppercase tracking-widest cursor-not-allowed" title="No verified swap adapter is connected">
+                Swap unavailable — no connected execution provider
              </button>
           </div>
         </div>
@@ -1235,7 +1241,7 @@ export default function BlockchainWalletComponent({
 
            <div className="flex items-center gap-2 px-4 py-2 bg-blue-500/10 border border-blue-500/20 rounded-full">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
-              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Verified Private Chain Authority</span>
+              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Address display only — verify network before receiving</span>
            </div>
         </div>
       )}
