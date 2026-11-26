@@ -74,16 +74,20 @@ export async function scanSolanaWallet(
   }
   const observedAt = new Date().toISOString();
   try {
-    const [native, tokenAccounts] = await Promise.all([
+    const [native, legacyTokens, token2022] = await Promise.all([
       rpc(options.rpcUrl, 'getBalance', [wallet.address, { commitment: 'confirmed' }], 1),
       rpc(options.rpcUrl, 'getTokenAccountsByOwner', [
         wallet.address, { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' },
         { encoding: 'jsonParsed', commitment: 'confirmed' }
-      ], 2)
+      ], 2),
+      rpc(options.rpcUrl, 'getTokenAccountsByOwner', [
+        wallet.address, { programId: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' },
+        { encoding: 'jsonParsed', commitment: 'confirmed' }
+      ], 3)
     ]);
     const nativeLamports = BigInt(String(native?.value ?? '0'));
     const nativeSlot = Number(native?.context?.slot);
-    const tokenSlot = Number(tokenAccounts?.context?.slot);
+    const tokenSlot = Math.min(Number(legacyTokens?.context?.slot), Number(token2022?.context?.slot));
     if (!Number.isSafeInteger(nativeSlot) || !Number.isSafeInteger(tokenSlot)) throw new Error('SOLANA_RPC_SLOT_MISSING');
     const slot = Math.min(nativeSlot, tokenSlot);
     result.slot = slot;
@@ -93,8 +97,10 @@ export async function scanSolanaWallet(
       slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
       addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
     });
-    const rows = Array.isArray(tokenAccounts?.value) ? tokenAccounts.value : null;
-    if (!rows) throw new Error('SOLANA_TOKEN_ACCOUNT_RESPONSE_INVALID');
+    const legacyRows = Array.isArray(legacyTokens?.value) ? legacyTokens.value : null;
+    const token2022Rows = Array.isArray(token2022?.value) ? token2022.value : null;
+    if (!legacyRows || !token2022Rows) throw new Error('SOLANA_TOKEN_ACCOUNT_RESPONSE_INVALID');
+    const rows = [...legacyRows, ...token2022Rows];
     for (const row of rows) {
       const info = row?.account?.data?.parsed?.info;
       const mint = String(info?.mint || '');
