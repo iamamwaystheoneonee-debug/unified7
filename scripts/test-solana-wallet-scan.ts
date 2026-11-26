@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { scanSolanaWallet } from '../src/lib/solana-wallet-scan';
+
+const originalFetch = globalThis.fetch;
+const calls: string[] = [];
+globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  const request = JSON.parse(String(init?.body || '{}'));
+  calls.push(request.method);
+  let result: any;
+  if (request.method === 'getBalance') {
+    result = { context: { slot: 500 }, value: 1_500_000_000 };
+  } else if (request.method === 'getTokenAccountsByOwner') {
+    const is2022 = request.params[1].programId === 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+    result = {
+      context: { slot: is2022 ? 502 : 501 },
+      value: [{
+        account: { data: { parsed: { info: {
+          mint: is2022 ? 'Token2022Mint1111111111111111111111111111111' : 'LegacyMint111111111111111111111111111111111',
+          tokenAmount: { amount: '1234500', decimals: 6 }
+        } } } }
+      }]
+    };
+  } else {
+    throw new Error('Unexpected RPC method');
+  }
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
+    status: 200, headers: { 'content-type': 'application/json' }
+  });
+}) as typeof fetch;
+
+try {
+  const scan = await scanSolanaWallet(
+    { id: 'wallet-sol-1', address: '11111111111111111111111111111111' },
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+  );
+  assert.equal(scan.status, 'SUCCESS');
+  assert.equal(scan.observations.length, 3);
+  assert.equal(scan.observations[0].asset, 'SOL');
+  assert.equal(scan.observations[0].formattedAmount, '1.5');
+  assert.equal(scan.observations[1].formattedAmount, '1.2345');
+  assert.equal(scan.observations[2].formattedAmount, '1.2345');
+  assert.equal(scan.slot, 500);
+  assert.deepEqual(calls.sort(), ['getBalance', 'getTokenAccountsByOwner', 'getTokenAccountsByOwner'].sort());
+
+  const missing = await scanSolanaWallet(
+    { id: 'wallet-sol-2', address: '11111111111111111111111111111111' },
+    {}
+  );
+  assert.equal(missing.status, 'NOT_CONFIGURED');
+  assert.equal(missing.observations.length, 0);
+
+  const invalid = await scanSolanaWallet(
+    { id: 'wallet-sol-3', address: 'not-a-solana-key' },
+    { rpcUrl: 'https://rpc.example.invalid' }
+  );
+  assert.equal(invalid.status, 'FAILED');
+  assert.equal(invalid.observations.length, 0);
+  console.log('PASS: Solana native, legacy SPL, and Token-2022 balances are parsed as read-only observations.');
+} finally {
+  globalThis.fetch = originalFetch;
+}
