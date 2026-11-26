@@ -13,6 +13,7 @@ import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schem
 import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -446,7 +447,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
     const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
       const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
       if (!address) return null;
-      const expectedLedgerSats = btcBalanceToSats(wallet.balance);
+      const expectedLedgerSats = String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'BTC' ? btcBalanceToSats(wallet.balance) : null;
       const audit = await auditBitcoinAddressUtxos({
         address,
         expectedLedgerSats,
@@ -454,17 +455,26 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       });
       return { walletRecordId: String(wallet.id || ''), audit };
     }));
+    const solanaScans = await Promise.all(ledgerWallets.map(async (wallet: any) => {
+      const address = String(wallet.publicAddressSolana || wallet.public_address_solana || '').trim();
+      if (!address) return null;
+      return scanSolanaWallet(
+        { id: String(wallet.id || ''), address },
+        { rpcUrl: process.env.SOLANA_RPC_URL, network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
+      );
+    }));
     const snapshot = buildUnifiedAssetSnapshot(
       ledgerWallets,
       evmScans,
-      bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null)
+      bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
+      solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
     );
     return res.status(200).json({
       success: true,
-      scope: 'READ_ONLY_EVM_AND_INTERNAL_LEDGER',
+      scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
       limitations: [
-        'Solana and provider-held fiat balances are not included in this endpoint yet; Bitcoin is included only for authenticated wallet records with a valid mainnet/testnet address.',
-        'ERC-20 discovery is limited to server-configured EVM_WATCH_TOKENS_JSON entries.',
+        'Provider-held fiat balances are not included. Solana requires an authenticated wallet record with publicAddressSolana and SOLANA_RPC_URL.',
+        'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
         'USD valuation is unavailable until an authoritative market-data provider is configured.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
         'No spendability or transaction capability is asserted.'
