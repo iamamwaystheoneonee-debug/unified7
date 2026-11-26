@@ -3522,6 +3522,7 @@ export default function App() {
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
+                onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
                 onAddressChange={(newAddr) => {
                   setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
                 }}
