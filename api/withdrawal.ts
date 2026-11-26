@@ -909,9 +909,17 @@ const generateWiseReconciliationProof = async (profileId: string) => {
 };
 
 withdrawalRouter.get('/wise/reconcile', requireRouterAuth, requireWiseOwner, async (_req, res) => {
-  const profileId = process.env.WISE_PROFILE_ID;
-  const proof = await generateWiseReconciliationProof(profileId);
-  return res.json(proof);
+  const profileId = String(process.env.WISE_PROFILE_ID || '').trim();
+  try {
+    const observation = await generateWiseReconciliationProof(profileId);
+    return res.json(observation);
+  } catch {
+    return res.status(503).json({
+      success: false, status: 'WISE_LIVE_DATA_UNAVAILABLE',
+      proofOfReconciliation: null,
+      message: 'No live provider balance observation was available. No reconciliation success was recorded.'
+    });
+  }
 });
 
 /**
