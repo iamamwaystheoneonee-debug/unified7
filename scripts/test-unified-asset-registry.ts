@@ -21,17 +21,20 @@ const snapshot = buildUnifiedAssetSnapshot(
   }],
   [],
   [],
-  [],
+  [{ provider: 'Wise', profileType: 'business', currency: 'CAD', amount: 123.45, observedAt: '2026-11-26T00:00:30.000Z' }],
   '2026-11-26T00:01:00.000Z'
 );
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
-assert.equal(snapshot.sourceCounts.PROVIDER_API, 0);
-assert.equal(snapshot.observations.length, 3);
+assert.equal(snapshot.sourceCounts.PROVIDER_API, 1);
+assert.equal(snapshot.observations.length, 4);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
 assert.equal(snapshot.valuation.total, null);
 assert.equal(snapshot.ownership, 'NOT_ASSERTED');
 assert.equal(snapshot.spendability, 'NOT_ASSERTED');
 assert.notEqual(snapshot.observations[0].source, snapshot.observations[2].source);
+assert.equal(snapshot.observations[3].source, 'PROVIDER_API');
+assert.equal(snapshot.observations[3].symbol, 'CAD');
+assert.equal(snapshot.observations[3].evidence, 'WISE_LIVE_BALANCE_API');
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
