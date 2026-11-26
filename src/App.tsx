@@ -2230,114 +2230,33 @@ export default function App() {
     const coin = coins.find((c) => c && c.symbol === symbol);
     if (!coin) return false;
 
-    let broadcastSuccess = false;
     let txHash = '';
 
     if (type === 'SEND') {
-      if (symbol !== 'BTC') {
-        // Attempt Direct Client-Side Signing if Private Key or Browser Wallet is available AND user has gas
-        try {
-          const clientPrivKey = localStorage.getItem('web3_active_private_key');
-          const win = window as any;
-          const gasBalance = holdings.find(h => h.symbol === 'ETH' || h.symbol === 'POL' || h.symbol === 'BNB')?.amount || 0;
-
-          // If user has 0 gas, we skip client-side signing and use the Sovereign Sponsored (Server-Side) path
-          const hasGas = gasBalance > 0.0001;
-
-          if (hasGas && win.ethereum) {
-            const browserProvider = new ethers.BrowserProvider(win.ethereum);
-            const accounts = await browserProvider.listAccounts();
-            if (accounts.length > 0) {
-              showToast(`Preparing to sign ${amount} ${symbol} via connected browser wallet...`, 'info');
-              const signer = await browserProvider.getSigner();
-              const txResponse = await signer.sendTransaction({
-                to: String(recipientAddress || details || '').trim(),
-                value: ethers.parseEther(amount.toString())
-              });
-              broadcastSuccess = true;
-              txHash = txResponse.hash;
-              showToast(`Successfully broadcast ${amount} ${symbol} via browser wallet!`, 'success');
-            }
-          }
-
-          if (!broadcastSuccess && hasGas && clientPrivKey && clientPrivKey.startsWith('0x')) {
-            showToast(`Signing ${amount} ${symbol} with self-custody private key...`, 'info');
-            const providerUrl = (import.meta as any).env?.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-            const provider = new ethers.JsonRpcProvider(providerUrl);
-            const wallet = new ethers.Wallet(clientPrivKey, provider);
-            const txResponse = await wallet.sendTransaction({
-              to: String(recipientAddress || details || '').trim(),
-              value: ethers.parseEther(amount.toString())
-            });
-            broadcastSuccess = true;
-            txHash = txResponse.hash;
-            showToast(`Successfully broadcast ${amount} ${symbol} with private key authority!`, 'success');
-          }
-        } catch (err: any) {
-          console.error('[Web3 Direct Sign Error]:', err);
-          // Fall through to server-side signing if client-side fails or is not configured
+      try {
+        showToast(`Preparing ${symbol} transfer through the server-side signer...`, 'info');
+        const response = await fetch(buildApiUrl('/api/wallet/send'), {
+          method: 'POST',
+          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+          credentials: 'include',
+          body: JSON.stringify({
+            asset: symbol,
+            assetSymbol: symbol,
+            amount,
+            toAddress: String(recipientAddress || '').trim(),
+            recipientAddress: String(recipientAddress || '').trim()
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if ((!response.ok && response.status !== 202) || (!data.success && !data.pending) || !(data.hash || data.txHash)) {
+          showToast(`Transfer preflight/broadcast failed: ${data.message || data.error || 'No transaction hash returned'}`, 'error');
+          return false;
         }
-      }
-
-      if (!broadcastSuccess) {
-        // Sovereign Sponsored Path (Server pays gas)
-        if (symbol === 'BTC') {
-          try {
-            showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-            const response = await fetch(buildApiUrl('/api/wallet/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({
-                assetSymbol: 'BTC',
-                amount,
-                recipientAddress: String(recipientAddress || '').trim()
-              })
-            });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.txHash || data.hash;
-              showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            }
-          } catch {
-            // Error handled below
-          }
-        } else {
-          try {
-            showToast(`Broadcasting transfer of ${amount} ${symbol} to blockchain via server...`, 'info');
-            const response = await fetch(buildApiUrl('/api/coinbase/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({
-                'Content-Type': 'application/json'
-              }),
-              credentials: 'include',
-              body: JSON.stringify({
-                symbol,
-                amount,
-                toAddress: String(recipientAddress || details || '').trim()
-              })
-            });
-
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.hash || 'pending';
-              showToast(`Successfully sent ${amount.toFixed(5)} ${symbol}! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            } else if (data.error) {
-              showToast(`Server Broadcast Failed: ${data.message || data.error}`, 'error');
-              return false;
-            }
-          } catch (err: any) {
-            console.error('[Server Broadcast Error]:', err);
-          }
-        }
-      }
-
-      if (!broadcastSuccess) {
-        showToast(`Failed to broadcast ${symbol} transaction. Please check your network, wallet configuration, and signing authority.`, 'error');
+        txHash = data.hash || data.txHash;
+        showToast(`${symbol} transaction broadcast. Hash: ${txHash}`, 'success');
+        syncCoinbaseBalances();
+      } catch (err: any) {
+        showToast(`Transfer failed: ${err?.message || 'server unavailable'}`, 'error');
         return false;
       }
 
@@ -2351,8 +2270,8 @@ export default function App() {
         timestamp: Date.now(),
         status: 'pending',
         stage: 'INITIATED',
-        stageLabel: 'Mempool Broadcast Confirmed',
-        progressPercent: 33,
+        stageLabel: 'Broadcast submitted; awaiting confirmation',
+        progressPercent: 20,
         confirmations: 0,
         requiredConfirmations: 3,
         hash: txHash,
@@ -2364,8 +2283,8 @@ export default function App() {
 
       return true;
     } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+      showToast('A deposit can only be credited after the connected chain scanner verifies the transaction and confirmations. Manual crediting is disabled.', 'info');
+      return false;
     }
     return false;
   };

@@ -31,6 +31,8 @@ import { LedgerMutex } from './src/lib/ledger-mutex.js';
 import { db } from './src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './src/lib/multi-chain-watch-sync.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaAddress } from './src/lib/solana-token-watch.js';
+import { scanXrplAccount } from './src/lib/xrpl-token-watch.js';
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
@@ -1899,6 +1901,49 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
 // Read-only Bitcoin UTXO audit for BTC wallet rows belonging to the authenticated user.
 // Public-chain balance observations are compared with the same row's local ledger amount.
 // This does not prove private-key control or custody ownership and never mutates the ledger.
+// Read-only Solana native/SPL and XRP native/trust-line inventory for user-designated watch addresses.
+app.get('/api/sovereign/blockchain/token-watch-non-evm', requireAuth, async (req: any, res: any) => {
+  const correlationId = crypto.randomUUID();
+  try {
+    // These are user-designated watch candidates from the reviewed UNIFIED7
+    // inventory. The source label is provenance only, not proof of key control.
+    const solanaAddresses = [
+      { address: '5tzFkiKscMRHK5ZXWBZ2M58oyDXUoxCF5NdRcxTz5W2r', source: 'USER_DESIGNATED_CONFIG_CANDIDATE' },
+      { address: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM', source: 'USER_DESIGNATED_EXPLORER_CANDIDATE' },
+    ];
+    const xrplAccounts = [
+      { address: 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk', source: 'USER_DESIGNATED_APP_CONFIG_CANDIDATE' },
+    ];
+    const [solana, xrpl] = await Promise.all([
+      Promise.all(solanaAddresses.map(async (item) => ({
+        ...item,
+        result: await scanSolanaAddress(item.address),
+      }))),
+      Promise.all(xrplAccounts.map(async (item) => ({
+        ...item,
+        result: await scanXrplAccount(item.address),
+      }))),
+    ]);
+    const all = [...solana.map((x) => x.result.status), ...xrpl.map((x) => x.result.status)];
+    const status = all.every((x) => x === 'SUCCESS') ? 'SUCCESS'
+      : all.some((x) => x === 'SUCCESS' || x === 'PARTIAL') ? 'PARTIAL'
+      : all.every((x) => x === 'NOT_CONFIGURED') ? 'NOT_CONFIGURED' : 'FAILED';
+    return res.status(200).json({
+      success: status === 'SUCCESS', status, correlationId,
+      evidence: 'READ_ONLY_PUBLIC_RPC; USER_DESIGNATED_WATCH_TARGETS; NOT_PROOF_OF_PRIVATE_KEY_CONTROL',
+      solana, xrpl,
+      note: 'Only finalized Solana account/token balances and validated XRP Ledger account/trust-line balances are reported. Missing RPC configuration or provider errors are not converted to zero.',
+    });
+  } catch (error: any) {
+    console.error('[NON_EVM_TOKEN_WATCH_FAILED]', { correlationId, code: String(error?.code || 'SCAN_ERROR') });
+    return res.status(503).json({
+      success: false, status: 'FAILED', error: 'NON_EVM_TOKEN_WATCH_FAILED',
+      message: 'Read-only token discovery failed; no wallet, ledger, or transaction state was changed.',
+      correlationId,
+    });
+  }
+});
+
 app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) => {
   const correlationId = crypto.randomUUID();
   try {
@@ -3611,39 +3656,111 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     return res.status(400).json({ error: 'Invalid transfer amount' });
   }
 
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
+  const privKey = await secretsManager.getSecret('MARSHALL_WALLET_PRIVATE_KEY');
   if (!privKey) {
     return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
   }
 
+  let submittedTxHash = '';
   try {
     const providerUrl = process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
     const provider = new ethers.JsonRpcProvider(providerUrl);
     const wallet = new ethers.Wallet(privKey, provider);
-    
-    // Check if the wallet has enough real on-chain balance on Ethereum mainnet
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount);
-    
-    // Check balance before sending to provide friendly and accurate real on-chain error feedback
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
+    const designatedMasterAddress = '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+    if (wallet.address.toLowerCase() !== designatedMasterAddress.toLowerCase()) {
+      return res.status(403).json({ error: 'SIGNER_ADDRESS_MISMATCH', message: 'Configured signer does not match the designated master wallet. No transaction was sent.' });
     }
 
-    // Execute REAL on-chain transaction
-    const tx = await wallet.sendTransaction({
-      to: toAddress,
-      value: amountInWei
-    });
+    const network = await provider.getNetwork();
+    if (Number(network.chainId) !== 1) {
+      return res.status(503).json({ error: 'CHAIN_MISMATCH', message: 'This signer route is restricted to Ethereum Mainnet (chain ID 1).' });
+    }
+    const nativeBalance = await provider.getBalance(wallet.address);
+    let tx: any;
+    const submittedAsset = activeAsset || 'ETH';
+
+    if (submittedAsset === 'ETH') {
+      const amountInWei = ethers.parseEther(String(amount));
+      const feeData = await provider.getFeeData();
+      const estimatedFee = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+      const requiredGasReserve = estimatedFee * 21000n;
+      if (nativeBalance < amountInWei + requiredGasReserve) {
+        return res.status(400).json({
+          error: 'INSUFFICIENT_ETH_OR_GAS',
+          message: 'The signer does not have enough ETH to cover the transfer and estimated network fee.'
+        });
+      }
+      tx = await wallet.sendTransaction({ to: activeToAddress, value: amountInWei });
+    } else {
+      const tokenInfo = resolveTokenInfo(submittedAsset);
+      const contractAddress = String(tokenInfo?.contractAddress || '');
+      let configuredTokenAllowlist: any[] = [];
+      try {
+        const rawAllowlist = process.env.EVM_WATCH_TOKENS_JSON || '[]';
+        const parsedAllowlist = JSON.parse(rawAllowlist);
+        if (Array.isArray(parsedAllowlist)) configuredTokenAllowlist = parsedAllowlist;
+      } catch {
+        return res.status(503).json({ error: 'TOKEN_ALLOWLIST_INVALID', message: 'The server token allowlist is invalid; no transaction was sent.' });
+      }
+      const explicitlyAllowed = configuredTokenAllowlist.some((entry) =>
+        Number(entry?.chainId) === 1 &&
+        String(entry?.symbol || '').toUpperCase() === submittedAsset &&
+        ethers.isAddress(String(entry?.address || '')) &&
+        String(entry.address).toLowerCase() === contractAddress.toLowerCase()
+      );
+      if (!explicitlyAllowed) {
+        return res.status(400).json({
+          error: 'TOKEN_NOT_ALLOWLISTED',
+          message: `${submittedAsset} is not explicitly allowlisted for Ethereum Mainnet sends. Configure its verified contract in EVM_WATCH_TOKENS_JSON; no transaction was sent.`
+        });
+      }
+      if (!tokenInfo || tokenInfo.isNativeL1 || !ethers.isAddress(contractAddress) ||
+          !String(tokenInfo.network || '').toLowerCase().includes('ethereum')) {
+        return res.status(400).json({
+          error: 'ASSET_NETWORK_NOT_SUPPORTED',
+          message: `${submittedAsset} is not mapped to a verified Ethereum ERC-20 contract in the current signer route. No transaction was sent.`
+        });
+      }
+      const code = await provider.getCode(contractAddress);
+      if (!code || code === '0x') {
+        return res.status(400).json({ error: 'TOKEN_CONTRACT_NOT_FOUND', message: 'No contract bytecode exists at the configured token address on Ethereum Mainnet.' });
+      }
+      const token = new ethers.Contract(contractAddress, [
+        'function balanceOf(address owner) view returns (uint256)',
+        'function decimals() view returns (uint8)',
+        'function transfer(address to, uint256 amount) returns (bool)'
+      ], wallet);
+      const [rawBalance, decimalsRaw, feeData] = await Promise.all([
+        token.balanceOf(wallet.address),
+        token.decimals(),
+        provider.getFeeData()
+      ]);
+      const decimals = Number(decimalsRaw);
+      if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) {
+        return res.status(400).json({ error: 'INVALID_TOKEN_DECIMALS', message: 'The token contract returned invalid decimals.' });
+      }
+      const tokenAmount = ethers.parseUnits(String(amount), decimals);
+      if (BigInt(rawBalance.toString()) < tokenAmount) {
+        return res.status(400).json({ error: 'INSUFFICIENT_TOKEN_BALANCE', message: `The signer does not hold enough ${submittedAsset} on Ethereum Mainnet.` });
+      }
+      const populated = await token.transfer.populateTransaction(activeToAddress, tokenAmount);
+      const estimatedGas = await provider.estimateGas({ ...populated, from: wallet.address });
+      const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+      if (nativeBalance < estimatedGas * feePerGas) {
+        return res.status(400).json({ error: 'INSUFFICIENT_GAS', message: 'The signer has the token but not enough ETH to pay its Ethereum network fee.' });
+      }
+      // This read-only eth_call preflight is not a broadcast; sendTransaction below broadcasts the signed transfer.
+      const preflightResult = await token.transfer.staticCall(activeToAddress, tokenAmount);
+      if (preflightResult !== true) {
+        return res.status(400).json({ error: 'TOKEN_TRANSFER_PREFLIGHT_FAILED', message: 'The token contract rejected the read-only transfer preflight. No transaction was sent.' });
+      }
+      tx = await wallet.sendTransaction({
+        ...populated,
+        gasLimit: estimatedGas + (estimatedGas / 5n)
+      });
+    }
     const txHash = tx.hash;
+    submittedTxHash = txHash;
 
     // Apply external blockchain verification
     const enforcer = createEnforcer('blockchain');
@@ -3651,7 +3768,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       'ethereum',
       txHash,
       amount,
-      toAddress,
+      activeToAddress,
       req.user.id
     );
 
@@ -3660,9 +3777,9 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         success: true,
         hash: txHash,
         from: wallet.address,
-        to: toAddress,
+        to: activeToAddress,
         amount,
-        asset: asset || 'ETH',
+        asset: activeAsset || 'ETH',
         message: 'Transaction verified on blockchain',
         verification: {
           verdict: 'PASS',
@@ -3675,8 +3792,9 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         pending: true,
         hash: txHash,
         from: wallet.address,
-        to: toAddress,
+        to: activeToAddress,
         amount,
+        asset: activeAsset || 'ETH',
         message: 'Awaiting blockchain confirmation',
         verification: verificationResult.externalProof,
         timestamp: new Date().toISOString()
@@ -3684,6 +3802,14 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     }
   } catch (error: any) {
     console.error('Failed to sign and broadcast transaction:', error);
+    if (submittedTxHash) {
+      return res.status(202).json({
+        pending: true,
+        hash: submittedTxHash,
+        message: 'The transaction was broadcast and has a hash; confirmation or post-broadcast verification is still pending.',
+        timestamp: new Date().toISOString()
+      });
+    }
     res.status(500).json({ error: error.message || 'Failed to sign and broadcast transaction' });
   }
 });
