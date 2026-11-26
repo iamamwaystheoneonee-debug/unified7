@@ -97,7 +97,6 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
 
   const handleGenerateSignature = () => {
     // This UI does not retrieve private keys or claim backend signer attestation.
-    const hash = ethers.keccak256(ethers.toUtf8Bytes(challengeText));
     setSignatureResult(null);
     setVerifyMsgInput(challengeText);
     setVerifySigInput('');
@@ -359,7 +358,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Liquid Bank Cash (Wise)
+                      App-reported Cash Balance (Unverified)
                     </span>
                     <p className="text-lg font-black text-blue-400 font-mono">
                       ${liveCashBalance.toLocaleString()} USD
@@ -368,7 +367,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  This signature certifies that <strong className="text-white">{userName || 'Marcel Laframboise'}</strong> (<code className="text-emerald-300 font-mono">{userEmail || 'mlaframboisemm@gmail.com'}</code>) holds sole control over address <code className="text-blue-300 font-mono text-[11px]">{primaryAddress}</code> and its associated liquid/crypto reserves.
+                  The challenge text is editable and is not proof of ownership. No private key is accessed or used by this screen. A valid signature must be independently supplied and verified.
                 </p>
 
                 {/* Challenge text editor */}
@@ -388,10 +387,10 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                       className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center cursor-pointer"
                     >
                       <RefreshCw className="h-3 w-3 mr-1" />
-                      Re-Sign Challenge Message
+                      Prepare Challenge for Manual Verification
                     </button>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      Signed: {signatureResult?.timestamp ? new Date(signatureResult.timestamp).toLocaleTimeString() : ''}
+                      Signature: not generated
                     </span>
                   </div>
                 </div>
@@ -639,7 +638,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Every credit and debit entry in the internal relational database is hashed into a SHA-256 Merkle tree. Any external tampering or unauthorized credit modification immediately invalidates the root hash.
+                  A ledger Merkle root is not computed or verified by this screen. External integrity attestation is unavailable.
                 </p>
 
                 <div className="p-3 bg-slate-900 rounded-xl font-mono text-[11px] text-slate-200 space-y-2">
