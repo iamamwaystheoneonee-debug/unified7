@@ -1140,7 +1140,7 @@ withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnav
 
 /** Live Wise cash transfer boundary. No synthetic transfer ID or executed status is returned. */withdrawalRouter.post('/wise/transfer-from-sovereign-cash', requireRouterAuth, async (req: any, res: any) => {  const transferAmount = Number(req.body?.amount);  if (Number.isFinite(transferAmount) === false || transferAmount <= 0) {    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Transfer amount must be greater than zero' });  }  return res.status(501).json({ error: 'WISE_TRANSFER_NOT_CONNECTED', message: 'No verified live Wise transfer adapter is connected; no transfer ID, ledger debit, or executed status was created.' });});/** Wise configuration is deployment-managed; credentials are never accepted through a request body. */withdrawalRouter.post('/wise/hub/config', requireRouterAuth, requireWiseOwner, (_req, res) => {
   const profileId = String(process.env.WISE_PROFILE_ID || '').trim();
-  const tokenConfigured = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN);
+  const tokenConfigured = Boolean(getWiseApiToken());
   if (!profileId || !tokenConfigured) {
     return res.status(503).json({ success: false, status: 'NOT_CONFIGURED', message: 'A Wise profile ID and deployment-managed API token are required.' });
   }
