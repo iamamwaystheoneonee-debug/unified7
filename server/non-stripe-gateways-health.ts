@@ -8,7 +8,7 @@
  *   may report AUTHENTICATED.
  * - No order, transfer, payment, or account mutation is performed here.
  */
-import { checkCoinbaseHealth, parseCoinbaseCredentials } from '../src/lib/coinbase-service.js';
+import { checkCoinbaseHealth } from '../src/lib/coinbase-service.js';
 import { getWiseApiToken } from '../src/lib/wise-env.js';
 import { fetchShakepayStatus } from './shakepay-integration.js';
 
@@ -125,12 +125,21 @@ export async function checkAllNonStripeGateways(
   const now = Date.now();
   const statuses: GatewayHealthStatus[] = [];
 
-  // Plaid: credentials can be detected, but this audit deliberately does not
-  // submit an Item/account request or use an access token.
-  statuses.push(configuredStatus(
-    'plaid', 'banking', 'https://production.plaid.com',
-    Boolean(process.env.PLAID_CLIENT_ID?.trim() && process.env.PLAID_SECRET?.trim()), now
-  ));
+  // Never expose credential-presence metadata on the public endpoint.
+  // The administrator-only path can report configuration without requesting
+  // account data or attempting a state-changing operation.
+  statuses.push(includeAuthenticatedChecks
+    ? configuredStatus(
+        'plaid', 'banking', 'https://production.plaid.com',
+        Boolean(process.env.PLAID_CLIENT_ID?.trim() && process.env.PLAID_SECRET?.trim()), now
+      )
+    : {
+        gateway: 'plaid', category: 'banking', endpoint: 'https://production.plaid.com',
+        status: 'UNKNOWN', authentication: 'AUTH_NOT_SUPPORTED_BY_SAFE_CHECK',
+        lastChecked: now,
+        details: 'Provider credentials and account access are not disclosed by the public health endpoint.'
+      }
+  );
 
   // Public GET probes establish API reachability only, never account access.
   const publicChecks = await Promise.all([
@@ -159,16 +168,22 @@ export async function checkAllNonStripeGateways(
   }
 
   // Credentialed checks are opt-in and must only be called by a protected
-  // admin route. The public health route reports configuration metadata only.
+  // administrator route. The public endpoint reveals neither credentials nor
+  // account configuration.
   if (!includeAuthenticatedChecks) {
-    statuses.push(configuredStatus(
-      'coinbase', 'crypto_exchange', 'https://api.coinbase.com/api/v3/brokerage/accounts',
-      parseCoinbaseCredentials().isValid, Date.now()
-    ));
-    statuses.push(configuredStatus(
-      'wise', 'remittance', 'https://api.wise.com/v1/profiles',
-      Boolean(getWiseApiToken()), Date.now()
-    ));
+    statuses.push({
+      gateway: 'coinbase', category: 'crypto_exchange',
+      endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
+      status: 'UNKNOWN', authentication: 'AUTH_NOT_SUPPORTED_BY_SAFE_CHECK',
+      lastChecked: Date.now(),
+      details: 'Provider credentials and account access are not disclosed by the public health endpoint.'
+    });
+    statuses.push({
+      gateway: 'wise', category: 'remittance', endpoint: 'https://api.wise.com/v1/profiles',
+      status: 'UNKNOWN', authentication: 'AUTH_NOT_SUPPORTED_BY_SAFE_CHECK',
+      lastChecked: Date.now(),
+      details: 'Provider credentials and account access are not disclosed by the public health endpoint.'
+    });
   } else {
     // Coinbase: existing adapter signs a GET /accounts request. Expose only
     // status metadata; never return raw provider payloads or credential details.
