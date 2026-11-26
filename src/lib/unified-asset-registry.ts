@@ -127,6 +127,7 @@ export function buildUnifiedAssetSnapshot(
   }));
 
   networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
+  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
 
   return {
     generatedAt, observations, networks,
