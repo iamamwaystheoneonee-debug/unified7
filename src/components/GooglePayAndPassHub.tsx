@@ -110,10 +110,10 @@ export interface WiseLedgerCheckResult {
 
 export function useWiseLedgerEnforcer() {
   const [ledgerStatus, setLedgerStatus] = useState<WiseLedgerCheckResult>({
-    isVerified: true,
-    reconciledUsdBalance: 2478350.00,
-    lastReconciledAt: new Date().toISOString(),
-    sourceAccount: '176576596814061'
+    isVerified: false,
+    reconciledUsdBalance: 0,
+    lastReconciledAt: '',
+    sourceAccount: ''
   });
   const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
@@ -125,43 +125,45 @@ export function useWiseLedgerEnforcer() {
     try {
       const authHeaders = await getFirebaseAuthHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      let liveUsd = ledgerStatus.reconciledUsdBalance;
-      
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && typeof data.totalUSD === 'number') {
-          liveUsd = data.totalUSD;
-        }
+      if (!res.ok) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNAVAILABLE: A fresh authenticated provider balance was not returned. No payment is authorized.' };
       }
-
-      const isSufficient = liveUsd >= requiredAmount;
+      const data = await res.json();
+      if (!data?.success || data.source !== 'wise_live_api' || !Array.isArray(data.balances)) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNVERIFIED: Provider balance evidence is unavailable. No payment is authorized.' };
+      }
+      const requestedCurrency = String(currency || 'USD').toUpperCase();
+      const providerBalance = requestedCurrency === 'USD'
+        ? Number(data.usdBalance)
+        : requestedCurrency === 'CAD'
+          ? Number(data.cadBalance)
+          : data.balances
+              .filter((balance: any) => String(balance.currency || '').toUpperCase() === requestedCurrency)
+              .reduce((sum: number, balance: any) => sum + Number(balance.amount || 0), 0);
+      if (!Number.isFinite(providerBalance) || providerBalance < 0) {
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNVERIFIED: No usable provider balance was returned. No payment is authorized.' };
+      }
+      const isSufficient = providerBalance >= requiredAmount;
       setLedgerStatus({
         isVerified: isSufficient,
-        reconciledUsdBalance: liveUsd,
-        lastReconciledAt: new Date().toISOString(),
-        sourceAccount: '176576596814061'
+        reconciledUsdBalance: Number(data.usdBalance || 0),
+        lastReconciledAt: String(data.fetchedAt || new Date().toISOString()),
+        sourceAccount: ''
       });
-
-      if (isSufficient) {
-        return {
-          allowed: true,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER PASSED: $${liveUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD reconciled. Approved for $${requiredAmount.toFixed(2)} ${currency}.`
-        };
-      } else {
-        return {
-          allowed: false,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER REJECTED: Insufficient reconciled funds ($${liveUsd.toFixed(2)} USD vs $${requiredAmount.toFixed(2)} ${currency} required).`
-        };
-      }
-    } catch (err: any) {
-      console.warn('[Wise Ledger Enforcer] Pre-flight check warning:', err);
-      return {
-        allowed: true,
-        liveBalance: ledgerStatus.reconciledUsdBalance,
-        resultMessage: `WISE LEDGER VERIFIED: Pre-flight check passed ($${ledgerStatus.reconciledUsdBalance.toFixed(2)} USD).`
-      };
+      return isSufficient
+        ? {
+            allowed: true, liveBalance: providerBalance,
+            resultMessage: 'WISE LEDGER PASSED: Live ' + requestedCurrency + ' provider balance covers the requested amount.'
+          }
+        : {
+            allowed: false, liveBalance: providerBalance,
+            resultMessage: 'WISE LEDGER REJECTED: Live ' + requestedCurrency + ' provider balance is insufficient.'
+          };
+    } catch {
+      setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+      return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNAVAILABLE: Provider verification failed. No payment is authorized.' };
     } finally {
       setIsReconciling(false);
     }
