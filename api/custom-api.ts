@@ -450,6 +450,13 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
     const cached = await readEncryptedUnifiedAssetSnapshot(req.user.id);
     if (cached) {
       return res.status(200).json({
+        success: true,
+        scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
+        limitations: [
+          'Cached observations are source-separated. Ownership, signing authority, and spendability are not asserted.',
+          'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
+          'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
+        ],
         ...cached.snapshot,
         cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
       });
