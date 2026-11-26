@@ -55,7 +55,7 @@ export function initWiseWebSocketServer(server: HttpServer) {
     path: '/api/ws/wise'
   });
 
-  console.log('[WiseWS] Real-Time Wise WebSocket Server mounted at /api/ws/wise');
+  console.log('[WiseWS] Unauthenticated balance socket disabled; use owner-bound /api/wise/balances REST endpoint.');
 
   // This WebSocket has no authenticated owner handshake. Close all clients rather than
   // broadcasting the globally configured Wise profile or provider balances.
