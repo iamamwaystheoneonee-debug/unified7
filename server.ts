@@ -2958,9 +2958,18 @@ app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any)
         message: 'Wise returned no verifiable balances; no fallback balance is served.'
       });
     }
+    const usdBalance = balances
+      .filter((balance) => String(balance.currency || '').toUpperCase() === 'USD')
+      .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
+    const cadBalance = balances
+      .filter((balance) => String(balance.currency || '').toUpperCase() === 'CAD')
+      .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
+    const fetchedAt = new Date().toISOString();
     return res.status(200).json({
-      success: true, status: 'LIVE_PROVIDER_RESPONSE', balances,
-      generatedAt: new Date().toISOString()
+      success: true, status: 'LIVE_PROVIDER_RESPONSE', source: 'wise_live_api',
+      balances, usdBalance, cadBalance, totalUSD: usdBalance,
+      valuationScope: 'USD_BALANCES_ONLY_CAD_REPORTED_SEPARATELY',
+      fetchedAt, generatedAt: fetchedAt
     });
   } catch {
     return res.status(502).json({
