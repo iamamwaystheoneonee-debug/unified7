@@ -727,7 +727,7 @@ export default function UnifiedRepoHub({
                 id="fix-unblock-button"
               >
                 <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
+                <span>Backend configuration required</span>
               </button>
               <button
                 onClick={() => setActivePillar('fix-status')}
@@ -748,14 +748,14 @@ export default function UnifiedRepoHub({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-extrabold text-emerald-950">
-                  Marshall Banking Hub: Operational & Fully Unblocked
+                  Marshall Banking Hub: Readiness unverified
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-2xs font-extrabold uppercase font-mono">
-                  status: 'operational'
+                  status: 'not_verified'
                 </span>
               </div>
               <p className="text-xs text-emerald-800 mt-0.5">
-                Admin: <code className="font-mono font-bold text-emerald-900">{prodConfig.sovereignAdminEmails}</code> | SOV_PIN: <code className="font-mono text-emerald-900">••••••</code> | Interac Gateway & Wise WS Active.
+                Admin and credentials are server-managed. Interac and Wise provider readiness has not been independently verified.
               </p>
             </div>
           </div>
@@ -763,6 +763,7 @@ export default function UnifiedRepoHub({
           <div className="flex items-center gap-2">
             <button
               onClick={handleToggleBlockState}
+              disabled={true}
               className="px-3 py-1.5 rounded-xl border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Test standby mode"
             >
