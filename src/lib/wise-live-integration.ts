@@ -658,8 +658,7 @@ export async function getWiseTotalCashUSD(): Promise<{
       console.warn('[WISE] Fetch live balances fallback:', e.message);
     }
   }
-  const cadRate = 0;
-
+  
   let cadBalance = 0;
   let usdBalance = 0;
   let eurBalance = 0;
