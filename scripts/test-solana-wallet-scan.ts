@@ -55,6 +55,31 @@ try {
   );
   assert.equal(invalid.status, 'FAILED');
   assert.equal(invalid.observations.length, 0);
+
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body || '{}'));
+    if (request.method === 'getTokenAccountsByOwner' &&
+        request.params[1].programId === 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb') {
+      return new Response(JSON.stringify({ error: { code: -32601, message: 'Method unavailable' } }), {
+        status: 200, headers: { 'content-type': 'application/json' }
+      });
+    }
+    const result = request.method === 'getBalance'
+      ? { context: { slot: 600 }, value: 2_000_000_000 }
+      : { context: { slot: 601 }, value: [] };
+    return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
+      status: 200, headers: { 'content-type': 'application/json' }
+    });
+  }) as typeof fetch;
+  const partial = await scanSolanaWallet(
+    { id: 'wallet-sol-partial', address: '11111111111111111111111111111111' },
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+  );
+  assert.equal(partial.status, 'PARTIAL');
+  assert.equal(partial.observations.length, 2);
+  assert.equal(partial.observations[0].asset, 'SOL');
+  assert.equal(partial.observations[1].asset.startsWith('SPL:'), true);
+
   console.log('PASS: Solana native, legacy SPL, and Token-2022 balances are parsed as read-only observations.');
 } finally {
   globalThis.fetch = originalFetch;
