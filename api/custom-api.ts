@@ -513,6 +513,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         wiseProviderBalances = balances.map((balance) => ({
           provider: 'Wise', profileType: String(balance.type || 'profile'),
           currency: String(balance.currency || ''), amount: Number(balance.amount),
+          providerAccountRef: String(balance.profileId || '') + ':' + String(balance.balanceId || ''),
           observedAt: new Date().toISOString()
         }));
       } catch {
