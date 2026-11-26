@@ -1,0 +1,122 @@
+/**
+ * Read-only Solana mainnet/testnet wallet observation.
+ * Uses the Solana JSON-RPC getTokenAccountsByOwner parsed response to enumerate
+ * every SPL token account for each configured wallet address.
+ */
+export interface SolanaAssetObservation {
+  network: string;
+  addressId: string;
+  address: string;
+  asset: string;
+  mint: string | null;
+  decimals: number;
+  rawAmount: string;
+  formattedAmount: string;
+  slot: number;
+  observedAt: string;
+  evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT' | 'SOLANA_JSON_RPC_NATIVE_BALANCE';
+  addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD';
+}
+export interface SolanaWalletScan {
+  addressId: string;
+  address: string;
+  status: 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED';
+  observations: SolanaAssetObservation[];
+  slot: number | null;
+  errors: string[];
+}
+function validAddress(address: string): boolean {
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
+}
+function formatUnits(raw: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = raw / base;
+  const fraction = (raw % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return fraction ? whole.toString() + '.' + fraction : whole.toString();
+}
+async function rpc(url: string, method: string, params: unknown[], id: number): Promise<any> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error('SOLANA_RPC_HTTP_' + response.status);
+    const payload = await response.json() as any;
+    if (payload?.error) throw new Error('SOLANA_RPC_' + String(payload.error.code || 'ERROR'));
+    if (!payload || !('result' in payload)) throw new Error('SOLANA_RPC_INVALID_RESPONSE');
+    return payload.result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+/** Queries native SOL plus all parsed SPL token accounts; no signer or write methods. */
+export async function scanSolanaWallet(
+  wallet: { id: string; address: string },
+  options: { rpcUrl?: string; network?: 'mainnet-beta' | 'devnet' } = {}
+): Promise<SolanaWalletScan> {
+  const network = options.network || 'mainnet-beta';
+  const result: SolanaWalletScan = {
+    addressId: wallet.id, address: wallet.address, status: 'NOT_CONFIGURED',
+    observations: [], slot: null, errors: []
+  };
+  if (!options.rpcUrl) {
+    result.errors.push('SOLANA_RPC_URL is not configured');
+    return result;
+  }
+  if (!validAddress(wallet.address)) {
+    result.status = 'FAILED';
+    result.errors.push('Wallet address is not a valid base58-shaped Solana public key');
+    return result;
+  }
+  const observedAt = new Date().toISOString();
+  try {
+    const [native, tokenAccounts] = await Promise.all([
+      rpc(options.rpcUrl, 'getBalance', [wallet.address, { commitment: 'confirmed' }], 1),
+      rpc(options.rpcUrl, 'getTokenAccountsByOwner', [
+        wallet.address, { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' },
+        { encoding: 'jsonParsed', commitment: 'confirmed' }
+      ], 2)
+    ]);
+    const nativeLamports = BigInt(String(native?.value ?? '0'));
+    const nativeSlot = Number(native?.context?.slot);
+    const tokenSlot = Number(tokenAccounts?.context?.slot);
+    if (!Number.isSafeInteger(nativeSlot) || !Number.isSafeInteger(tokenSlot)) throw new Error('SOLANA_RPC_SLOT_MISSING');
+    const slot = Math.min(nativeSlot, tokenSlot);
+    result.slot = slot;
+    result.observations.push({
+      network, addressId: wallet.id, address: wallet.address, asset: 'SOL', mint: null,
+      decimals: 9, rawAmount: nativeLamports.toString(), formattedAmount: formatUnits(nativeLamports, 9),
+      slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    });
+    const rows = Array.isArray(tokenAccounts?.value) ? tokenAccounts.value : null;
+    if (!rows) throw new Error('SOLANA_TOKEN_ACCOUNT_RESPONSE_INVALID');
+    for (const row of rows) {
+      const info = row?.account?.data?.parsed?.info;
+      const mint = String(info?.mint || '');
+      const amount = String(info?.tokenAmount?.amount || '0');
+      const decimals = Number(info?.tokenAmount?.decimals);
+      if (!mint || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals < 0 || decimals > 30) {
+        result.errors.push('Malformed SPL token account omitted');
+        continue;
+      }
+      if (BigInt(amount) === 0n) continue;
+      result.observations.push({
+        network, addressId: wallet.id, address: wallet.address, asset: 'SPL:' + mint,
+        mint, decimals, rawAmount: amount, formattedAmount: formatUnits(BigInt(amount), decimals),
+        slot: tokenSlot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
+        addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+      });
+    }
+    result.status = result.errors.length ? 'PARTIAL' : 'SUCCESS';
+  } catch {
+    result.status = result.observations.length ? 'PARTIAL' : 'FAILED';
+    result.errors.push('Solana RPC scan failed; consult protected server diagnostics');
+    if (result.status === 'FAILED') result.observations = [];
+  }
+  return result;
+}
