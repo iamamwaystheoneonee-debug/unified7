@@ -4488,9 +4488,11 @@ export default function App() {
               }}
               sovereignTokens={sovereignTokens}
               unifiedAssetSnapshot={unifiedAssetSnapshot}
-              usdRates={{
-                BTC: 98450.00, ETH: 2474.83, SOL: 145.00, POL: 0.52, BNB: 575.00, USDF: 1.00, XAUT: 2350.00, LEO: 5.85, OP: 1.42, ARB: 0.58
-              }}
+              usdRates={Object.fromEntries(
+                (unifiedAssetSnapshot?.observations || [])
+                  .filter((item: any) => Number(item.priceUsd) > 0)
+                  .map((item: any) => [String(item.symbol).replace(/^SPL:/, ''), Number(item.priceUsd)])
+              )}
               requestSovereignAuthorization={requestSovereignAuthorization}
               triggerNotification={triggerNotification}
               saveAuditLog={async (uid, action, details) => {
