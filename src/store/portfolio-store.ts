@@ -122,13 +122,10 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
             if (getReq.result) {
               // Instant display layer mounting from disk cache in <15ms
               const cached = getReq.result as PortfolioState;
-              set({
-                // Cached balances lack source verification; don't restore them as current portfolio totals.
-                balances: get().balances,
-                totalNetWorthFiat: get().totalNetWorthFiat,
-                lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
-                activeAddresses: cached.activeAddresses || get().activeAddresses
-              });
+              // Preserve the legacy cache on disk, but do not hydrate balances, timestamps,
+              // or wallet selections without source and ownership verification.
+              void cached;
+              db.close();
             }
           };
         };
@@ -143,25 +140,30 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       if (!payloads) return;
       set((state) => {
         const nextHoldings = { ...state.rawHoldings };
+        const parseFiniteAmount = (value: unknown): number | null => {
+          if (value === null || value === undefined || value === '') return null;
+          const amount = Number(value);
+          return Number.isFinite(amount) ? amount : null;
+        };
         if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
+          const amount = parseFiniteAmount(payloads.stripe.balanceUsd);
+          if (amount !== null) nextHoldings.STRIPE_USD = { amount };
         }
         if (payloads.wise?.cadBalance !== undefined) {
-          nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
+          const amount = parseFiniteAmount(payloads.wise.cadBalance);
+          if (amount !== null) nextHoldings.WISE_CAD = { amount };
         }
         if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Zero is a valid live balance; don't retain stale seed values.
-          if (Number.isFinite(wiseUsdAmt)) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
-          }
+          const amount = parseFiniteAmount(payloads.wise.usdBalance);
+          // Zero is valid; malformed or missing observations must not erase prior values.
+          if (amount !== null) nextHoldings.WISE_USD = { amount };
         }
-        if (payloads.coinbase) {
+        if (payloads.coinbase && typeof payloads.coinbase === 'object') {
           Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data.amount) || 0;
-            // Replace old values with provider observations, including zero.
-            if (Number.isFinite(liveAmt)) {
-              nextHoldings[sym] = data;
+            const amount = parseFiniteAmount(data?.amount);
+            // Replace old values with valid provider observations, including zero.
+            if (amount !== null && data && typeof data === 'object') {
+              nextHoldings[sym] = { ...data, amount };
             }
           });
         }
