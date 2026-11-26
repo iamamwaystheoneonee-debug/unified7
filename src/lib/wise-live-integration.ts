@@ -644,6 +644,7 @@ export async function getWiseTotalCashUSD(): Promise<{
   profileId?: number;
   businessName?: string;
   proofDocument?: any;
+  valuationScope: 'USD_BALANCES_ONLY';
 }> {
   let balances: WiseBalance[] = [];
   let isLiveFromApi = false;
@@ -657,7 +658,7 @@ export async function getWiseTotalCashUSD(): Promise<{
       console.warn('[WISE] Fetch live balances fallback:', e.message);
     }
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
+  const cadRate = 0;
 
   let cadBalance = 0;
   let usdBalance = 0;
@@ -669,21 +670,18 @@ export async function getWiseTotalCashUSD(): Promise<{
     for (const b of balances) {
       if (b.currency === 'CAD') {
         cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
+        // CAD is reported separately until a live FX quote is available.
       } else if (b.currency === 'USD') {
         usdBalance += b.amount;
         totalUSD += b.amount;
       } else if (b.currency === 'EUR') {
         eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
+        // EUR is reported separately until a live FX quote is available.
       } else if (b.currency === 'GBP') {
         gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
+        // GBP is reported separately until a live FX quote is available.
       } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
+        // Other currencies are reported separately until a live FX quote is available.
       }
     }
   }
@@ -699,14 +697,15 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
+    cadRate: 0,
+    eurRate: 0,
+    gbpRate: 0,
     balances: balances.map(b => ({
       ...b,
       amountString: b.amount.toFixed(2)
     })),
-    proofDocument: null
+    proofDocument: null,
+    valuationScope: 'USD_BALANCES_ONLY'
   };
 }
 
