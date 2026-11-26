@@ -133,24 +133,22 @@ export async function checkAllNonStripeGateways(): Promise<GatewayHealthStatus[]
   ]);
   statuses.push(...publicChecks);
 
-  // These providers do not have a safe unauthenticated GET health check in
-  // this integration. Do not represent their configured/unknown state as live.
-  statuses.push(configuredStatus(
-    'cryptocom', 'crypto_exchange', 'https://api.crypto.com/exchange/v1',
-    Boolean(process.env.CRYPTO_COM_API_KEY?.trim() && process.env.CRYPTO_COM_API_SECRET?.trim()), now
-  ));
-  statuses.push(configuredStatus(
-    'circle', 'banking', 'https://api.circle.com/v1',
-    Boolean(process.env.CIRCLE_API_KEY?.trim()), now
-  ));
-  statuses.push(configuredStatus(
-    'transak', 'on_ramp', 'https://api.transak.com/api/v2',
-    Boolean(process.env.TRANSAK_API_KEY?.trim()), now
-  ));
-  statuses.push(configuredStatus(
-    'moonpay', 'on_ramp', 'https://api.moonpay.com/v3',
-    Boolean(process.env.MOONPAY_API_KEY?.trim()), now
-  ));
+  // These providers do not have a safe read-only adapter in this audit.
+  // Do not guess their environment-variable names or infer credential state.
+  for (const provider of [
+    { gateway: 'cryptocom', category: 'crypto_exchange' as const, endpoint: 'https://api.crypto.com/exchange/v1' },
+    { gateway: 'circle', category: 'banking' as const, endpoint: 'https://api.circle.com/v1' },
+    { gateway: 'transak', category: 'on_ramp' as const, endpoint: 'https://api.transak.com/api/v2' },
+    { gateway: 'moonpay', category: 'on_ramp' as const, endpoint: 'https://api.moonpay.com/v3' }
+  ]) {
+    statuses.push({
+      ...provider,
+      status: 'UNKNOWN',
+      authentication: 'AUTH_NOT_SUPPORTED_BY_SAFE_CHECK',
+      lastChecked: now,
+      details: 'No authenticated read-only adapter is available in this audit. Credential presence and account access are unknown.'
+    });
+  }
 
   // Coinbase: existing adapter signs a GET /accounts request. Expose only
   // status metadata; never return raw provider payloads or credential details.
