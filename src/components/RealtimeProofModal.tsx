@@ -59,12 +59,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     blockNumber: number;
     latencyMs: number;
   }>({
-    wise: 'connected',
-    coinbase: 'connected',
-    ledger: 'verified',
-    ethereumRpc: 'connected',
-    blockNumber: 20450123,
-    latencyMs: 14
+    wise: 'error',
+    coinbase: 'error',
+    ledger: 'error',
+    ethereumRpc: 'error',
+    blockNumber: 0,
+    latencyMs: 0
   });
 
   const defaultChallengeText = `I, ${userName || 'Marcel Laframboise'} (${userEmail || 'mlaframboisemm@gmail.com'}), certify sole control of address ${primaryAddress} with total asset valuation of $${netWorth.toLocaleString()} USD on ${new Date().toLocaleDateString()}`;
@@ -205,8 +205,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
   const handleDownloadAttestation = () => {
     const proofData = {
       attestationHeader: {
-        documentTitle: 'OFFICIAL SOVEREIGN FUNDS & OWNERSHIP ATTESTATION CERTIFICATE',
-        issuer: 'Sovereign Multi-Chain Settlement Registry & Wise Vault',
+        documentTitle: 'Application-Generated Evidence Report (Unverified)',
+        issuer: 'UNIFIED7 application UI',
         generatedAt: new Date().toISOString(),
         serialNumber: `ATT-${Date.now()}-SOV`
       },
@@ -216,7 +216,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         ethereumMainnetAddress: primaryAddress,
         wiseBankingProfile: null
       },
-      verifiedFinancialBalances: {
+      appReportedFinancialBalances: { (not independently verified)
         consolidatedNetWorthUSD: `$${netWorth.toLocaleString()} USD`,
         liquidBankCashUSD: `$${liveCashBalance.toLocaleString()} USD`,
         cryptoReserveUSD: `$${Math.max(0, netWorth - liveCashBalance).toLocaleString()} USD`
@@ -350,7 +350,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 <div className="grid grid-cols-2 gap-3 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Total Verified Net Worth
+                      App-reported Net Worth (Not Verified)
                     </span>
                     <p className="text-lg font-black text-emerald-400 font-mono">
                       ${netWorth.toLocaleString()} USD
@@ -508,7 +508,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
             <div className="space-y-4 animate-in fade-in duration-150">
               <div className="flex justify-between items-center">
                 <h3 className="text-xs font-extrabold text-slate-400 uppercase tracking-wider">
-                  Real-Time Connected Services & Node Endpoints
+                  Provider Status (Unverified)
                 </h3>
                 <button
                   onClick={handleCheckApis}
