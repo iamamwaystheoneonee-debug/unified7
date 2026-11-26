@@ -112,7 +112,8 @@ sovereignInterbankRouter.post('/iso20022/generate-pacs008', requireInterbankAuth
 });
 
 sovereignInterbankRouter.get('/telemetry/channels-status', requireInterbankAuth, (_req, res) => {
-  const wiseConfigured = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN));
+  const wiseConfigured = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN));
+  const wiseOwnerBound = Boolean(process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_EMAIL);
   const lynxConfigured = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
   return res.json({
@@ -122,7 +123,7 @@ sovereignInterbankRouter.get('/telemetry/channels-status', requireInterbankAuth,
     channels: [
       { id: 'rail_interac', name: 'Interac e-Transfer', status: 'NOT_CONNECTED_TO_BANK_API' },
       { id: 'rail_lynx', name: 'Payments Canada Lynx RTGS', status: lynxConfigured ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED' },
-      { id: 'rail_wise', name: 'Wise Multi-Currency API', status: wiseConfigured ? 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' : 'NOT_CONFIGURED' },
+      { id: 'rail_wise', name: 'Wise Multi-Currency API', status: !wiseConfigured ? 'NOT_CONFIGURED' : wiseOwnerBound ? 'CREDENTIALS_PRESENT_NOT_HEALTHCHECKED' : 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' },
       { id: 'rail_crypto', name: 'EVM and Bitcoin public-chain reads', status: 'READ_ONLY_OBSERVATION_ONLY' },
       { id: 'rail_cards', name: 'Card issuing and tokenization', status: 'ISSUER_ADAPTER_NOT_CONNECTED' },
       { id: 'rail_stripe', name: 'Stripe Treasury', status: stripeConfigured ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED' }
@@ -245,14 +246,15 @@ sovereignInterbankRouter.get('/coinbase/config', requireInterbankAuth, (_req, re
 
 sovereignInterbankRouter.get('/gateways/health', requireInterbankAuth, (_req, res) => {
   const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
-  const hasWise = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN);
+  const hasWise = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
+  const wiseOwnerBound = Boolean(process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_EMAIL);
   const hasLynx = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
   const hasStripe = Boolean(process.env.STRIPE_SECRET_KEY);
   return res.json({
     success: true,
     status: 'CONFIGURATION_ONLY_NOT_HEALTHCHECKED',
     gateways: [
-      { name: 'Wise Multi-Currency API', status: hasWise ? 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' : 'NOT_CONFIGURED', authenticated: false },
+      { name: 'Wise Multi-Currency API', status: !hasWise ? 'NOT_CONFIGURED' : wiseOwnerBound ? 'CREDENTIALS_PRESENT_NOT_HEALTHCHECKED' : 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED', authenticated: false },
       { name: 'Payments Canada Lynx RTGS', status: hasLynx ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false },
       { name: 'Stripe Treasury', status: hasStripe ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false },
       { name: 'Coinbase CDP Exchange', status: hasCoinbase ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false }
