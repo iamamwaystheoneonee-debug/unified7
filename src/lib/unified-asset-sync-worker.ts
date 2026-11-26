@@ -12,6 +12,7 @@ import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
+import { secretsManager } from './secrets-manager';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -20,6 +21,19 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
+    // Resolve only read-only chain RPC endpoints from the existing Secrets Manager.
+    // Never hydrate signer or transaction credentials in this worker.
+    const rpcSecretKeys = [
+      'EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'EVM_RPC_URL_56',
+      'EVM_RPC_URL_137', 'EVM_RPC_URL_42161', 'EVM_RPC_URL_8453',
+      'SOLANA_RPC_URL'
+    ];
+    await Promise.all(rpcSecretKeys.map(async (key) => {
+      if (process.env[key]) return;
+      const value = await secretsManager.getSecret(key);
+      if (value) process.env[key] = value;
+    }));
+
     const wallets = db.execute('SELECT * FROM wallets') as Array<Record<string, any>>;
     const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
