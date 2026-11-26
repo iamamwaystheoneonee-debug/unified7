@@ -23,6 +23,8 @@ export interface GasPricesSummary {
   arbitrumGwei: number | null;
   optimismGwei: number | null;
   baseGwei: number | null;
+  polygonGwei?: number | null;
+  bnbGwei?: number | null;
   recommendedMaxPriorityFeeGwei: number | null;
   updatedAt: string;
   status?: string;
