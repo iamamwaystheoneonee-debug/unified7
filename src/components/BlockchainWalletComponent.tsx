@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ethers } from 'ethers';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
@@ -266,6 +267,7 @@ export default function BlockchainWalletComponent({
   const [ethBalance, setEthBalance] = useState<string>('0.0000');
   const [ethUsdValue, setEthUsdValue] = useState<number>(0);
   const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
+  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
   const [totalPortfolioUsd, setTotalPortfolioUsd] = useState<number>(0);
   const [discoveredCount, setDiscoveredCount] = useState<number>(0);
 
@@ -359,6 +361,7 @@ export default function BlockchainWalletComponent({
         if (!response.ok) return;
         const payload = await response.json();
         if (!payload?.success || !Array.isArray(payload.observations) || disposed) return;
+        setUnifiedAssetSnapshot(payload);
         if (onUnifiedAssetSnapshot) onUnifiedAssetSnapshot(payload);
         const hasEvmAddress = Boolean(walletAddress && ethers.isAddress(walletAddress));
         const rows = hasEvmAddress ? payload.observations.filter((item: any) =>
@@ -767,6 +770,7 @@ export default function BlockchainWalletComponent({
 
   return (
     <div className={`bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl ${className}`}>
+      <div className="p-4"><UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact /></div>
       {/* Header Bar */}
       <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
