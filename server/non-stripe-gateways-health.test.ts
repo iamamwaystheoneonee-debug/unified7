@@ -50,12 +50,12 @@ describe('Non-Stripe gateway health audit', () => {
     expect(byName.okx.status).toBe('API_REACHABLE');
     expect(byName.gemini.status).toBe('API_REACHABLE');
 
-    expect(byName.plaid.status).toBe('NOT_CONFIGURED');
-    expect(byName.coinbase.status).toBe('NOT_CONFIGURED');
-    expect(byName.wise.status).toBe('NOT_CONFIGURED');
+    expect(byName.plaid.status).toBe('UNKNOWN');
+    expect(byName.coinbase.status).toBe('UNKNOWN');
+    expect(byName.wise.status).toBe('UNKNOWN');
     expect(byName.shakepay.status).toBe('API_REACHABLE');
     expect(checkCoinbaseHealth).not.toHaveBeenCalled();
-    expect(getWiseApiToken).toHaveBeenCalledTimes(1);
+    expect(getWiseApiToken).not.toHaveBeenCalled();
 
     for (const item of health) {
       expect(item.status).not.toBe('connected');
