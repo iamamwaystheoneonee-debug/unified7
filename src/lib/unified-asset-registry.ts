@@ -9,7 +9,7 @@ import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 import type { SolanaWalletScan } from './solana-wallet-scan';
 
-export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'PROVIDER_API';
+export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'IMPORTED_REGISTRY' | 'PROVIDER_API';
 export type AssetSpendability = 'NOT_ASSERTED';
 
 export interface UnifiedAssetObservation {
@@ -152,6 +152,7 @@ export function buildUnifiedAssetSnapshot(
     sourceCounts: {
       INTERNAL_LEDGER: observations.filter((item) => item.source === 'INTERNAL_LEDGER').length,
       ONCHAIN_RPC: observations.filter((item) => item.source === 'ONCHAIN_RPC').length,
+      IMPORTED_REGISTRY: observations.filter((item) => item.source === 'IMPORTED_REGISTRY').length,
       PROVIDER_API: observations.filter((item) => item.source === 'PROVIDER_API').length
     },
     valuation: { status: 'UNAVAILABLE', currency: 'USD', total: null },
