@@ -216,7 +216,7 @@ export interface BlockchainWalletComponentProps {
   rpcUrl?: string;
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
-  onSyncBalances?: (balances: TokenBalance[], ethBalance: string) => void;
+  onSyncBalances?: (balances: TokenBalance[], ethBalance: string, assetSnapshot?: any) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
   className?: string;
@@ -385,7 +385,7 @@ export default function BlockchainWalletComponent({
           sum + (Number(item.priceUsd) > 0 ? Number(item.amount) * Number(item.priceUsd) : 0), 0
         ));
         setLastRefreshedAt(new Date(payload.generatedAt || Date.now()).toLocaleTimeString());
-        if (onSyncBalances) onSyncBalances(tokens, native ? String(native.amount) : '0');
+        if (onSyncBalances) onSyncBalances(tokens, native ? String(native.amount) : '0', payload);
       } catch {
         // Keep the last successful direct-RPC view; do not replace it with zeroes.
       }
