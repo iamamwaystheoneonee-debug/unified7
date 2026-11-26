@@ -242,7 +242,7 @@ Sovereigns Banking Hub / Wise Business`;
     dailyLimit: 10000,
     monthlyLimit: 50000
   });
-  const [isIssuingCard, setIsIssuingCard] = useState<boolean>(false);
+  const [isIssuingCard, _setIsIssuingCard] = useState<boolean>(false);
   const [issuedCards, _setIssuedCards] = useState<Array<{
     id: string;
     cardName: string;
