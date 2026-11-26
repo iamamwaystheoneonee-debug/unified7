@@ -51,7 +51,7 @@ export function buildUnifiedAssetSnapshot(
   scans: EvmChainScanResult[],
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   solanaScans: SolanaWalletScan[] = [],
-  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt?: string }> = [],
+  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
@@ -125,7 +125,7 @@ export function buildUnifiedAssetSnapshot(
   for (const balance of providerBalances) {
     const currency = String(balance.currency || '').trim().toUpperCase();
     if (!currency || !Number.isFinite(balance.amount) || balance.amount < 0) continue;
-    const id = stableId(['provider', balance.provider, balance.profileType, currency]);
+    const id = stableId(['provider', balance.provider, balance.profileType, currency, balance.providerAccountRef || 'default']);
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
