@@ -16934,6 +16934,16 @@ async function startServer() {
       // Programmatically spawn interbank python backend in non-test environment
       if (process.env.NODE_ENV !== 'test') {
         startStripeAggregationWorker();
+        // Read-only multi-chain asset sync writes to a separate protected file on /data.
+        // It does not touch the financial ledger or perform signing/broadcasting.
+        (async () => {
+          try {
+            const { startUnifiedAssetSyncWorker } = await import('./src/lib/unified-asset-sync-worker.js');
+            startUnifiedAssetSyncWorker();
+          } catch (error) {
+            console.warn('[UNIFIED-ASSET-SYNC] Worker startup skipped', error instanceof Error ? error.message : 'unknown');
+          }
+        })();
         startReconciliationEngine();
         startManualPayoutQueueWorker();
 
