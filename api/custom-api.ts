@@ -15,6 +15,7 @@ import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js'
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
+import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -443,6 +444,14 @@ customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
 // Internal ledger rows and independently observed chain balances remain separate sources.
 customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
   try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const cached = await readEncryptedUnifiedAssetSnapshot(req.user.id);
+    if (cached) {
+      return res.status(200).json({
+        ...cached.snapshot,
+        cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
+      });
+    }
     const ledgerWallets = db.execute(
       'SELECT * FROM wallets WHERE user_id = ?',
       [req.user.id]
