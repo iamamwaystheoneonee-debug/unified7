@@ -537,8 +537,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [
-        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user.',
-        'Imported Unified6 addresses are scanned only when UNIFIED_ASSET_OWNER_USER_ID or UNIFIED_ASSET_OWNER_EMAIL binds them to this user; imported-only observations remain labelled unverified and are excluded from valuation.',
+        'Wise balances are included only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the Wise-specific override) explicitly binds the provider account to this user.',
+        'Imported Unified6 addresses are scanned only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the imported-asset override) binds them to this user; imported-only observations remain labelled unverified and are excluded from valuation.',
         'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC. Without it, only server-configured EVM_WATCH_TOKENS_JSON contracts are scanned.',
         'Bitcoin observations require publicAddressBitcoin on the authenticated wallet record and use BTC_NETWORK; only confirmed UTXOs are counted.',
         'Solana observations require publicAddressSolana on the authenticated wallet record and use SOLANA_RPC_URL or the existing public RPC fallback matrix.',
