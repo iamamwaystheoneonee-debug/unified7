@@ -5,6 +5,13 @@
  */
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
+/** True only when a project and an explicit Google ADC/WIF credential source are configured. */
+export function hasGoogleSecretManagerRuntimeConfig(env: NodeJS.ProcessEnv = process.env): boolean {
+  const projectId = env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID || env.GCP_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT;
+  const hasCredentialSource = Boolean(env.GOOGLE_APPLICATION_CREDENTIALS_JSON || env.GCP_SERVICE_ACCOUNT_JSON || env.GOOGLE_APPLICATION_CREDENTIALS || env.GOOGLE_CLOUD_USE_ADC === 'true' || String(env.GCP_WORKLOAD_IDENTITY_PROVIDER || '').trim());
+  return Boolean(String(projectId || '').trim() && hasCredentialSource);
+}
+
 export interface SecretMetadata {
   name: string;
   source: 'gcp_secret_manager' | 'in_memory_override' | 'environment' | 'missing';
