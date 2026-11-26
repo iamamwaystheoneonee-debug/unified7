@@ -142,8 +142,8 @@ export const INITIAL_INTEGRATION_REGISTRY: ProviderIntegrationMeta[] = [
     name: 'Google Cloud Secret Manager & Enclave Vault',
     category: 'SECRETS',
     environment: 'production',
-    requiredEnvKeys: ['GOOGLE_APPLICATION_CREDENTIALS'],
-    capabilities: ['In-Memory Partition Keys', 'AES-256-GCM Hardware Vault', '18 Pre-Warmed Secrets'],
+    requiredEnvKeys: [], // GCP project + supported ADC/WIF source are checked by hasGoogleSecretManagerRuntimeConfig().
+    capabilities: ['Google Secret Manager', 'Application Default Credentials', 'Workload Identity Federation', '30-key metadata inventory'],
     status: 'NOT_CONFIGURED',
     details: 'Requires a Google Cloud project and an explicit ADC or Workload Identity credential source. Configuration alone does not prove authentication.'
   },
