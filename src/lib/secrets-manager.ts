@@ -10,7 +10,6 @@ export interface SecretMetadata {
   source: 'gcp_secret_manager' | 'in_memory_override' | 'environment' | 'missing';
   configured: boolean;
   lastRefreshedAt?: string;
-  isMasked: boolean;
 }
 
 /**
@@ -191,16 +190,7 @@ class SovereignSecretsManager {
   }
 
   /**
-   * Mask sensitive keys for secure UI/API output.
-   */
-  maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
-  }
-
-  /**
-   * Returns list of configured production secret keys, their sources, and masked previews.
+   * Returns metadata-only status for registered production secret keys; never returns values or previews.
    */
   async getSecretsInventory(): Promise<SecretMetadata[]> {
     await this.initializeOnStartup();
@@ -215,8 +205,7 @@ class SovereignSecretsManager {
         name: key,
         source: cached?.source || (configured ? 'environment' : 'missing'),
         configured,
-        ...(cached ? { lastRefreshedAt: new Date(cached.fetchedAt).toISOString() } : {}),
-        isMasked: configured
+        ...(cached ? { lastRefreshedAt: new Date(cached.fetchedAt).toISOString() } : {})
       });
     }
 
