@@ -89,75 +89,8 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
     sensitivity: /PRIVATE_KEY|ENCRYPTION_KEY|HSM|PIN|XPRV|JWT_SECRET|HMAC/.test(item.name) ? 'Critical' : 'High'
   }));
 
-  // UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [revealedSecretIds, setRevealedSecretIds] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  
-  // Modals
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
-  const [importJsonText, setImportJsonText] = useState('');
-
-  // Add new secret form state
-  const [newSecretName, setNewSecretName] = useState('');
-  const [newSecretCategory, setNewSecretCategory] = useState<SecretCategory>('Banking & RTGS Rails');
-  const [newSecretValue, setNewSecretValue] = useState('');
-  const [newSecretDesc, setNewSecretDesc] = useState('');
-  const [newSecretEnv, setNewSecretEnv] = useState('PROD_API_KEY');
-  const [newSecretEnvironment, setNewSecretEnvironment] = useState<'Production' | 'Staging' | 'HSM Enclave'>('Production');
-  const [newSecretRotationDays, setNewSecretRotationDays] = useState(90);
-  const [newSecretSensitivity, setNewSecretSensitivity] = useState<'Critical' | 'High' | 'Medium'>('High');
-
-  // Categories list
-  const categories: string[] = [
-    'All',
-    'Banking & RTGS Rails',
-    'HSM & Cryptographic Enclave',
-    'Serverless Email & Dispatch',
-    'Cloud & Infrastructure',
-    'Legal, Identity & Compliance',
-  ];
-
-  // Toggle reveal with automatic 15-second mask timeout
-  const toggleReveal = (id: string) => {
-    setRevealedSecretIds(prev => {
-      const nextState = !prev[id];
-      if (nextState) {
-        // Automatically hide after 15 seconds
-        setTimeout(() => {
-          setRevealedSecretIds(curr => ({ ...curr, [id]: false }));
-        }, 15000);
-      }
-      return { ...prev, [id]: nextState };
-    });
-  };
-
-  const unavailable = () => onShowToast(
-    'error',
-    'Secure secret backend not connected',
-    'This screen cannot store, reveal, copy, rotate, import, export, or delete credentials. No secret was changed.'
-  );
-
-  const handleCopySecret = (_secret: SovereignSecret) => unavailable();
-  const handleRotateSecret = (_id: string) => unavailable();
-  const handleDeleteSecret = (_id: string, _name: string) => unavailable();
-  const handleGenerateSecretValue = (_type: 'hex' | 'token' | 'base64' | 'passphrase') => unavailable();
-
-  const handleCreateSecret = (e: React.FormEvent) => {
-    e.preventDefault();
-    setNewSecretName('');
-    setNewSecretValue('');
-    setNewSecretDesc('');
-    setIsAddModalOpen(false);
-    unavailable();
-  };
-
-  const handleExportEnv = () => unavailable();
-  const handleExportJson = () => unavailable();
-  const handleImportJson = () => unavailable();
 
   // Filtered secrets
   const filteredSecrets = secrets.filter(sec => {
@@ -173,7 +106,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   // Calculate health metrics
   const criticalCount = secrets.filter(s => s.sensitivity === 'Critical').length;
-  const hsmCount = secrets.filter(s => s.environment === 'HSM Enclave').length;
+  const hsmCount = secrets.filter(s => s.category === 'HSM & Cryptographic Enclave').length;
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
@@ -345,10 +278,10 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
                   <div className="flex items-center gap-3 text-xs text-slate-500">
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3 text-slate-400" />
-                      <span>Rotated {secret.lastRotated}</span>
+                      <span>Observed {secret.lastRotated}</span>
                     </span>
                     <span className="text-slate-300">&bull;</span>
-                    <span>Every {secret.rotationIntervalDays}d</span>
+                    <span>Rotation schedule not reported</span>
                   </div>
                 </div>
 
@@ -372,214 +305,6 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
         )}
       </div>
 
-      {/* Add New Secret Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-violet-100 text-violet-700">
-                  <KeyRound className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Add New Enclave Secret</h3>
-                  <p className="text-xs text-slate-500">Store credential in client-side secure enclave</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateSecret} className="space-y-4 text-xs sm:text-sm">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Secret Display Name</label>
-                <input
-                  type="text"
-                  required
-                  value={newSecretName}
-                  onChange={(e) => setNewSecretName(e.target.value)}
-                  placeholder="e.g. FedNow Production Gateway API Key"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
-                  <select
-                    value={newSecretCategory}
-                    onChange={(e) => setNewSecretCategory(e.target.value as SecretCategory)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-                  >
-                    <option value="Banking & RTGS Rails">Banking &amp; RTGS Rails</option>
-                    <option value="HSM & Cryptographic Enclave">HSM &amp; Cryptographic Enclave</option>
-                    <option value="Serverless Email & Dispatch">Serverless Email &amp; Dispatch</option>
-                    <option value="Cloud & Infrastructure">Cloud &amp; Infrastructure</option>
-                    <option value="Legal, Identity & Compliance">Legal, Identity &amp; Compliance</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Environment Variable</label>
-                  <input
-                    type="text"
-                    required
-                    value={newSecretEnv}
-                    onChange={(e) => setNewSecretEnv(e.target.value)}
-                    placeholder="FEDNOW_API_KEY"
-                    className="w-full px-3 py-2 font-mono uppercase border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">Secret Value / Passphrase</label>
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-slate-400">Generate:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateSecretValue('token')}
-                      className="text-[10px] text-violet-600 hover:underline font-semibold"
-                    >
-                      Token
-                    </button>
-                    <span className="text-slate-300">&bull;</span>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateSecretValue('hex')}
-                      className="text-[10px] text-violet-600 hover:underline font-semibold"
-                    >
-                      Hex256
-                    </button>
-                    <span className="text-slate-300">&bull;</span>
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateSecretValue('passphrase')}
-                      className="text-[10px] text-violet-600 hover:underline font-semibold"
-                    >
-                      Phrase
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  required
-                  rows={3}
-                  value={newSecretValue}
-                  onChange={(e) => setNewSecretValue(e.target.value)}
-                  placeholder="Paste private key, token, or click Generate above..."
-                  className="w-full px-3 py-2 font-mono text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Operational Description</label>
-                <input
-                  type="text"
-                  value={newSecretDesc}
-                  onChange={(e) => setNewSecretDesc(e.target.value)}
-                  placeholder="Briefly state intended rail or enclave function..."
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Environment</label>
-                  <select
-                    value={newSecretEnvironment}
-                    onChange={(e) => setNewSecretEnvironment(e.target.value as any)}
-                    className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  >
-                    <option value="Production">Production</option>
-                    <option value="HSM Enclave">HSM Enclave</option>
-                    <option value="Staging">Staging</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Rotation (Days)</label>
-                  <input
-                    type="number"
-                    value={newSecretRotationDays}
-                    onChange={(e) => setNewSecretRotationDays(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Sensitivity</label>
-                  <select
-                    value={newSecretSensitivity}
-                    onChange={(e) => setNewSecretSensitivity(e.target.value as any)}
-                    className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg"
-                  >
-                    <option value="Critical">Critical</option>
-                    <option value="High">High</option>
-                    <option value="Medium">Medium</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-xs font-semibold rounded-xl bg-violet-600 hover:bg-violet-500 text-white shadow-sm"
-                >
-                  Save Secret
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Import JSON Modal */}
-      {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-slate-900 text-base">Restore Secrets From JSON Backup</h3>
-              <button onClick={() => setIsImportModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Paste valid JSON export file content below. This will merge or overwrite your current client-side vault.
-            </p>
-            <textarea
-              rows={8}
-              value={importJsonText}
-              onChange={(e) => setImportJsonText(e.target.value)}
-              placeholder="[ { &quot;id&quot;: &quot;sec-01&quot;, &quot;name&quot;: ... } ]"
-              className="w-full px-3 py-2 font-mono text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-violet-500 focus:outline-none"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleImportJson}
-                className="px-5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
-              >
-                Restore Vault
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
