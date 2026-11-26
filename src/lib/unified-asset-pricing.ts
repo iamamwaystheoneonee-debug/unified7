@@ -112,3 +112,22 @@ export async function enrichAssetPrices(observations: UnifiedAssetObservation[])
     observedAt: pricedCount ? observedAt : null
   };
 }
+
+/** Live common-asset ticker for legacy UI consumers; no fallback values are emitted. */
+export async function fetchCommonMarketPrices(): Promise<Record<string, { USD: number }>> {
+  const ids = ['ethereum', 'bitcoin', 'solana', 'binancecoin', 'matic-network', 'usd-coin', 'tether', 'dai'];
+  const url = 'https://api.coingecko.com/api/v3/simple/price?ids=' +
+    encodeURIComponent(ids.join(',')) + '&vs_currencies=usd';
+  const payload = await requestJson(url, String(process.env.COINGECKO_API_KEY || '').trim());
+  const map: Record<string, string> = {
+    ETH: 'ethereum', BTC: 'bitcoin', SOL: 'solana', BNB: 'binancecoin',
+    POL: 'matic-network', USDC: 'usd-coin', USDT: 'tether', DAI: 'dai'
+  };
+  const result: Record<string, { USD: number }> = {};
+  for (const [symbol, id] of Object.entries(map)) {
+    const value = Number(payload?.[id]?.usd);
+    if (Number.isFinite(value) && value > 0) result[symbol] = { USD: value };
+  }
+  if (Object.keys(result).length === 0) throw new Error('NO_AUTHORITATIVE_MARKET_PRICES_RETURNED');
+  return result;
+}
