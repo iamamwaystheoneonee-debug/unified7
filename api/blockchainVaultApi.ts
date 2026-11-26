@@ -78,13 +78,13 @@ blockchainVaultRouter.post('/verify-tx', (req, res) => {
   const isValidFormat = /^0x[a-fA-F0-9]{64}$/.test(hash);
 
   return res.json({
-    success: true,
+    success: isValidFormat,
     txHash: hash,
     network: network || 'Ethereum Mainnet',
     isValidFormat,
     status: isValidFormat ? 'FORMAT_VALID_NOT_CHAIN_VERIFIED' : 'INVALID_HASH_FORMAT',
     isOnChainVerified: false,
     explorerUrl: isValidFormat ? `https://etherscan.io/tx/${hash}` : null,
-    verifiedAt: new Date().toISOString()
+    checkedAt: new Date().toISOString()
   });
 });
