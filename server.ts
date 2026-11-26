@@ -943,9 +943,9 @@ async function loadSecretsFromSecretManager() {
     // explicit credentials are configured, or ADC is deliberately enabled.
     const hasCredentialSource = Boolean(
       firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS_JSON', 'GCP_SERVICE_ACCOUNT_JSON']) ||
-      (firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS']) &&
-        fs.existsSync(String(firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS'])))) ||
-      process.env.GOOGLE_CLOUD_USE_ADC === 'true'
+      firstNonEmptyEnv(['GOOGLE_APPLICATION_CREDENTIALS']) ||
+      process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
+      firstNonEmptyEnv(['GCP_WORKLOAD_IDENTITY_PROVIDER'])
     );
     if (!hasCredentialSource) {
       secretBootstrapStatus.skippedReason = 'No explicit Google credential source configured; Secret Manager lookups skipped.';
