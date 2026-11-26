@@ -3,8 +3,7 @@
  * Writes a separate 0600 snapshot file on the existing Render /data disk.
  * It never writes to the financial ledger, signs transactions, or broadcasts.
  */
-import { mkdir, rename, writeFile, chmod } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { saveEncryptedUnifiedAssetSnapshots } from './unified-asset-snapshot-store';
 import { db } from '../db/ledger';
 import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
@@ -63,26 +62,33 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
+      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+      const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
+      const onChainUsdTotal = allOnChainPriced
+        ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
+        : null;
       snapshots[userId] = {
+        success: true,
+        scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
         ...snapshot,
         observations: pricing.observations,
+        valuation: {
+          status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
+          currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
+          pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
+          unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
+          excludesInternalLedger: true
+        },
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
       observationCount += snapshot.observations.length;
     }
     const savedAt = new Date().toISOString();
-    const outputPath = process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.json';
-    const directory = dirname(outputPath);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    const tempPath = outputPath + '.tmp';
-    await writeFile(tempPath, JSON.stringify({
+    const outputPath = await saveEncryptedUnifiedAssetSnapshots({
       schemaVersion: 1, generatedAt: savedAt, source: 'READ_ONLY_ASSET_SYNC_WORKER',
       users: snapshots
-    }), { encoding: 'utf8', mode: 0o600 });
-    await chmod(tempPath, 0o600);
-    await rename(tempPath, outputPath);
-    await chmod(outputPath, 0o600);
-    return { users: byUser.size, observations: observationCount, savedAt };
+    });
+    return { users: byUser.size, observations: observationCount, savedAt, outputPath };
   } finally {
     running = false;
   }
@@ -102,5 +108,5 @@ export function startUnifiedAssetSyncWorker(intervalMs = Number(process.env.ASSE
   };
   setTimeout(() => { void run(); }, 30_000);
   timer = setInterval(() => { void run(); }, safeInterval);
-  console.info('[UNIFIED-ASSET-SYNC] Worker scheduled', { intervalMs: safeInterval, snapshotPath: process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.json' });
+  console.info('[UNIFIED-ASSET-SYNC] Worker scheduled', { intervalMs: safeInterval, snapshotPath: process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.enc' });
 }
