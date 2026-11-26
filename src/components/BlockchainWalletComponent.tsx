@@ -217,6 +217,7 @@ export interface BlockchainWalletComponentProps {
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
   onSyncBalances?: (balances: TokenBalance[], ethBalance: string, assetSnapshot?: any) => void;
+  onUnifiedAssetSnapshot?: (snapshot: any) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
   className?: string;
@@ -229,6 +230,7 @@ export default function BlockchainWalletComponent({
   onTransactionSuccess,
   onRecordTransaction,
   onSyncBalances,
+  onUnifiedAssetSnapshot,
   onAddTransaction,
   onAddressChange,
   className = ''
@@ -349,20 +351,22 @@ export default function BlockchainWalletComponent({
   // Prefer the authenticated canonical snapshot for this wallet/network when available.
   // The direct RPC scan above remains a fallback when the authenticated endpoint is unavailable.
   useEffect(() => {
-    if (!walletAddress || !ethers.isAddress(walletAddress)) return;
+    // Fetch the complete authenticated inventory even when the selected wallet is not EVM.
     let disposed = false;
     const syncUnifiedSnapshot = async () => {
       try {
         const response = await fetch('/api/assets/unified', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
         if (!response.ok) return;
         const payload = await response.json();
-        if (!payload?.success || !Array.isArray(payload.observations)) return;
-        const rows = payload.observations.filter((item: any) =>
+        if (!payload?.success || !Array.isArray(payload.observations) || disposed) return;
+        if (onUnifiedAssetSnapshot) onUnifiedAssetSnapshot(payload);
+        const hasEvmAddress = Boolean(walletAddress && ethers.isAddress(walletAddress));
+        const rows = hasEvmAddress ? payload.observations.filter((item: any) =>
           item?.source === 'ONCHAIN_RPC' &&
           String(item.address || '').toLowerCase() === walletAddress.toLowerCase() &&
           Number(item.chainId) === selectedNetwork.chainId
-        );
-        if (!rows.length || disposed) return;
+        ) : [];
+        if (!rows.length) return;
         const native = rows.find((item: any) => !item.contractAddress);
         const tokens = rows.filter((item: any) => Boolean(item.contractAddress)).map((item: any) => ({
           symbol: String(item.symbol || 'UNKNOWN'),
@@ -393,7 +397,7 @@ export default function BlockchainWalletComponent({
     void syncUnifiedSnapshot();
     const interval = window.setInterval(syncUnifiedSnapshot, 15 * 60 * 1000);
     return () => { disposed = true; window.clearInterval(interval); };
-  }, [walletAddress, selectedNetwork.chainId]);
+  }, [walletAddress, selectedNetwork.chainId, onUnifiedAssetSnapshot]);
 
   // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
   useEffect(() => {
