@@ -527,10 +527,10 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       : null;
     return res.status(200).json({
       success: true,
-      scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
+      scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [
         'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user. Imported Unified6 addresses are scanned only when UNIFIED_ASSET_OWNER_USER_ID or UNIFIED_ASSET_OWNER_EMAIL binds them to this user, and remain labelled unverified.',
-        'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
+        'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries. Imported Unified6 addresses are included only for the explicitly bound asset owner and remain unverified.',
         'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
         'No spendability or transaction capability is asserted.'
