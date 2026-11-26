@@ -9626,128 +9626,22 @@ const getLiveCryptoRates = () => ({
   USD: 1.00
 });
 
-// 1. Google Pay Web API Config
-app.get('/api/wallets/google-pay/config', async (req: any, res) => {
-  res.json({
-    success: true,
-    apiVersion: 2,
-    apiVersionMinor: 0,
-    allowedPaymentMethods: [
-      {
-        type: 'CARD',
-        parameters: {
-          allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-          allowedCardNetworks: ['VISA', 'MASTERCARD', 'AMEX', 'DISCOVER'],
-          billingAddressRequired: true,
-          billingAddressParameters: {
-            format: 'FULL',
-            phoneNumberRequired: true
-          }
-        },
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2023-10-16',
-            'stripe:publishableKey': process.env.STRIPE_PUBLISHABLE_KEY || 'pk_live_51P9xSovereignDirectGateway'
-          }
-        }
-      }
-    ],
-    merchantInfo: {
-      merchantId: 'BCR2DN4TXSOVEREIGN',
-      merchantName: 'Unified Finance & Crypto Hub',
-      merchantOrigin: req.headers.host || 'unified-finance.internal'
-    },
-    transactionInfo: {
-      currencyCode: 'USD',
-      countryCode: 'US',
-      totalPriceStatus: 'FINAL'
-    },
-    capabilities: ['NFC_TAP_TO_PAY', 'BIOMETRIC_PASSKEY', 'PUSH_PROVISIONING', 'WEAR_OS_READY']
+// Google Pay configuration is not advertised as active until the merchant/gateway configuration is verified.
+app.get('/api/wallets/google-pay/config', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'GOOGLE_PAY_CONFIGURATION_UNVERIFIED',
+    error: 'GOOGLE_PAY_MERCHANT_GATEWAY_NOT_VERIFIED',
+    message: 'Merchant registration, gateway tokenization configuration, and production approval have not been independently verified.'
   });
 });
 
-// 2. Google Wallet & Generic Passes Creation API
-app.post('/api/wallets/google-wallet/create-pass', async (req: any, res) => {
-  const { cardId, passType = 'payment_card', holderName = 'MAXIME LAFRAMBOISE' } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === cardId);
-
-  const issuerId = '3388000000022201991';
-  const classId = `${issuerId}.sovereign_card_class_v1`;
-  const objectId = `${issuerId}.card_${cardId || Date.now()}`;
-
-  const passPayload = {
-    iss: 'sovereign-wallet-issuer@google-wallet.iam.gserviceaccount.com',
-    aud: 'google',
-    typ: 'savetogooglewallet',
-    iat: Math.floor(Date.now() / 1000),
-    origins: ['https://unified-finance.internal', req.headers.origin || 'http://localhost:3000'],
-    payload: {
-      genericObjects: [
-        {
-          id: objectId,
-          classId: classId,
-          logo: {
-            sourceUri: {
-              uri: 'https://images.unsplash.com/photo-1622979135225-d2ba269bc1df?w=128&auto=format&fit=crop&q=80'
-            },
-            contentDescription: {
-              defaultValue: {
-                language: 'en-US',
-                value: 'Sovereign Digital Card Logo'
-              }
-            }
-          },
-          cardTitle: {
-            defaultValue: {
-              language: 'en-US',
-              value: card ? `${card.brand.toUpperCase()} Virtual ${card.currency}` : 'Sovereign Virtual Debit'
-            }
-          },
-          subheader: {
-            defaultValue: {
-              language: 'en-US',
-              value: 'Cardholder'
-            }
-          },
-          header: {
-            defaultValue: {
-              language: 'en-US',
-              value: holderName
-            }
-          },
-          hexBackgroundColor: '#0052FF',
-          barcode: {
-            type: 'QR_CODE',
-            value: `SOV-WALLET-CARD:${card?.id || 'VC-8849'}:${Date.now()}`,
-            alternateText: `•••• ${card?.panLast4 || '8849'}`
-          }
-        }
-      ]
-    }
-  };
-
-  const dummyJwt = `eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.${Buffer.from(JSON.stringify(passPayload)).toString('base64url')}.mockSignatureSovereignEncrypted`;
-
-  if (card) {
-    card.walletsProvisioned.googleWallet = true;
-    card.googleWalletProvisioned = true;
-  }
-
-  res.json({
-    success: true,
-    message: 'Google Wallet Pass payload generated and signed successfully.',
-    jwt: dummyJwt,
-    saveUrl: `https://pay.google.com/gp/v/save/${dummyJwt}`,
-    passDetails: {
-      issuerId,
-      classId,
-      objectId,
-      cardholder: holderName,
-      last4: card?.panLast4 || '8849',
-      provisionedAt: new Date().toISOString()
-    }
+// Google Wallet card provisioning is intentionally fail-closed until a verified issuer/card-tokenization adapter exists.
+app.post('/api/wallets/google-wallet/create-pass', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'GOOGLE_WALLET_CARD_PROVISIONING_NOT_CONNECTED',
+    message: 'No verified card issuer/tokenization adapter is connected. No card was provisioned.'
   });
 });
 
@@ -10084,23 +9978,15 @@ app.post('/api/virtual-cards/:id/fund-crypto', async (req: any, res) => {
   });
 });
 
-// Push Card to Specific Digital Wallet (Google Wallet / Samsung Wallet / Apple Wallet)
-app.post('/api/virtual-cards/:id/push-google-wallet', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.walletsProvisioned.googleWallet = true;
-  card.googleWalletProvisioned = true;
-  res.json({
-    success: true,
-    message: `Card •••• ${card.panLast4 || card.last4} pushed to Google Wallet with active NFC tokenization.`,
-    targetWallet: 'Google Wallet & Google Pay',
-    opcToken: `google_opc_${Date.now()}_${card.panLast4 || card.last4}`,
-    wearOsSynced: true,
-    card
+// Google Wallet card push requires issuer-approved tokenization. Do not mark a card provisioned from a local flag.
+app.post('/api/virtual-cards/:id/push-google-wallet', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'GOOGLE_WALLET_TOKENIZATION_NOT_CONNECTED',
+    message: 'No verified Google Wallet tokenization response was received. Card state was not changed.'
   });
 });
+
 
 app.post('/api/virtual-cards/:id/push-samsung-wallet', async (req: any, res) => {
   const { id } = req.params;
@@ -10135,21 +10021,17 @@ app.post('/api/virtual-cards/:id/push-apple-wallet', async (req: any, res) => {
   });
 });
 
-app.post('/api/virtual-cards/:id/push-to-wallet', async (req: any, res) => {
+app.post('/api/virtual-cards/:id/push-to-wallet', requireAuth, async (req: any, res) => {
   const { id } = req.params;
   const { targetWallet } = req.body || {};
   const card = virtualCardsStore.find(c => c.id === id);
   if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
 
   if (targetWallet === 'google') {
-    card.walletsProvisioned.googleWallet = true;
-    card.googleWalletProvisioned = true;
-    return res.json({
-      success: true,
-      message: `Card •••• ${card.panLast4 || card.last4} pushed to Google Wallet with active NFC tokenization.`,
-      targetWallet: 'Google Wallet',
-      opcToken: `google_opc_${Date.now()}_${card.panLast4 || card.last4}`,
-      card
+    return res.status(503).json({
+      success: false,
+      error: 'GOOGLE_WALLET_TOKENIZATION_NOT_CONNECTED',
+      message: 'No verified Google Wallet tokenization response was received. Card state was not changed.'
     });
   } else if (targetWallet === 'samsung') {
     card.walletsProvisioned.samsungWallet = true;
@@ -15022,427 +14904,84 @@ async function startServer() {
   // GOOGLE WALLET PASS ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/sovereign/wallet-pass — Generate Add to Google Wallet JWT + pass page
-  app.get('/api/sovereign/wallet-pass', async (req: any, res: any) => {
+  // Authenticated, read-only loyalty pass. This is not a payment card.
+  app.get('/api/sovereign/wallet-pass', requireAuth, async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || (req.query?.email as string) || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
-      }
+      const userId = req.user?.id || req.user?.userId;
+      if (!userId) return res.status(401).json({ error: 'AUTHENTICATED_USER_REQUIRED' });
+
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
-      let usdBalance = Number(usdWallet?.balance || 0);
-
-      // Live Wise balance synchronization
-      let wiseInfo: any = null;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && (wiseData.totalUSD > 0 || wiseData.cadBalance > 0 || wiseData.usdBalance > 0)) {
-          wiseInfo = wiseData;
-          // Reconcile into local USD wallet if out of sync
-          if (usdBalance < wiseData.totalUSD) {
-            usdBalance = wiseData.totalUSD;
-            if (usdWallet) {
-            } else {
-              db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [`wallet-${userId}-usd`, userId, 'USD', usdBalance, '', '', true, 'live', false, userEmail]);
-            }
-          }
-        }
-      } catch (wiseErr: any) {
-        console.warn('[WALLET-PASS] Wise live balance sync:', wiseErr.message);
+      const usdWallet = wallets.find((w: any) => (w.asset_symbol || w.assetSymbol) === 'USD');
+      const usdBalance = Number(usdWallet?.balance ?? 0);
+      if (!Number.isFinite(usdBalance) || usdBalance < 0) {
+        return res.status(503).json({ error: 'LEDGER_BALANCE_UNAVAILABLE' });
       }
-
-      // Build top holdings
-      const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
-      const topHoldings = wallets
-        .filter((w: any) => (w.asset_symbol || w.assetSymbol) !== 'USD' && Number(w.balance) > 0)
-        .map((w: any) => {
-          const symbol = w.asset_symbol || w.assetSymbol;
-          return { symbol, amount: Number(w.balance), usdValue: Number(w.balance) * (PRICES[symbol] || 1) };
-        })
-        .sort((a: any, b: any) => b.usdValue - a.usdValue)
-        .slice(0, 6);
-
-      const cryptoVal = wallets.reduce((sum: number, w: any) => {
-        const symbol = w.asset_symbol || w.assetSymbol;
-        if (symbol === 'USD') return sum;
-        return sum + Number(w.balance) * (PRICES[symbol] || 1);
-      }, 0);
-      const totalPortfolioUsd = usdBalance + cryptoVal;
 
       const passData = {
         userId: String(userId),
-        userName: req.user?.name || req.user?.fullName || 'Marcel Laframboise',
-        userEmail: userEmail,
+        userName: String(req.user?.name || req.user?.fullName || 'Account holder'),
+        userEmail: String(req.user?.email || ''),
         usdBalance,
-        totalPortfolioUsd,
-        walletAddress: getMarshallAddress(),
-        topHoldings,
-        wiseLiveSynced: Boolean(wiseInfo),
-        wiseCADBalance: wiseInfo?.cadBalance || 0,
-        wiseUSDBalance: wiseInfo?.usdBalance || 0,
-        wiseTotalUSD: wiseInfo?.totalUSD || 0
+        // Only the USD ledger balance is displayed; no guessed FX or token prices.
+        totalPortfolioUsd: usdBalance,
+        walletAddress: '',
+        topHoldings: []
       };
 
-      const { generateSovereignWalletPassJWT, getAddToWalletUrl, generatePassQRCode, buildPassPageHTML } = await import('./src/lib/google-wallet-pass.js');
+      const { generateSovereignWalletPassJWT, getAddToWalletUrl } = await import('./src/lib/google-wallet-pass.js');
       const passJWT = await generateSovereignWalletPassJWT(passData);
       const addToWalletUrl = getAddToWalletUrl(passJWT);
-      const qrDataUrl = await generatePassQRCode(passData);
+      const QRCode = await import('qrcode');
+      const qrDataUrl = await QRCode.default.toDataURL(addToWalletUrl, { width: 300, margin: 2 });
 
-      // Return JSON with all pass data
       if (req.query.format === 'html') {
-        const html = buildPassPageHTML(passData, qrDataUrl);
-        return res.type('html').send(html);
+        const { buildPassPageHTML } = await import('./src/lib/google-wallet-pass.js');
+        return res.type('html').send(buildPassPageHTML(passData, qrDataUrl));
       }
-
       return res.json({
         success: true,
+        passType: 'loyalty',
         addToWalletUrl,
-        passJWT: passJWT.substring(0, 50) + '...',
         qrDataUrl,
-        passData,
-        merchantId: 'BCR2DN5T43O5JIZE',
-        merchantName: 'Aegis Sovereign Protocol'
+        balanceSource: 'authenticated_user_ledger',
+        paymentCapability: false
       });
     } catch (e: any) {
-      return res.status(500).json({ error: 'WALLET_PASS_ERROR', message: e.message });
+      console.error('[WALLET-PASS] generation failed:', e.message);
+      return res.status(503).json({ error: 'WALLET_PASS_UNAVAILABLE', message: 'Google Wallet pass signing is not configured or the ledger data is unavailable.' });
     }
   });
 
-  // POST & GET /api/sovereign/sync-pass-hub — Service layer to synchronize Wise Card & Google Pay Passes with Account Hub
-  const handleSyncPassHub = async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
-      }
-      const userName = req.user?.name || req.user?.fullName || 'Marcel Laframboise';
-
-      // 1. Fetch live Wise Multi-Currency Balances & Reconcile Account Hub Ledger
-      let wiseUSD = 0;
-      let wiseCAD = 0;
-      let wiseEUR = 0;
-      let wiseTotalUSD = 0;
-      let isLiveConnected = false;
-
-      try {
-        const { getWiseTotalCashUSD, fetchWiseLiveBalances } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && (wiseData.totalUSD > 0 || wiseData.cadBalance > 0 || wiseData.usdBalance > 0)) {
-          wiseUSD = wiseData.usdBalance || wiseUSD;
-          wiseCAD = wiseData.cadBalance || wiseCAD;
-          wiseEUR = (wiseData as any).eurBalance || wiseEUR;
-          wiseTotalUSD = wiseData.totalUSD || (wiseUSD + wiseCAD * 0.7352);
-          isLiveConnected = true;
-        }
-
-        const liveBals = await fetchWiseLiveBalances();
-        if (liveBals && liveBals.length > 0) {
-          isLiveConnected = true;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[SYNC-HUB] Wise API Live Query Warning:', wiseErr.message);
-      }
-
-      // Reconcile into local SQLite wallets table
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
-      if (usdWallet) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', wiseTotalUSD, '', '', true, 'live', false, userEmail]);
-      }
-
-      // 2. Compute Portfolio Valuation
-      const PRICES: Record<string, number> = { BTC: 66000, ETH: 1919, SOL: 77.29, BNB: 310, USDC: 1, USDT: 1, USDF: 1, LINK: 8.63, PEPE: 0.0000247, SHIB: 0.0000085, POL: 0.37, HYPE: 12.5, LEO: 5.5, MXNT: 0.052, LIF3: 0.0015, XAUT: 2400 };
-      const topHoldings = wallets
-        .filter((w: any) => (w.asset_symbol || w.assetSymbol) !== 'USD' && Number(w.balance) > 0)
-        .map((w: any) => {
-          const symbol = w.asset_symbol || w.assetSymbol;
-          return { symbol, amount: Number(w.balance), usdValue: Number(w.balance) * (PRICES[symbol] || 1) };
-        })
-        .sort((a: any, b: any) => b.usdValue - a.usdValue)
-        .slice(0, 6);
-
-      const cryptoVal = wallets.reduce((sum: number, w: any) => {
-        const symbol = w.asset_symbol || w.assetSymbol;
-        if (symbol === 'USD') return sum;
-        return sum + Number(w.balance) * (PRICES[symbol] || 1);
-      }, 0);
-
-      const totalPortfolioUsd = wiseTotalUSD + cryptoVal;
-      const walletAddress = getMarshallAddress();
-
-      // 3. Generate Synchronized Google Wallet Pass Data & JWT
-      const passData = {
-        userId: String(userId),
-        userName,
-        userEmail,
-        usdBalance: wiseTotalUSD,
-        totalPortfolioUsd,
-        walletAddress,
-        topHoldings,
-        wiseLiveSynced: isLiveConnected,
-        wiseCADBalance: wiseCAD,
-        wiseUSDBalance: wiseUSD,
-        wiseTotalUSD
-      };
-
-      const { generateSovereignWalletPassJWT, getAddToWalletUrl, generatePassQRCode } = await import('./src/lib/google-wallet-pass.js');
-      const passJwt = await generateSovereignWalletPassJWT(passData);
-      const addToWalletUrl = getAddToWalletUrl(passJwt);
-      const qrDataUrl = await generatePassQRCode(passData);
-
-      const nowIso = new Date().toISOString();
-
-      // 4. Return Consolidated Account Hub Synchronization Status
-      return res.json({
-        success: true,
-        userId: String(userId),
-        userEmail,
-        userName,
-        kycLevel: 3,
-        kycStatus: isLiveConnected ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED',
-        kycVerified: isLiveConnected,
-        kycRegisteredLive: isLiveConnected,
-        kycDetails: isLiveConnected ? {
-          fullName: userName,
-          email: userEmail,
-          tier: 3,
-          tierName: 'Tier 3 Unlimited',
-          status: 'REGISTERED_TO_KYC_LIVE',
-          verifiedAt: new Date().toISOString()
-        } : {
-          fullName: userName,
-          email: userEmail,
-          tier: 0,
-          tierName: 'Unverified',
-          status: 'UNVERIFIED',
-          verifiedAt: null
-        },
-        oscLicensing: isLiveConnected ? {
-          status: 'REGISTERED_EMD',
-          jurisdiction: 'Live provider verification pending',
-          category: 'Unverified',
-          principal: userName,
-          principalEmail: userEmail,
-          verifiedAt: new Date().toISOString()
-        } : {
-          status: 'UNVERIFIED',
-          jurisdiction: 'Not configured',
-          category: 'Unverified',
-          principal: userName,
-          principalEmail: userEmail,
-          verifiedAt: null
-        },
-        insurances: {
-          cipfProtected: false,
-          cipfLimitCad: 0,
-          cipfDetails: 'Insurance coverage is only reported when a live provider or custody policy is configured.',
-          cdicEligible: false,
-          cdicLimitCad: 0,
-          cdicDetails: 'No verified deposit-insurance configuration available.',
-          custodialSpecieInsuranceUsd: 0,
-          specieUnderwriter: 'Unverified',
-          status: isLiveConnected ? 'FULL_COVERAGE_ACTIVE' : 'UNVERIFIED'
-        },
-        usdBalance: wiseTotalUSD,
-        cadBalance: wiseCAD,
-        totalPortfolioUsd,
-        walletAddress,
-        wiseCard: {
-          cardStatus: isLiveConnected ? 'ACTIVE' : 'UNCONFIGURED',
-          cardholderName: userName,
-          maskedPan: null,
-          limits: {
-            dailyContactlessUsd: 0,
-            monthlyContactlessUsd: 0,
-            dailyAtmUsd: 0,
-            monthlyAtmUsd: 0,
-            perTransactionCapUsd: 0
-          },
-          balances: {
-            usd: wiseUSD,
-            cad: wiseCAD,
-            eur: wiseEUR,
-            totalUSD: wiseTotalUSD
-          },
-          sourceAccount: isLiveConnected ? 'provider-configured' : '',
-          isLiveConnected,
-          lastSyncedAt: isLiveConnected ? nowIso : null
-        },
-        googlePayPass: {
-          objectId: `3388000000022795875.sovereign_${userId}_sync`,
-          classId: '3388000000022795875.sovereign_paydirect_loyalty',
-          merchantId: 'BCR2DN5T43O5JIZE',
-          merchantName: 'Aegis Sovereign Protocol',
-          passJwt,
-          addToWalletUrl,
-          qrDataUrl,
-          passStatus: 'SYNCHRONIZED',
-          lastSyncedAt: nowIso
-        },
-        syncedAt: nowIso,
-        isLiveConnected
-      });
-    } catch (err: any) {
-      console.error('[SYNC-PASS-HUB ERROR]:', err);
-      return res.status(500).json({ success: false, error: 'SYNC_ERROR', message: err.message });
-    }
-  };
-
+  // Cross-provider sync remains disabled until Wise balances are user-scoped and externally reconciled.
+  const handleSyncPassHub = (_req: any, res: any) => res.status(503).json({
+    success: false,
+    error: 'PASS_HUB_SYNC_NOT_VERIFIED',
+    message: 'Provider-scoped Wise reconciliation and Google Wallet pass status are not yet independently verified. No ledger or KYC state was changed.'
+  });
   app.post('/api/sovereign/sync-pass-hub', requireAuth, handleSyncPassHub);
   app.get('/api/sovereign/sync-pass-hub', requireAuth, handleSyncPassHub);
 
-  // GET /api/sovereign/wallet-pass/qr — Get just the QR code image
-  app.get('/api/sovereign/wallet-pass/qr', requireAuth, async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'user@secure.local';
-      let userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        const matched = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail.toLowerCase()]) as any[];
-        userId = matched[0]?.id || `user_${crypto.randomUUID()}`;
-      }
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      const usdWallet = wallets.find((w: any) => (w.asset_symbol === 'USD' || w.assetSymbol === 'USD'));
-      let usdBalance = Number(usdWallet?.balance || 0);
 
-      // Sync live Wise balance if available
-      let wiseInfo: any = null;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && wiseData.totalUSD > 0) {
-          wiseInfo = wiseData;
-          if (usdBalance < wiseData.totalUSD) usdBalance = wiseData.totalUSD;
-        }
-      } catch { /* ignore */ }
 
-      const { generatePassQRCode } = await import('./src/lib/google-wallet-pass.js');
-      const qrDataUrl = await generatePassQRCode({
-        userId: String(userId),
-        userName: req.user?.name || req.user?.fullName || 'Marcel Laframboise',
-        userEmail: userEmail,
-        usdBalance,
-        totalPortfolioUsd: usdBalance,
-        walletAddress: getMarshallAddress(),
-        topHoldings: [],
-        wiseLiveSynced: Boolean(wiseInfo),
-        wiseCADBalance: wiseInfo?.cadBalance || 0,
-        wiseUSDBalance: wiseInfo?.usdBalance || 0,
-        wiseTotalUSD: wiseInfo?.totalUSD || 0
-      });
-
-      if (req.query.format === 'json') {
-        return res.json({ success: true, qrDataUrl });
-      }
-
-      // Return as PNG image
-      const base64Data = qrDataUrl.replace(/^data:image\/png;base64,/, '');
-      const imgBuffer = Buffer.from(base64Data, 'base64');
-      res.set('Content-Type', 'image/png');
-      return res.send(imgBuffer);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'QR_ERROR', message: e.message });
-    }
+  app.get('/api/sovereign/wallet-pass/qr', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      error: 'WALLET_PASS_QR_REQUIRES_CONFIGURED_SIGNING',
+      message: 'Use the authenticated /api/sovereign/wallet-pass endpoint after Google Wallet signing is configured.'
+    });
   });
 
-  // POST /api/sovereign/wallet-pass/scan — Process a QR scan payment & deduct from Wise balance
-  app.post('/api/sovereign/wallet-pass/scan', async (req: any, res: any) => {
-    try {
-      const { qrPayload, qrData, amount, currency = 'USD', merchantName } = req.body;
-      const rawPayload = qrPayload || qrData;
-      let scanData: any = {};
-      try { scanData = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : (rawPayload || {}); } catch { scanData = { raw: rawPayload }; }
 
-      const userId = scanData.userId || req.user?.id || (scanData.email ? (db.execute('SELECT id FROM users WHERE email = ?', [scanData.email]) as any[])[0]?.id : null);
-      if (!userId) {
-        return res.status(400).json({ error: 'USER_NOT_FOUND', message: 'Could not identify user for pass payment' });
-      }
 
-      const amtNum = Number(amount);
-      if (isNaN(amtNum) || amtNum <= 0) {
-        return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Payment amount must be greater than zero' });
-      }
-
-      const amtUsd = currency === 'CAD' ? amtNum / 1.40895 : amtNum;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      let currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Check Wise live balance if currentBal < amtUsd
-      let wiseLiveSynced = false;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData && wiseData.totalUSD > 0) {
-          wiseLiveSynced = true;
-          if (currentBal < wiseData.totalUSD) {
-            currentBal = wiseData.totalUSD;
-          }
-        }
-      } catch { /* ignore */ }
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance: $${currentBal.toFixed(2)} USD available` });
-      }
-
-      // Execute live Wise payout/deduction
-      let wiseTransferId: number | undefined = undefined;
-      let wiseDeducted = false;
-      try {
-        const { executeWisePayout } = await import('./src/lib/wise-live-integration.js');
-        const recipientId = Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
-        const payoutRes = await executeWisePayout({
-          sourceCurrency: 'USD',
-          targetCurrency: 'CAD',
-          sourceAmount: amtUsd,
-          recipientId,
-          reference: `QR Terminal Pay: ${merchantName || 'Terminal'}`
-        });
-
-        if (payoutRes.success && payoutRes.transferId) {
-          wiseTransferId = payoutRes.transferId;
-          wiseDeducted = true;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[WALLET-PASS-SCAN] Wise auto-deduction:', wiseErr.message);
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const txId = `scan_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WALLET_SCAN_PAY', 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Wallet Terminal Pay: ${currency} $${amtNum.toFixed(2)} at ${merchantName || 'Merchant'}${wiseTransferId ? ` (Wise Transfer #${wiseTransferId})` : ''}`,
-         txId, 'completed', 'USD', 'merchant']);
-
-      return res.json({
-        success: true,
-        txId,
-        merchant: merchantName || 'Merchant',
-        amountPaidUsd: amtUsd,
-        currency,
-        remainingUsdBalance: newBal,
-        wiseDeducted,
-        wiseTransferId,
-        message: `Payment of $${amtUsd.toFixed(2)} USD processed via Google Wallet Pass.${wiseTransferId ? ` Deducted from live Wise account (Transfer #${wiseTransferId}).` : ' Ledger updated.'}`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SCAN_PAY_ERROR', message: e.message });
-    }
+  // A Google Wallet loyalty-pass QR is not a payment token. No scan may debit a wallet or initiate a Wise payout.
+  app.post('/api/sovereign/wallet-pass/scan', requireAuth, (_req: any, res: any) => {
+    return res.status(501).json({
+      success: false,
+      error: 'WALLET_PASS_IS_NOT_A_PAYMENT_CREDENTIAL',
+      message: 'No payment was initiated, no Wise payout was requested, and no ledger balance was changed.'
+    });
   });
+
+
 
   // ═══════════════════════════════════════════════════════════════════
   // WISE LIVE INTEGRATION ROUTES
