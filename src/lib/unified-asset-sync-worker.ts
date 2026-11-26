@@ -8,6 +8,7 @@ import { db } from '../db/ledger';
 import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
 import { scanSolanaWallet } from './solana-wallet-scan';
+import { getSortedEndpointsForChain } from './rpc-fallback';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
@@ -53,7 +54,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         if (!address) return null;
         return scanSolanaWallet(
           { id: String(wallet.id || ''), address },
-          { rpcUrl: process.env.SOLANA_RPC_URL, network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
+          { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
         );
       }));
       const snapshot = buildUnifiedAssetSnapshot(
