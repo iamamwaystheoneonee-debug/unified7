@@ -8,7 +8,7 @@
  *   may report AUTHENTICATED.
  * - No order, transfer, payment, or account mutation is performed here.
  */
-import { checkCoinbaseHealth } from '../src/lib/coinbase-service.js';
+import { checkCoinbaseHealth, parseCoinbaseCredentials } from '../src/lib/coinbase-service.js';
 import { getWiseApiToken } from '../src/lib/wise-env.js';
 import { fetchShakepayStatus } from './shakepay-integration.js';
 
@@ -163,7 +163,7 @@ export async function checkAllNonStripeGateways(
   if (!includeAuthenticatedChecks) {
     statuses.push(configuredStatus(
       'coinbase', 'crypto_exchange', 'https://api.coinbase.com/api/v3/brokerage/accounts',
-      Boolean(process.env.COINBASE_API_KEY?.trim() && process.env.COINBASE_API_SECRET?.trim()), Date.now()
+      parseCoinbaseCredentials().isValid, Date.now()
     ));
     statuses.push(configuredStatus(
       'wise', 'remittance', 'https://api.wise.com/v1/profiles',
