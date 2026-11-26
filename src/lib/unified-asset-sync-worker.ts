@@ -22,14 +22,14 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
   try {
     const wallets = db.execute('SELECT * FROM wallets') as Array<Record<string, any>>;
     const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
-    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
-    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const wiseOwner = users.find((user) =>
       (ownerUserId && String(user.id || '') === ownerUserId) ||
       (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
     );
-    const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || '').trim();
-    const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || '').trim().toLowerCase();
+    const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const assetOwner = users.find((user) =>
       (assetOwnerUserId && String(user.id || '') === assetOwnerUserId) ||
       (assetOwnerEmail && String(user.email || '').trim().toLowerCase() === assetOwnerEmail)
