@@ -36,12 +36,7 @@ interface SecretsManagerViewProps {
 
 type SecretInventoryRecord = { name: string; source: string; isConfigured: boolean; lastRefreshedAt: string };
 
-export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
-  config,
-  onCopy,
-  onShowToast,
-  onNavigateToTab,
-}) => {
+export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({ config }) => {
   // Read-only metadata from the authenticated server-side Secrets Manager.
   // Secret values are never requested or stored in browser state.
   const [inventory, setInventory] = useState<SecretInventoryRecord[]>([]);
@@ -130,7 +125,7 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
             Secrets &amp; Key Enclave Manager
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Cryptographic storage, environment variable sync, and hardware partition credentials for {config.projectName}
+            Protected configuration inventory and source status for {config.projectName}
           </p>
         </div>
 
