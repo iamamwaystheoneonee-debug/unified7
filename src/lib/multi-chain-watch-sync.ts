@@ -186,7 +186,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     const rpcUrl = process.env[chain.rpcEnv] || getSortedEndpointsForChain(chain.fallbackName)[0];
     const chainTargets = targets[chainId];
     if (chainTargets.length === 0) {
-      return { chainId, chainName: chain.name, status: 'FAILED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No valid watch targets are configured for this chain' }] };
+      return { chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No authenticated wallet record has an EVM address for this scan' }] };
     }
     if (!rpcUrl) {
       return {
