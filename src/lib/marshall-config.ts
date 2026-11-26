@@ -6,42 +6,49 @@ export type MarshallConfigSnapshot = {
   baseline: number | null;
   hasPrivateKey: boolean;
   lastUpdate: string | null;
-  status: 'STABLE' | 'UNCONFIGURED';
+  status: 'STABLE' | 'UNCONFIGURED' | 'MISMATCH';
 };
 
 export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): string {
-  // Check for session override first
+  // A browser session override is an explicit address selection, not ownership proof.
   if (typeof window !== 'undefined') {
     const override = localStorage.getItem('cb_marshall_address_override');
     if (override && ethers.isAddress(override)) return override;
   }
 
-  const customAddr = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-  if (customAddr && ethers.isAddress(customAddr)) {
-    return customAddr;
-  }
-
+  const configured = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '';
   const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY;
   if (privateKey) {
     try {
-      return new ethers.Wallet(privateKey).address;
+      const derived = new ethers.Wallet(privateKey).address;
+      if (configured && ethers.isAddress(configured) && ethers.getAddress(configured) !== ethers.getAddress(derived)) return '';
+      return derived;
     } catch {
       return '';
     }
   }
 
-  return '';
+  return configured && ethers.isAddress(configured) ? configured : '';
 }
 
 export function getMarshallConfigSnapshot(env: NodeJS.ProcessEnv = process.env): MarshallConfigSnapshot {
-  const address = deriveMarshallAddress(env);
-  const hasPrivateKey = Boolean(env.MARSHALL_WALLET_PRIVATE_KEY);
-  const status = address ? 'STABLE' : 'UNCONFIGURED';
+  const configured = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '';
+  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY;
+  let derivedAddress = '';
+  if (privateKey) {
+    try { derivedAddress = new ethers.Wallet(privateKey).address; } catch { derivedAddress = ''; }
+  }
+  const mismatch = Boolean(configured && derivedAddress && ethers.isAddress(configured) &&
+    ethers.getAddress(configured) !== ethers.getAddress(derivedAddress));
+  const address = mismatch ? '' : deriveMarshallAddress(env);
+  const hasPrivateKey = Boolean(derivedAddress && !mismatch);
+  // Address-only configuration is not proof of wallet control.
+  const status = mismatch ? 'MISMATCH' : hasPrivateKey ? 'STABLE' : 'UNCONFIGURED';
 
   return {
     address,
-    ledgerBalance: address ? null : null,
-    baseline: address ? null : null,
+    ledgerBalance: null,
+    baseline: null,
     hasPrivateKey,
     lastUpdate: address ? new Date().toISOString() : null,
     status
