@@ -14,7 +14,6 @@ interface SecretInventoryItem {
   source: 'gcp_secret_manager' | 'in_memory_override' | 'environment' | 'missing';
   configured: boolean;
   lastRefreshedAt?: string;
-  isMasked: boolean;
 }
 
 interface SecretInventoryResponse {
