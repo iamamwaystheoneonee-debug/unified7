@@ -338,6 +338,18 @@ export default function BlockchainWalletComponent({
     return () => { disposed = true; window.clearInterval(interval); };
   }, []);
 
+  // Recalculate valuations when live provider prices arrive; unknown assets remain unpriced.
+  useEffect(() => {
+    const updated = tokenBalances.map((token) => {
+      const rate = liveUsdRates[token.symbol.toUpperCase()] || 0;
+      return { ...token, unitPriceUsd: rate, fiatValueUsd: Number(token.balanceFormatted) * rate };
+    });
+    setTokenBalances(updated);
+    const tokenTotal = updated.reduce((sum, token) => sum + token.fiatValueUsd, 0);
+    const nativeTotal = ethPriceUsd > 0 ? (Number(ethBalance) || 0) * ethPriceUsd : 0;
+    setTotalPortfolioUsd(tokenTotal + nativeTotal);
+  }, [liveUsdRates, ethPriceUsd, ethBalance]);
+
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
     if (swapFromToken) {
@@ -770,6 +782,7 @@ export default function BlockchainWalletComponent({
               ${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               <span className="text-xs font-normal text-slate-400 ml-2">USD</span>
             </div>
+            <span className={`text-[11px] ${priceFeedStatus === 'live' ? 'text-emerald-400' : 'text-amber-400'}`}>{priceFeedStatus === 'live' ? 'Live price feed' : 'Live prices unavailable — balances are unpriced'}</span>
             {lastRefreshedAt && (
               <span className="text-[11px] text-slate-400">
                 Last updated at {lastRefreshedAt}
@@ -966,7 +979,7 @@ export default function BlockchainWalletComponent({
                       <div>
                         <div className="text-xs font-bold text-white">{token.name}</div>
                         <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-mono">
-                          <span>${token.unitPriceUsd.toLocaleString()}</span>
+                          <span>{token.unitPriceUsd > 0 ? `${token.unitPriceUsd.toLocaleString()}` : 'Price unavailable'}</span>
                           <span>•</span>
                           <span className="text-slate-500">{token.symbol}</span>
                         </div>
@@ -975,7 +988,7 @@ export default function BlockchainWalletComponent({
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-xs font-bold text-white font-mono">{token.balanceFormatted}</div>
-                        <div className="text-[10px] text-emerald-400 font-bold">${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                        <div className={`text-[10px] font-bold ${token.unitPriceUsd > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{token.unitPriceUsd > 0 ? `${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unpriced'}</div>
                       </div>
                       <button
                         onClick={() => { setActiveTab('send'); setSelectedToken(token.symbol); }}
