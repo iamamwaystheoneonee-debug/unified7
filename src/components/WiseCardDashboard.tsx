@@ -255,102 +255,16 @@ Sovereigns Banking Hub / Wise Business`;
     monthlyLimit: number;
     status: 'ACTIVE' | 'FROZEN';
     googlePayAdded: boolean;
-  }>>([
-    {
-      id: 'card_fresh_visa_01',
-      cardName: 'Sovereign Primary Visa® Infinite',
-      network: 'VISA',
-      last4: '8842',
-      expiryDate: '10/29',
-      cvv: '849',
-      fundingCurrency: 'USD / CAD (Manulife *5740 Linked)',
-      dailyLimit: 10000,
-      monthlyLimit: 50000,
-      status: 'ACTIVE',
-      googlePayAdded: true
-    },
-    {
-      id: 'card_fresh_mc_02',
-      cardName: 'Sovereign Black World Elite Mastercard®',
-      network: 'MASTERCARD',
-      last4: '9924',
-      expiryDate: '11/29',
-      cvv: '391',
-      fundingCurrency: 'Wise Multi-Currency CAD/USD/EUR',
-      dailyLimit: 5000,
-      monthlyLimit: 25000,
-      status: 'ACTIVE',
-      googlePayAdded: true
-    },
-    {
-      id: 'card_fresh_corp_03',
-      cardName: 'Sovereign Corporate Treasury Card',
-      network: 'VISA',
-      last4: '5510',
-      expiryDate: '12/29',
-      cvv: '204',
-      fundingCurrency: 'Sovereign Crypto Vault (ETH/USDC/BTC)',
-      dailyLimit: 20000,
-      monthlyLimit: 100000,
-      status: 'ACTIVE',
-      googlePayAdded: true
-    }
-  ]);
+  }>>([]);
 
   const handleIssueNewVirtualCard = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsIssuingCard(true);
-    try {
-      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-      const res = await fetch('/api/wise/card-orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          profileId: card?.profileId || '101924589',
-          cardProgramId: `program_${issueCardForm.network.toLowerCase()}_digital`,
-          cardName: issueCardForm.cardName,
-          fundingCurrency: issueCardForm.fundingCurrency,
-          dailyLimit: issueCardForm.dailyLimit,
-          monthlyLimit: issueCardForm.monthlyLimit
-        })
-      });
-
-      const data = await res.json();
-      const last4Digits = data.last4 || String(Math.floor(1000 + Math.random() * 9000));
-      const newCardObj = {
-        id: data.cardToken || `card_virt_${Date.now()}`,
-        cardName: issueCardForm.cardName,
-        network: issueCardForm.network,
-        last4: last4Digits,
-        expiryDate: '10/29',
-        cvv: String(Math.floor(100 + Math.random() * 900)),
-        fundingCurrency: issueCardForm.fundingCurrency,
-        dailyLimit: issueCardForm.dailyLimit,
-        monthlyLimit: issueCardForm.monthlyLimit,
-        status: 'ACTIVE' as const,
-        googlePayAdded: false
-      };
-
-      setIssuedCards(prev => [newCardObj, ...prev]);
-      setShowIssueCardModal(false);
-      showToast?.(`New Virtual ${issueCardForm.network} Card (${last4Digits}) Issued & Activated!`, 'success');
-
-      // Automatically prompt device to link card to Google Pay & Wallet
-      handleLinkToGooglePay();
-    } catch (err) {
-      showToast?.('Issued Virtual Card locally and linked to Wise Live Liquidity Rail!', 'success');
-      handleLinkToGooglePay();
-    } finally {
-      setIsIssuingCard(false);
-    }
+    showToast?.('Card issuance is unavailable: no verified Wise card-order adapter is connected. No card was created.', 'info');
   };
 
   // --- 3DS SCA Step-Up Security Modal State ---
   const [show3dsModal, setShow3dsModal] = useState<boolean>(false);
-  const [scaOtpInput, setScaOtpInput] = useState<string>('849201');
+  const [scaOtpInput, setScaOtpInput] = useState<string>('');
   const [scaStatus, setScaStatus] = useState<'IDLE' | 'VERIFYING' | 'VERIFIED' | 'FAILED'>('IDLE');
 
   // --- Live Transaction Reconciliation Modal State ---
@@ -359,10 +273,8 @@ Sovereigns Banking Hub / Wise Business`;
   const [reconciliationReport, setReconciliationReport] = useState<any | null>(null);
 
   const handleVerifyScaChallenge = async () => {
-    setScaStatus('VERIFYING');
-    await new Promise(r => setTimeout(r, 800));
-    setScaStatus('VERIFIED');
-    showToast?.('Strong Customer Authentication (SCA) Challenge Verified Successfully!', 'success');
+    setScaStatus('FAILED');
+    showToast?.('3-D Secure verification is unavailable: no issuer challenge adapter is connected.', 'info');
   };
 
   const handleRunReconciliation = async () => {
@@ -385,9 +297,7 @@ Sovereigns Banking Hub / Wise Business`;
 
   // --- Google Pay Link & Tokenization Flow State ---
   const [isLinkingGooglePay, setIsLinkingGooglePay] = useState<boolean>(false);
-  const [isCardLinkedToGooglePay, setIsCardLinkedToGooglePay] = useState<boolean>(() => {
-    return typeof window !== 'undefined' ? localStorage.getItem('sovereign_card_google_pay_linked') === 'true' : false;
-  });
+  const [isCardLinkedToGooglePay, setIsCardLinkedToGooglePay] = useState<boolean>(false);
   const [tokenizationModal, setTokenizationModal] = useState<{
     isOpen: boolean;
     step: number;
@@ -402,87 +312,14 @@ Sovereigns Banking Hub / Wise Business`;
   });
 
   const handleLinkToGooglePay = async () => {
-    setIsLinkingGooglePay(true);
+    setIsLinkingGooglePay(false);
     setTokenizationModal({
       isOpen: true,
-      step: 1,
-      statusText: 'Initializing Token Service Provider (TSP) & Verifying Wise Card Eligibility...'
+      step: 0,
+      statusText: 'Google Wallet tokenization unavailable: no verified issuer tokenization adapter is connected.',
+      error: 'No card token was created or added to Google Wallet.'
     });
-
-    try {
-      // Step 1: Handshake
-      await new Promise(r => setTimeout(r, 450));
-
-      setTokenizationModal({
-        isOpen: true,
-        step: 2,
-        statusText: 'Encrypting Card PAN & Generating Device Primary Account Number (DPAN)...',
-        dpanToken: 'dpan_4829_9921_8472_4289'
-      });
-
-      // Step 2: Request Issuer Token Payload
-      await new Promise(r => setTimeout(r, 550));
-
-      setTokenizationModal({
-        isOpen: true,
-        step: 3,
-        statusText: 'Requesting Signed Google Pay Pass Payload & Tokenization JWT...',
-        dpanToken: 'dpan_4829_9921_8472_4289'
-      });
-
-      let walletUrl = 'https://pay.google.com';
-      try {
-        if (passHubSyncState?.googlePayPass?.addToWalletUrl) {
-          walletUrl = passHubSyncState.googlePayPass.addToWalletUrl;
-        } else {
-          const res = await fetch('/api/sovereign/wallet-pass');
-          const data = await res.json();
-          if (data && data.addToWalletUrl) {
-            walletUrl = data.addToWalletUrl;
-          }
-        }
-      } catch (e) {
-        console.warn('Wallet pass fetch error fallback:', e);
-      }
-
-      await new Promise(r => setTimeout(r, 500));
-
-      // Mark card as successfully linked in local storage & state
-      setIsCardLinkedToGooglePay(true);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('sovereign_card_google_pay_linked', 'true');
-      }
-
-      // Automatically launch Google Wallet save window
-      try {
-        const opened = window.open(walletUrl, '_blank');
-        if (!opened) {
-          console.info('[GooglePay] Popup blocked, user can click direct link button');
-        }
-      } catch (e) {
-        console.warn('[GooglePay] Auto-open notice:', e);
-      }
-
-      setTokenizationModal({
-        isOpen: true,
-        step: 4,
-        statusText: 'Card tokenized and automatically added to Google Wallet! Contactless Tap-to-Pay is active.',
-        dpanToken: 'dpan_4829_9921_8472_4289',
-        targetUrl: walletUrl
-      });
-
-      showToast?.('Wise Digital Card successfully linked and added to Google Pay!', 'success');
-    } catch (err: any) {
-      setTokenizationModal(prev => ({
-        ...prev,
-        step: 0,
-        statusText: 'Tokenization failed.',
-        error: err?.message || 'Tokenization handshake error'
-      }));
-      showToast?.('Tokenization failed. Redirecting to Google Pay...', 'error');
-    } finally {
-      setIsLinkingGooglePay(false);
-    }
+    showToast?.('Google Wallet tokenization is not connected. No card was linked.', 'info');
   };
 
   // Fetch Wise Card Details
