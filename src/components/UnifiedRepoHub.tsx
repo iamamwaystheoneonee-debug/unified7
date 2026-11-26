@@ -126,7 +126,19 @@ export default function UnifiedRepoHub({
       try {
         const parsed = JSON.parse(saved);
         // Credentials are backend-managed; discard any legacy browser-stored values.
-        return { ...parsed, sovPin: '', mailerSendApiKey: '' };
+        return {
+          ...parsed,
+          sovPin: '',
+          mailerSendApiKey: '',
+          atmProviderEnabled: false,
+          isBlocked: true,
+          status: 'blocked',
+          interacStatus: 'standby',
+          wiseWsStatus: 'standby',
+          uwbHardwareStatus: 'not_configured',
+          uwbFrequency: '',
+          uwbSignalQuality: ''
+        };
       } catch (e) { /* fallback */ }
     }
     // Initially matches the real log standby/blocked state
