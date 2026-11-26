@@ -2775,17 +2775,35 @@ app.get('/api/hardware/uwb-status', (_req: any, res: any) => {
   });
 });
 
-app.get('/api/gateways/health', async (req: any, res: any) => {
+// Public health endpoint: only public API reachability and credential metadata.
+// Authenticated provider requests are intentionally excluded from this route.
+app.get('/api/gateways/health', async (_req: any, res: any) => {
   try {
-    const statuses = await checkAllNonStripeGateways();
-    res.json({
+    const statuses = await checkAllNonStripeGateways({ includeAuthenticatedChecks: false });
+    return res.json({
       success: true,
       gateways: statuses,
       totalAudited: statuses.length,
       timestamp: new Date().toISOString()
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err?.message || 'Failed to audit gateways' });
+  } catch {
+    return res.status(503).json({ success: false, error: 'Failed to audit public gateway health' });
+  }
+});
+
+// Provider-authenticated read-only checks are restricted to an authenticated,
+// MFA-verified session. Response bodies and account/profile data are discarded.
+app.get('/api/admin/gateways/health', requireAuth, requireMfa, async (_req: any, res: any) => {
+  try {
+    const statuses = await checkAllNonStripeGateways({ includeAuthenticatedChecks: true });
+    return res.json({
+      success: true,
+      gateways: statuses,
+      totalAudited: statuses.length,
+      timestamp: new Date().toISOString()
+    });
+  } catch {
+    return res.status(503).json({ success: false, error: 'Failed to audit authenticated gateway health' });
   }
 });
 
