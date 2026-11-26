@@ -190,13 +190,9 @@ const POPULAR_TOKEN_PRICES: Record<string, number> = {
   BONK: 0.000022
 };
 
-function resolveTokenPrice(symbol: string, rawRate?: number): number {
-  if (typeof rawRate === 'number' && rawRate > 0) return rawRate;
-  const sym = (symbol || '').toUpperCase().trim();
-  if (POPULAR_TOKEN_PRICES[sym]) return POPULAR_TOKEN_PRICES[sym];
-  const common = COMMON_ERC20_TOKENS.find(c => c.symbol.toUpperCase() === sym);
-  if (common && common.estimatedPrice > 0) return common.estimatedPrice;
-  return 0;
+function resolveTokenPrice(_symbol: string, liveRate?: number): number {
+  // Only provider-returned prices are treated as prices; embedded constants are estimates.
+  return typeof liveRate === 'number' && Number.isFinite(liveRate) && liveRate > 0 ? liveRate : 0;
 }
 
 const ERC20_ABI = [
@@ -306,8 +302,41 @@ export default function BlockchainWalletComponent({
   const [swapSuccessHash, setSwapSuccessHash] = useState<string | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
 
-  // ETH Price Reference
-  const [ethPriceUsd, setEthPriceUsd] = useState<number>(3350);
+  // Prices are populated only by a successful live provider response.
+  const [liveUsdRates, setLiveUsdRates] = useState<Record<string, number>>({});
+  const [priceFeedStatus, setPriceFeedStatus] = useState<'loading' | 'live' | 'unavailable'>('loading');
+  const [ethPriceUsd, setEthPriceUsd] = useState<number>(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const loadPrices = async () => {
+      try {
+        const response = await fetch('/api/prices', { headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error(`Price feed HTTP ${response.status}`);
+        const payload = await response.json();
+        const rates: Record<string, number> = {};
+        for (const [symbol, entry] of Object.entries(payload || {})) {
+          const usd = Number((entry as any)?.USD);
+          if (Number.isFinite(usd) && usd > 0) rates[symbol.toUpperCase()] = usd;
+        }
+        if (!rates.ETH) throw new Error('Live price feed did not return ETH/USD');
+        if (!disposed) {
+          setLiveUsdRates(rates);
+          setEthPriceUsd(rates.ETH);
+          setPriceFeedStatus('live');
+        }
+      } catch {
+        if (!disposed) {
+          setLiveUsdRates({});
+          setEthPriceUsd(0);
+          setPriceFeedStatus('unavailable');
+        }
+      }
+    };
+    void loadPrices();
+    const interval = window.setInterval(loadPrices, 5 * 60 * 1000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, []);
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
@@ -353,7 +382,7 @@ export default function BlockchainWalletComponent({
     const existing = tokenBalances.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
     if (existing && existing.unitPriceUsd > 0) return existing.unitPriceUsd;
     return resolveTokenPrice(symbol);
-  }, [ethPriceUsd, tokenBalances]);
+  }, [ethPriceUsd, tokenBalances, liveUsdRates]);
 
   // Network Switch Handler
   const handleSwitchNetwork = (network: NetworkConfig) => {
@@ -485,7 +514,7 @@ export default function BlockchainWalletComponent({
 
           if (bal > 0n) {
             const formatted = ethers.formatUnits(bal, token.decimals);
-            const unitPrice = resolveTokenPrice(token.symbol, token.estimatedPrice);
+            const unitPrice = resolveTokenPrice(token.symbol, liveUsdRates[token.symbol.toUpperCase()]);
             discovered++;
             return {
               symbol: token.symbol,
@@ -512,7 +541,7 @@ export default function BlockchainWalletComponent({
 
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
-      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd));
+      setTotalPortfolioUsd(ethPriceUsd > 0 ? totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd) : 0);
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
