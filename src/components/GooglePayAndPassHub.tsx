@@ -372,10 +372,10 @@ export default function GooglePayAndPassHub({
           cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
           portfolioValue: portfolioValue,
           walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '176576596814061',
+          wiseAccount: activeWallet?.accountNumber || '',
           merchantId: 'BCR2DN5T43O5JIZE',
           issuer: 'aegis_sovereign',
-          liveWiseReconciled: true,
+          liveWiseReconciled: Boolean(ledgerStatus.isVerified && activeWallet?.status === 'synced'),
           samsungPayCompatible: true,
           samsungWalletAid: 'A0000000041010',
           autoFxCadToUsdRate: FX_CAD_TO_USD,
@@ -1509,24 +1509,24 @@ export default function GooglePayAndPassHub({
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">Verified Email</span>
-                    <span className="font-bold text-emerald-300 text-xs truncate block">mlaframboisemm@gmail.com</span>
+                    <span className="font-bold text-emerald-300 text-xs truncate block">{userEmail || 'Not linked'}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">Wise Profile #</span>
-                    <span className="text-slate-300 text-xs">101924589 (Biz) / 101924057</span>
+                    <span className="text-slate-300 text-xs">{activeWallet?.status === 'synced' ? 'Live provider profile' : 'Not connected'}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">KYC Status</span>
-                    <span className="text-emerald-400 font-bold text-xs flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Live Verified
+                    <span className={`font-bold text-xs flex items-center gap-1 ${ledgerStatus.isVerified ? 'text-emerald-400' : 'text-amber-300'}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${ledgerStatus.isVerified ? 'bg-emerald-400' : 'bg-amber-300'}`} />
+                      {ledgerStatus.isVerified ? 'Live balance checked' : 'Not verified'}
                     </span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-emerald-900/60 flex items-center justify-between text-[10px] text-slate-400 font-mono">
                   <span>Oshawa, ON L1H 4S7, CA</span>
-                  <span className="text-emerald-400/80">Broadcasting Live</span>
+                  <span className="text-emerald-400/80">{activeWallet?.status === 'synced' ? 'Provider connected' : 'Provider not connected'}</span>
                 </div>
               </div>
 
