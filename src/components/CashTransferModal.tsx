@@ -453,6 +453,9 @@ export default function CashTransferModal({
       }
 
       const plaidAccountData = await linkRes.json();
+      if (!plaidAccountData?.access_token || !plaidAccountData?.account_id) {
+        throw new Error('Plaid returned no verified access token or account identifier. Bank linking cannot proceed.');
+      }
 
       // 2. Connect Plaid Bank Account to Stripe ACH Processor
       let stripeRes: any = null;
