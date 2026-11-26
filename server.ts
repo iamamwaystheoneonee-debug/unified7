@@ -25,7 +25,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
-import { unifiedAssetsHandler } from './api/custom-api.js';
+import { unifiedAssetsHandler } from './api/unified-assets-api.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
