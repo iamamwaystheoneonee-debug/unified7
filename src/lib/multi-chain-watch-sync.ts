@@ -9,7 +9,7 @@
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
-export type EvmChainId = 1 | 10 | 42161 | 8453;
+export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
 
 export interface EvmWatchTarget {
   addressId: string;
@@ -56,6 +56,8 @@ const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string }> = {
   10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10' },
   42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161' },
   8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453' },
+  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137' },
+  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56' },
 };
 
 const ERC20_ABI = [
@@ -206,6 +208,37 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       const block = await provider.getBlock(blockNumber);
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const observedAt = new Date().toISOString();
+      const discoveredTokens: EvmWatchToken[] = [];
+      // Alchemy's indexed method discovers ERC-20 holdings that are not present
+      // in the static token allowlist. Balance reads below are re-queried at the
+      // pinned block using standard ERC-20 methods.
+      for (const target of chainTargets) {
+        try {
+          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
+          const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
+          for (const row of rows) {
+            const contractAddress = String(row?.contractAddress || '');
+            const raw = String(row?.tokenBalance || '0x0');
+            if (!isAddress(contractAddress) || !/^0x[0-9a-f]+$/i.test(raw) || BigInt(raw) === 0n) continue;
+            try {
+              const metadata = await provider.send('alchemy_getTokenMetadata', [contractAddress]);
+              const symbol = String(metadata?.symbol || ('TOKEN_' + contractAddress.slice(2, 8))).toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20);
+              if (!symbol) continue;
+              discoveredTokens.push({ chainId, address: contractAddress, symbol });
+            } catch {
+              discoveredTokens.push({ chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() });
+            }
+          }
+        } catch {
+          errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
+        }
+      }
+      const tokensForChain = [
+        ...tokens.filter((item) => item.chainId === chainId),
+        ...discoveredTokens
+      ].filter((token, index, all) =>
+        all.findIndex((candidate) => candidate.address.toLowerCase() === token.address.toLowerCase()) === index
+      );
 
       for (const target of chainTargets) {
         try {
@@ -222,7 +255,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
-      for (const token of tokens.filter((item) => item.chainId === chainId)) {
+      for (const token of tokensForChain) {
         for (const target of chainTargets) {
           try {
             const contract = new Contract(token.address, ERC20_ABI, provider);
@@ -259,7 +292,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       try { await provider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
     }
 
-    const expectedReads = chainTargets.length * (1 + tokens.filter((item) => item.chainId === chainId).length);
+    const expectedReads = chainTargets.length * (1 + tokensForChain.length);
     const status = observations.length === expectedReads && errors.length === 0
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
