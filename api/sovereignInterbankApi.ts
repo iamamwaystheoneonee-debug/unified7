@@ -147,7 +147,7 @@ sovereignInterbankRouter.post('/audit/verify-hmac', requireInterbankAuth, (req, 
   const computed = Buffer.from(computedSeal, 'hex');
   const isValid = supplied.length === computed.length && crypto.timingSafeEqual(supplied, computed);
   return res.json({
-    success: true, isValid, computedSeal,
+    success: true, isValid,
     status: isValid ? 'HMAC_MATCH' : 'HMAC_MISMATCH',
     externalSettlementStatus: 'NOT_VERIFIED'
   });
