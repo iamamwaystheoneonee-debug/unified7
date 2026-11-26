@@ -67,3 +67,10 @@ Scope: Read-only source and production inspection. No secrets, balances, ledgers
 - Commit `90deae9` changes the wallet header from the unsupported green `Key Authority Active` claim to an amber `Signer Status Unverified` label. The label no longer implies a verified signer merely because the wallet component is mounted.
 - Commits `49d857c` and `ee0c1d9` rename Address Hub's address action from `Promote` / `Main Signer Authority` to `Select` / `address display`. The confirmation now explicitly says that selecting an address does not verify signing authority. The existing selected-address override behavior is preserved.
 - These are presentation/truthfulness changes only. No key material or stored wallet records were read, migrated, deleted, or rewritten. No signing or transaction was attempted.
+
+## Production persistence re-check (2026-11-26 23:45 UTC)
+- Re-inspected Render service `unified7` (`srv-dandh86gekts738k9tpg`): it is running and not suspended, but the service is on the Free plan. The service metadata response did not expose a persistent-disk mount configuration.
+- Queried service logs for 2026-11-26 22:30–23:50 UTC. The worker was scheduled at 23:26:43, 23:38:47, and 23:41:16 UTC; each corresponding cycle failed with `EACCES: permission denied, mkdir '/data'` at 23:27:13, 23:39:17, and 23:41:47 UTC. No successful snapshot-persisted event was returned in that query.
+- Queried Render service events from 2026-09-01 through 2026-11-26 for disk create/update/delete/restore events; the result was empty. This is not proof that no disk exists, but the available service metadata and event history do not establish a mounted writable persistent disk.
+- No storage path was redirected to `/tmp`, no disk was created/attached, and no database path or ledger file was modified. Those would require explicit confirmation of the existing disk and its mount configuration.
+- Current blocker is an infrastructure mount/permission mismatch, not a demonstrated application encryption failure. Keep the previous encrypted snapshot intact; the worker's error path reports that the previous snapshot is retained.
