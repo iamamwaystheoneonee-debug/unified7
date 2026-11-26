@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 interface SovereignIntelligenceViewProps {
   user: any;
@@ -58,6 +59,7 @@ interface SovereignIntelligenceViewProps {
   };
   onSaveIntel: (newIntel: any) => Promise<void>;
   sovereignTokens: any[];
+  unifiedAssetSnapshot?: any;
   usdRates: Record<string, number>;
   requestSovereignAuthorization: (title: string, description: string, callback: () => void) => Promise<void>;
   triggerNotification: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -76,6 +78,7 @@ export default function SovereignIntelligenceView({
   sovIntelState,
   onSaveIntel,
   sovereignTokens,
+  unifiedAssetSnapshot,
   usdRates,
   requestSovereignAuthorization,
   triggerNotification,
@@ -795,6 +798,7 @@ export default function SovereignIntelligenceView({
 
   return (
     <div className="space-y-8 pb-12">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* HEADER BANNER */}
       <section className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-3xl relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.05),transparent)]"></div>
