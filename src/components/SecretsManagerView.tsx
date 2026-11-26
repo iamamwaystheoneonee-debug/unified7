@@ -3,29 +3,12 @@ import { DealConfig, SovereignSecret, SecretCategory } from '../types';
 import { 
   KeyRound, 
   Lock, 
-  Unlock, 
   ShieldCheck, 
-  Copy, 
-  Check, 
-  Plus, 
   Search, 
-  Filter, 
-  RefreshCw, 
-  Download, 
-  Upload, 
-  Trash2, 
-  Eye, 
-  EyeOff, 
-  Sparkles, 
   AlertTriangle, 
-  Server, 
-  FileCode2, 
-  CheckCircle2, 
   Clock, 
   X,
-  Layers,
-  ArrowRight
-} from 'lucide-react';
+  } from 'lucide-react';
 
 interface SecretsManagerViewProps {
   config: DealConfig;
@@ -239,9 +222,6 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({ config }
           </div>
         ) : (
           filteredSecrets.map((secret) => {
-            const isRevealed = Boolean(revealedSecretIds[secret.id]);
-            const isCopied = copiedId === secret.id;
-
             return (
               <div
                 key={secret.id}
