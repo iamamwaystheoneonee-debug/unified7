@@ -375,7 +375,10 @@ export default function BlockchainWalletComponent({
           decimals: Number(item.decimals || 0),
           isDiscovered: true
         }));
-        if (native) setEthBalance(Number(native.amount).toFixed(4));
+        if (native) {
+          setEthBalance(Number(native.amount).toFixed(4));
+          if (Number(native.priceUsd) > 0) setEthPriceUsd(Number(native.priceUsd));
+        }
         setTokenBalances(tokens);
         setDiscoveredCount(tokens.length);
         setTotalPortfolioUsd(rows.reduce((sum: number, item: any) =>
@@ -395,7 +398,8 @@ export default function BlockchainWalletComponent({
   // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
   useEffect(() => {
     const updated = tokenBalances.map((token) => {
-      const rate = liveUsdRates[token.symbol.toUpperCase()] || 0;
+      const liveRate = Number(liveUsdRates[token.symbol.toUpperCase()] || 0);
+      const rate = liveRate > 0 ? liveRate : (Number(token.unitPriceUsd) > 0 ? Number(token.unitPriceUsd) : 0);
       return { ...token, unitPriceUsd: rate, fiatValueUsd: Number(token.balanceFormatted) * rate };
     });
     const unchanged = updated.every((token, index) =>
