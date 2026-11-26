@@ -36,6 +36,7 @@ assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECO
 const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
 assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
 assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
+assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged watch targets retain the authenticated wallet record ID.');
 assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
