@@ -10,7 +10,7 @@ import {
 } from '../src/lib/auth-security.js';
 import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
@@ -513,15 +513,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
       }))
     );
-    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
-    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const allowImportedRegistry = Boolean(
-      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
-      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
-    );
-    const evmTargets = allowImportedRegistry
-      ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets)
-      : userWalletTargets;
+    // Historical U6 addresses are candidates only; never scan or count them as user assets.
+    const evmTargets = userWalletTargets;
     await hydrateAssetScanRpcConfig();
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
     const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
