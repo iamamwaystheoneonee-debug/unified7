@@ -75,7 +75,7 @@ export async function scanSolanaWallet(
   }
   const observedAt = new Date().toISOString();
   try {
-    const [native, legacyTokens, token2022] = await Promise.all([
+    const [nativeResult, legacyResult, token2022Result] = await Promise.allSettled([
       rpc(options.rpcUrl, 'getBalance', [wallet.address, { commitment: 'confirmed' }], 1),
       rpc(options.rpcUrl, 'getTokenAccountsByOwner', [
         wallet.address, { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' },
@@ -86,28 +86,43 @@ export async function scanSolanaWallet(
         { encoding: 'jsonParsed', commitment: 'confirmed' }
       ], 3)
     ]);
-    const nativeLamports = BigInt(String(native?.value ?? '0'));
+    const native = nativeResult.status === 'fulfilled' ? nativeResult.value : null;
+    const legacyTokens = legacyResult.status === 'fulfilled' ? legacyResult.value : null;
+    const token2022 = token2022Result.status === 'fulfilled' ? token2022Result.value : null;
+    if (!native) result.errors.push('Native SOL balance RPC read failed');
+    if (!legacyTokens) result.errors.push('Legacy SPL token account RPC read failed');
+    if (!token2022) result.errors.push('Token-2022 account RPC read failed');
+
     const nativeSlot = Number(native?.context?.slot);
-    const tokenSlot = Math.min(Number(legacyTokens?.context?.slot), Number(token2022?.context?.slot));
-    if (!Number.isSafeInteger(nativeSlot) || !Number.isSafeInteger(tokenSlot)) throw new Error('SOLANA_RPC_SLOT_MISSING');
-    const slot = Math.min(nativeSlot, tokenSlot);
-    result.slot = slot;
-    result.observations.push({
-      network, addressId: wallet.id, address: wallet.address, asset: 'SOL', mint: null,
-      decimals: 9, rawAmount: nativeLamports.toString(), formattedAmount: formatUnits(nativeLamports, 9),
-      slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
-    });
-    const legacyRows = Array.isArray(legacyTokens?.value) ? legacyTokens.value : null;
-    const token2022Rows = Array.isArray(token2022?.value) ? token2022.value : null;
-    if (!legacyRows || !token2022Rows) throw new Error('SOLANA_TOKEN_ACCOUNT_RESPONSE_INVALID');
-    const rows = [...legacyRows, ...token2022Rows];
-    for (const row of rows) {
+    const legacySlot = Number(legacyTokens?.context?.slot);
+    const token2022Slot = Number(token2022?.context?.slot);
+    const validSlots = [nativeSlot, legacySlot, token2022Slot].filter((slot) => Number.isSafeInteger(slot));
+    if (validSlots.length === 0) throw new Error('SOLANA_RPC_SLOT_MISSING');
+    result.slot = Math.min(...validSlots);
+
+    if (native && Number.isSafeInteger(nativeSlot)) {
+      const nativeLamports = BigInt(String(native.value ?? '0'));
+      result.observations.push({
+        network, addressId: wallet.id, address: wallet.address, asset: 'SOL', mint: null,
+        decimals: 9, rawAmount: nativeLamports.toString(), formattedAmount: formatUnits(nativeLamports, 9),
+        slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
+        addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+      });
+    }
+
+    const legacyRows = Array.isArray(legacyTokens?.value) ? legacyTokens.value : [];
+    const token2022Rows = Array.isArray(token2022?.value) ? token2022.value : [];
+    const rows = [
+      ...legacyRows.map((row: any) => ({ row, slot: legacySlot })),
+      ...token2022Rows.map((row: any) => ({ row, slot: token2022Slot }))
+    ];
+    for (const entry of rows) {
+      const row = entry.row;
       const info = row?.account?.data?.parsed?.info;
       const mint = String(info?.mint || '');
       const amount = String(info?.tokenAmount?.amount || '0');
       const decimals = Number(info?.tokenAmount?.decimals);
-      if (!mint || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals < 0 || decimals > 30) {
+      if (!mint || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals < 0 || decimals > 30 || !Number.isSafeInteger(entry.slot)) {
         result.errors.push('Malformed SPL token account omitted');
         continue;
       }
@@ -115,7 +130,7 @@ export async function scanSolanaWallet(
       result.observations.push({
         network, addressId: wallet.id, address: wallet.address, asset: 'SPL:' + mint,
         mint, decimals, rawAmount: amount, formattedAmount: formatUnits(BigInt(amount), decimals),
-        slot: tokenSlot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
+        slot: entry.slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
         addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
       });
     }
