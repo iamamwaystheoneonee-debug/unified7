@@ -49,6 +49,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       rows.push(wallet);
       byUser.set(userId, rows);
     }
+    if (wiseOwner && !byUser.has(String(wiseOwner.id))) byUser.set(String(wiseOwner.id), []);
     const snapshots: Record<string, unknown> = {};
     let observationCount = 0;
     for (const [userId, rows] of byUser) {
