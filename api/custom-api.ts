@@ -14,7 +14,7 @@ import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from 
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
-import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
+import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -328,7 +328,16 @@ customRouter.get('/api/withdraw/callback', (req, res) => {
 
 // Interac finalization requires a verified live banking adapter and provider receipt.customRouter.post('/api/v1/interac/finalize', requireAuth, (_req, res) => {  return res.status(501).json({ error: 'INTERAC_PROVIDER_NOT_CONNECTED', message: 'No live Interac adapter is connected; no wallet debit, transaction hash, or completed withdrawal was created.' });});
 
-// Prices require an authoritative market-data provider; no in-memory or random prices are served.customRouter.get('/api/prices', (_req, res) => {  return res.status(503).json({ error: 'PRICE_PROVIDER_NOT_CONNECTED', message: 'No live market-data provider is configured; no price snapshot was generated.' });});
+// Live market data only. Missing provider data is explicit; no fallback prices are served.
+customRouter.get('/api/prices', async (_req, res) => {
+  try {
+    const prices = await fetchCommonMarketPrices();
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    return res.status(200).json(prices);
+  } catch {
+    return res.status(503).json({ error: 'PRICE_PROVIDER_UNAVAILABLE', message: 'The live market-data provider did not return usable prices; no fallback values were served.' });
+  }
+});
 });
 
 // GET /api/coinbase/config & POST /api/coinbase/config
