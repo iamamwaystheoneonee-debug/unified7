@@ -1,6 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { Server as HttpServer } from 'http';
-import { getWiseTotalCashUSD } from './wise-live-integration.js';
 
 interface WiseClientConnection {
   ws: WebSocket;
