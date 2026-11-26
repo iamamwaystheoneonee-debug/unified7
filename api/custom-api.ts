@@ -14,6 +14,7 @@ import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from 
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
+import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -469,6 +470,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
       solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
     );
+    const pricing = await enrichAssetPrices(snapshot.observations);
     return res.status(200).json({
       success: true,
       scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
@@ -479,7 +481,9 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
         'No spendability or transaction capability is asserted.'
       ],
-      ...snapshot
+      ...snapshot,
+      observations: pricing.observations,
+      pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt },
     });
   } catch {
     return res.status(500).json({
