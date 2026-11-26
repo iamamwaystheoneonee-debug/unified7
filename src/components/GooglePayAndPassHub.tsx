@@ -121,6 +121,9 @@ export function useWiseLedgerEnforcer() {
     requiredAmount: number,
     currency: string = 'USD'
   ): Promise<{ allowed: boolean; liveBalance: number; resultMessage: string }> => {
+    if (!Number.isFinite(requiredAmount) || requiredAmount <= 0) {
+      return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER REJECTED: A positive finite amount is required.' };
+    }
     setIsReconciling(true);
     try {
       const authHeaders = await getFirebaseAuthHeaders();
