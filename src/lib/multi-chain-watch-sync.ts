@@ -51,13 +51,13 @@ export interface EvmChainScanResult {
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
 }
 
-const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string }> = {
-  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1' },
-  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10' },
-  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161' },
-  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453' },
-  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137' },
-  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56' },
+const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string }> = {
+  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1', nativeSymbol: 'ETH' },
+  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10', nativeSymbol: 'ETH' },
+  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH' },
+  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH' },
+  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL' },
+  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB' },
 };
 
 const ERC20_ABI = [
@@ -247,7 +247,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
           const raw = await provider.getBalance(target.address, blockNumber);
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
-            asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: raw.toString(),
+            asset: chain.nativeSymbol, contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
             blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
