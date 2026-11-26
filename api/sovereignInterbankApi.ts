@@ -246,7 +246,7 @@ sovereignInterbankRouter.get('/coinbase/config', requireInterbankAuth, (_req, re
 
 sovereignInterbankRouter.get('/gateways/health', requireInterbankAuth, (_req, res) => {
   const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
-  const hasWise = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
+  const hasWise = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN));
   const wiseOwnerBound = Boolean(process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_EMAIL);
   const hasLynx = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
   const hasStripe = Boolean(process.env.STRIPE_SECRET_KEY);
