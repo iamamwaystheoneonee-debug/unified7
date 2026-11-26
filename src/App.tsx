@@ -500,20 +500,21 @@ export default function App() {
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
+    source?: string;
+    fetchedAt?: string;
+    valuationScope?: string;
   } | null>(() => {
     const saved = localStorage.getItem('cb_wise_live_balance');
     if (saved) {
-      try { return JSON.parse(saved); } catch {}
+      try {
+        const parsed = JSON.parse(saved);
+        const ageMs = Date.now() - Date.parse(String(parsed?.fetchedAt || ''));
+        if (parsed?.source === 'wise_live_api' && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 24 * 60 * 60 * 1000) {
+          return parsed;
+        }
+      } catch {}
     }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
+    return null;
   });
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
@@ -1108,10 +1109,13 @@ export default function App() {
             cadBalance: data.cadBalance || 0,
             usdBalance: data.usdBalance || 0,
             totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || 'Marcel laframboise',
-            accountNumber: data.accountNumber || '176576596814061',
-            routingNumber: data.routingNumber || '084009519',
-            bankName: data.bankName || 'Wise US Inc (Wilmington, DE, USA)'
+            profileName: data.profileName || '',
+            accountNumber: data.accountNumber || '',
+            routingNumber: data.routingNumber || '',
+            bankName: data.bankName || '',
+            source: data.source,
+            fetchedAt: data.fetchedAt || data.generatedAt,
+            valuationScope: data.valuationScope
           };
           setWiseLiveBalance(wiseObj);
           localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
