@@ -4530,8 +4530,8 @@ export default function App() {
         {/* --- Wise Card Dedicated Hub --- */}
         {currentTab === 'wise-card' && (
           <WiseCardDashboard
-            userName={userName || 'Marcel laframboise'}
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userName={userName || ''}
+            userEmail={userEmail || ''}
             onRefreshGlobalState={() => fetchStripeBalance(true)}
             showToast={showToast}
             unifiedAssetSnapshot={unifiedAssetSnapshot}
