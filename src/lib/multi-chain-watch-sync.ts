@@ -185,7 +185,7 @@ export function mergeEvmWatchTargets(
       } else if (previous.addressEvidence !== target.addressEvidence) {
         byAddress.set(key, {
           ...previous,
-          addressId: [previous.addressId, target.addressId].join('|'),
+          addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
           label: [previous.label, target.label].join(' + '),
           addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
         });
