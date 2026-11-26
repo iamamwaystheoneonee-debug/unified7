@@ -688,13 +688,7 @@ export async function getWiseTotalCashUSD(): Promise<{
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
+  // Provider absence remains a zero/empty observation; never substitute seeded balance values.
 
   return {
     cadBalance,
