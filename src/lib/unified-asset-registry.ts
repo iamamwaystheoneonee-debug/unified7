@@ -89,7 +89,7 @@ export function buildUnifiedAssetSnapshot(
   }
 
   for (const { walletRecordId, audit } of bitcoinAudits) {
-    if ((audit.status !== 'MATCHED' && audit.status !== 'CHAIN_CONSISTENT') || audit.confirmedBalanceSats === null) continue;
+    if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
     const id = stableId(['bitcoin', audit.network, audit.address.toLowerCase()]);
     if (seen.has(id)) continue;
     seen.add(id);
