@@ -190,13 +190,9 @@ const POPULAR_TOKEN_PRICES: Record<string, number> = {
   BONK: 0.000022
 };
 
-function resolveTokenPrice(symbol: string, rawRate?: number): number {
-  if (typeof rawRate === 'number' && rawRate > 0) return rawRate;
-  const sym = (symbol || '').toUpperCase().trim();
-  if (POPULAR_TOKEN_PRICES[sym]) return POPULAR_TOKEN_PRICES[sym];
-  const common = COMMON_ERC20_TOKENS.find(c => c.symbol.toUpperCase() === sym);
-  if (common && common.estimatedPrice > 0) return common.estimatedPrice;
-  return 0;
+function resolveTokenPrice(_symbol: string, liveRate?: number): number {
+  // Only provider-returned prices are treated as prices; embedded constants are estimates.
+  return typeof liveRate === 'number' && Number.isFinite(liveRate) && liveRate > 0 ? liveRate : 0;
 }
 
 const ERC20_ABI = [
@@ -238,16 +234,10 @@ export default function BlockchainWalletComponent({
   const [walletAddress, setWalletAddress] = useState<string>(defaultAddress);
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
-  // Private Key state (for direct client-side signing option)
+  // Signing is opt-in: use a supplied key or legacy local value, never a seeded development key.
   const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
     const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    if (existing) return existing;
-    if ((import.meta as any).env?.DEV) {
-      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-      localStorage.setItem('web3_active_private_key', defaultMasterKey);
-      return defaultMasterKey;
-    }
-    return '';
+    return existing || '';
   });
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
@@ -312,8 +302,58 @@ export default function BlockchainWalletComponent({
   const [swapSuccessHash, setSwapSuccessHash] = useState<string | null>(null);
   const [swapError, setSwapError] = useState<string | null>(null);
 
-  // ETH Price Reference
-  const [ethPriceUsd, setEthPriceUsd] = useState<number>(3350);
+  // Prices are populated only by a successful live provider response.
+  const [liveUsdRates, setLiveUsdRates] = useState<Record<string, number>>({});
+  const [priceFeedStatus, setPriceFeedStatus] = useState<'loading' | 'live' | 'unavailable'>('loading');
+  const [ethPriceUsd, setEthPriceUsd] = useState<number>(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const loadPrices = async () => {
+      try {
+        const response = await fetch('/api/prices', { headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error(`Price feed HTTP ${response.status}`);
+        const payload = await response.json();
+        const rates: Record<string, number> = {};
+        for (const [symbol, entry] of Object.entries(payload || {})) {
+          const usd = Number((entry as any)?.USD);
+          if (Number.isFinite(usd) && usd > 0) rates[symbol.toUpperCase()] = usd;
+        }
+        if (!rates.ETH) throw new Error('Live price feed did not return ETH/USD');
+        if (!disposed) {
+          setLiveUsdRates(rates);
+          setEthPriceUsd(rates.ETH);
+          setPriceFeedStatus('live');
+        }
+      } catch {
+        if (!disposed) {
+          setLiveUsdRates({});
+          setEthPriceUsd(0);
+          setPriceFeedStatus('unavailable');
+        }
+      }
+    };
+    void loadPrices();
+    const interval = window.setInterval(loadPrices, 5 * 60 * 1000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, []);
+
+  // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
+  useEffect(() => {
+    const updated = tokenBalances.map((token) => {
+      const rate = liveUsdRates[token.symbol.toUpperCase()] || 0;
+      return { ...token, unitPriceUsd: rate, fiatValueUsd: Number(token.balanceFormatted) * rate };
+    });
+    const unchanged = updated.every((token, index) =>
+      token.unitPriceUsd === tokenBalances[index]?.unitPriceUsd &&
+      token.fiatValueUsd === tokenBalances[index]?.fiatValueUsd
+    );
+    if (!unchanged) setTokenBalances(updated);
+    const tokenTotal = updated.reduce((sum, token) => sum + token.fiatValueUsd, 0);
+    const nativeTotal = ethPriceUsd > 0 ? (Number(ethBalance) || 0) * ethPriceUsd : 0;
+    setTotalPortfolioUsd(tokenTotal + nativeTotal);
+    setEthUsdValue(nativeTotal);
+  }, [liveUsdRates, ethPriceUsd, ethBalance, tokenBalances]);
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
@@ -359,7 +399,7 @@ export default function BlockchainWalletComponent({
     const existing = tokenBalances.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
     if (existing && existing.unitPriceUsd > 0) return existing.unitPriceUsd;
     return resolveTokenPrice(symbol);
-  }, [ethPriceUsd, tokenBalances]);
+  }, [ethPriceUsd, tokenBalances, liveUsdRates]);
 
   // Network Switch Handler
   const handleSwitchNetwork = (network: NetworkConfig) => {
@@ -454,6 +494,10 @@ export default function BlockchainWalletComponent({
     try {
       // Connect to resilient provider
       const { provider } = await getResilientProvider(activeRpc);
+      const rpcNetwork = await provider.getNetwork();
+      if (Number(rpcNetwork.chainId) !== selectedNetwork.chainId) {
+        throw new Error(`RPC chain mismatch: endpoint reports ${rpcNetwork.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}).`);
+      }
 
       // 1. Fetch Native Currency Balance (ETH/POL/etc.)
       const nativeBalance = await provider.getBalance(walletAddress);
@@ -475,7 +519,9 @@ export default function BlockchainWalletComponent({
       let discovered = 0;
 
       // Combine Common + User Imported
-      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens];
+      const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token =>
+        ethers.isAddress(token.address) && token.address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
+      );
 
       // Multi-call batching simulation
       const promises = allTokensToScan.map(async (token) => {
@@ -485,7 +531,7 @@ export default function BlockchainWalletComponent({
 
           if (bal > 0n) {
             const formatted = ethers.formatUnits(bal, token.decimals);
-            const unitPrice = resolveTokenPrice(token.symbol, token.estimatedPrice);
+            const unitPrice = resolveTokenPrice(token.symbol, liveUsdRates[token.symbol.toUpperCase()]);
             discovered++;
             return {
               symbol: token.symbol,
@@ -512,7 +558,7 @@ export default function BlockchainWalletComponent({
 
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
-      setTotalPortfolioUsd(totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd));
+      setTotalPortfolioUsd(ethPriceUsd > 0 ? totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd) : 0);
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
@@ -595,25 +641,35 @@ export default function BlockchainWalletComponent({
 
     try {
       const { provider } = await getResilientProvider(activeRpc);
+      const sendRpcNetwork = await provider.getNetwork();
+      if (Number(sendRpcNetwork.chainId) !== selectedNetwork.chainId) {
+        throw new Error(`Send RPC chain mismatch: endpoint reports ${sendRpcNetwork.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}).`);
+      }
       let signer;
 
       if (isBrowserWalletConnected && browserWalletAccount) {
-        try {
-          const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
-          signer = await browserProvider.getSigner();
-        } catch {
-          const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-          if (!keyToUse && (import.meta as any).env?.PROD) {
-            throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-          }
-          signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+        const injected = (window as any).ethereum;
+        if (!injected) throw new Error('Connected browser wallet provider is no longer available. Reconnect your wallet.');
+        const browserProvider = new ethers.BrowserProvider(injected);
+        signer = await browserProvider.getSigner();
+        const signerAddress = await signer.getAddress();
+        if (signerAddress.toLowerCase() !== browserWalletAccount.toLowerCase()) {
+          throw new Error('The connected wallet account changed. Reconnect and confirm the intended account.');
+        }
+        const network = await browserProvider.getNetwork();
+        if (Number(network.chainId) !== selectedNetwork.chainId) {
+          throw new Error(`Wallet network mismatch: connected chain ${network.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}). Switch the wallet network and retry.`);
         }
       } else {
         const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-        if (!keyToUse && (import.meta as any).env?.PROD) {
-          throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
+        if (!keyToUse) {
+          throw new Error('No signer available. Connect an external wallet or explicitly provide an authorized signing key. No fallback key is used.');
         }
-        signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+        const explicitSigner = new ethers.Wallet(keyToUse, provider);
+        if (explicitSigner.address.toLowerCase() !== walletAddress.toLowerCase()) {
+          throw new Error('The supplied signing key does not match the displayed wallet address. Transaction blocked.');
+        }
+        signer = explicitSigner;
       }
 
       let txHash = '';
@@ -735,6 +791,7 @@ export default function BlockchainWalletComponent({
               ${totalPortfolioUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               <span className="text-xs font-normal text-slate-400 ml-2">USD</span>
             </div>
+            <span className={`text-[11px] ${priceFeedStatus === 'live' ? 'text-emerald-400' : 'text-amber-400'}`}>{priceFeedStatus === 'live' ? 'Live price feed' : 'Live prices unavailable — balances are unpriced'}</span>
             {lastRefreshedAt && (
               <span className="text-[11px] text-slate-400">
                 Last updated at {lastRefreshedAt}
@@ -780,7 +837,7 @@ export default function BlockchainWalletComponent({
                     const wallet = new ethers.Wallet(e.target.value);
                     setWalletAddress(wallet.address);
                     if (onAddressChange) onAddressChange(wallet.address);
-                    localStorage.setItem('web3_active_private_key', e.target.value);
+                    // Do not persist newly entered private keys in browser storage.
                   }
                 }}
                 placeholder="Enter 0x... Private Key for client-side signing"
@@ -842,7 +899,7 @@ export default function BlockchainWalletComponent({
         </button>
       </div>
 
-      {/* TAB 1: OVERVIEW & HOLDINGS WITH LIVE PRICES */}
+      {/* TAB 1: OVERVIEW & HOLDINGS WITH INDICATIVE PRICES */}
       {activeTab === 'overview' && (
         <div className="p-5 space-y-4">
           {/* Native ETH Card */}
@@ -931,7 +988,7 @@ export default function BlockchainWalletComponent({
                       <div>
                         <div className="text-xs font-bold text-white">{token.name}</div>
                         <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-mono">
-                          <span>${token.unitPriceUsd.toLocaleString()}</span>
+                          <span>{token.unitPriceUsd > 0 ? `${token.unitPriceUsd.toLocaleString()}` : 'Price unavailable'}</span>
                           <span>•</span>
                           <span className="text-slate-500">{token.symbol}</span>
                         </div>
@@ -940,7 +997,7 @@ export default function BlockchainWalletComponent({
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-xs font-bold text-white font-mono">{token.balanceFormatted}</div>
-                        <div className="text-[10px] text-emerald-400 font-bold">${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                        <div className={`text-[10px] font-bold ${token.unitPriceUsd > 0 ? 'text-emerald-400' : 'text-amber-400'}`}>{token.unitPriceUsd > 0 ? `${token.fiatValueUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unpriced'}</div>
                       </div>
                       <button
                         onClick={() => { setActiveTab('send'); setSelectedToken(token.symbol); }}
@@ -1132,7 +1189,7 @@ export default function BlockchainWalletComponent({
                <span>Cross-Chain Smart Routing</span>
                <div className="flex items-center gap-1 text-emerald-500">
                   <Sparkles className="h-3 w-3" />
-                  <span>Best Rate Found</span>
+                  <span>Routing unavailable — quote not verified</span>
                </div>
              </div>
 
@@ -1170,7 +1227,7 @@ export default function BlockchainWalletComponent({
                 <div className="bg-slate-900/80 border border-slate-700 p-4 rounded-xl">
                    <div className="flex justify-between items-center mb-3">
                       <span className="text-[10px] text-slate-400 font-bold uppercase">You Receive</span>
-                      <span className="text-[10px] text-slate-500 font-bold italic">Est. Price Impact: {"<0.1%"}</span>
+                      <span className="text-[10px] text-slate-500 font-bold italic">Indicative value only — no live quote</span>
                    </div>
                    <div className="flex justify-between items-center">
                       <div className="text-xl font-bold text-slate-500">
@@ -1194,16 +1251,16 @@ export default function BlockchainWalletComponent({
              <div className="p-3 bg-slate-950/40 rounded-xl space-y-2 border border-slate-800/50">
                 <div className="flex justify-between text-[10px]">
                    <span className="text-slate-500 font-bold uppercase">Execution Route</span>
-                   <span className="text-blue-400 font-black">UNIFIED-LIQUIDITY (DEX)</span>
+                   <span className="text-amber-400 font-black">NO EXECUTION ROUTE CONNECTED</span>
                 </div>
                 <div className="flex justify-between text-[10px]">
                    <span className="text-slate-500 font-bold uppercase">Gas Estimate</span>
-                   <span className="text-slate-300 font-bold">~ $1.42 USD</span>
+                   <span className="text-slate-300 font-bold">Not available (live quote required)</span>
                 </div>
              </div>
 
-             <button className="w-full py-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-lg shadow-blue-900/20 cursor-pointer">
-                Swap Assets Now
+             <button type="button" disabled className="w-full py-4 bg-slate-700 text-slate-400 rounded-2xl text-xs font-black uppercase tracking-widest cursor-not-allowed" title="No verified swap adapter is connected">
+                Swap unavailable — no connected execution provider
              </button>
           </div>
         </div>
@@ -1235,7 +1292,7 @@ export default function BlockchainWalletComponent({
 
            <div className="flex items-center gap-2 px-4 py-2 bg-blue-500/10 border border-blue-500/20 rounded-full">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
-              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Verified Private Chain Authority</span>
+              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Address display only — verify network before receiving</span>
            </div>
         </div>
       )}
