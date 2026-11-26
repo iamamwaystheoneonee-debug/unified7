@@ -72,10 +72,10 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <div className="flex items-center gap-2 flex-wrap">
               <span className="px-3 py-1 bg-blue-500/20 text-blue-300 border border-blue-500/30 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <Activity className="h-3.5 w-3.5 text-blue-400" />
-                Live Connections & Telemetry Center
+                Provider Telemetry (Evidence Only)
               </span>
               <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full text-xs font-bold uppercase">
-                {telemetryList.length} Gateways Active
+                {telemetryList.length} Verified Provider Records
               </span>
             </div>
 
@@ -83,7 +83,7 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
               Central Production Operations & Telemetry Center
             </h1>
             <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Real-time, non-mutating authenticated health probes auditing Manulife Bank (*5740), Royal Bank of Canada wire clearing (`ROYCCAT2`), Wise API, Interac autodeposit webhooks, Web3 EVM & Bitcoin RPC nodes, and Google/Apple Wallet push provisioning.
+              Only authenticated provider responses returned by the backend are listed below. No local fixture is treated as a connection, balance, heartbeat, or live probe.
             </p>
           </div>
 
@@ -106,8 +106,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Server Runtime</span>
             <Server className="h-4 w-4 text-blue-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-emerald-400">Node v22.23.3 CJS</div>
-          <div className="text-[10px] text-slate-400 font-mono">Port 10000 | Production Live</div>
+          <div className="text-lg font-extrabold font-mono text-amber-300">Runtime version unverified</div>
+          <div className="text-[10px] text-slate-400 font-mono">Port 10000 | Runtime probe not shown</div>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
@@ -115,8 +115,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Database Vault</span>
             <Database className="h-4 w-4 text-emerald-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-white">SQLite Relational</div>
-          <div className="text-[10px] text-emerald-400 font-mono font-bold">100% STABLE (AES-256 GCM)</div>
+          <div className="text-lg font-extrabold font-mono text-amber-300">Database status unverified</div>
+          <div className="text-[10px] text-slate-400 font-mono">Encryption / integrity status not independently verified</div>
         </div>
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl text-white space-y-1">
@@ -124,8 +124,8 @@ export default function ConnectionsTelemetryHub({ showToast }: ConnectionsTeleme
             <span>Enclave Secrets</span>
             <Lock className="h-4 w-4 text-purple-400" />
           </div>
-          <div className="text-lg font-extrabold font-mono text-purple-300">18/18 Pre-Warmed</div>
-          <div className="text-[10px] text-slate-400 font-mono">GCP Secret Manager Active</div>
+          <div className="text-lg font-extrabold font-mono text-amber-300">Secret retrieval unverified</div>
+          <div className="text-[10px] text-slate-400 font-mono">No successful retrieval evidence displayed</div>
         </div>
 
         <div className="bg-slate-900 border border-amber-800 p-4 rounded-2xl text-white space-y-1">
