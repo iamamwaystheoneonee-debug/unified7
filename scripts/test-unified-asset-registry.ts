@@ -16,6 +16,14 @@ const snapshot = buildUnifiedAssetSnapshot(
       formattedAmount: '1', blockNumber: 123, blockHash: '0xabc', blockTimestamp: 1,
       providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK',
       addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    }, {
+      chainId: 1, chainName: 'Ethereum', addressId: 'u6-imported',
+      address: '0x0000000000000000000000000000000000000002',
+      asset: 'USDC', contractAddress: '0x0000000000000000000000000000000000000003',
+      decimals: 6, rawAmount: '2500000', formattedAmount: '2.5',
+      blockNumber: 123, blockHash: '0xabc', blockTimestamp: 1,
+      providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK',
+      addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED'
     }],
     errors: []
   }],
@@ -27,15 +35,17 @@ const snapshot = buildUnifiedAssetSnapshot(
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
-assert.equal(snapshot.sourceCounts.IMPORTED_REGISTRY, 0);
+assert.equal(snapshot.sourceCounts.IMPORTED_REGISTRY, 1);
 assert.equal(snapshot.sourceCounts.PROVIDER_API, 1);
-assert.equal(snapshot.observations.length, 4);
+assert.equal(snapshot.observations.length, 5);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
 assert.equal(snapshot.valuation.total, null);
 assert.equal(snapshot.ownership, 'NOT_ASSERTED');
 assert.equal(snapshot.spendability, 'NOT_ASSERTED');
 assert.notEqual(snapshot.observations[0].source, snapshot.observations[2].source);
-assert.equal(snapshot.observations[3].source, 'PROVIDER_API');
-assert.equal(snapshot.observations[3].symbol, 'CAD');
-assert.equal(snapshot.observations[3].evidence, 'WISE_LIVE_BALANCE_API');
+assert.equal(snapshot.observations[3].source, 'IMPORTED_REGISTRY');
+assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
+assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
+assert.equal(snapshot.observations[4].symbol, 'CAD');
+assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
