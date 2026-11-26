@@ -75,6 +75,7 @@ import { NotificationCenter, AppNotification } from './components/NotificationCe
 import TransactionQrModal from './components/TransactionQrModal';
 import { VaultSecurityPanel } from './components/VaultSecurityPanel';
 import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
+import CrossChainControlCenter from './components/CrossChainControlCenter';
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
 import { InteracSovereignHub } from './components/InteracSovereignHub';
 import { KeystoreBackupModal } from './components/KeystoreBackupModal';
@@ -380,6 +381,7 @@ export default function App() {
       else if (hash.includes('/email')) setCurrentTab('email-hub');
       else if (hash.includes('/pipeline') || hash.includes('/buyer')) setCurrentTab('buyer-pipeline');
       else if (hash.includes('/financial')) setCurrentTab('financial-model');
+      else if (hash.includes('/xcc') || hash.includes('/cross-chain')) setCurrentTab('xcc');
       else if (hash.includes('/categories') || hash.includes('/sitemap')) setCurrentTab('categories');
       else if (hash.includes('/documents') || hash.includes('/pdfs')) setCurrentTab('documents');
       else if (hash.includes('/trade') || hash.includes('/recurring')) setCurrentTab('trade');
@@ -4557,6 +4559,13 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+        )}
+
+        {/* --- XCC: Read-only Cross-Chain Control Center --- */}
+        {currentTab === 'xcc' && (
+          <ErrorBoundary name="CrossChainControlCenter">
+            <CrossChainControlCenter />
+          </ErrorBoundary>
         )}
 
         {/* --- Master Categories Sitemap & Directory --- */}
