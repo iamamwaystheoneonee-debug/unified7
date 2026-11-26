@@ -7,6 +7,7 @@
  */
 import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
+import type { SolanaWalletScan } from './solana-wallet-scan';
 
 export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC';
 export type AssetSpendability = 'NOT_ASSERTED';
@@ -49,6 +50,7 @@ export function buildUnifiedAssetSnapshot(
   ledgerWallets: Array<Record<string, unknown>>,
   scans: EvmChainScanResult[],
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
+  solanaScans: SolanaWalletScan[] = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
@@ -103,10 +105,28 @@ export function buildUnifiedAssetSnapshot(
     });
   }
 
+  for (const scan of solanaScans) {
+    for (const item of scan.observations) {
+      const id = stableId(['solana', item.address.toLowerCase(), item.mint || 'native']);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      observations.push({
+        id, source: 'ONCHAIN_RPC', network: item.network, chainId: null,
+        walletRecordId: item.addressId, address: item.address, symbol: item.asset,
+        contractAddress: item.mint, decimals: item.decimals,
+        amount: item.formattedAmount, observedAt: item.observedAt,
+        blockNumber: item.slot, blockHash: null, evidence: item.evidence,
+        addressEvidence: item.addressEvidence, spendability: 'NOT_ASSERTED'
+      });
+    }
+  }
+
   const networks = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
+
+  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
 
   return {
     generatedAt, observations, networks,
