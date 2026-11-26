@@ -62,3 +62,8 @@ Scope: Read-only source and production inspection. No secrets, balances, ledgers
 - This change is limited to read-only balance polling. It does not establish address ownership, signing authority, asset spendability, or completeness of token discovery.
 - Existing Address Hub browser storage and signing-key custody remain unresolved; no stored key material was read, migrated, deleted, or rewritten.
 - No CI result is available for this follow-up commit yet. Production `main` remains unchanged.
+
+## Follow-up UI truthfulness repairs (2026-11-26)
+- Commit `90deae9` changes the wallet header from the unsupported green `Key Authority Active` claim to an amber `Signer Status Unverified` label. The label no longer implies a verified signer merely because the wallet component is mounted.
+- Commits `49d857c` and `ee0c1d9` rename Address Hub's address action from `Promote` / `Main Signer Authority` to `Select` / `address display`. The confirmation now explicitly says that selecting an address does not verify signing authority. The existing selected-address override behavior is preserved.
+- These are presentation/truthfulness changes only. No key material or stored wallet records were read, migrated, deleted, or rewritten. No signing or transaction was attempted.
