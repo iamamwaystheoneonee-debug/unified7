@@ -680,8 +680,8 @@ function requireRouterAuth(req: any, res: any, next: any) {
 }
 
 function requireWiseOwner(req: any, res: any, next: any) {
-  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
-  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const isOwner = Boolean(
     (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
     (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
