@@ -14,7 +14,7 @@ export const SovereignUniversalStatusWidget: React.FC = () => {
         setGatewayData(data);
       }
     } catch {
-      // Fallback local mock data
+      // No fallback fixture is used
     } finally {
       setIsLoading(false);
     }
@@ -33,7 +33,7 @@ export const SovereignUniversalStatusWidget: React.FC = () => {
           </div>
           <div>
             <h3 className="text-lg font-bold text-white tracking-tight">Universal Gateway & Interbank Telemetry Status</h3>
-            <p className="text-xs text-slate-400">Master Real-Time Integration & External Rail Connectivity</p>
+            <p className="text-xs text-slate-400">Status display only; provider confirmation not available</p>
           </div>
         </div>
 
@@ -51,30 +51,30 @@ export const SovereignUniversalStatusWidget: React.FC = () => {
         <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Primary Bank</span>
           <h4 className="text-sm font-bold text-white">Manulife Bank of Canada</h4>
-          <p className="text-[11px] text-slate-400 font-mono">Account #1815740 (Transit 05012)</p>
+          <p className="text-[11px] text-slate-400 font-mono">Account details withheld</p>
           <div className="flex items-center space-x-1 text-emerald-400 text-[10px] font-bold pt-1">
             <CheckCircle2 className="w-3 h-3" />
-            <span>CONNECTED & VERIFIED</span>
+            <span>STATUS NOT VERIFIED</span>
           </div>
         </div>
 
         <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Interbank Clearing</span>
           <h4 className="text-sm font-bold text-white">Payments Canada Lynx RTGS</h4>
-          <p className="text-[11px] text-slate-400 font-mono">Master Ticket #77064986</p>
+          <p className="text-[11px] text-slate-400 font-mono">External confirmation unavailable</p>
           <div className="flex items-center space-x-1 text-emerald-400 text-[10px] font-bold pt-1">
             <CheckCircle2 className="w-3 h-3" />
-            <span>CLEARED & RECONCILED</span>
+            <span>STATUS NOT VERIFIED</span>
           </div>
         </div>
 
         <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Treasury Reserves</span>
-          <h4 className="text-sm font-bold text-white">$5,408,611,419.35 USD</h4>
+          <h4 className="text-sm font-bold text-white">Balance not verified</h4>
           <p className="text-[11px] text-slate-400 font-mono">Multi-Asset EVM & SegWit Vault</p>
           <div className="flex items-center space-x-1 text-emerald-400 text-[10px] font-bold pt-1">
             <CheckCircle2 className="w-3 h-3" />
-            <span>100% BALANCED</span>
+            <span>STATUS NOT VERIFIED</span>
           </div>
         </div>
       </div>

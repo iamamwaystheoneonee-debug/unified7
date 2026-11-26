@@ -453,6 +453,9 @@ export default function CashTransferModal({
       }
 
       const plaidAccountData = await linkRes.json();
+      if (!plaidAccountData?.access_token || !plaidAccountData?.account_id) {
+        throw new Error('Plaid returned no verified access token or account identifier. Bank linking cannot proceed.');
+      }
 
       // 2. Connect Plaid Bank Account to Stripe ACH Processor
       let stripeRes: any = null;
@@ -463,9 +466,9 @@ export default function CashTransferModal({
           credentials: 'include',
           body: JSON.stringify({
             public_token: directPublicToken,
-            access_token: plaidAccountData.access_token || `access-sandbox-${Date.now()}`,
-            account_id: plaidAccountData.account_id || `acc_${lastFour}`,
-            bank_name: plaidSelectedBank || 'Chase Bank',
+            access_token: plaidAccountData.access_token,
+            account_id: plaidAccountData.account_id,
+            bank_name: plaidSelectedBank,
             last_four: lastFour,
             currency: 'USD'
           })
@@ -477,10 +480,10 @@ export default function CashTransferModal({
 
       const newBank = {
         id: stripeRes?.stripeBankAccountId || plaidAccountData.id || `bank-${Date.now()}`,
-        bankName: plaidSelectedBank || 'Chase Bank',
+        bankName: plaidSelectedBank,
         accountType: accountSubtype.toUpperCase(),
         lastFour: lastFour,
-        stripeConnected: true,
+        stripeConnected: Boolean(stripeRes?.success && stripeRes?.stripeBankAccountId),
         stripeCustomerId: stripeRes?.stripeCustomerId,
         bankAccountToken: stripeRes?.bankAccountToken
       };
@@ -496,7 +499,10 @@ export default function CashTransferModal({
       setDepositBankId(newBank.id);
       setWithdrawBankId(newBank.id);
       setLinkingStep('success');
-      showToast(`Linked ${plaidSelectedBank} (••••${lastFour}) & connected to Stripe ACH!`, 'success');
+      const stripeConfirmed = Boolean(stripeRes?.success && stripeRes?.stripeBankAccountId);
+      showToast(stripeConfirmed
+        ? `Linked ${plaidSelectedBank} (••••${lastFour}) and Stripe ACH connection confirmed.`
+        : `Linked ${plaidSelectedBank} (••••${lastFour}); Stripe ACH connection was not confirmed.`, stripeConfirmed ? 'success' : 'info');
     } catch (err: any) {
       setLocalError(err.message || 'Verification failed.');
     } finally {
@@ -2447,14 +2453,14 @@ export default function CashTransferModal({
                             <div className="flex justify-between items-center text-[10px] font-bold text-gray-500 uppercase font-mono">
                               <span>Estimated Settlement Speed</span>
                               <span className="text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
-                                99.8% Success SLA
+                                Provider SLA not verified
                               </span>
                             </div>
                             <div className="grid grid-cols-3 gap-2 text-center text-xs">
                               <div className="bg-white p-2.5 rounded-xl border border-indigo-100 shadow-2xs">
                                 <span className="text-[9px] text-gray-400 font-mono block">Direct Debit / ACH</span>
-                                <span className="text-xs font-black text-indigo-900 block mt-0.5">Instant / Same-Day</span>
-                                <span className="text-[9px] text-emerald-600 font-semibold">$0.00 Rail Fee</span>
+                                <span className="text-xs font-black text-indigo-900 block mt-0.5">Provider timing not verified</span>
+                                <span className="text-[9px] text-emerald-600 font-semibold">Fee not verified</span>
                               </div>
                               <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs">
                                 <span className="text-[9px] text-gray-400 font-mono block">EFT Canadian Bank</span>

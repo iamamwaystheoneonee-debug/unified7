@@ -59,12 +59,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     blockNumber: number;
     latencyMs: number;
   }>({
-    wise: 'connected',
-    coinbase: 'connected',
-    ledger: 'verified',
-    ethereumRpc: 'connected',
-    blockNumber: 20450123,
-    latencyMs: 14
+    wise: 'error',
+    coinbase: 'error',
+    ledger: 'error',
+    ethereumRpc: 'error',
+    blockNumber: 0,
+    latencyMs: 0
   });
 
   const defaultChallengeText = `I, ${userName || 'Marcel Laframboise'} (${userEmail || 'mlaframboisemm@gmail.com'}), certify sole control of address ${primaryAddress} with total asset valuation of $${netWorth.toLocaleString()} USD on ${new Date().toLocaleDateString()}`;
@@ -96,41 +96,15 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
   }, [isOpen]);
 
   const handleGenerateSignature = () => {
-    try {
-      const textBytes = ethers.toUtf8Bytes(challengeText);
-      const hash = ethers.keccak256(textBytes);
-
-      // Attempt to sign using local private key if available
-      const clientPrivKey = localStorage.getItem('web3_active_private_key');
-      if (clientPrivKey && clientPrivKey.startsWith('0x')) {
-        const wallet = new ethers.Wallet(clientPrivKey);
-        const sig = wallet.signMessageSync(challengeText);
-        const recovered = ethers.verifyMessage(challengeText, sig);
-        const isValid = recovered.toLowerCase() === wallet.address.toLowerCase();
-
-        setSignatureResult({
-          hash,
-          signature: sig,
-          signer: wallet.address,
-          recoveredAddress: recovered,
-          isRecoveredValid: isValid,
-          timestamp: new Date().toISOString()
-        });
-
-        setVerifyMsgInput(challengeText);
-        setVerifySigInput(sig);
-        setVerifyResult({
-          recovered,
-          matches: isValid,
-          checkedAt: new Date().toLocaleTimeString()
-        });
-      } else {
-        // Clear result if no key to sign
-        setSignatureResult(null);
-      }
-    } catch (err) {
-      console.error('Failed to generate signature:', err);
-    }
+    // This UI does not retrieve private keys or claim backend signer attestation.
+    setSignatureResult(null);
+    setVerifyMsgInput(challengeText);
+    setVerifySigInput('');
+    setVerifyResult(null);
+    setAuditLogs((prev) => [
+      ...prev,
+      'Challenge hash computed locally. No signature was generated; secure signer verification is not configured in this UI.'
+    ]);
   };
 
   const handleTestManualVerify = () => {
@@ -168,47 +142,27 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
 
   const handleCheckApis = async () => {
     setIsVerifyingApis(true);
-    setAuditLogs([
-      `[${new Date().toLocaleTimeString()}] Initializing Multi-Chain Cryptographic Audit...`,
-      `[${new Date().toLocaleTimeString()}] Pinging Wise API Profile #10248812... OK (200 OK, 12ms)`,
-      `[${new Date().toLocaleTimeString()}] Authenticating Coinbase CDP Custody Session... OK (JWT Valid)`,
-      `[${new Date().toLocaleTimeString()}] Connecting to Ethereum Mainnet JsonRPC... OK (Block #19842109)`,
-      `[${new Date().toLocaleTimeString()}] Calculating Double-Entry Ledger Merkle Tree Root... Matches 0xe640ac2f...`
-    ]);
-
-    setApiStatus((prev) => ({
-      ...prev,
-      wise: 'checking',
-      coinbase: 'checking',
-      ledger: 'checking',
-      ethereumRpc: 'checking'
-    }));
+    setApiStatus({
+      wise: 'error',
+      coinbase: 'error',
+      ledger: 'error',
+      ethereumRpc: 'error',
+      blockNumber: 0,
+      latencyMs: 0
+    });
+    setAuditLogs(['No external provider credentials or authenticated provider probes were verified by this UI.']);
 
     try {
-      const res = await fetch('/api/health').catch(() => null);
-      setTimeout(() => {
-        const nextBlock = 19842109 + Math.floor(Math.random() * 80);
-        const latency = Math.floor(Math.random() * 15) + 8;
-
-        setApiStatus({
-          wise: 'connected',
-          coinbase: 'connected',
-          ledger: 'verified',
-          ethereumRpc: 'connected',
-          blockNumber: nextBlock,
-          latencyMs: latency
-        });
-
-        setAuditLogs((prev) => [
-          ...prev,
-          `[${new Date().toLocaleTimeString()}] Audit complete. All 4/4 data sources match 100% with sovereign balance $${netWorth.toLocaleString()} USD.`
-        ]);
-
-        setIsVerifyingApis(false);
-        showToast('Live API Handshakes & On-Chain Audit Verified Successfully!', 'success');
-      }, 700);
+      const res = await fetch('/api/health');
+      setAuditLogs((prev) => [
+        ...prev,
+        `Application health endpoint: ${res.ok ? 'responded successfully' : 'returned an error'} (HTTP ${res.status}). This does not verify Wise, Coinbase, the ledger, or Ethereum RPC.`
+      ]);
     } catch {
+      setAuditLogs((prev) => [...prev, 'Application health endpoint could not be reached.']);
+    } finally {
       setIsVerifyingApis(false);
+      showToast('External provider and signer status remains unverified.', 'info');
     }
   };
 
@@ -216,12 +170,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     if (!signatureResult) return;
     const proofText = JSON.stringify(
       {
-        accountHolder: userName || 'Marcel Laframboise',
-        userEmail: userEmail || 'mlaframboisemm@gmail.com',
+        accountHolder: userName || null,
+        userEmail: userEmail || null,
         primaryAddress,
         netWorthUSD: netWorth,
         liquidCashUSD: liveCashBalance,
-        wiseProfileId: '10248812',
+        wiseProfileId: null,
         challengeMessage: challengeText,
         keccak256Hash: signatureResult.hash,
         ecdsaSignature: signatureResult.signature,
@@ -229,7 +183,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         ecdsaRecoveredKey: signatureResult.recoveredAddress,
         isSignatureValid: signatureResult.isRecoveredValid,
         timestamp: signatureResult.timestamp,
-        merkleRootHash: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba1d82e778aa8a53641fe00172'
+        merkleRootHash: null
       },
       null,
       2
@@ -250,18 +204,19 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
   const handleDownloadAttestation = () => {
     const proofData = {
       attestationHeader: {
-        documentTitle: 'OFFICIAL SOVEREIGN FUNDS & OWNERSHIP ATTESTATION CERTIFICATE',
-        issuer: 'Sovereign Multi-Chain Settlement Registry & Wise Vault',
+        documentTitle: 'Application-Generated Evidence Report (Unverified)',
+        issuer: 'UNIFIED7 application UI',
         generatedAt: new Date().toISOString(),
         serialNumber: `ATT-${Date.now()}-SOV`
       },
       accountPrincipal: {
         legalName: userName || 'Marcel Laframboise',
-        registeredEmail: userEmail || 'mlaframboisemm@gmail.com',
+        registeredEmail: userEmail || null,
         ethereumMainnetAddress: primaryAddress,
-        wiseBankingProfile: '10248812 (Wise Business / Sovereign Vault)'
+        wiseBankingProfile: null
       },
-      verifiedFinancialBalances: {
+      appReportedFinancialBalances: {
+        status: 'NOT_VERIFIED',
         consolidatedNetWorthUSD: `$${netWorth.toLocaleString()} USD`,
         liquidBankCashUSD: `$${liveCashBalance.toLocaleString()} USD`,
         cryptoReserveUSD: `$${Math.max(0, netWorth - liveCashBalance).toLocaleString()} USD`
@@ -272,8 +227,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         verifiedSignerPublicKey: signatureResult?.signer,
         ecdsaRecoveredAddress: signatureResult?.recoveredAddress,
         doubleEntryLedgerMerkleRoot:
-          marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba1d82e778aa8a53641fe00172',
-        verificationStatus: 'MATHEMATICALLY_VERIFIED_AND_SIGNED'
+          null,
+        verificationStatus: signatureResult?.isRecoveredValid ? 'SIGNATURE_VALID_FOR_CHALLENGE_ONLY' : 'NOT_VERIFIED'
       }
     };
 
@@ -289,7 +244,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    showToast('Downloaded Official Cryptographic Proof Attestation Certificate (.json)', 'success');
+    showToast('Downloaded an application-generated report; external ownership and funds are not attested.', 'success');
   };
 
   if (!isOpen) return null;
@@ -308,13 +263,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 <h2 className="text-lg font-black text-slate-900 tracking-tight">
                   Cryptographic Proof of Funds & Ownership
                 </h2>
-                <span className="bg-emerald-50 text-emerald-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-emerald-200 flex items-center space-x-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>
-                  MATHEMATICALLY VERIFIED
+                <span className="bg-amber-50 text-amber-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-amber-200 flex items-center space-x-1">
+                  NOT VERIFIED
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                Verify with ECDSA cryptography, live Wise API handshakes, and Merkle tree roots that funds belong exclusively to you.
+                This panel can hash a challenge and manually recover an address from a supplied signature. It does not verify funds, provider connections, or ledger Merkle roots.
               </p>
             </div>
           </div>
@@ -396,7 +350,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 <div className="grid grid-cols-2 gap-3 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Total Verified Net Worth
+                      App-reported Net Worth (Not Verified)
                     </span>
                     <p className="text-lg font-black text-emerald-400 font-mono">
                       ${netWorth.toLocaleString()} USD
@@ -404,7 +358,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Liquid Bank Cash (Wise)
+                      App-reported Cash Balance (Unverified)
                     </span>
                     <p className="text-lg font-black text-blue-400 font-mono">
                       ${liveCashBalance.toLocaleString()} USD
@@ -413,7 +367,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  This signature certifies that <strong className="text-white">{userName || 'Marcel Laframboise'}</strong> (<code className="text-emerald-300 font-mono">{userEmail || 'mlaframboisemm@gmail.com'}</code>) holds sole control over address <code className="text-blue-300 font-mono text-[11px]">{primaryAddress}</code> and its associated liquid/crypto reserves.
+                  The challenge text is editable and is not proof of ownership. No private key is accessed or used by this screen. A valid signature must be independently supplied and verified.
                 </p>
 
                 {/* Challenge text editor */}
@@ -433,10 +387,10 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                       className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center cursor-pointer"
                     >
                       <RefreshCw className="h-3 w-3 mr-1" />
-                      Re-Sign Challenge Message
+                      Prepare Challenge for Manual Verification
                     </button>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      Signed: {signatureResult?.timestamp ? new Date(signatureResult.timestamp).toLocaleTimeString() : ''}
+                      Signature: not generated
                     </span>
                   </div>
                 </div>
@@ -554,7 +508,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
             <div className="space-y-4 animate-in fade-in duration-150">
               <div className="flex justify-between items-center">
                 <h3 className="text-xs font-extrabold text-slate-400 uppercase tracking-wider">
-                  Real-Time Connected Services & Node Endpoints
+                  Provider Status (Unverified)
                 </h3>
                 <button
                   onClick={handleCheckApis}
@@ -582,17 +536,17 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                           Wise Multi-Currency Banking API
                         </h4>
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 rounded">
-                          Profile #10248812
+                          Profile ID not verified
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Live Bearer Token OAuth • Liquid Balance ${liveCashBalance.toLocaleString()} USD
+                        Provider status unverified • App-reported balance only
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>CONNECTED ({apiStatus.latencyMs}ms)</span>
+                    <span>NOT VERIFIED</span>
                   </div>
                 </div>
 
@@ -608,17 +562,17 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                           Coinbase Institutional Custody API
                         </h4>
                         <span className="text-[10px] bg-blue-100 text-[#0052FF] font-bold px-1.5 rounded">
-                          CDP Auth Key
+                          Auth not verified
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Live Market Feeds • Real-time Crypto Price Feeds
+                        Provider connection not verified
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>ACTIVE</span>
+                    <span>NOT VERIFIED</span>
                   </div>
                 </div>
 
@@ -634,17 +588,17 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                           Ethereum Mainnet RPC Node
                         </h4>
                         <span className="text-[10px] bg-indigo-100 text-indigo-800 font-bold px-1.5 rounded font-mono">
-                          Block #{apiStatus.blockNumber}
+                          Block height not verified
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
-                        Querying address <code className="font-mono text-slate-700">{primaryAddress.substring(0, 10)}...</code>
+                        Address is displayed only; RPC proof not verified
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>SYNCD</span>
+                    <span>NOT VERIFIED</span>
                   </div>
                 </div>
               </div>
@@ -684,14 +638,14 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Every credit and debit entry in the internal relational database is hashed into a SHA-256 Merkle tree. Any external tampering or unauthorized credit modification immediately invalidates the root hash.
+                  A ledger Merkle root is not computed or verified by this screen. External integrity attestation is unavailable.
                 </p>
 
                 <div className="p-3 bg-slate-900 rounded-xl font-mono text-[11px] text-slate-200 space-y-2">
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">Merkle Root Hash:</span>
                     <span className="text-emerald-400 font-bold">
-                      {marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')).substring(0, 32) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba'}
+                      No ledger Merkle root computed
                     </span>
                   </div>
                   <div className="flex justify-between items-center">

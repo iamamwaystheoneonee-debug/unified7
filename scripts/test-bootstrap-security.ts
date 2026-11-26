@@ -192,6 +192,51 @@ async function testBootstrapEnvMustBeRemovedAfterProvisioning() {
   }
 }
 
+async function testOrphanWalletPreservedWithoutIdentityReconstruction() {
+  const tmp = makeTempDbWorkspace();
+  const prevCwd = process.cwd();
+  try {
+    process.chdir(tmp);
+    setTempDbPath();
+    setBootstrapEnv({});
+    const dbPath = path.join(tmp, 'src', 'db', 'database.json');
+    fs.writeFileSync(dbPath, JSON.stringify({
+      users: [],
+      wallets: [{
+        id: 'forensic-wallet-001',
+        userId: 'missing-user-001',
+        assetSymbol: 'BTC',
+        balance: 0.25,
+        publicAddressEthereum: '',
+        publicAddressBitcoin: 'public-address-fixture',
+        identityLocked: true,
+        productionMode: 'live',
+        blockchainLinked: true,
+        lockedToEmail: 'historical@example.invalid',
+        lockedAt: '2026-01-01T00:00:00.000Z'
+      }],
+      transactions: [],
+      auditLogs: [],
+      bankAccounts: [],
+      yieldDestinations: []
+    }, null, 2), 'utf-8');
+
+    const { db } = await importLedger('orphan-wallet-preservation');
+    const users = db.execute('SELECT * FROM users') as any[];
+    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const integrity = db.getIntegrityReport();
+
+    assert(users.length === 0, 'Orphan wallet must not synthesize a user, email, or KYC identity.');
+    assert(wallets.length === 1, 'Orphan wallet record must remain preserved for reconciliation.');
+    assert(wallets[0].id === 'forensic-wallet-001', 'Preserved orphan wallet identifier changed.');
+    assert(integrity.errors.some((finding: any) => finding.code === 'WALLET_ORPHAN_USER'), 'Integrity report must flag the missing owner.');
+  } finally {
+    clearTempDbPath();
+    process.chdir(prevCwd);
+    cleanupTempWorkspace(tmp);
+  }
+}
+
 async function main() {
   console.log('Running bootstrap security tests...');
 
@@ -199,6 +244,7 @@ async function main() {
   await testPartialBootstrapEnvFailsClosed();
   await testOneTimeBootstrapLockBehavior();
   await testBootstrapEnvMustBeRemovedAfterProvisioning();
+  await testOrphanWalletPreservedWithoutIdentityReconstruction();
 
   setBootstrapEnv({});
   process.chdir(repoRoot);

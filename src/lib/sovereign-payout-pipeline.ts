@@ -356,8 +356,13 @@ export async function executeSovereignPayoutPipeline(params: {
   if (splitWise && proceedsUSD > 1) {
     const wiseUSD = wiseAmount || Math.min(proceedsUSD * 0.3, proceedsUSD); // 30% to Wise by default
     try {
-      const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
-      const recipientId = Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
+      const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 0);
+      const recipientId = Number(process.env.WISE_RECIPIENT_CAD_ID || 0);
+      if (!Number.isSafeInteger(profileId) || profileId <= 0 ||
+          !Number.isSafeInteger(recipientId) || recipientId <= 0 ||
+          !Number.isFinite(wiseUSD) || wiseUSD <= 0) {
+        throw new Error('WISE_PROFILE_RECIPIENT_AND_POSITIVE_AMOUNT_REQUIRED');
+      }
 
       // Create quote
       const quote = await wisePost(`/v3/profiles/${profileId}/quotes`, {

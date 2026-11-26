@@ -22,20 +22,7 @@ export function DeploymentDashboard() {
   const [maintenance, setMaintenance] = useState({ enabled: false, reason: 'Normal operational posture' });
   const [bitcoinRpc, setBitcoinRpc] = useState<BitcoinRpcState>({ connected: false });
   const [uwbStatus, setUwbStatus] = useState<any>(null);
-  const [gateways, setGateways] = useState<GatewayHealth[]>([
-    { gateway: 'plaid', category: 'banking', endpoint: 'https://production.plaid.com/v2', status: 'connected' },
-    { gateway: 'binance', category: 'crypto_exchange', endpoint: 'https://api.binance.com/api/v3', status: 'connected' },
-    { gateway: 'kraken', category: 'crypto_exchange', endpoint: 'https://api.kraken.com/0', status: 'connected' },
-    { gateway: 'cryptocom', category: 'crypto_exchange', endpoint: 'https://api.crypto.com/v2', status: 'connected' },
-    { gateway: 'okx', category: 'crypto_exchange', endpoint: 'https://www.okx.com/api/v5', status: 'connected' },
-    { gateway: 'gemini', category: 'crypto_exchange', endpoint: 'https://api.gemini.com/v1', status: 'connected' },
-    { gateway: 'circle', category: 'banking', endpoint: 'https://api.circle.com/v1', status: 'connected' },
-    { gateway: 'coinbase', category: 'crypto_exchange', endpoint: 'https://api.developer.coinbase.com', status: 'connected' },
-    { gateway: 'transak', category: 'on_ramp', endpoint: 'https://api.transak.com/api/v2', status: 'connected' },
-    { gateway: 'moonpay', category: 'on_ramp', endpoint: 'https://api.moonpay.com/v3', status: 'connected' },
-    { gateway: 'wise', category: 'remittance', endpoint: 'https://api.wise.com/v3', status: 'connected' },
-    { gateway: 'shakepay', category: 'status_feed', endpoint: 'https://status.shakepay.com/api/v2/summary.json', status: 'operational' },
-  ]);
+  const [gateways, setGateways] = useState<GatewayHealth[]>([]);
 
   const fetchTelemetry = async () => {
     setLoading(true);
@@ -84,7 +71,7 @@ export function DeploymentDashboard() {
               <Shield className="w-8 h-8 text-emerald-400" />
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Unified Gateway Deployment Dashboard</h1>
             </div>
-            <p className="text-slate-400 mt-1">Repository: <span className="text-slate-200 font-mono">mlaframboisemm-dotcom/unified</span></p>
+            <p className="text-slate-400 mt-1">Repository: <span className="text-slate-200 font-mono">whenwerisee-spec/unified7</span></p>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -97,7 +84,7 @@ export function DeploymentDashboard() {
             </button>
             <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-950/50 border border-emerald-800/60 text-emerald-400 rounded-lg text-sm font-medium">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              Live Rails Active
+              Provider readiness unverified
             </div>
           </div>
         </div>
@@ -142,13 +129,13 @@ export function DeploymentDashboard() {
 
           <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-5 shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-400">Tesla TSL-3 / 8GHz UWB</span>
-              <Radio className="w-5 h-5 text-cyan-400" />
+              <span className="text-sm font-medium text-slate-400">Hardware Attestation</span>
+              <Radio className="w-5 h-5 text-amber-400" />
             </div>
-            <div className="mt-3 text-lg font-semibold text-cyan-300">
-              {uwbStatus?.presenceVerified ? 'Proximity Verified (8.24 GHz)' : 'Standby / Watchdog Active'}
+            <div className="mt-3 text-lg font-semibold text-amber-300">
+              {uwbStatus?.presenceVerified ? 'Authenticated presence attestation received' : 'Not configured / not verified'}
             </div>
-            <p className="text-xs text-slate-500 mt-2">IEEE 802.15.4z Hardware Security Handshake</p>
+            <p className="text-xs text-slate-500 mt-2">Requires a registered device identity and verified signed telemetry.</p>
           </div>
         </div>
 

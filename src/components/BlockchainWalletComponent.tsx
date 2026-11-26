@@ -240,14 +240,9 @@ export default function BlockchainWalletComponent({
 
   // Private Key state (for direct client-side signing option)
   const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
-    const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    if (existing) return existing;
-    if ((import.meta as any).env?.DEV) {
-      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-      localStorage.setItem('web3_active_private_key', defaultMasterKey);
-      return defaultMasterKey;
-    }
-    return '';
+    // Never seed the browser with a repository-embedded private key.
+    // Preserve an explicitly supplied or previously stored key for the user to manage.
+    return initialPrivateKey || localStorage.getItem('web3_active_private_key') || '';
   });
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);

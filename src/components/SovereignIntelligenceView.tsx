@@ -2341,11 +2341,11 @@ export default function SovereignIntelligenceView({
                       <h3 className="text-base font-extrabold text-white tracking-tight">Wise Sovereign Accounts Hub</h3>
                       <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded-full flex items-center gap-1">
                         <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping" />
-                        CONNECTED & VERIFIED
+                        PROVIDER STATUS NOT VERIFIED
                       </span>
                     </div>
                     <p className="text-xs font-mono text-slate-400 mt-0.5">
-                      Wise Profile: <span className="text-cyan-400 font-bold">sovereigns</span> | Profile ID: <span className="text-white font-bold">101924589</span> | Hub ID: <span className="text-slate-300 font-bold">hub101924589</span>
+                      Wise profile and hub identifiers are not confirmed by an authenticated provider response.
                     </p>
                   </div>
                 </div>
