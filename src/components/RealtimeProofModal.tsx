@@ -216,7 +216,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         ethereumMainnetAddress: primaryAddress,
         wiseBankingProfile: null
       },
-      appReportedFinancialBalances: { (not independently verified)
+      appReportedFinancialBalances: {
+        status: 'NOT_VERIFIED',
         consolidatedNetWorthUSD: `$${netWorth.toLocaleString()} USD`,
         liquidBankCashUSD: `$${liveCashBalance.toLocaleString()} USD`,
         cryptoReserveUSD: `$${Math.max(0, netWorth - liveCashBalance).toLocaleString()} USD`
