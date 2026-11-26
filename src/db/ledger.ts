@@ -38,6 +38,7 @@ export interface DBWallet {
   balance: number;
   publicAddressEthereum: string;
   publicAddressBitcoin: string;
+  publicAddressSolana?: string;
   identityLocked: boolean;
   productionMode: 'sandbox' | 'live';
   blockchainLinked: boolean;
@@ -328,6 +329,7 @@ class RelationalLedgerDatabase {
       balance: Number(wallet?.balance || 0),
       publicAddressEthereum: String(wallet?.publicAddressEthereum || ''),
       publicAddressBitcoin: String(wallet?.publicAddressBitcoin || ''),
+      publicAddressSolana: String(wallet?.publicAddressSolana || ''),
       identityLocked: wallet?.identityLocked !== false,
       productionMode: wallet?.productionMode === 'sandbox' ? 'sandbox' : 'live',
       blockchainLinked: wallet?.blockchainLinked !== false,
