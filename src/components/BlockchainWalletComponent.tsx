@@ -112,6 +112,14 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
     explorerUrl: 'https://basescan.org'
   },
   {
+    id: 'bnb',
+    name: 'BNB Smart Chain',
+    chainId: 56,
+    rpcUrl: 'https://bsc-dataseed.binance.org',
+    symbol: 'BNB',
+    explorerUrl: 'https://bscscan.com'
+  },
+  {
     id: 'sepolia',
     name: 'Sepolia Testnet',
     chainId: 11155111,
@@ -337,6 +345,52 @@ export default function BlockchainWalletComponent({
     const interval = window.setInterval(loadPrices, 5 * 60 * 1000);
     return () => { disposed = true; window.clearInterval(interval); };
   }, []);
+
+  // Prefer the authenticated canonical snapshot for this wallet/network when available.
+  // The direct RPC scan above remains a fallback when the authenticated endpoint is unavailable.
+  useEffect(() => {
+    if (!walletAddress || !ethers.isAddress(walletAddress)) return;
+    let disposed = false;
+    const syncUnifiedSnapshot = async () => {
+      try {
+        const response = await fetch('/api/assets/unified', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (!payload?.success || !Array.isArray(payload.observations)) return;
+        const rows = payload.observations.filter((item: any) =>
+          item?.source === 'ONCHAIN_RPC' &&
+          String(item.address || '').toLowerCase() === walletAddress.toLowerCase() &&
+          Number(item.chainId) === selectedNetwork.chainId
+        );
+        if (!rows.length || disposed) return;
+        const native = rows.find((item: any) => !item.contractAddress);
+        const tokens = rows.filter((item: any) => Boolean(item.contractAddress)).map((item: any) => ({
+          symbol: String(item.symbol || 'UNKNOWN'),
+          name: String(item.symbol || 'Unknown token'),
+          contractAddress: String(item.contractAddress),
+          balance: String(item.amount),
+          balanceFormatted: String(item.amount),
+          unitPriceUsd: Number(item.priceUsd) > 0 ? Number(item.priceUsd) : 0,
+          fiatValueUsd: Number(item.priceUsd) > 0 ? Number(item.amount) * Number(item.priceUsd) : 0,
+          decimals: Number(item.decimals || 0),
+          isDiscovered: true
+        }));
+        if (native) setEthBalance(Number(native.amount).toFixed(4));
+        setTokenBalances(tokens);
+        setDiscoveredCount(tokens.length);
+        setTotalPortfolioUsd(rows.reduce((sum: number, item: any) =>
+          sum + (Number(item.priceUsd) > 0 ? Number(item.amount) * Number(item.priceUsd) : 0), 0
+        ));
+        setLastRefreshedAt(new Date(payload.generatedAt || Date.now()).toLocaleTimeString());
+        if (onSyncBalances) onSyncBalances(tokens, native ? String(native.amount) : '0');
+      } catch {
+        // Keep the last successful direct-RPC view; do not replace it with zeroes.
+      }
+    };
+    void syncUnifiedSnapshot();
+    const interval = window.setInterval(syncUnifiedSnapshot, 15 * 60 * 1000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, [walletAddress, selectedNetwork.chainId]);
 
   // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
   useEffect(() => {
