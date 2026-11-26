@@ -74,3 +74,12 @@ Scope: Read-only source and production inspection. No secrets, balances, ledgers
 - Queried Render service events from 2026-09-01 through 2026-11-26 for disk create/update/delete/restore events; the result was empty. This is not proof that no disk exists, but the available service metadata and event history do not establish a mounted writable persistent disk.
 - No storage path was redirected to `/tmp`, no disk was created/attached, and no database path or ledger file was modified. Those would require explicit confirmation of the existing disk and its mount configuration.
 - Current blocker is an infrastructure mount/permission mismatch, not a demonstrated application encryption failure. Keep the previous encrypted snapshot intact; the worker's error path reports that the previous snapshot is retained.
+
+
+## Read-only unified asset endpoint repair (2026-11-26 23:55 UTC)
+- Production probe of `GET /api/assets/unified` returned HTTP 404. Source tracing showed the handler existed in `api/custom-api.ts`, but the production `server.ts` did not mount that legacy catch-all router.
+- Extracted the read-only observation logic into `api/unified-assets-api.ts` so it can be mounted without mounting unrelated legacy auth, trade, and withdrawal routes.
+- `server.ts` now mounts only `GET /api/assets/unified` behind the server's canonical `requireAuth` middleware. The existing `custom-api.ts` route delegates to the same handler for compatibility.
+- The handler continues to use the authenticated user's wallet rows, owner-binding checks for imported addresses and Wise balances, source-separated observations, and explicit non-assertions of ownership/signing/spendability. No client-supplied user ID or address was introduced.
+- Static source verification confirms one production route mount and the isolated handler import. This is not a runtime or build test.
+- The latest GitHub Actions run for the branch head ended in `startup_failure` with zero jobs created; no passing CI result is available. The draft PR remains unmerged. No production deployment, ledger edit, wallet/key operation, provider transfer, or transaction was performed.
