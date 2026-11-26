@@ -19,7 +19,8 @@ const NATIVE_IDS: Record<string, string> = {
   'optimism:eth': 'ethereum',
   'arbitrum one:eth': 'ethereum',
   'base:eth': 'ethereum',
-  'polygon:eth': 'matic-network',
+  'polygon:pol': 'matic-network',
+  'bnb smart chain:bnb': 'binancecoin',
   'bnb smart chain:eth': 'binancecoin',
   'bitcoin mainnet:btc': 'bitcoin',
   'solana mainnet-beta:sol': 'solana'
