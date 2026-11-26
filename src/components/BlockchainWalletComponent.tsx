@@ -339,8 +339,7 @@ export default function BlockchainWalletComponent({
         }
       } catch {
         if (!disposed) {
-          setLiveUsdRates({});
-          setEthPriceUsd(0);
+          // Keep the last verified price snapshot; mark the feed unavailable rather than zeroing asset values.
           setPriceFeedStatus('unavailable');
         }
       }
