@@ -10,6 +10,22 @@ Scope: Read-only source and production inspection. No secrets, balances, ledgers
 - Public read-only health endpoint reports Wise integration disabled.
 - No live secrets were read or revealed.
 
+
+## Additional live-runtime evidence (2026-11-26 22:00–22:40 UTC)
+- Render reports the production service is **not suspended**, on the Free plan, and currently tracks `main`; the latest live deploy is commit `863c189cd8df2e7d627455d7a4b808858d831adf`. The audit branch is not deployed.
+- Application logs report **4 sovereign wallet balances loaded from the database**. This is a database-load count, not a complete multi-chain token scan or proof of spendable on-chain funds.
+- The unified asset sync worker repeatedly failed to create `/data` with `EACCES: permission denied`; the previous encrypted snapshot was retained. The Render service detail returned no disk mount configuration, so persistent-disk availability/mounting needs operator verification before changing the storage path.
+- Price polling returned no live provider data and used fallback reference rates. Those fallback rates must not be represented as live market quotes.
+- The secrets manager again logged that its GCP client was not initialized because no explicit credential source was configured.
+- The backup watchdog logged a byte-for-byte ledger backup verification (5,132 bytes) and no backup pruning. This log is evidence of that watchdog event only; it is not an independent restore test.
+- The application process later received SIGTERM. The log alone does not establish whether this was a platform restart, deploy, or operator action.
+- GitHub Actions run `45906192558` associated with the latest branch update ended in `startup_failure` and returned no jobs. No CI test/build result is available yet.
+
+## Google Secret Manager readiness logic
+- The audit branch now recognizes a Google project ID together with an explicit ADC file, credentials source, `GOOGLE_CLOUD_USE_ADC=true`, or `GCP_WORKLOAD_IDENTITY_PROVIDER`.
+- Integration status remains `UNKNOWN` when configuration is present until an authenticated read-only Secret Manager request succeeds. Environment-variable presence is not treated as proof of authentication.
+- Regression assertions cover project-only rejection and ADC/WIF configuration recognition. They are committed but have not yet been executed in CI.
+
 ## Source-level findings requiring remediation
 1. Generic EVM send path uses native-coin amount encoding; token selections must not be routed through native ETH send. Add asset-type-specific transfer construction and fail-closed guards.
 2. Network and chain-id validation must be mandatory before any signing or broadcast.
