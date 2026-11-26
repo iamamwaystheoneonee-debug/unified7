@@ -29,7 +29,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
       setSyncing(true);
       const provider = new ethers.BrowserProvider((window as any).ethereum);
 
-      // Never fall back to a hard-coded or exchange-associated address.\n      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
+      // Never fall back to a hard-coded or exchange-associated address.\n      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || ''; // explicit UI-selected wallet only
       if (targetAddress && ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));
