@@ -18,6 +18,7 @@ import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
+import { secretsManager } from '../src/lib/secrets-manager.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -442,6 +443,47 @@ customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
   });
 });
 
+// Metadata-only Secrets Manager inventory. Secret values are never returned by this endpoint.
+customRouter.get('/api/admin/secrets/inventory', requireAuth, async (req: any, res) => {
+  try {
+    const adminEmails = (await secretsManager.getSecret('SOVEREIGN_ADMIN_EMAILS'))
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean);
+    const requesterEmail = String(req.user?.email || '').trim().toLowerCase();
+    if (!requesterEmail || !adminEmails.includes(requesterEmail)) {
+      return res.status(403).json({ success: false, error: 'ADMIN_ACCESS_REQUIRED' });
+    }
+    const inventory = await secretsManager.getSecretsInventory();
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.status(200).json({
+      success: true,
+      source: 'SERVER_SIDE_SECRETS_MANAGER',
+      valuesExposed: false,
+      inventory
+    });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      error: 'SECRETS_INVENTORY_UNAVAILABLE',
+      valuesExposed: false
+    });
+  }
+});
+
+async function hydrateAssetScanRpcConfig(): Promise<void> {
+  const keys = [
+    'EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'EVM_RPC_URL_56',
+    'EVM_RPC_URL_137', 'EVM_RPC_URL_42161', 'EVM_RPC_URL_8453',
+    'SOLANA_RPC_URL'
+  ];
+  await Promise.all(keys.map(async (key) => {
+    if (process.env[key]) return;
+    const value = await secretsManager.getSecret(key);
+    if (value) process.env[key] = value;
+  }));
+}
+
 // GET /api/assets/unified (read-only, authenticated asset observation snapshot).
 // Internal ledger rows and independently observed chain balances remain separate sources.
 customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
@@ -480,6 +522,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
     const evmTargets = allowImportedRegistry
       ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets)
       : userWalletTargets;
+    await hydrateAssetScanRpcConfig();
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
     const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
       const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
