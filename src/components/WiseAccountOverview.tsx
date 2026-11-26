@@ -237,7 +237,7 @@ export default function WiseAccountOverview({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && data.success) {
+        if (data && data.success && data.source === 'wise_live_api' && Array.isArray(data.balances)) {
           setOverviewData(prev => ({
             ...prev,
             profileName: data.profileName || prev.profileName,
