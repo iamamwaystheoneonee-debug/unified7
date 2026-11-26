@@ -10,7 +10,7 @@ import {
 } from '../src/lib/auth-security.js';
 import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
-import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
@@ -464,7 +464,16 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
       }))
     );
-    const evmScans = await scanConfiguredEvmWatchlist(userWalletTargets);
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowImportedRegistry = Boolean(
+      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
+      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
+    );
+    const evmTargets = allowImportedRegistry
+      ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets)
+      : userWalletTargets;
+    const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
     const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
       const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
       if (!address) return null;
@@ -520,7 +529,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       success: true,
       scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
       limitations: [
-        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user. Other provider-held fiat balances remain separate.',
+        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user. Imported Unified6 addresses are scanned only when UNIFIED_ASSET_OWNER_USER_ID or UNIFIED_ASSET_OWNER_EMAIL binds them to this user, and remain labelled unverified.',
         'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
         'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
