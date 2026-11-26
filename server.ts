@@ -25,7 +25,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
-import { unifiedAssetsRouter } from './api/custom-api.js';
+import { unifiedAssetsHandler } from './api/custom-api.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -1840,8 +1840,8 @@ const tradeRateLimiter = PerUserTradeLimiter();
 const apiCallRateLimiter = PerUserApiCallLimiter();
 
 app.use('/api/', globalLimiter);
-// Mount only the authenticated, read-only unified asset endpoint; do not mount the legacy catch-all router.
-app.use(unifiedAssetsRouter);
+// Mount only the read-only asset handler behind the server's canonical session middleware.
+app.get('/api/assets/unified', requireAuth, unifiedAssetsHandler);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
