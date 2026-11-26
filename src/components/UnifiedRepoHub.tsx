@@ -1120,7 +1120,7 @@ export default function UnifiedRepoHub({
               </div>
               <p className="text-xs text-slate-600">Managed by the backend Secret Manager. No credential is stored or entered in this browser.</p>
               <p className="text-2xs text-slate-500">
-                Restores sovereign terminal synchronization via UWB hardware.
+                Hardware and terminal synchronization are not configured or verified.
               </p>
             </div>
 
@@ -1155,6 +1155,7 @@ export default function UnifiedRepoHub({
               <div className="flex items-center justify-between pt-1">
                 <span className="text-xs text-gray-700 font-semibold">Physical Cash-Out Rail</span>
                 <button
+                  disabled={true}
                   onClick={() => setProdConfig({ ...prodConfig, atmProviderEnabled: !prodConfig.atmProviderEnabled })}
                   className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                     prodConfig.atmProviderEnabled 
@@ -1162,7 +1163,7 @@ export default function UnifiedRepoHub({
                       : 'bg-gray-200 text-gray-700'
                   }`}
                 >
-                  {prodConfig.atmProviderEnabled ? 'Active' : 'Enable'}
+                  Provider not verified
                 </button>
               </div>
               <p className="text-2xs text-slate-500">
@@ -1191,10 +1192,10 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full text-2xs font-extrabold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 font-mono">
                   <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
-                  INTERAC PRINCIPAL: UNLIMITED
+                  PRINCIPAL STATUS: UNVERIFIED
                 </span>
                 <span className="px-2.5 py-1 rounded-full text-2xs font-bold bg-emerald-100 text-emerald-800">
-                  Lynx / ACSS Live
+                  Lynx / ACSS: UNVERIFIED
                 </span>
               </div>
             </div>
@@ -1204,11 +1205,11 @@ export default function UnifiedRepoHub({
               <CheckCircle2 className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
               <div className="text-xs text-amber-900 space-y-1">
                 <div className="font-bold flex items-center gap-1.5">
-                  <span>Interac Direct Principal Standing Confirmed</span>
-                  <span className="text-2xs px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded font-mono font-semibold">Tier 1 Direct Clearing</span>
+                  <span>Provider standing not verified</span>
+                  <span className="text-2xs px-1.5 py-0.5 bg-amber-200 text-amber-900 rounded font-mono font-semibold">Unverified</span>
                 </div>
                 <p className="text-amber-800/90 text-2xs leading-relaxed">
-                  Configured under deeds & bylaws as Primary Principal (<span className="font-mono font-bold">whenwerisee@gmail.com</span>). Automated Lynx RTGS direct deposit clearing active to any Canadian financial institution with <strong>Zero Limits</strong>.
+                  Provider identity, rail connectivity, clearing eligibility, and transaction limits have not been independently verified.
                 </p>
               </div>
             </div>
