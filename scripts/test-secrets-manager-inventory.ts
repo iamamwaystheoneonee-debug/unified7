@@ -17,8 +17,8 @@ async function main() {
   assert.ok(configured, 'encryption key metadata must be present');
   assert.equal(configured.configured, true);
   assert.equal(configured.source, 'environment');
-  assert.equal(configured.isMasked, true);
   assert.equal('valuePreview' in configured, false, 'inventory must not expose even a partial secret value');
+  assert.equal('isMasked' in configured, false, 'inventory must not imply a masked value is available');
 
   const missing = inventory.find((item) => item.name === 'WISE_API_TOKEN');
   assert.ok(missing, 'provider key metadata must be present');
