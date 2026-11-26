@@ -30,6 +30,8 @@ async function main() {
   assert.equal(hasGoogleSecretManagerRuntimeConfig({ SOVEREIGN_SECRET_MANAGER_PROJECT_ID: 'test-project', GCP_WORKLOAD_IDENTITY_PROVIDER: 'provider' }), true, 'WIF provider should be recognized');
   assert.equal(hasGoogleSecretManagerRuntimeConfig({ GOOGLE_CLOUD_PROJECT: 'test-project', GOOGLE_CLOUD_USE_ADC: 'true' }), true, 'explicit ADC opt-in should be recognized');
   assert.equal(hasGoogleSecretManagerRuntimeConfig({ GCP_PROJECT_ID: 'test-project', GOOGLE_APPLICATION_CREDENTIALS: '/tmp/adc.json' }), true, 'ADC file should be recognized');
+  assert.equal(hasGoogleSecretManagerRuntimeConfig({ GCP_PROJECT_ID: 'test-project', GOOGLE_APPLICATION_CREDENTIALS_JSON: '{"type":"external_account"}' }), true, 'explicit ADC JSON should be recognized');
+  assert.equal(hasGoogleSecretManagerRuntimeConfig({ GCP_PROJECT_ID: 'test-project', GCP_SERVICE_ACCOUNT_JSON: '{"type":"service_account"}' }), true, 'explicit service-account JSON source should be recognized');
 
   console.log(`Secrets inventory metadata test passed: ${inventory.length} registered keys; values were not emitted.`);
 }
