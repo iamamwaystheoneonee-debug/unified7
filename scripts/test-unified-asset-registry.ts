@@ -20,6 +20,7 @@ const snapshot = buildUnifiedAssetSnapshot(
     errors: []
   }],
   [],
+  [],
   '2026-11-26T00:01:00.000Z'
 );
 
