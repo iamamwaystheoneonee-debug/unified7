@@ -113,7 +113,15 @@ function configuredStatus(
   };
 }
 
-export async function checkAllNonStripeGateways(): Promise<GatewayHealthStatus[]> {
+export interface GatewayHealthOptions {
+  /** Enable only behind authenticated + MFA-protected admin routes. */
+  includeAuthenticatedChecks?: boolean;
+}
+
+export async function checkAllNonStripeGateways(
+  options: GatewayHealthOptions = {}
+): Promise<GatewayHealthStatus[]> {
+  const includeAuthenticatedChecks = options.includeAuthenticatedChecks === true;
   const now = Date.now();
   const statuses: GatewayHealthStatus[] = [];
 
@@ -150,83 +158,96 @@ export async function checkAllNonStripeGateways(): Promise<GatewayHealthStatus[]
     });
   }
 
-  // Coinbase: existing adapter signs a GET /accounts request. Expose only
-  // status metadata; never return raw provider payloads or credential details.
-  try {
-    const health = await checkCoinbaseHealth();
-    const authenticated = health.isConfigured && health.isValid;
-    const httpStatus = typeof health.status === 'number' ? health.status : undefined;
-    statuses.push({
-      gateway: 'coinbase',
-      category: 'crypto_exchange',
-      endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
-      status: authenticated
-        ? 'AUTHENTICATED'
-        : (!health.isConfigured ? 'NOT_CONFIGURED'
-          : httpStatus === 401 ? 'AUTH_FAILED'
-          : httpStatus === 403 ? 'PERMISSION_DENIED'
-          : 'DEGRADED'),
-      authentication: authenticated ? 'AUTHENTICATED_READ_ONLY'
-        : (!health.isConfigured ? 'CREDENTIALS_MISSING' : 'CREDENTIALS_PRESENT_NOT_TESTED'),
-      httpStatus,
-      lastChecked: Date.now(),
-      details: authenticated
-        ? 'Coinbase authenticated read-only accounts request succeeded. No account details were returned by this audit.'
-        : (!health.isConfigured
-          ? 'Coinbase credentials are missing or invalid.'
-          : 'Coinbase authenticated read-only request did not succeed. See protected server diagnostics; secrets and raw response bodies are omitted.')
-    });
-  } catch {
-    statuses.push({
-      gateway: 'coinbase', category: 'crypto_exchange',
-      endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
-      status: 'DEGRADED', authentication: 'CREDENTIALS_PRESENT_NOT_TESTED',
-      lastChecked: Date.now(),
-      details: 'Coinbase read-only health adapter failed. No account access is confirmed.'
-    });
-  }
-
-  // Wise: /v1/profiles is an authenticated read-only endpoint. Consume the
-  // response without retaining profile identifiers or personal information.
-  const wiseToken = getWiseApiToken();
-  if (!wiseToken) {
+  // Credentialed checks are opt-in and must only be called by a protected
+  // admin route. The public health route reports configuration metadata only.
+  if (!includeAuthenticatedChecks) {
     statuses.push(configuredStatus(
-      'wise', 'remittance', 'https://api.wise.com/v1/profiles', false, Date.now()
+      'coinbase', 'crypto_exchange', 'https://api.coinbase.com/api/v3/brokerage/accounts',
+      Boolean(process.env.COINBASE_API_KEY?.trim() && process.env.COINBASE_API_SECRET?.trim()), Date.now()
+    ));
+    statuses.push(configuredStatus(
+      'wise', 'remittance', 'https://api.wise.com/v1/profiles',
+      Boolean(getWiseApiToken()), Date.now()
     ));
   } else {
-    const endpoint = 'https://api.wise.com/v1/profiles';
-    const checkedAt = Date.now();
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    // Coinbase: existing adapter signs a GET /accounts request. Expose only
+    // status metadata; never return raw provider payloads or credential details.
     try {
-      const response = await fetch(endpoint, {
-        method: 'GET',
-        headers: { Accept: 'application/json', Authorization: `Bearer ${wiseToken}` },
-        signal: controller.signal
-      });
-      await response.arrayBuffer();
+      const health = await checkCoinbaseHealth();
+      const authenticated = health.isConfigured && health.isValid;
+      const httpStatus = typeof health.status === 'number' ? health.status : undefined;
       statuses.push({
-        gateway: 'wise', category: 'remittance', endpoint,
-        status: response.ok ? 'AUTHENTICATED'
-          : response.status === 401 ? 'AUTH_FAILED'
-          : response.status === 403 ? 'PERMISSION_DENIED' : 'DEGRADED',
-        authentication: response.ok ? 'AUTHENTICATED_READ_ONLY' : 'CREDENTIALS_PRESENT_NOT_TESTED',
-        httpStatus: response.status,
-        latencyMs: Date.now() - checkedAt,
-        lastChecked: checkedAt,
-        details: response.ok
-          ? 'Wise authenticated read-only profiles request succeeded. Profile contents were discarded.'
-          : 'Wise authenticated read-only request did not succeed. Response body and credentials were discarded.'
+        gateway: 'coinbase',
+        category: 'crypto_exchange',
+        endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
+        status: authenticated
+          ? 'AUTHENTICATED'
+          : (!health.isConfigured ? 'NOT_CONFIGURED'
+            : httpStatus === 401 ? 'AUTH_FAILED'
+            : httpStatus === 403 ? 'PERMISSION_DENIED'
+            : 'DEGRADED'),
+        authentication: authenticated ? 'AUTHENTICATED_READ_ONLY'
+          : (!health.isConfigured ? 'CREDENTIALS_MISSING' : 'CREDENTIALS_PRESENT_NOT_TESTED'),
+        httpStatus,
+        lastChecked: Date.now(),
+        details: authenticated
+          ? 'Coinbase authenticated read-only accounts request succeeded. No account details were returned by this audit.'
+          : (!health.isConfigured
+            ? 'Coinbase credentials are missing or invalid.'
+            : 'Coinbase authenticated read-only request did not succeed. See protected server diagnostics; secrets and raw response bodies are omitted.')
       });
     } catch {
       statuses.push({
-        gateway: 'wise', category: 'remittance', endpoint,
-        status: 'UNAVAILABLE', authentication: 'CREDENTIALS_PRESENT_NOT_TESTED',
-        latencyMs: Date.now() - checkedAt, lastChecked: checkedAt,
-        details: 'Wise authenticated read-only endpoint could not be reached.'
+        gateway: 'coinbase', category: 'crypto_exchange',
+        endpoint: 'https://api.coinbase.com/api/v3/brokerage/accounts',
+        status: 'DEGRADED', authentication: 'CREDENTIALS_PRESENT_NOT_TESTED',
+        lastChecked: Date.now(),
+        details: 'Coinbase read-only health adapter failed. No account access is confirmed.'
       });
-    } finally {
-      clearTimeout(timeout);
+    }
+  
+    // Wise: /v1/profiles is an authenticated read-only endpoint. Consume the
+    // response without retaining profile identifiers or personal information.
+    const wiseToken = getWiseApiToken();
+    if (!wiseToken) {
+      statuses.push(configuredStatus(
+        'wise', 'remittance', 'https://api.wise.com/v1/profiles', false, Date.now()
+      ));
+    } else {
+      const endpoint = 'https://api.wise.com/v1/profiles';
+      const checkedAt = Date.now();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(endpoint, {
+          method: 'GET',
+          headers: { Accept: 'application/json', Authorization: `Bearer ${wiseToken}` },
+          signal: controller.signal
+        });
+        await response.arrayBuffer();
+        statuses.push({
+          gateway: 'wise', category: 'remittance', endpoint,
+          status: response.ok ? 'AUTHENTICATED'
+            : response.status === 401 ? 'AUTH_FAILED'
+            : response.status === 403 ? 'PERMISSION_DENIED' : 'DEGRADED',
+          authentication: response.ok ? 'AUTHENTICATED_READ_ONLY' : 'CREDENTIALS_PRESENT_NOT_TESTED',
+          httpStatus: response.status,
+          latencyMs: Date.now() - checkedAt,
+          lastChecked: checkedAt,
+          details: response.ok
+            ? 'Wise authenticated read-only profiles request succeeded. Profile contents were discarded.'
+            : 'Wise authenticated read-only request did not succeed. Response body and credentials were discarded.'
+        });
+      } catch {
+        statuses.push({
+          gateway: 'wise', category: 'remittance', endpoint,
+          status: 'UNAVAILABLE', authentication: 'CREDENTIALS_PRESENT_NOT_TESTED',
+          latencyMs: Date.now() - checkedAt, lastChecked: checkedAt,
+          details: 'Wise authenticated read-only endpoint could not be reached.'
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
     }
   }
 
