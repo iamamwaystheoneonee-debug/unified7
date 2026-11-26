@@ -4563,6 +4563,7 @@ export default function App() {
             userEmail={userEmail || 'mlaframboisemm@gmail.com'}
             onRefreshGlobalState={() => fetchStripeBalance(true)}
             showToast={showToast}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
           />
         )}
 
