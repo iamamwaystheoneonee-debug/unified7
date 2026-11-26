@@ -115,8 +115,8 @@ interface WiseCardDashboardProps {
 }
 
 export default function WiseCardDashboard({
-  userName = 'Marcel laframboise',
-  userEmail = 'mlaframboisemm@gmail.com',
+  userName = '',
+  userEmail = '',
   onRefreshGlobalState,
   showToast,
   onAddTransaction
