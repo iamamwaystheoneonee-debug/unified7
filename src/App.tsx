@@ -648,10 +648,10 @@ export default function App() {
     nodesOnline: number;
     autoYieldEnabled?: boolean;
     targetYieldAddress?: string;
-    delegationPepeStatus?: 'PENDING' | 'EXECUTED';
-    delegationBlockdaemonStatus?: 'PENDING' | 'EXECUTED';
-    delegationMpcStatus?: 'PENDING' | 'EXECUTED';
-    delegationGoldStatus?: 'PENDING' | 'EXECUTED';
+    delegationPepeStatus?: 'PENDING' | 'EXECUTED' | 'NOT_VERIFIED';
+    delegationBlockdaemonStatus?: 'PENDING' | 'EXECUTED' | 'NOT_VERIFIED';
+    delegationMpcStatus?: 'PENDING' | 'EXECUTED' | 'NOT_VERIFIED';
+    delegationGoldStatus?: 'PENDING' | 'EXECUTED' | 'NOT_VERIFIED';
     clientDiversityRatio?: string;
     yieldHistory?: any[];
   }>(() => {
@@ -677,14 +677,14 @@ export default function App() {
       multiSigStatus: 'SECURED',
       timelockDelay: 72,
       lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
+      nodesOnline: 0,
+      autoYieldEnabled: false,
       targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
+      delegationPepeStatus: 'NOT_VERIFIED',
+      delegationBlockdaemonStatus: 'NOT_VERIFIED',
+      delegationMpcStatus: 'NOT_VERIFIED',
+      delegationGoldStatus: 'NOT_VERIFIED',
+      clientDiversityRatio: 'Not verified',
       yieldHistory: []
     };
   });
