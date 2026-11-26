@@ -2,7 +2,36 @@ import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Search, Download, Activity, AlertCircle, ExternalLink } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { ethers } from 'ethers';
-import { getBlockchainBalance } from '../lib/blockchain';
+import { getSortedEndpointsForChain } from '../lib/rpc-fallback.js';
+
+async function readEthereumBalance(address: string): Promise<{ balance: string; blockNumber: number }> {
+  const endpoints = getSortedEndpointsForChain('Ethereum');
+  for (const endpoint of endpoints) {
+    try {
+      const rpcCall = async (method: string, params: unknown[]) => {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+          signal: AbortSignal.timeout(6000)
+        });
+        if (!response.ok) throw new Error('RPC_HTTP_' + response.status);
+        const payload = await response.json() as any;
+        if (payload?.error || payload?.result === undefined) throw new Error('RPC_METHOD_FAILED');
+        return payload.result;
+      };
+      const chainId = BigInt(await rpcCall('eth_chainId', []));
+      if (chainId !== 1n) continue;
+      const blockTag = String(await rpcCall('eth_blockNumber', []));
+      const rawBalance = String(await rpcCall('eth_getBalance', [address, blockTag]));
+      if (!/^0x[0-9a-f]+$/i.test(rawBalance) || !/^0x[0-9a-f]+$/i.test(blockTag)) throw new Error('RPC_RESPONSE_INVALID');
+      return { balance: ethers.formatEther(BigInt(rawBalance)), blockNumber: Number(BigInt(blockTag)) };
+    } catch {
+      // Try the next configured/public endpoint; never convert failure to zero.
+    }
+  }
+  throw new Error('No Ethereum RPC endpoint returned a valid mainnet balance observation.');
+}
 
 interface PublicSettlementRegistryViewProps {
   marshallConfig: any;
@@ -26,6 +55,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
   const [onChainBalance, setOnChainBalance] = useState<string | null>(null);
   const [balanceStatus, setBalanceStatus] = useState<'NOT_CHECKED' | 'LOADING' | 'AVAILABLE' | 'UNAVAILABLE'>('NOT_CHECKED');
   const [observedAt, setObservedAt] = useState<string | null>(null);
+  const [observedBlock, setObservedBlock] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,16 +70,18 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
       setBalanceStatus('LOADING');
       setError(null);
       try {
-        const balance = await getBlockchainBalance('Ethereum', activeAddress);
+        const observation = await readEthereumBalance(activeAddress);
         if (cancelled) return;
-        const parsed = Number(balance);
-        if (!Number.isFinite(parsed) || parsed < 0) throw new Error('RPC returned an invalid balance');
-        setOnChainBalance(String(balance));
+        const parsed = Number(observation.balance);
+        if (!Number.isFinite(parsed) || parsed < 0 || !Number.isSafeInteger(observation.blockNumber)) throw new Error('RPC returned an invalid balance');
+        setOnChainBalance(String(observation.balance));
+        setObservedBlock(observation.blockNumber);
         setBalanceStatus('AVAILABLE');
         setObservedAt(new Date().toISOString());
       } catch (err: any) {
         if (cancelled) return;
         setOnChainBalance(null);
+        setObservedBlock(null);
         setBalanceStatus('UNAVAILABLE');
         setError(err?.message || 'Public RPC balance observation unavailable');
       }
@@ -81,6 +113,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
     doc.text('Observed ETH balance: ' + onChainBalance, 14, 60);
     doc.text('Observation source: Ethereum public RPC read', 14, 72);
     doc.text('Observed at: ' + (observedAt || 'Not available'), 14, 84);
+    doc.text('Ethereum block number: ' + (observedBlock ?? 'Not available'), 14, 90);
     doc.text('Verification scope: balance observation only; no transaction or ownership proof.', 14, 96, { maxWidth: 180 });
     doc.save('public-ethereum-balance-observation.pdf');
   };
@@ -113,7 +146,7 @@ export const PublicSettlementRegistryView: React.FC<PublicSettlementRegistryView
               <div>
                 <div className="text-[10px] uppercase tracking-wider text-slate-500">Observed ETH balance</div>
                 <div className="text-2xl font-bold tabular-nums">{balanceStatus === 'AVAILABLE' ? onChainBalance : balanceStatus === 'LOADING' ? 'Reading…' : 'Unavailable'}</div>
-                <div className="text-[10px] text-slate-500">{balanceStatus}{observedAt ? ' · ' + new Date(observedAt).toLocaleString() : ''}</div>
+                <div className="text-[10px] text-slate-500">{balanceStatus}{observedAt ? ' · ' + new Date(observedAt).toLocaleString() : ''}{observedBlock !== null ? ' · block ' + observedBlock : ''}</div>
               </div>
               <button onClick={handleDownloadPDF} disabled={balanceStatus !== 'AVAILABLE'} className="rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-4 py-2.5 text-xs font-bold flex items-center gap-2"><Download className="w-4 h-4" /> Export observation</button>
             </div>
