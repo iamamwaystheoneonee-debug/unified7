@@ -17,6 +17,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-u
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
+import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -483,11 +484,31 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
       );
     }));
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+    const isWiseOwner = Boolean(
+      (ownerUserId && String(req.user.id) === ownerUserId) ||
+      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail)
+    );
+    let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
+    if (isWiseOwner) {
+      try {
+        const balances = await fetchWiseLiveBalances();
+        wiseProviderBalances = balances.map((balance) => ({
+          provider: 'Wise', profileType: String(balance.type || 'profile'),
+          currency: String(balance.currency || ''), amount: Number(balance.amount),
+          observedAt: new Date().toISOString()
+        }));
+      } catch {
+        // Do not synthesize balances if the live provider is unavailable.
+      }
+    }
     const snapshot = buildUnifiedAssetSnapshot(
       ledgerWallets,
       evmScans,
       bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
-      solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
+      solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
+      wiseProviderBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
     const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
@@ -499,7 +520,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       success: true,
       scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
       limitations: [
-        'Provider-held fiat balances are not included. Solana requires an authenticated wallet record with publicAddressSolana; it uses SOLANA_RPC_URL or the existing public RPC fallback matrix.',
+        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user. Other provider-held fiat balances remain separate.',
         'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
         'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
