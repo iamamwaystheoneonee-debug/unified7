@@ -21,11 +21,13 @@ const snapshot = buildUnifiedAssetSnapshot(
   }],
   [],
   [],
+  [],
   '2026-11-26T00:01:00.000Z'
 );
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
+assert.equal(snapshot.sourceCounts.PROVIDER_API, 0);
 assert.equal(snapshot.observations.length, 3);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
 assert.equal(snapshot.valuation.total, null);
