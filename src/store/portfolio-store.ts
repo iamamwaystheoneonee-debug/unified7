@@ -55,7 +55,11 @@ export interface OptimizedStore extends PortfolioState {
 }
 
 // Start with zero balances. Seed values are not evidence of ownership or live balances.
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {\n  BTC: { amount: 0 }, ETH: { amount: 0 }, OP: { amount: 0 }, ARB: { amount: 0 },\n  SOL: { amount: 0 }, USDC: { amount: 0 }, USDF: { amount: 0 }, XAUT: { amount: 0 },\n  LEO: { amount: 0 }, POL: { amount: 0 }, WISE_CAD: { amount: 0 }, WISE_USD: { amount: 0 }\n};
+const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
+  BTC: { amount: 0 }, ETH: { amount: 0 }, OP: { amount: 0 }, ARB: { amount: 0 },
+  SOL: { amount: 0 }, USDC: { amount: 0 }, USDF: { amount: 0 }, XAUT: { amount: 0 },
+  LEO: { amount: 0 }, POL: { amount: 0 }, WISE_CAD: { amount: 0 }, WISE_USD: { amount: 0 }
+};
 
 const initialPrices: Record<string, number> = Object.fromEntries(
   Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
