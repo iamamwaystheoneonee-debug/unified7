@@ -20,6 +20,7 @@ import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snap
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 const customRouter = express.Router();
+export const unifiedAssetsRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 
 // In-memory active session ID registry for revocation/logout
@@ -99,6 +100,7 @@ function requireAuth(req: any, res: any, next: any) {
 
 // Global middleware registration
 customRouter.use(authenticateSession);
+unifiedAssetsRouter.use(authenticateSession);
 
 // POST /api/auth/register
 customRouter.post('/api/auth/register', (req, res) => {
@@ -444,7 +446,7 @@ customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
 
 // GET /api/assets/unified (read-only, authenticated asset observation snapshot).
 // Internal ledger rows and independently observed chain balances remain separate sources.
-customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
+unifiedAssetsRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
     const cached = await readEncryptedUnifiedAssetSnapshot(req.user.id);
