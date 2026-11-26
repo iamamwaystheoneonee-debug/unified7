@@ -10,6 +10,8 @@ import {
 } from '../src/lib/auth-security.js';
 import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
+import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -424,4 +426,42 @@ customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
     message: 'No remote test runner is connected. Use the verified CI or deployment build results; no test pass was asserted.'
   });
 });
+
+// GET /api/assets/unified (read-only, authenticated asset observation snapshot).
+// Internal ledger rows and independently observed chain balances remain separate sources.
+customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
+  try {
+    const ledgerWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ?',
+      [req.user.id]
+    ) as Array<Record<string, unknown>>;
+    const userWalletTargets = buildEvmWatchTargetsFromUserWallets(
+      ledgerWallets.map((wallet: any) => ({
+        id: String(wallet.id || ''),
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+      }))
+    );
+    const evmScans = await scanConfiguredEvmWatchlist(userWalletTargets);
+    const snapshot = buildUnifiedAssetSnapshot(ledgerWallets, evmScans);
+    return res.status(200).json({
+      success: true,
+      scope: 'READ_ONLY_EVM_AND_INTERNAL_LEDGER',
+      limitations: [
+        'Bitcoin, Solana, and provider-held fiat balances are not included in this endpoint yet.',
+        'ERC-20 discovery is limited to server-configured EVM_WATCH_TOKENS_JSON entries.',
+        'USD valuation is unavailable until an authoritative market-data provider is configured.',
+        'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
+        'No spendability or transaction capability is asserted.'
+      ],
+      ...snapshot
+    });
+  } catch {
+    return res.status(500).json({
+      success: false,
+      error: 'UNIFIED_ASSET_SNAPSHOT_FAILED',
+      message: 'The read-only asset snapshot could not be assembled. No ledger or wallet state was changed.'
+    });
+  }
+});
+
 export default customRouter;
