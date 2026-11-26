@@ -66,7 +66,15 @@ try {
     }
     const result = request.method === 'getBalance'
       ? { context: { slot: 600 }, value: 2_000_000_000 }
-      : { context: { slot: 601 }, value: [] };
+      : {
+          context: { slot: 601 },
+          value: [{
+            account: { data: { parsed: { info: {
+              mint: 'LegacyMint111111111111111111111111111111111',
+              tokenAmount: { amount: '1000000', decimals: 6 }
+            } } } }
+          }]
+        };
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }), {
       status: 200, headers: { 'content-type': 'application/json' }
     });
