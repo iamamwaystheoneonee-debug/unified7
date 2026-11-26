@@ -286,8 +286,9 @@ Sovereigns Banking Hub / Wise Business`;
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) }
       });
       const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.message || 'No live reconciliation adapter is connected');
       setReconciliationReport(data);
-      showToast?.('Wise Live Transaction Reconciliation complete!', 'success');
+      showToast?.('Wise provider reconciliation response received.', 'info');
     } catch (e: any) {
       showToast?.('Reconciliation check failed', 'error');
     } finally {
