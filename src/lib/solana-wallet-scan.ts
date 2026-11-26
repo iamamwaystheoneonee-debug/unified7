@@ -58,7 +58,8 @@ export async function scanSolanaWallet(
   wallet: { id: string; address: string },
   options: { rpcUrl?: string; network?: 'mainnet-beta' | 'devnet' } = {}
 ): Promise<SolanaWalletScan> {
-  const network = options.network || 'mainnet-beta';
+  const cluster = options.network || 'mainnet-beta';
+  const network = 'Solana ' + cluster;
   const result: SolanaWalletScan = {
     addressId: wallet.id, address: wallet.address, status: 'NOT_CONFIGURED',
     observations: [], slot: null, errors: []
