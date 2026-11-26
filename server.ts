@@ -33,6 +33,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
+import { fetchAllMultiChainBalances } from './src/lib/multichain-wallet-engine.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -2085,6 +2086,15 @@ app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
 app.use('/api/runner', runnerControlRouter);
+
+app.get('/api/multichain/balances', async (_req, res) => {
+  try {
+    const balances = await fetchAllMultiChainBalances();
+    res.json({ success: true, wallets: balances, timestamp: new Date().toISOString() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
 app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
