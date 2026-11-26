@@ -3,7 +3,6 @@
  * Loads configured secrets from Google Cloud Secret Manager or environment variables.
  * In-memory overrides are process-local and are not durable secret storage.
  */
-import fs from 'node:fs';
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
@@ -56,7 +55,8 @@ class SovereignSecretsManager {
       process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
       process.env.GCP_SERVICE_ACCOUNT_JSON;
     const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-    const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true';
+    const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
+      Boolean(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER?.trim());
 
     try {
       if (credentialsJson) {
@@ -65,7 +65,7 @@ class SovereignSecretsManager {
           projectId: configuredProjectId,
           credentials
         });
-      } else if (credentialsPath && fs.existsSync(credentialsPath)) {
+      } else if (credentialsPath) {
         this.gcpClient = new SecretManagerServiceClient({
           projectId: configuredProjectId,
           keyFilename: credentialsPath
