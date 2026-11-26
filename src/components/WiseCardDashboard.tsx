@@ -714,23 +714,23 @@ Sovereigns Banking Hub / Wise Business`;
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold uppercase tracking-wider">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                Wise Business Debit Visa
+                {card ? 'Wise card details returned' : 'Wise card adapter not connected'}
               </span>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-500/30 text-blue-300 text-xs font-extrabold uppercase tracking-wider">
                 <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
-                REGISTERED TO KYC LIVE (TIER 3)
+                KYC status not verified by card adapter
               </span>
               <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 text-xs font-extrabold uppercase tracking-wider">
                 <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />
-                OSC EMD LICENSED • CIPF $1M CAD INSURED
+                Regulatory coverage not verified
               </span>
-              <span className="text-xs font-mono text-slate-400">Profile ID: {card?.profileId || '101924589'}</span>
+              <span className="text-xs font-mono text-slate-400">Profile ID: {card?.profileId || 'Not connected'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-3">
               <span>Wise Card Hub & Real-Time Limits</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
-              Manage multi-currency balances, track real-time spending limits, configure tap-to-pay channels, and monitor live authorization logs.
+              Card controls are unavailable until a verified Wise card API adapter is connected. The asset inventory above is a separate read-only observation.
             </p>
           </div>
 
