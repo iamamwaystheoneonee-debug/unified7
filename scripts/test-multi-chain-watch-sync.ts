@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, emptyEvmWatchTargets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, emptyEvmWatchTargets, loadTokenConfig, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -19,6 +19,11 @@ assert.deepEqual(
   { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
   'Production scanner default must not treat historical imported addresses as owned wallets.',
 );
+
+const defaultScan = await scanConfiguredEvmWatchlist();
+assert.ok(defaultScan.every((chain) => chain.status === 'NOT_CONFIGURED' &&
+  chain.errors.some((error) => error.code === 'NO_WATCH_TARGETS')),
+'Calling the production scanner without explicit wallet targets must not scan imported addresses.');
 
 const targets = buildEvmWatchTargets();
 assert.deepEqual(
