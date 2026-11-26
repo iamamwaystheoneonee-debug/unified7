@@ -103,7 +103,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         : null;
       snapshots[userId] = {
         success: true,
-        scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
+        scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         ...snapshot,
         observations: pricing.observations,
         valuation: {
