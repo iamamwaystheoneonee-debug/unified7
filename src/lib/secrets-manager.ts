@@ -7,11 +7,49 @@ import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'missing';
-  lastRefreshedAt: string;
+  source: 'gcp_secret_manager' | 'in_memory_override' | 'environment' | 'missing';
+  configured: boolean;
+  lastRefreshedAt?: string;
   isMasked: boolean;
-  valuePreview?: string;
 }
+
+/**
+ * Canonical inventory of runtime credentials used by startup pre-warming and
+ * the explicit Google Secret Manager bootstrap. Keep this list metadata-only:
+ * secret values must never be returned by the inventory API.
+ */
+export const SECRET_KEY_REGISTRY = [
+  'SOVEREIGN_ENCRYPTION_KEY',
+  'JWT_SECRET',
+  'SOVEREIGN_ADMIN_EMAILS',
+  'SOVEREIGN_DB_ENCRYPTION_KEY',
+  'MARSHALL_WALLET_PRIVATE_KEY',
+  'MAILERSEND_API_KEY',
+  'SMTP_HOST',
+  'SMTP_USER',
+  'SMTP_PASS',
+  'WISE_API_TOKEN',
+  'STRIPE_SECRET_KEY',
+  'TWILIO_AUTH_TOKEN',
+  'PLAID_SECRET',
+  'FEDNOW_MTLS_CERTIFICATE_B64',
+  'BOC_LYNX_PARTICIPANT_SECRET',
+  'SWIFT_SAG_PRIVATE_SIGNER_KEY',
+  'INTERAC_BULK_HMAC_SECRET',
+  'FIPS_HSM_PARTITION_PIN',
+  'TAPROOT_MUSIG2_MASTER_XPRV',
+  'SERVERLESS_EMAIL_API_KEY',
+  'DEALROOM_WEBHOOK_SECRET',
+  'NITRO_ENCLAVE_ROLE_ARN',
+  'FINTRAC_LVTR_REPORTING_SECRET',
+  'RUNNER_CONTROL_TOKEN',
+  'RUNNER_GITHUB_TOKEN',
+  'COINBASE_API_KEY_ID',
+  'COINBASE_API_SECRET_RAW',
+  'KRAKEN_API_KEY',
+  'KRAKEN_API_SECRET',
+  'VITE_RPC_ETHEREUM'
+] as const;
 
 class SovereignSecretsManager {
   private gcpClient: SecretManagerServiceClient | null = null;
@@ -88,31 +126,7 @@ class SovereignSecretsManager {
   async initializeOnStartup(): Promise<void> {
     if (this.isInitialized) return;
 
-    const knownKeys = [
-      'SOVEREIGN_ENCRYPTION_KEY',
-      'JWT_SECRET',
-      'SOVEREIGN_ADMIN_EMAILS',
-      'SOVEREIGN_DB_ENCRYPTION_KEY',
-      'MARSHALL_WALLET_PRIVATE_KEY',
-      'MAILERSEND_API_KEY',
-      'SMTP_PASS',
-      'WISE_API_TOKEN',
-      'STRIPE_SECRET_KEY',
-      'TWILIO_AUTH_TOKEN',
-      'PLAID_SECRET',
-      'FEDNOW_MTLS_CERTIFICATE_B64',
-      'BOC_LYNX_PARTICIPANT_SECRET',
-      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
-      'INTERAC_BULK_HMAC_SECRET',
-      'FIPS_HSM_PARTITION_PIN',
-      'TAPROOT_MUSIG2_MASTER_XPRV',
-      'SERVERLESS_EMAIL_API_KEY',
-      'DEALROOM_WEBHOOK_SECRET',
-      'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET',
-      'RUNNER_CONTROL_TOKEN',
-      'RUNNER_GITHUB_TOKEN'
-    ];
+    const knownKeys: readonly string[] = SECRET_KEY_REGISTRY;
 
     let loadedCount = 0;
     for (const key of knownKeys) {
@@ -172,7 +186,7 @@ class SovereignSecretsManager {
    * Manually sets or overrides a secret in the in-memory cache and environment.
    */
   setSecretInMemory(key: string, value: string): void {
-    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'local_encrypted_vault' });
+    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'in_memory_override' });
     process.env[key] = value;
   }
 
@@ -191,37 +205,18 @@ class SovereignSecretsManager {
   async getSecretsInventory(): Promise<SecretMetadata[]> {
     await this.initializeOnStartup();
 
-    const knownKeys = [
-      'SOVEREIGN_DB_ENCRYPTION_KEY',
-      'MARSHALL_WALLET_PRIVATE_KEY',
-      'MAILERSEND_API_KEY',
-      'SMTP_PASS',
-      'WISE_API_TOKEN',
-      'STRIPE_SECRET_KEY',
-      'TWILIO_AUTH_TOKEN',
-      'PLAID_SECRET',
-      'FEDNOW_MTLS_CERTIFICATE_B64',
-      'BOC_LYNX_PARTICIPANT_SECRET',
-      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
-      'INTERAC_BULK_HMAC_SECRET',
-      'FIPS_HSM_PARTITION_PIN',
-      'TAPROOT_MUSIG2_MASTER_XPRV',
-      'SERVERLESS_EMAIL_API_KEY',
-      'DEALROOM_WEBHOOK_SECRET',
-      'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
-    ];
-
+    const knownKeys: readonly string[] = SECRET_KEY_REGISTRY;
     const inventory: SecretMetadata[] = [];
     for (const key of knownKeys) {
       const val = await this.getSecret(key);
       const cached = this.cache.get(key);
+      const configured = Boolean(val && val.length > 0);
       inventory.push({
         name: key,
-        source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
-        isMasked: Boolean(val && val.length > 0),
-        valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
+        source: cached?.source || (configured ? 'environment' : 'missing'),
+        configured,
+        ...(cached ? { lastRefreshedAt: new Date(cached.fetchedAt).toISOString() } : {}),
+        isMasked: configured
       });
     }
 
