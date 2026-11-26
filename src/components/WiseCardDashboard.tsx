@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { useWiseGooglePassSync } from '../lib/wise-google-pass-sync-service';
 import WiseAccountOverview from './WiseAccountOverview';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 interface WiseBalanceItem {
   currency: string;
@@ -704,6 +705,7 @@ Sovereigns Banking Hub / Wise Business`;
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 py-4 px-2 sm:px-4">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* Executive Top Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden border border-slate-800">
         <div className="absolute right-0 top-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
