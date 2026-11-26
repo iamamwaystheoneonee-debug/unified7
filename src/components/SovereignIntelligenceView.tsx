@@ -2841,6 +2841,7 @@ export default function SovereignIntelligenceView({
                       <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE PEPE DELEGATION
                     </button>
                 </div>
+                </div>
 
                 {/* MANDATE 2: CLIENT DIVERSITY ON NODES */}
                 <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-900 flex flex-col justify-between space-y-4">
