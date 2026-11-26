@@ -217,7 +217,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     let provider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
-    let expectedTokenCount = tokens.filter((item) => item.chainId === chainId).length;
     try {
       provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
       const network = await provider.getNetwork();
@@ -259,7 +258,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       ].filter((token, index, all) =>
         all.findIndex((candidate) => candidate.address.toLowerCase() === token.address.toLowerCase()) === index
       );
-      expectedTokenCount = tokensForChain.length;
 
       for (const target of chainTargets) {
         try {
@@ -289,6 +287,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
           const decimals = Number(decimalsRaw);
           if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('INVALID_TOKEN_DECIMALS');
           const amount = BigInt(raw.toString());
+          if (amount === 0n) return null;
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: token.symbol, contractAddress: token.address, decimals,
@@ -315,8 +314,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       try { await provider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
     }
 
-    const expectedReads = chainTargets.length * (1 + expectedTokenCount);
-    const status = observations.length === expectedReads && errors.length === 0
+    const status = errors.length === 0 && observations.length > 0
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
     return { chainId, chainName: chain.name, status, observations, errors };
