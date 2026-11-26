@@ -2927,7 +2927,19 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
-app.get('/api/wise/balances', enforceTransactionAuth, async (_req: any, res: any) => {
+app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any) => {
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+  const isBoundOwner = Boolean(
+    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!isBoundOwner) {
+    return res.status(403).json({
+      success: false, status: 'OWNER_BINDING_REQUIRED', balances: [],
+      message: 'Wise account access requires an explicit WISE_OWNER_USER_ID or WISE_OWNER_EMAIL binding.'
+    });
+  }
   const tokenConfigured = Boolean(
     process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY ||
     process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN
