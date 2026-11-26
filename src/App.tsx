@@ -4522,6 +4522,7 @@ export default function App() {
             userEmail={userEmail || ''}
             usdBalance={usdBalance}
             portfolioValue={netWorth}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
             onRefreshBalance={() => fetchStripeBalance(true)}
             showToast={showToast}
           />
