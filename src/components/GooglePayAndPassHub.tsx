@@ -42,36 +42,8 @@ export interface WiseWalletAccount {
 }
 
 export function useWiseWallets() {
-  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([
-    {
-      id: '176576596814061',
-      name: 'Wise Multi-Currency USD Wallet',
-      currency: 'USD',
-      balance: 2478350.00,
-      accountNumber: '176576596814061',
-      type: 'Wise Multi-Currency',
-      status: 'synced'
-    },
-    {
-      id: '176576596814062',
-      name: 'Wise CAD Primary Account',
-      currency: 'CAD',
-      balance: 185000.00,
-      accountNumber: '176576596814062',
-      type: 'Wise Checking',
-      status: 'synced'
-    },
-    {
-      id: 'SOV_CASH_VAULT_01',
-      name: 'Sovereign Cash Reserve',
-      currency: 'USD',
-      balance: 500000.00,
-      accountNumber: 'SOV_CASH_01',
-      type: 'Sovereign Hub Vault',
-      status: 'active'
-    }
-  ]);
-  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('176576596814061');
+  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([]);
+  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('');
   const [isLoadingWallets, setIsLoadingWallets] = useState<boolean>(true);
 
   const fetchWallets = async () => {
@@ -79,71 +51,53 @@ export function useWiseWallets() {
       setIsLoadingWallets(true);
       const authHeaders = await getFirebaseAuthHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          const liveUsd = data.usdBalance ?? data.totalUSD ?? 2478350.00;
-          const liveCad = data.cadBalance ?? 185000.00;
-
-          const isLiveApi = data.source === 'wise_live_api' || data.source === 'wise_live';
-          if (Array.isArray(data.balances) && data.balances.length > 0) {
-            const fetched: WiseWalletAccount[] = data.balances.map((b: any, idx: number) => {
-              const cur = (b.currency || 'USD').toUpperCase();
-              let bal = Number(b.amount ?? b.balance ?? 0);
-              if (!isLiveApi) {
-                if (cur === 'USD' && bal === 0) bal = liveUsd;
-                if (cur === 'CAD' && bal === 0) bal = liveCad;
-              }
-              return {
-                id: String(b.balanceId || b.id || b.accountNumber || `wise_acc_${idx}`),
-                name: `Wise ${cur} Wallet`,
-                currency: cur,
-                balance: bal,
-                accountNumber: String(b.accountNumber || b.profileId || '176576596814061'),
-                type: 'Wise Direct Sync',
-                status: 'synced'
-              };
-            });
-            // Ensure 176576596814061 is explicitly listed if not present
-            if (!fetched.some(w => w.accountNumber === '176576596814061' || w.id === '176576596814061')) {
-              fetched.unshift({
-                id: '176576596814061',
-                name: 'Wise USD Primary Wallet (Acc 176576596814061)',
-                currency: 'USD',
-                balance: liveUsd,
-                accountNumber: '176576596814061',
-                type: 'Wise Multi-Currency',
-                status: 'synced'
-              });
-            }
-            setWiseWallets(fetched);
-            if (fetched.length > 0) {
-              setActiveWiseWalletId(fetched[0].id);
-            }
-          }
-        }
+      if (!res.ok) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
       }
-    } catch (e) {
-      console.warn('[useWiseWallets] Error loading Wise wallets:', e);
+      const data = await res.json();
+      if (!data?.success || data.source !== 'wise_live_api' || !Array.isArray(data.balances)) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
+      }
+      const fetched: WiseWalletAccount[] = data.balances
+        .filter((balance: any) => Number.isFinite(Number(balance.amount)) && Number(balance.amount) >= 0)
+        .map((balance: any, index: number) => {
+          const currency = String(balance.currency || '').toUpperCase();
+          return {
+            id: String(balance.balanceId || balance.id || ('wise-live-' + index)),
+            name: 'Wise ' + currency + ' Wallet',
+            currency,
+            balance: Number(balance.amount),
+            accountNumber: '',
+            type: 'Live Wise provider balance',
+            status: 'synced'
+          };
+        });
+      setWiseWallets(fetched);
+      setActiveWiseWalletId(fetched[0]?.id || '');
+    } catch {
+      setWiseWallets([]);
+      setActiveWiseWalletId('');
     } finally {
       setIsLoadingWallets(false);
     }
   };
 
   useEffect(() => {
-    fetchWallets();
+    void fetchWallets();
   }, []);
 
-  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: '176576596814061', name: 'Wise Multi-Currency USD Wallet', currency: 'USD', balance: 2478350.00, accountNumber: '176576596814061', type: 'Wise Multi-Currency', status: 'synced' };
-  const activeWallet = wiseWallets.find(w => w && w.id === activeWiseWalletId) || wiseWallets[0] || DEFAULT_WISE_WALLET;
+  const activeWallet: WiseWalletAccount = wiseWallets.find((wallet) => wallet && wallet.id === activeWiseWalletId) || {
+    id: 'wise-unavailable', name: 'Wise account unavailable', currency: 'USD',
+    balance: 0, accountNumber: '', type: 'Provider unavailable', status: 'unavailable'
+  };
 
   return {
-    wiseWallets,
-    activeWiseWalletId,
-    setActiveWiseWalletId,
-    activeWallet,
-    isLoadingWallets,
-    refreshWallets: fetchWallets
+    wiseWallets, activeWiseWalletId, setActiveWiseWalletId, activeWallet,
+    isLoadingWallets, refreshWallets: fetchWallets
   };
 }
 
