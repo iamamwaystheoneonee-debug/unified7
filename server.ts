@@ -2793,7 +2793,10 @@ app.get('/api/gateways/health', async (_req: any, res: any) => {
 
 // Provider-authenticated read-only checks are restricted to an authenticated,
 // MFA-verified session. Response bodies and account/profile data are discarded.
-app.get('/api/admin/gateways/health', requireAuth, requireMfa, async (_req: any, res: any) => {
+app.get('/api/admin/gateways/health', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  }
   try {
     const statuses = await checkAllNonStripeGateways({ includeAuthenticatedChecks: true });
     return res.json({
