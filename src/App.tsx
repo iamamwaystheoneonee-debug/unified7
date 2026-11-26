@@ -263,6 +263,8 @@ export default function App() {
     return DEFAULT_COIN_LIST;
   });
 
+  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
+
   const [holdings, setHoldings] = useState<Holding[]>(() => {
     try {
       const saved = localStorage.getItem('cb_holdings');
@@ -2522,7 +2524,10 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((scannedBalances: any[], ethBal: string) => {
+  const handleSyncBlockchainBalances = useCallback((scannedBalances: any[], ethBal: string, assetSnapshot?: any) => {
+    if (assetSnapshot?.success && Array.isArray(assetSnapshot.observations)) {
+      setUnifiedAssetSnapshot(assetSnapshot);
+    }
     setHoldings(prev => {
       const nextHoldings = [...prev];
 
@@ -2583,18 +2588,13 @@ export default function App() {
        return updated;
     });
 
-    // Update net worth and marshall config to stay in sync
-    const totalTokenUsd = scannedBalances.reduce((acc, t) => acc + (t.fiatValueUsd || 0), 0);
-    const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-    const totalUsd = (parseFloat(ethBal) * ethPrice) + totalTokenUsd + liveCashBalance;
-
+    // Record the observation refresh time only. On-chain estimates must never
+    // rewrite the user's protected ledger balance or baseline.
     setMarshallConfig(prev => ({
       ...prev,
-      ledgerBalance: totalUsd,
-      baseline: totalUsd,
       lastUpdate: new Date().toISOString()
     }));
-  }, [coins, liveCashBalance]);
+  }, []);
 
   // --- Filtering assets table inside trade tab ---
   const filteredCoinsTable = useMemo(() => {
