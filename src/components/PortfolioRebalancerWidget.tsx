@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { PieChart, RefreshCw } from 'lucide-react';
 
-export const PortfolioRebalancerWidget: React.FC<{ showToast: (msg: string, type?: 'success' | 'info' | 'error') => void }> = ({ showToast }) => {
+export const PortfolioRebalancerWidget: React.FC<{ showToast: (msg: string, type?: 'success' | 'info' | 'error') => void }> = ({ showToast: _showToast }) => {
   const [data, setData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
 
