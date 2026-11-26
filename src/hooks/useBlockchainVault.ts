@@ -4,7 +4,7 @@ export interface BlockchainVaultSummary {
   accountHolder: string;
   evmMasterVault: string;
   bitcoinNativeSegWit: string;
-  reconciledNetWorthUsd: number | null;
+  onChainValuationUsd: number | null;
   valuationStatus: string;
   assets: Array<{
     symbol: string;
@@ -73,7 +73,7 @@ export function useBlockchainVault() {
         accountHolder: '',
         evmMasterVault: '',
         bitcoinNativeSegWit: '',
-        reconciledNetWorthUsd: typeof data.valuation?.total === 'number' ? data.valuation.total : null,
+        onChainValuationUsd: typeof data.valuation?.total === 'number' ? data.valuation.total : null,
         valuationStatus: String(data.valuation?.status || 'UNAVAILABLE'),
         assets
       });
