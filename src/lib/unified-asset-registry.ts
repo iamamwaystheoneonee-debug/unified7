@@ -9,7 +9,7 @@ import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 import type { SolanaWalletScan } from './solana-wallet-scan';
 
-export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC';
+export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'PROVIDER_API';
 export type AssetSpendability = 'NOT_ASSERTED';
 
 export interface UnifiedAssetObservation {
@@ -51,6 +51,7 @@ export function buildUnifiedAssetSnapshot(
   scans: EvmChainScanResult[],
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   solanaScans: SolanaWalletScan[] = [],
+  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt?: string }> = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
@@ -121,6 +122,22 @@ export function buildUnifiedAssetSnapshot(
     }
   }
 
+  for (const balance of providerBalances) {
+    const currency = String(balance.currency || '').trim().toUpperCase();
+    if (!currency || !Number.isFinite(balance.amount) || balance.amount < 0) continue;
+    const id = stableId(['provider', balance.provider, balance.profileType, currency]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    observations.push({
+      id, source: 'PROVIDER_API', network: String(balance.provider) + ' ' + String(balance.profileType),
+      chainId: null, walletRecordId: null, address: null, symbol: currency,
+      contractAddress: null, decimals: 2, amount: String(balance.amount),
+      observedAt: balance.observedAt || generatedAt, blockNumber: null, blockHash: null,
+      evidence: String(balance.provider).toUpperCase() + '_LIVE_BALANCE_API',
+      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION', spendability: 'NOT_ASSERTED'
+    });
+  }
+
   const networks = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
@@ -133,7 +150,8 @@ export function buildUnifiedAssetSnapshot(
     generatedAt, observations, networks,
     sourceCounts: {
       INTERNAL_LEDGER: observations.filter((item) => item.source === 'INTERNAL_LEDGER').length,
-      ONCHAIN_RPC: observations.filter((item) => item.source === 'ONCHAIN_RPC').length
+      ONCHAIN_RPC: observations.filter((item) => item.source === 'ONCHAIN_RPC').length,
+      PROVIDER_API: observations.filter((item) => item.source === 'PROVIDER_API').length
     },
     valuation: { status: 'UNAVAILABLE', currency: 'USD', total: null },
     ownership: 'NOT_ASSERTED',
