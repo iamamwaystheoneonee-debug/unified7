@@ -2594,7 +2594,7 @@ export default function App() {
       ...prev,
       lastUpdate: new Date().toISOString()
     }));
-  }, []);
+  }, [coins]);
 
   // --- Filtering assets table inside trade tab ---
   const filteredCoinsTable = useMemo(() => {
@@ -3281,6 +3281,7 @@ export default function App() {
             coins={coins}
             holdings={holdings}
             usdBalance={usdBalance}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
             onUpdateHoldings={(newHoldings) => {
               setHoldings(newHoldings);
               localStorage.setItem('cb_holdings', JSON.stringify(newHoldings));
@@ -4484,6 +4485,7 @@ export default function App() {
                 setSovIntelState(newIntel);
               }}
               sovereignTokens={sovereignTokens}
+              unifiedAssetSnapshot={unifiedAssetSnapshot}
               usdRates={{
                 BTC: 98450.00, ETH: 2474.83, SOL: 145.00, POL: 0.52, BNB: 575.00, USDF: 1.00, XAUT: 2350.00, LEO: 5.85, OP: 1.42, ARB: 0.58
               }}
