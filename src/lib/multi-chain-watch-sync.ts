@@ -7,6 +7,7 @@
  * every balance read to a single observed block per chain.
  */
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
+import { getSortedEndpointsForChain } from './rpc-fallback';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
 export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
@@ -51,13 +52,13 @@ export interface EvmChainScanResult {
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
 }
 
-const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string }> = {
-  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1', nativeSymbol: 'ETH' },
-  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10', nativeSymbol: 'ETH' },
-  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH' },
-  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH' },
-  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL' },
-  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB' },
+const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string; fallbackName: string }> = {
+  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1', nativeSymbol: 'ETH', fallbackName: 'Ethereum' },
+  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10', nativeSymbol: 'ETH', fallbackName: 'Optimism' },
+  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH', fallbackName: 'Arbitrum' },
+  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH', fallbackName: 'Base' },
+  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL', fallbackName: 'Polygon' },
+  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB', fallbackName: 'BNB' },
 };
 
 const ERC20_ABI = [
@@ -182,7 +183,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
 
   return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
     const chain = CHAINS[chainId];
-    const rpcUrl = process.env[chain.rpcEnv];
+    const rpcUrl = process.env[chain.rpcEnv] || getSortedEndpointsForChain(chain.fallbackName)[0];
     const chainTargets = targets[chainId];
     if (chainTargets.length === 0) {
       return { chainId, chainName: chain.name, status: 'FAILED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No valid watch targets are configured for this chain' }] };
@@ -191,7 +192,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       return {
         chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const,
         observations: [],
-        errors: [{ code: 'RPC_NOT_CONFIGURED', message: chain.rpcEnv + ' is not configured' }],
+        errors: [{ code: 'RPC_NOT_CONFIGURED', message: chain.rpcEnv + ' and public RPC fallback are unavailable' }],
       };
     }
 
