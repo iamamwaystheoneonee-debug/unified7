@@ -243,7 +243,7 @@ Sovereigns Banking Hub / Wise Business`;
     monthlyLimit: 50000
   });
   const [isIssuingCard, setIsIssuingCard] = useState<boolean>(false);
-  const [issuedCards, setIssuedCards] = useState<Array<{
+  const [issuedCards, _setIssuedCards] = useState<Array<{
     id: string;
     cardName: string;
     network: string;
@@ -297,7 +297,7 @@ Sovereigns Banking Hub / Wise Business`;
 
   // --- Google Pay Link & Tokenization Flow State ---
   const [isLinkingGooglePay, setIsLinkingGooglePay] = useState<boolean>(false);
-  const [isCardLinkedToGooglePay, setIsCardLinkedToGooglePay] = useState<boolean>(false);
+  const [isCardLinkedToGooglePay, _setIsCardLinkedToGooglePay] = useState<boolean>(false);
   const [tokenizationModal, setTokenizationModal] = useState<{
     isOpen: boolean;
     step: number;
