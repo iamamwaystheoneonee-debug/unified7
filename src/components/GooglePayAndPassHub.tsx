@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { CreditCard, QrCode, Smartphone, ExternalLink, CheckCircle2, ShieldCheck, Zap, ArrowRight, RefreshCw, Copy, Check, Lock, DollarSign, Store, Download, DownloadCloud, Wifi, CheckCircle, Radio, Signal, Wallet, Nfc, Activity, Sparkles, AlertCircle, Volume2, Clock, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GooglePayButton } from './GooglePayButton';
@@ -193,6 +194,7 @@ export default function GooglePayAndPassHub({
   userEmail,
   usdBalance,
   portfolioValue,
+  unifiedAssetSnapshot,
   onRefreshBalance,
   showToast
 }: GooglePayAndPassHubProps) {
@@ -816,6 +818,7 @@ export default function GooglePayAndPassHub({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 py-2">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* Sleek Executive Header */}
       <div className="bg-slate-900 rounded-3xl p-6 sm:p-7 text-white shadow-lg border border-slate-800 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
