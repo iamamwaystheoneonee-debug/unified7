@@ -185,6 +185,7 @@ interface GooglePayAndPassHubProps {
   userEmail: string;
   usdBalance: number;
   portfolioValue: number;
+  unifiedAssetSnapshot?: any;
   onRefreshBalance?: () => void;
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 }
