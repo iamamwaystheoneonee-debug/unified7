@@ -471,8 +471,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
       }))
     );
-    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || '').trim();
-    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || '').trim().toLowerCase();
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const allowImportedRegistry = Boolean(
       (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
       (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
@@ -500,8 +500,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
       );
     }));
-    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
-    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const isWiseOwner = Boolean(
       (ownerUserId && String(req.user.id) === ownerUserId) ||
       (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail)
