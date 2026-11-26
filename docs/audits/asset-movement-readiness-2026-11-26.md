@@ -55,3 +55,10 @@ Scope: Read-only source and production inspection. No secrets, balances, ledgers
 - Withdrawal status state machine distinguishes requested, provider-accepted, submitted, confirmed, failed, and externally settled.
 - Bitcoin transaction test vectors and testnet-only integration tests; broadcast remains disabled by default.
 - Independent review of all changes before merging or deployment.
+
+
+## Follow-up repair (2026-11-26)
+- Commit `7add2c6fe63becc4ed13fdebefe8544334a8ee5f` removes the baked-in `0x742d35…f44e` fallback from the browser live-portfolio polling hook. Polling now requires an explicitly connected wallet, selected vault, or configured `VITE_MARSHALL_ADDRESS`. This prevents silent observation of an address that has not been explicitly selected/configured in that client session.
+- This change is limited to read-only balance polling. It does not establish address ownership, signing authority, asset spendability, or completeness of token discovery.
+- Existing Address Hub browser storage and signing-key custody remain unresolved; no stored key material was read, migrated, deleted, or rewritten.
+- No CI result is available for this follow-up commit yet. Production `main` remains unchanged.
