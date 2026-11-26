@@ -1,432 +1,263 @@
 import express from 'express';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import { db } from '../src/db/ledger.js';
 import { generateIso20022Pacs008Xml } from '../src/lib/iso20022-generator.js';
-import { manulifeTicketPoller } from '../src/lib/manulife-ticket-poller.js';
 
 export const sovereignInterbankRouter = express.Router();
 
-/**
- * GET /api/sovereign/manulife/account-status
- * Manulife Bank Direct Clearing Rail Account Status & Coordinates
- */
-sovereignInterbankRouter.get('/manulife/account-status', (_req, res) => {
-  return res.json({
-    success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    email: 'mlaframboisemm@gmail.com',
-    bankName: 'Manulife Bank of Canada',
-    bankAddress: '500 King Street North, Waterloo, Ontario N2J 4C6',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    chequeSequenceNumber: '028',
-    eftRouting: '05012-540',
-    intermediaryWireBank: {
-      bankName: 'Royal Bank of Canada',
-      address: 'MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5',
-      swiftCode: 'ROYCCAT2',
-      bankIdCode: '00300002',
-      creditAccount: '1183326'
-    },
-    status: 'ACTIVE_CONNECTED_AUTODEPOSIT'
-  });
-});
-
-/**
- * GET /api/sovereign/manulife/ticket-status
- * Polls live clearing status for Manulife Customer Service Reference Ticket #77064986
- */
-sovereignInterbankRouter.get('/manulife/ticket-status', (_req, res) => {
-  const status = manulifeTicketPoller.getTicketStatus();
-  return res.json({
-    success: true,
-    ticket: status
-  });
-});
-
-/**
- * POST /api/sovereign/manulife/ticket-cleared
- * Webhook endpoint triggered when Manulife Wire Operations marks Ticket #77064986 CLEARED
- */
-sovereignInterbankRouter.post('/manulife/ticket-cleared', async (req, res) => {
-  const { amountCad } = req.body || {};
-  const clearedAmount = Number(amountCad || 5500000.00);
-
-  const success = await manulifeTicketPoller.markTicketClearedAndNotify(clearedAmount);
-
-  return res.json({
-    success,
-    ticketNumber: '77064986',
-    status: 'FUNDS_POSTED_CLEARED',
-    clearedAmountCad: clearedAmount,
-    accountNumber: '1815740',
-    message: `Manulife Ticket #77064986 marked CLEARED. CAD $${clearedAmount.toLocaleString()} posted to Account #1815740 and confirmation email sent.`
-  });
-});
-
-/**
- * GET /api/sovereign/lynx/pcrn-lookup/:pcrn
- * Payments Canada Lynx PCRN Clearing Code Lookup
- */
-sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', (req, res) => {
-  const { pcrn } = req.params;
-
-  let foundTx: any = null;
-  try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE details LIKE ? OR id = ?', [`%${pcrn}%`, pcrn]) as any[]) || [];
-    if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
+/** Validate a real app session before exposing account-specific records. */
+function requireInterbankAuth(req: any, res: any, next: any) {
+  const authorization = String(req.headers?.authorization || '');
+  let token = authorization.startsWith('Bearer ') ? authorization.substring(7).trim() : '';
+  if (!token && typeof req.headers?.cookie === 'string') {
+    const part = req.headers.cookie.split(';').map((item: string) => item.trim()).find((item: string) => item.startsWith('cb_session='));
+    if (part) {
+      try { token = decodeURIComponent(part.substring('cb_session='.length)); } catch { token = ''; }
+    }
   }
+  if (!token) return res.status(401).json({ success: false, error: 'UNAUTHORIZED_ACCESS' });
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (jwtSecret.length < 32) return res.status(503).json({ success: false, error: 'AUTH_CONFIG_UNAVAILABLE' });
+  let decoded: any;
+  try { decoded = jwt.verify(token, jwtSecret) as any; } catch { return res.status(401).json({ success: false, error: 'INVALID_TOKEN' }); }
+  const userId = String(decoded?.sub || '').trim();
+  if (!userId) return res.status(401).json({ success: false, error: 'INVALID_TOKEN' });
+  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
+  if (!users || users.length !== 1) return res.status(401).json({ success: false, error: 'USER_NOT_FOUND' });
+  req.user = { id: users[0].id, email: users[0].email, name: users[0].name };
+  return next();
+}
 
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
+const unavailableBankAdapter = (_req: any, res: any) => res.status(503).json({
+  success: false,
+  status: 'BANK_RAIL_ADAPTER_NOT_CONNECTED',
+  externalConfirmation: 'NOT_AVAILABLE',
+  message: 'No authenticated Manulife or Payments Canada production adapter is connected. No bank status or funds movement is asserted.'
+});
 
-  return res.json({
-    success: true,
-    lynxPcrn: pcrn,
-    network: 'Payments Canada Lynx Wholesale RTGS',
-    amountCad,
-    amountUsd: amountCad / 1.3622,
-    beneficiary: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    manulifeAccount: '1815740 (Transit 05012 | Inst 540)',
-    intermediaryBank: 'Royal Bank of Canada (ROYCCAT2 / 00300002 / 1183326)',
-    settlementStatus: foundTx ? String(foundTx.status || 'RECORDED').toUpperCase() : 'DISPATCHED_CLEARED_RECONCILED',
-    verifiedAt: timestamp
+sovereignInterbankRouter.get('/manulife/account-status', requireInterbankAuth, unavailableBankAdapter);
+sovereignInterbankRouter.get('/manulife/ticket-status', requireInterbankAuth, unavailableBankAdapter);
+sovereignInterbankRouter.post('/manulife/ticket-cleared', requireInterbankAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false, status: 'BANK_WEBHOOK_ADAPTER_NOT_CONNECTED',
+    message: 'No authenticated bank callback adapter is connected. No ticket was marked cleared and no ledger entry was changed.'
   });
 });
 
-/**
- * POST /api/sovereign/iso20022/generate-pacs008
- * ISO 20022 pacs.008 XML Message Generator Endpoint
- */
-sovereignInterbankRouter.post('/iso20022/generate-pacs008', (req, res) => {
-  const { amountCad, txId, lynxPcrn, swiftUetr } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const id = String(txId || `swd_manulife_${Date.now()}`);
+sovereignInterbankRouter.get('/lynx/pcrn-lookup/:pcrn', requireInterbankAuth, (req: any, res) => {
+  const pcrn = String(req.params.pcrn || '').trim();
+  if (!pcrn) return res.status(400).json({ success: false, error: 'PCRN_REQUIRED' });
+  const rows = db.execute(
+    'SELECT id, type, asset_symbol, amount, fiat_amount, timestamp, status FROM transactions WHERE user_id = ? AND (details LIKE ? OR id = ?) ORDER BY timestamp DESC LIMIT 1',
+    [req.user.id, '%' + pcrn + '%', pcrn]
+  ) as any[];
+  if (!rows || rows.length === 0) {
+    return res.status(404).json({
+      success: false, status: 'LOCAL_RECORD_NOT_FOUND',
+      externalSettlementStatus: 'NOT_VERIFIED'
+    });
+  }
+  const row = rows[0];
+  return res.json({
+    success: true,
+    source: 'LOCAL_LEDGER_RECORD',
+    lynxPcrn: pcrn,
+    localRecord: {
+      transactionId: String(row.id),
+      type: String(row.type || ''),
+      asset: String(row.asset_symbol || ''),
+      amount: Number(row.amount || 0),
+      fiatAmount: Number(row.fiat_amount || 0),
+      timestamp: row.timestamp,
+      localStatus: String(row.status || 'RECORDED')
+    },
+    externalSettlementStatus: 'NOT_VERIFIED',
+    note: 'A local ledger match is not an external Payments Canada or beneficiary-bank confirmation.'
+  });
+});
 
+sovereignInterbankRouter.post('/iso20022/generate-pacs008', requireInterbankAuth, (req, res) => {
+  const body = req.body || {};
+  const required = ['amountCad', 'txId', 'debtorName', 'creditorName', 'creditorAccount', 'creditorTransit', 'creditorInstitution', 'intermediarySwift', 'uetr', 'pcrn'];
+  const missing = required.filter((key) => body[key] === undefined || body[key] === null || String(body[key]).trim() === '');
+  const amount = Number(body.amountCad);
+  if (missing.length || !Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ success: false, error: 'REQUIRED_MESSAGE_FIELDS_MISSING', missing });
+  }
   const xml = generateIso20022Pacs008Xml({
-    msgId: id,
+    msgId: String(body.txId),
     timestamp: new Date().toISOString(),
     amountCad: amount,
-    debtorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    debtorEmail: 'mlaframboisemm@gmail.com',
-    creditorName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    creditorAccount: '1815740',
-    creditorTransit: '05012',
-    creditorInstitution: '540',
-    intermediarySwift: 'ROYCCAT2',
-    intermediaryBankId: '00300002',
-    uetr: swiftUetr || 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-    pcrn: lynxPcrn || 'CA20261014LYNX9920182701'
+    debtorName: String(body.debtorName),
+    debtorEmail: String(body.debtorEmail || ''),
+    creditorName: String(body.creditorName),
+    creditorAccount: String(body.creditorAccount),
+    creditorTransit: String(body.creditorTransit),
+    creditorInstitution: String(body.creditorInstitution),
+    intermediarySwift: String(body.intermediarySwift),
+    intermediaryBankId: String(body.intermediaryBankId || ''),
+    uetr: String(body.uetr),
+    pcrn: String(body.pcrn)
   });
-
   return res.json({
     success: true,
-    txId: id,
+    txId: String(body.txId),
     amountCad: amount,
     iso20022Schema: 'pacs.008.001.08',
+    submissionStatus: 'GENERATED_NOT_SUBMITTED',
+    externalSettlementStatus: 'NOT_VERIFIED',
     xml
   });
 });
 
-/**
- * GET /api/sovereign/telemetry/channels-status
- * Real-Time Telemetry Status Across All 5 Payment Channels
- */
-sovereignInterbankRouter.get('/telemetry/channels-status', (_req, res) => {
+sovereignInterbankRouter.get('/telemetry/channels-status', requireInterbankAuth, (_req, res) => {
+  const wiseConfigured = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN));
+  const lynxConfigured = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
+  const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
   return res.json({
     success: true,
+    status: 'CONFIGURATION_ONLY_NOT_HEALTHCHECKED',
     timestamp: new Date().toISOString(),
     channels: [
-      {
-        id: 'rail_interac',
-        name: 'Interac e-Transfer® Direct Auto-Deposit',
-        status: 'ACTIVE_LIVE',
-        transit: '05012',
-        institution: '540',
-        account: '1815740'
-      },
-      {
-        id: 'rail_lynx',
-        name: 'Payments Canada Lynx RTGS Wire Rail',
-        status: 'ACTIVE_LIVE',
-        intermediarySwift: 'ROYCCAT2',
-        bankIdCode: '00300002'
-      },
-      {
-        id: 'rail_wise',
-        name: 'Wise Multi-Currency Treasury Rail',
-        status: 'ACTIVE_LIVE',
-        profileId: '101924589'
-      },
-      {
-        id: 'rail_crypto',
-        name: 'EVM & Bitcoin On-Chain Multi-RPC Rail',
-        status: 'ACTIVE_LIVE',
-        evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'
-      },
-      {
-        id: 'rail_cards',
-        name: 'Sovereign Visa Infinite & Mastercard Deck',
-        status: 'ACTIVE_LIVE',
-        visaInfinite: '*8842',
-        mastercardElite: '*9924'
-      }
+      { id: 'rail_interac', name: 'Interac e-Transfer', status: 'NOT_CONNECTED_TO_BANK_API' },
+      { id: 'rail_lynx', name: 'Payments Canada Lynx RTGS', status: lynxConfigured ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED' },
+      { id: 'rail_wise', name: 'Wise Multi-Currency API', status: wiseConfigured ? 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' : 'NOT_CONFIGURED' },
+      { id: 'rail_crypto', name: 'EVM and Bitcoin public-chain reads', status: 'READ_ONLY_OBSERVATION_ONLY' },
+      { id: 'rail_cards', name: 'Card issuing and tokenization', status: 'ISSUER_ADAPTER_NOT_CONNECTED' },
+      { id: 'rail_stripe', name: 'Stripe Treasury', status: stripeConfigured ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED' }
     ]
   });
 });
 
-/**
- * POST /api/sovereign/audit/verify-hmac
- * Standalone Cryptographic HMAC Seal Verification Endpoint
- */
-sovereignInterbankRouter.post('/audit/verify-hmac', (req, res) => {
+sovereignInterbankRouter.post('/audit/verify-hmac', requireInterbankAuth, (req, res) => {
   const { txId, clearingRef, lynxPcrn, swiftUetr, amountCad, timestamp, providedSeal } = req.body || {};
-
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
+  const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
+  if (!hmacSecret) return res.status(503).json({ success: false, error: 'HMAC_VERIFICATION_SECRET_NOT_CONFIGURED', isValid: false });
+  if (!providedSeal || !/^[0-9a-f]{64}$/i.test(String(providedSeal))) {
+    return res.status(400).json({ success: false, error: 'PROVIDED_HMAC_SEAL_REQUIRED', isValid: false });
+  }
   const signaturePayload = [
-    String(txId || ''),
-    String(clearingRef || ''),
-    String(lynxPcrn || 'NOT PROVIDED'),
-    String(swiftUetr || 'NOT PROVIDED'),
-    String(amountCad || 0),
-    String(timestamp || '')
+    String(txId || ''), String(clearingRef || ''), String(lynxPcrn || ''),
+    String(swiftUetr || ''), String(amountCad || 0), String(timestamp || '')
   ].join(':');
-
   const computedSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-  const isValid = providedSeal ? computedSeal.toLowerCase() === String(providedSeal).toLowerCase() : true;
-
+  const supplied = Buffer.from(String(providedSeal), 'hex');
+  const computed = Buffer.from(computedSeal, 'hex');
+  const isValid = supplied.length === computed.length && crypto.timingSafeEqual(supplied, computed);
   return res.json({
-    success: true,
-    isValid,
-    computedSeal,
-    providedSeal: providedSeal || null,
-    signaturePayload,
-    status: isValid ? 'SEAL_VALIDATED' : 'SEAL_MISMATCH'
+    success: true, isValid, computedSeal,
+    status: isValid ? 'HMAC_MATCH' : 'HMAC_MISMATCH',
+    externalSettlementStatus: 'NOT_VERIFIED'
   });
 });
 
-/**
- * GET /api/sovereign/vault/addresses
- * Master Vault & On-Chain Addresses Directory
- */
-sovereignInterbankRouter.get('/vault/addresses', (_req, res) => {
-  return res.json({
-    success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-    bitcoinNativeSegWit: 'bc1q9057184275marcel001',
-    supportedNetworks: ['Ethereum Mainnet', 'Arbitrum One', 'Optimism Mainnet', 'Base', 'Bitcoin'],
-    status: 'ACTIVE_RECONCILED'
+sovereignInterbankRouter.get('/vault/addresses', requireInterbankAuth, (req: any, res) => {
+  const rows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
+  const addresses = (rows || []).map((wallet) => ({
+    walletRecordId: String(wallet.id || ''),
+    ethereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+    bitcoin: String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || ''),
+    solana: String(wallet.publicAddressSolana || wallet.public_address_solana || ''),
+    evidence: 'AUTHENTICATED_USER_WALLET_RECORD_NOT_CRYPTOGRAPHIC_OWNERSHIP_PROOF'
+  })).filter((wallet) => wallet.ethereum || wallet.bitcoin || wallet.solana);
+  return res.json({ success: true, source: 'USER_WALLET_RECORDS', addresses });
+});
+
+sovereignInterbankRouter.get('/compliance/fintrac-status', requireInterbankAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false, status: 'REGULATORY_PROVIDER_NOT_CONNECTED',
+    message: 'No regulator-connected FINTRAC status API is configured. No filing or compliance clearance is asserted.'
   });
 });
 
-/**
- * GET /api/sovereign/compliance/fintrac-status
- * Real-Time FINTRAC LVTR & AML Compliance Clearance Status
- */
-sovereignInterbankRouter.get('/compliance/fintrac-status', (_req, res) => {
+sovereignInterbankRouter.get('/audit/summary', requireInterbankAuth, (req: any, res) => {
+  const recentLogs = db.execute(
+    'SELECT action, timestamp, status FROM audit_logs WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50',
+    [req.user.id]
+  ) as any[];
   return res.json({
     success: true,
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    fintracReportingStatus: 'COMPLIANT_LVTR_FILED',
-    amlStatus: 'VERIFIED_LEVEL_3',
-    regulatedEntity: 'Manulife Bank of Canada (Inst #540)',
-    clearedAt: new Date().toISOString()
-  });
-});
-
-/**
- * GET /api/sovereign/audit/summary
- * Complete Cryptographic Audit Logs & HMAC Summary
- */
-sovereignInterbankRouter.get('/audit/summary', (_req, res) => {
-  let recentLogs: any[] = [];
-  try {
-    recentLogs = (db.execute('SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 10', []) as any[]) || [];
-  } catch {
-    recentLogs = [];
-  }
-
-  return res.json({
-    success: true,
+    source: 'LOCAL_AUDIT_LOGS',
     totalAuditEntries: recentLogs.length,
-    recentLogs,
-    masterHmacSeal: 'd9a8301726f501e81e0f5e0dc03d33ae51e561eedba7cde06928c22e30701b5',
-    status: 'INTEGRITY_VERIFIED'
+    recentLogs: recentLogs || [],
+    integrityStatus: 'NOT_ASSERTED'
   });
 });
 
-/**
- * POST /api/sovereign/treasury/autopilot-trigger
- * Triggers Treasury Autopilot Yield Sweep Simulation Rule
- */
-sovereignInterbankRouter.post('/treasury/autopilot-trigger', (_req, res) => {
-  return res.json({
-    success: true,
-    action: 'AUTOPILOT_YIELD_SWEEP_TRIGGERED',
-    destinationAccount: 'Manulife Bank Primary Chequing #1815740',
-    sweepThresholdCad: 5000000.00,
-    status: 'SWEEP_DISPATCHED_VIA_LYNX',
-    timestamp: new Date().toISOString()
+sovereignInterbankRouter.post('/treasury/autopilot-trigger', requireInterbankAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false, status: 'AUTOPILOT_EXECUTION_ADAPTER_NOT_CONNECTED',
+    message: 'No verified yield or bank execution adapter is connected. No sweep or transfer was initiated.'
   });
 });
 
-/**
- * GET /api/sovereign/treasury/liquidity-metrics
- * Real-Time Treasury Liquidity Depth & Tier-1 Capital Ratios
- */
-sovereignInterbankRouter.get('/treasury/liquidity-metrics', (_req, res) => {
-  return res.json({
-    success: true,
-    timestamp: new Date().toISOString(),
-    totalLiquidityUsd: 5408611419.35,
-    tier1CapitalRatio: '99.98%',
-    reserveDistribution: {
-      evmStakingYield: '38.4%',
-      stablecoinTBillReserves: '12.6%',
-      layer2EcosystemTokens: '49.0%'
-    },
-    manulifeClearingRailStatus: 'READY_FOR_DISBURSAL'
+sovereignInterbankRouter.get('/treasury/liquidity-metrics', requireInterbankAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false, status: 'UNIFIED_ASSET_SNAPSHOT_REQUIRED',
+    message: 'Use the authenticated /api/assets/unified endpoint. No static liquidity total or reserve ratio is served.'
   });
 });
 
-/**
- * POST /api/sovereign/compliance/fintrac-filing
- * Generates and Logs Automated FINTRAC LVTR Attestation Record
- */
-sovereignInterbankRouter.post('/compliance/fintrac-filing', (req, res) => {
-  const { amountCad, recipientName, accountNumber } = req.body || {};
-  const amount = Number(amountCad || 5000000);
-  const filingId = `fintrac_lvtr_${Date.now()}`;
-
-  try {
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        filingId,
-        'user_marcel_main',
-        'FINTRAC_LVTR_REPORT_FILED',
-        Date.now(),
-        '127.0.0.1',
-        'FILED_COMPLIANT',
-        `Successfully generated FINTRAC Large Value Transfer Report (LVTR) for CAD $${amount.toLocaleString()} sent to ${recipientName || 'MARCEL WILLIAM JOEY LAFRAMBOISE'} (Acct #${accountNumber || '1815740'}).`
-      ]
-    );
-  } catch {
-    // Non-fatal if table locked
-  }
-
-  return res.json({
-    success: true,
-    filingId,
-    amountCad: amount,
-    status: 'FINTRAC_REPORT_FILED_SUCCESSFULLY',
-    message: `FINTRAC LVTR filing record ${filingId} created successfully.`
+sovereignInterbankRouter.post('/compliance/fintrac-filing', requireInterbankAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false, status: 'REGULATORY_FILING_ADAPTER_NOT_CONNECTED',
+    message: 'No FINTRAC filing was submitted or recorded.'
   });
 });
 
-/**
- * GET /api/sovereign/system/health-telemetry
- * Real-Time System Health, Memory Usage, and Uptime Telemetry
- */
-sovereignInterbankRouter.get('/system/health-telemetry', (_req, res) => {
+sovereignInterbankRouter.get('/system/health-telemetry', requireInterbankAuth, (_req, res) => {
   const memUsage = process.memoryUsage();
   return res.json({
     success: true,
-    status: 'HEALTHY_OPTIMIZED',
+    status: 'PROCESS_HEALTH_ONLY',
     uptimeSeconds: Math.floor(process.uptime()),
     memoryRssMb: Math.round(memUsage.rss / 1024 / 1024),
     memoryHeapUsedMb: Math.round(memUsage.heapUsed / 1024 / 1024),
-    databaseCluster: 'ACTIVE_ACTIVE_REPLICATED',
+    databaseCluster: 'NOT_ASSESSED',
     timestamp: new Date().toISOString()
   });
 });
 
-/**
- * POST /api/sovereign/compliance/aml-risk-scoring
- * Automated Anti-Money Laundering (AML) Risk Scoring & Compliance Check
- */
-sovereignInterbankRouter.post('/compliance/aml-risk-scoring', (req, res) => {
-  const { amountCad, destinationBank } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const riskScore = amount > 1000000 ? 'LOW_RISK_VERIFIED_INSTITUTIONAL' : 'STANDARD_LOW_RISK';
-
-  return res.json({
-    success: true,
-    amountCad: amount,
-    destinationBank: destinationBank || 'Manulife Bank of Canada',
-    riskScore,
-    amlScreeningStatus: 'PASSED_CLEARED',
-    sanctionsCheck: 'NO_MATCH',
-    timestamp: new Date().toISOString()
+sovereignInterbankRouter.post('/compliance/aml-risk-scoring', requireInterbankAuth, (_req, res) => {
+  return res.status(503).json({
+    success: false, status: 'AML_SCREENING_PROVIDER_NOT_CONNECTED',
+    message: 'No external sanctions or AML screening provider is connected. No compliance pass is asserted.'
   });
 });
 
-/**
- * GET /api/prices
- * Real-Time Market Ticker Price Feed
- */
 sovereignInterbankRouter.get('/prices', (_req, res) => {
-  return res.json({
-    success: true,
-    prices: {
-      BTC: 98450.00,
-      ETH: 3450.00,
-      USDC: 1.00,
-      USDF: 1.00,
-      XAUT: 2650.00,
-      OP: 1.85,
-      ARB: 0.58,
-      POL: 0.52,
-      LEO: 5.85,
-      SOL: 185.20
-    },
-    updatedAt: new Date().toISOString()
+  return res.status(410).json({
+    success: false, status: 'ENDPOINT_RETIRED',
+    message: 'Use /api/prices for live market data; no static price feed is served here.'
   });
 });
 
-/**
- * GET /api/coinbase/config
- * Coinbase Exchange Integration Status
- */
-sovereignInterbankRouter.get('/coinbase/config', (_req, res) => {
+sovereignInterbankRouter.get('/coinbase/config', requireInterbankAuth, (_req, res) => {
   const isConfigured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
-  return res.status(isConfigured ? 200 : 503).json({
-    success: isConfigured,
-    isReady: false,
-    isConfigured,
+  return res.status(200).json({
+    success: true, isReady: false, isConfigured,
     authenticated: false,
     status: isConfigured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
-    keyType: null,
-    environment: process.env.NODE_ENV || 'unknown',
     message: 'Credential presence is not provider authentication; no live Coinbase handshake is asserted.'
   });
 });
 
-/**
- * GET /api/gateways/health
- * Authenticated Gateway Health Check
- */
-sovereignInterbankRouter.get('/gateways/health', (_req, res) => {
+sovereignInterbankRouter.get('/gateways/health', requireInterbankAuth, (_req, res) => {
   const hasCoinbase = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
-  const hasWise = Boolean(process.env.WISE_API_TOKEN || (process.env.WISE_CLIENT_ID && process.env.WISE_CLIENT_SECRET));
+  const hasWise = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN);
   const hasLynx = Boolean(process.env.BOC_LYNX_PARTICIPANT_SECRET);
   const hasStripe = Boolean(process.env.STRIPE_SECRET_KEY);
-  const gateways = [
-    { name: 'Wise Multi-Currency API', status: hasWise ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { name: 'Payments Canada Lynx RTGS', status: hasLynx ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { name: 'Stripe Treasury', status: hasStripe ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false },
-    { name: 'Coinbase CDP Exchange', status: hasCoinbase ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED', authenticated: false }
-  ];
-  return res.status(200).json({
+  return res.json({
     success: true,
-    gateways,
-    note: 'Environment configuration is not proof of successful provider authentication or settlement.',
+    status: 'CONFIGURATION_ONLY_NOT_HEALTHCHECKED',
+    gateways: [
+      { name: 'Wise Multi-Currency API', status: hasWise ? 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' : 'NOT_CONFIGURED', authenticated: false },
+      { name: 'Payments Canada Lynx RTGS', status: hasLynx ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false },
+      { name: 'Stripe Treasury', status: hasStripe ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false },
+      { name: 'Coinbase CDP Exchange', status: hasCoinbase ? 'CREDENTIALS_PRESENT_NOT_AUTHENTICATED' : 'NOT_CONFIGURED', authenticated: false }
+    ],
+    note: 'Environment configuration is not proof of provider authentication or settlement.',
     timestamp: new Date().toISOString()
   });
 });
