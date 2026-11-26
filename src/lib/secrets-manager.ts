@@ -185,11 +185,10 @@ class SovereignSecretsManager {
   }
 
   /**
-   * Returns list of configured production secret keys, their sources, and masked previews.
+   * Returns metadata only. Does not initialize all operational secrets or hydrate
+   * signer credentials into process.env as a side effect of viewing the inventory.
    */
   async getSecretsInventory(): Promise<SecretMetadata[]> {
-    await this.initializeOnStartup();
-
     const knownKeys = [
       'SOVEREIGN_ENCRYPTION_KEY',
       'JWT_SECRET',
