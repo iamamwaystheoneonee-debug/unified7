@@ -641,6 +641,10 @@ export default function BlockchainWalletComponent({
 
     try {
       const { provider } = await getResilientProvider(activeRpc);
+      const sendRpcNetwork = await provider.getNetwork();
+      if (Number(sendRpcNetwork.chainId) !== selectedNetwork.chainId) {
+        throw new Error(`Send RPC chain mismatch: endpoint reports ${sendRpcNetwork.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}).`);
+      }
       let signer;
 
       if (isBrowserWalletConnected && browserWalletAccount) {
