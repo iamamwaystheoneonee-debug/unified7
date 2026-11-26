@@ -238,16 +238,10 @@ export default function BlockchainWalletComponent({
   const [walletAddress, setWalletAddress] = useState<string>(defaultAddress);
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
-  // Private Key state (for direct client-side signing option)
+  // Signing is opt-in: use a supplied key or legacy local value, never a seeded development key.
   const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
     const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    if (existing) return existing;
-    if ((import.meta as any).env?.DEV) {
-      const defaultMasterKey = '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e';
-      localStorage.setItem('web3_active_private_key', defaultMasterKey);
-      return defaultMasterKey;
-    }
-    return '';
+    return existing || '';
   });
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
@@ -598,22 +592,28 @@ export default function BlockchainWalletComponent({
       let signer;
 
       if (isBrowserWalletConnected && browserWalletAccount) {
-        try {
-          const browserProvider = new ethers.BrowserProvider((window as any).ethereum);
-          signer = await browserProvider.getSigner();
-        } catch {
-          const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-          if (!keyToUse && (import.meta as any).env?.PROD) {
-            throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
-          }
-          signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+        const injected = (window as any).ethereum;
+        if (!injected) throw new Error('Connected browser wallet provider is no longer available. Reconnect your wallet.');
+        const browserProvider = new ethers.BrowserProvider(injected);
+        signer = await browserProvider.getSigner();
+        const signerAddress = await signer.getAddress();
+        if (signerAddress.toLowerCase() !== browserWalletAccount.toLowerCase()) {
+          throw new Error('The connected wallet account changed. Reconnect and confirm the intended account.');
+        }
+        const network = await browserProvider.getNetwork();
+        if (Number(network.chainId) !== selectedNetwork.chainId) {
+          throw new Error(`Wallet network mismatch: connected chain ${network.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}). Switch the wallet network and retry.`);
         }
       } else {
         const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-        if (!keyToUse && (import.meta as any).env?.PROD) {
-          throw new Error('Production security policy: External browser wallet connection or authorized server-side signing required.');
+        if (!keyToUse) {
+          throw new Error('No signer available. Connect an external wallet or explicitly provide an authorized signing key. No fallback key is used.');
         }
-        signer = new ethers.Wallet(keyToUse || '0xac15878b17e6cad8e6f8531bc6e6b8c9d09a250320a137d047395efd581f422e', provider);
+        const explicitSigner = new ethers.Wallet(keyToUse, provider);
+        if (explicitSigner.address.toLowerCase() !== walletAddress.toLowerCase()) {
+          throw new Error('The supplied signing key does not match the displayed wallet address. Transaction blocked.');
+        }
+        signer = explicitSigner;
       }
 
       let txHash = '';
@@ -780,7 +780,7 @@ export default function BlockchainWalletComponent({
                     const wallet = new ethers.Wallet(e.target.value);
                     setWalletAddress(wallet.address);
                     if (onAddressChange) onAddressChange(wallet.address);
-                    localStorage.setItem('web3_active_private_key', e.target.value);
+                    // Do not persist newly entered private keys in browser storage.
                   }
                 }}
                 placeholder="Enter 0x... Private Key for client-side signing"
