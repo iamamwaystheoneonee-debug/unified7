@@ -356,7 +356,12 @@ export default function BlockchainWalletComponent({
     let disposed = false;
     const syncUnifiedSnapshot = async () => {
       try {
-        const response = await fetch('/api/assets/unified', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+        const response = await fetch('/api/assets/unified', {
+          headers: { Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
+          credentials: 'include',
+          cache: 'no-store'
+        });
         if (!response.ok) return;
         const payload = await response.json();
         if (!payload?.success || !Array.isArray(payload.observations) || disposed) return;
