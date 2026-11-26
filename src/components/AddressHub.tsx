@@ -380,7 +380,7 @@ export default function AddressHub({
                           className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0052FF] font-bold text-[11px] rounded-lg cursor-pointer border border-blue-100"
                           title="Select address for display"
                         >
-                          Promote
+                          Select
                         </button>
                         <button
                           onClick={() => handleDeleteAddress(addr.id, addr.label)}
