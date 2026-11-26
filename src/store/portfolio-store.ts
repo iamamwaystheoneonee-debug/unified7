@@ -120,13 +120,12 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
           const getReq = tx.objectStore('state_history').get('latest_portfolio');
           getReq.onsuccess = () => {
             if (getReq.result) {
-              // Instant display layer mounting from disk cache in <15ms
-              const cached = getReq.result as PortfolioState;
               // Preserve the legacy cache on disk, but do not hydrate balances, timestamps,
               // or wallet selections without source and ownership verification.
+              const cached = getReq.result as PortfolioState;
               void cached;
-              db.close();
             }
+            db.close();
           };
         };
       } catch (err) {
