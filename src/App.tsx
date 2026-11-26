@@ -4518,8 +4518,8 @@ export default function App() {
       {/* --- Google Pay & Pass Hub --- */}
         {currentTab === 'google-pay' && (
           <GooglePayAndPassHub
-            userName={userName || 'Marcel Laframboise'}
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userName={userName || ''}
+            userEmail={userEmail || ''}
             usdBalance={usdBalance}
             portfolioValue={netWorth}
             onRefreshBalance={() => fetchStripeBalance(true)}
