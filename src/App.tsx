@@ -3160,6 +3160,7 @@ export default function App() {
                   coins={coins}
                   holdings={holdings}
                   usdBalance={liveCashBalance}
+                  unifiedAssetSnapshot={unifiedAssetSnapshot}
                   onExecuteTrade={handleExecuteTrade}
                 />
               </ErrorBoundary>
