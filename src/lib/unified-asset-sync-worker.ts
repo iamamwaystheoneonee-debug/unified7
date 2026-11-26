@@ -9,6 +9,7 @@ import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from 
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
+import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
@@ -20,6 +21,26 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
   running = true;
   try {
     const wallets = db.execute('SELECT * FROM wallets') as Array<Record<string, any>>;
+    const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+    const wiseOwner = users.find((user) =>
+      (ownerUserId && String(user.id || '') === ownerUserId) ||
+      (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
+    );
+    let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
+    if (wiseOwner) {
+      try {
+        const balances = await fetchWiseLiveBalances();
+        wiseProviderBalances = balances.map((balance) => ({
+          provider: 'Wise', profileType: String(balance.type || 'profile'),
+          currency: String(balance.currency || ''), amount: Number(balance.amount),
+          observedAt: new Date().toISOString()
+        }));
+      } catch {
+        // Provider balances remain absent when Wise cannot return live data.
+      }
+    }
     const byUser = new Map<string, Array<Record<string, any>>>();
     for (const wallet of wallets) {
       const userId = String(wallet.userId || wallet.user_id || '');
@@ -60,7 +81,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       const snapshot = buildUnifiedAssetSnapshot(
         rows, evmScans,
         bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
-        solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
+        solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
+        wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
       const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
