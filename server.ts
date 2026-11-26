@@ -34,6 +34,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-ut
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
+import { getWiseApiToken } from './src/lib/wise-env.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
@@ -2940,10 +2941,7 @@ app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any)
       message: 'Wise account access requires an explicit WISE_OWNER_USER_ID or WISE_OWNER_EMAIL binding.'
     });
   }
-  const tokenConfigured = Boolean(
-    process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY ||
-    process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN
-  );
+  const tokenConfigured = Boolean(getWiseApiToken());
   if (!tokenConfigured) {
     return res.status(503).json({
       success: false, status: 'NOT_CONFIGURED', balances: [],
