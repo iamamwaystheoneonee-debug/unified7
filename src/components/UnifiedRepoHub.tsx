@@ -52,7 +52,7 @@ export interface ProductionCredentials {
   isBlocked: boolean;
   status: 'blocked' | 'operational';
   interacStatus: 'standby' | 'operational';
-  wiseWsStatus: 'operational';
+  wiseWsStatus: 'standby' | 'operational';
   sqliteSchemaStatus: 'initialized';
   uwbHardwareStatus: 'not_configured';
   uwbFrequency: string;
@@ -134,11 +134,11 @@ export default function UnifiedRepoHub({
       sovereignAdminEmails: '',
       sovPin: '',
       mailerSendApiKey: '',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
-      wiseWsStatus: 'operational',
+      atmProviderEnabled: false,
+      isBlocked: true,
+      status: 'blocked',
+      interacStatus: 'standby',
+      wiseWsStatus: 'standby',
       sqliteSchemaStatus: 'initialized',
       uwbHardwareStatus: 'not_configured',
       uwbFrequency: '',
@@ -357,52 +357,7 @@ export default function UnifiedRepoHub({
   // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
   // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: '',
-      sovPin: '',
-      mailerSendApiKey: '',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    showToast('No configuration was changed. Credentials and provider readiness must be verified by the backend; this browser cannot unblock financial rails.', 'error');
   };
 
   const handleToggleBlockState = () => {
@@ -755,6 +710,7 @@ export default function UnifiedRepoHub({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <button
                 onClick={handleApplyFixAndUnblock}
+              disabled={true}
                 className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                 id="fix-unblock-button"
               >
@@ -1117,7 +1073,7 @@ export default function UnifiedRepoHub({
                 <span>Production Environment Credentials & Standby Resolver</span>
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Resolves startup validation warnings and unblocks money-moving features in Render production.
+                Configuration changes require backend-side validation. This control cannot provision credentials or activate financial rails.
               </p>
             </div>
 
@@ -1126,7 +1082,7 @@ export default function UnifiedRepoHub({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
             >
               <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
+              <span>Backend verification required</span>
             </button>
           </div>
 
@@ -1138,7 +1094,7 @@ export default function UnifiedRepoHub({
                   SOVEREIGN_ADMIN_EMAILS
                 </span>
                 <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-emerald-100 text-emerald-800">
-                  Verified
+                  Not verified
                 </span>
               </div>
               <input
