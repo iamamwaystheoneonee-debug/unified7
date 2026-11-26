@@ -11,6 +11,7 @@ import {
 import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
 import { buildEvmWatchTargetsFromUserWallets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
@@ -479,7 +480,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       if (!address) return null;
       return scanSolanaWallet(
         { id: String(wallet.id || ''), address },
-        { rpcUrl: process.env.SOLANA_RPC_URL, network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
+        { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
       );
     }));
     const snapshot = buildUnifiedAssetSnapshot(
@@ -498,7 +499,7 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       success: true,
       scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
       limitations: [
-        'Provider-held fiat balances are not included. Solana requires an authenticated wallet record with publicAddressSolana and SOLANA_RPC_URL.',
+        'Provider-held fiat balances are not included. Solana requires an authenticated wallet record with publicAddressSolana; it uses SOLANA_RPC_URL or the existing public RPC fallback matrix.',
         'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
         'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
