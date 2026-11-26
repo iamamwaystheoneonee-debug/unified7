@@ -471,18 +471,30 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       solanaScans.filter((item): item is NonNullable<typeof item> => item !== null)
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
+    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
+    const onChainUsdTotal = allOnChainPriced
+      ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
+      : null;
     return res.status(200).json({
       success: true,
       scope: 'READ_ONLY_EVM_BITCOIN_SOLANA_AND_INTERNAL_LEDGER',
       limitations: [
         'Provider-held fiat balances are not included. Solana requires an authenticated wallet record with publicAddressSolana and SOLANA_RPC_URL.',
         'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries.',
-        'USD valuation is unavailable until an authoritative market-data provider is configured.',
+        'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
         'No spendability or transaction capability is asserted.'
       ],
       ...snapshot,
       observations: pricing.observations,
+      valuation: {
+        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
+        currency: 'USD', total: onChainUsdTotal,
+        scope: 'ONCHAIN_RPC_ONLY', pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
+        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
+        excludesInternalLedger: true
+      },
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt },
     });
   } catch {
