@@ -338,17 +338,22 @@ export default function BlockchainWalletComponent({
     return () => { disposed = true; window.clearInterval(interval); };
   }, []);
 
-  // Recalculate valuations when live provider prices arrive; unknown assets remain unpriced.
+  // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
   useEffect(() => {
     const updated = tokenBalances.map((token) => {
       const rate = liveUsdRates[token.symbol.toUpperCase()] || 0;
       return { ...token, unitPriceUsd: rate, fiatValueUsd: Number(token.balanceFormatted) * rate };
     });
-    setTokenBalances(updated);
+    const unchanged = updated.every((token, index) =>
+      token.unitPriceUsd === tokenBalances[index]?.unitPriceUsd &&
+      token.fiatValueUsd === tokenBalances[index]?.fiatValueUsd
+    );
+    if (!unchanged) setTokenBalances(updated);
     const tokenTotal = updated.reduce((sum, token) => sum + token.fiatValueUsd, 0);
     const nativeTotal = ethPriceUsd > 0 ? (Number(ethBalance) || 0) * ethPriceUsd : 0;
     setTotalPortfolioUsd(tokenTotal + nativeTotal);
-  }, [liveUsdRates, ethPriceUsd, ethBalance]);
+    setEthUsdValue(nativeTotal);
+  }, [liveUsdRates, ethPriceUsd, ethBalance, tokenBalances]);
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
