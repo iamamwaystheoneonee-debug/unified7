@@ -97,25 +97,19 @@ export default function WiseAccountOverview({
     fetchedAt: string;
     source: string;
   }>({
-    profileName: 'Marcel laframboise',
-    businessName: 'sovereigns',
-    profileId: 101924589,
-    accountNumber: '176576596814061',
-    routingNumber: '084009519',
-    bankName: 'Wise US Inc (Wilmington, DE, USA)',
+    profileName: '',
+    businessName: '',
+    profileId: 0,
+    accountNumber: '',
+    routingNumber: '',
+    bankName: '',
     cadBalance: 0,
     usdBalance: 0,
     totalUSD: 0,
-    cadToUsdRate: 0.730,
-    balances: [
-      { currency: 'USD', amount: 0, name: 'Primary Wise Deposit Account (USD)', account: '176576596814061', routing: '084009519', isPrimary: true, type: 'business', profileId: 101924589 },
-      { currency: 'USD', amount: 0, name: 'Wise Sovereign Cash Hub (USD)', account: '176576596814062', routing: '084009519', type: 'business', profileId: 101924589 },
-      { currency: 'EUR', amount: 0, name: 'EUR Multi-Currency Vault', iban: 'BE89 3704 0011 2200 8C14', type: 'business', profileId: 101924589 },
-      { currency: 'GBP', amount: 0, name: 'GBP Multi-Currency Vault', sortCode: '23-14-70', type: 'business', profileId: 101924589 },
-      { currency: 'CAD', amount: 0, name: 'CAD Interac Settlement Buffer', transit: '08400', account: '09519', type: 'business', profileId: 101924589 }
-    ],
-    fetchedAt: new Date().toISOString(),
-    source: 'wise_live'
+    cadToUsdRate: 0,
+    balances: [],
+    fetchedAt: '',
+    source: 'unavailable'
   });
 
   // Modal State for creating new currency balance node
@@ -243,7 +237,7 @@ export default function WiseAccountOverview({
       });
       if (res.ok) {
         const data = await res.json();
-        if (data && data.success) {
+        if (data && data.success && data.source === 'wise_live_api' && Array.isArray(data.balances)) {
           setOverviewData(prev => ({
             ...prev,
             profileName: data.profileName || prev.profileName,

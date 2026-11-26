@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowUpRight, CheckCircle2, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 export interface YieldOptimizationViewProps {
   coins: Coin[];
@@ -10,6 +11,7 @@ export interface YieldOptimizationViewProps {
   onAddTransaction?: (tx: Transaction) => void;
   showToast?: (message: string, type?: 'success' | 'info' | 'error') => void;
   onOpenTradeModal?: (symbol: string) => void;
+  unifiedAssetSnapshot?: any;
 }
 
 type LiveYieldSource = {
@@ -73,7 +75,7 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-export default function YieldOptimizationView({ showToast }: YieldOptimizationViewProps) {
+export default function YieldOptimizationView({ showToast, unifiedAssetSnapshot }: YieldOptimizationViewProps) {
   const [sources, setSources] = useState<LiveYieldSource[]>([]);
   const [destinations, setDestinations] = useState<YieldDestination[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -187,6 +189,7 @@ export default function YieldOptimizationView({ showToast }: YieldOptimizationVi
 
   return (
     <section className="space-y-6 rounded-2xl border border-slate-800 bg-slate-950 p-4 text-slate-100 sm:p-6">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       <header className="flex flex-col gap-4 border-b border-slate-800 pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="max-w-3xl space-y-2">
           <div className="flex items-center gap-2 text-emerald-300">

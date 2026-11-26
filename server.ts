@@ -34,6 +34,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './src/lib/bitcoin-ut
 import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
+import { getWiseApiToken } from './src/lib/wise-env.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
@@ -2926,30 +2927,63 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 </html>`);
 });
 
-// Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+// Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
+app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any) => {
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const isBoundOwner = Boolean(
+    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!isBoundOwner) {
+    return res.status(403).json({
+      success: false, status: 'OWNER_BINDING_REQUIRED', balances: [],
+      message: 'Wise account access requires an explicit WISE_OWNER_USER_ID or WISE_OWNER_EMAIL binding.'
+    });
+  }
+  const tokenConfigured = Boolean(getWiseApiToken());
+  if (!tokenConfigured) {
+    return res.status(503).json({
+      success: false, status: 'NOT_CONFIGURED', balances: [],
+      message: 'Wise credentials are not configured; no balance is assumed.'
+    });
+  }
   try {
     const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    if (!balances.length) {
+      return res.status(503).json({
+        success: false, status: 'UNAVAILABLE', balances: [],
+        message: 'Wise returned no verifiable balances; no fallback balance is served.'
+      });
+    }
+    const usdBalance = balances
+      .filter((balance) => String(balance.currency || '').toUpperCase() === 'USD')
+      .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
+    const cadBalance = balances
+      .filter((balance) => String(balance.currency || '').toUpperCase() === 'CAD')
+      .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
+    const fetchedAt = new Date().toISOString();
+    return res.status(200).json({
+      success: true, status: 'LIVE_PROVIDER_RESPONSE', source: 'wise_live_api',
+      balances, usdBalance, cadBalance, totalUSD: usdBalance,
+      valuationScope: 'USD_BALANCES_ONLY_CAD_REPORTED_SEPARATELY',
+      fetchedAt, generatedAt: fetchedAt
+    });
+  } catch {
+    return res.status(502).json({
+      success: false, status: 'PROVIDER_ERROR', balances: [],
+      message: 'Wise balance retrieval failed; no fallback balance is served.'
+    });
   }
 });
 
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
+app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'ADAPTER_NOT_CONNECTED',
+    balances: [],
+    message: 'No authenticated Coinbase balance adapter is connected; no sample or synthetic balance is served.'
+  });
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
@@ -16934,6 +16968,16 @@ async function startServer() {
       // Programmatically spawn interbank python backend in non-test environment
       if (process.env.NODE_ENV !== 'test') {
         startStripeAggregationWorker();
+        // Read-only multi-chain asset sync writes to a separate protected file on /data.
+        // It does not touch the financial ledger or perform signing/broadcasting.
+        (async () => {
+          try {
+            const { startUnifiedAssetSyncWorker } = await import('./src/lib/unified-asset-sync-worker.js');
+            startUnifiedAssetSyncWorker();
+          } catch (error) {
+            console.warn('[UNIFIED-ASSET-SYNC] Worker startup skipped', error instanceof Error ? error.message : 'unknown');
+          }
+        })();
         startReconciliationEngine();
         startManualPayoutQueueWorker();
 

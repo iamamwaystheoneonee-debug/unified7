@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ethers } from 'ethers';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
@@ -112,6 +113,14 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
     explorerUrl: 'https://basescan.org'
   },
   {
+    id: 'bnb',
+    name: 'BNB Smart Chain',
+    chainId: 56,
+    rpcUrl: 'https://bsc-dataseed.binance.org',
+    symbol: 'BNB',
+    explorerUrl: 'https://bscscan.com'
+  },
+  {
     id: 'sepolia',
     name: 'Sepolia Testnet',
     chainId: 11155111,
@@ -208,7 +217,8 @@ export interface BlockchainWalletComponentProps {
   rpcUrl?: string;
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
-  onSyncBalances?: (balances: TokenBalance[], ethBalance: string) => void;
+  onSyncBalances?: (balances: TokenBalance[], ethBalance: string, assetSnapshot?: any) => void;
+  onUnifiedAssetSnapshot?: (snapshot: any) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
   className?: string;
@@ -221,6 +231,7 @@ export default function BlockchainWalletComponent({
   onTransactionSuccess,
   onRecordTransaction,
   onSyncBalances,
+  onUnifiedAssetSnapshot,
   onAddTransaction,
   onAddressChange,
   className = ''
@@ -256,6 +267,7 @@ export default function BlockchainWalletComponent({
   const [ethBalance, setEthBalance] = useState<string>('0.0000');
   const [ethUsdValue, setEthUsdValue] = useState<number>(0);
   const [tokenBalances, setTokenBalances] = useState<TokenBalance[]>([]);
+  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
   const [totalPortfolioUsd, setTotalPortfolioUsd] = useState<number>(0);
   const [discoveredCount, setDiscoveredCount] = useState<number>(0);
 
@@ -327,8 +339,7 @@ export default function BlockchainWalletComponent({
         }
       } catch {
         if (!disposed) {
-          setLiveUsdRates({});
-          setEthPriceUsd(0);
+          // Keep the last verified price snapshot; mark the feed unavailable rather than zeroing asset values.
           setPriceFeedStatus('unavailable');
         }
       }
@@ -338,10 +349,68 @@ export default function BlockchainWalletComponent({
     return () => { disposed = true; window.clearInterval(interval); };
   }, []);
 
+  // Prefer the authenticated canonical snapshot for this wallet/network when available.
+  // The direct RPC scan above remains a fallback when the authenticated endpoint is unavailable.
+  useEffect(() => {
+    // Fetch the complete authenticated inventory even when the selected wallet is not EVM.
+    let disposed = false;
+    const syncUnifiedSnapshot = async () => {
+      try {
+        const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+        const response = await fetch('/api/assets/unified', {
+          headers: { Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
+          credentials: 'include',
+          cache: 'no-store'
+        });
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (!payload?.success || !Array.isArray(payload.observations) || disposed) return;
+        setUnifiedAssetSnapshot(payload);
+        if (onUnifiedAssetSnapshot) onUnifiedAssetSnapshot(payload);
+        const hasEvmAddress = Boolean(walletAddress && ethers.isAddress(walletAddress));
+        const rows = hasEvmAddress ? payload.observations.filter((item: any) =>
+          item?.source === 'ONCHAIN_RPC' &&
+          String(item.address || '').toLowerCase() === walletAddress.toLowerCase() &&
+          Number(item.chainId) === selectedNetwork.chainId
+        ) : [];
+        if (!rows.length) return;
+        const native = rows.find((item: any) => !item.contractAddress);
+        const tokens = rows.filter((item: any) => Boolean(item.contractAddress)).map((item: any) => ({
+          symbol: String(item.symbol || 'UNKNOWN'),
+          name: String(item.symbol || 'Unknown token'),
+          contractAddress: String(item.contractAddress),
+          balance: String(item.amount),
+          balanceFormatted: String(item.amount),
+          unitPriceUsd: Number(item.priceUsd) > 0 ? Number(item.priceUsd) : 0,
+          fiatValueUsd: Number(item.priceUsd) > 0 ? Number(item.amount) * Number(item.priceUsd) : 0,
+          decimals: Number(item.decimals || 0),
+          isDiscovered: true
+        }));
+        if (native) {
+          setEthBalance(Number(native.amount).toFixed(4));
+          if (Number(native.priceUsd) > 0) setEthPriceUsd(Number(native.priceUsd));
+        }
+        setTokenBalances(tokens);
+        setDiscoveredCount(tokens.length);
+        setTotalPortfolioUsd(rows.reduce((sum: number, item: any) =>
+          sum + (Number(item.priceUsd) > 0 ? Number(item.amount) * Number(item.priceUsd) : 0), 0
+        ));
+        setLastRefreshedAt(new Date(payload.generatedAt || Date.now()).toLocaleTimeString());
+        if (onSyncBalances) onSyncBalances(tokens, native ? String(native.amount) : '0', payload);
+      } catch {
+        // Keep the last successful direct-RPC view; do not replace it with zeroes.
+      }
+    };
+    void syncUnifiedSnapshot();
+    const interval = window.setInterval(syncUnifiedSnapshot, 15 * 60 * 1000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, [walletAddress, selectedNetwork.chainId, onUnifiedAssetSnapshot]);
+
   // Recalculate valuations when balances or live provider prices change; unknown assets stay unpriced.
   useEffect(() => {
     const updated = tokenBalances.map((token) => {
-      const rate = liveUsdRates[token.symbol.toUpperCase()] || 0;
+      const liveRate = Number(liveUsdRates[token.symbol.toUpperCase()] || 0);
+      const rate = liveRate > 0 ? liveRate : (Number(token.unitPriceUsd) > 0 ? Number(token.unitPriceUsd) : 0);
       return { ...token, unitPriceUsd: rate, fiatValueUsd: Number(token.balanceFormatted) * rate };
     });
     const unchanged = updated.every((token, index) =>
@@ -705,6 +774,7 @@ export default function BlockchainWalletComponent({
 
   return (
     <div className={`bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl ${className}`}>
+      <div className="p-4"><UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact /></div>
       {/* Header Bar */}
       <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">

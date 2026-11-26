@@ -63,7 +63,7 @@ interface EsploraAddress {
  */
 export function btcBalanceToSats(value: unknown): number | null {
   const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
-  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,8})?$/.test(raw)) return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/.test(raw)) return null;
   const [whole, fraction = ''] = raw.split('.');
   try {
     const sats = BigInt(whole) * 100_000_000n + BigInt((fraction + '00000000').slice(0, 8));

@@ -17,6 +17,7 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { Coin, Holding } from '../types';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 export interface SmartRebalanceWidgetProps {
   coins: Coin[];
@@ -32,6 +33,7 @@ export interface SmartRebalanceWidgetProps {
     }
   ) => void;
   className?: string;
+  unifiedAssetSnapshot?: any;
 }
 
 export interface RebalanceSuggestion {
@@ -52,7 +54,8 @@ export default function SmartRebalanceWidget({
   holdings,
   usdBalance,
   onExecuteTrade,
-  className = ''
+  className = '',
+  unifiedAssetSnapshot
 }: SmartRebalanceWidgetProps) {
   // Target Cash Allocation Percentage (e.g. 20% cash, remaining distributed across crypto)
   const [targetCashPercent, setTargetCashPercent] = useState<number>(25);
@@ -253,6 +256,7 @@ export default function SmartRebalanceWidget({
 
   return (
     <div className={`bg-white rounded-3xl border border-gray-100 p-6 shadow-xs ${className}`}>
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* Header */}
       <div className="flex items-center justify-between pb-4 border-b border-gray-100">
         <div className="flex items-center gap-3">

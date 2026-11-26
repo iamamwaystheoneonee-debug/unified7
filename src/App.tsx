@@ -263,6 +263,8 @@ export default function App() {
     return DEFAULT_COIN_LIST;
   });
 
+  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
+
   const [holdings, setHoldings] = useState<Holding[]>(() => {
     try {
       const saved = localStorage.getItem('cb_holdings');
@@ -498,20 +500,21 @@ export default function App() {
     accountNumber?: string;
     routingNumber?: string;
     bankName?: string;
+    source?: string;
+    fetchedAt?: string;
+    valuationScope?: string;
   } | null>(() => {
     const saved = localStorage.getItem('cb_wise_live_balance');
     if (saved) {
-      try { return JSON.parse(saved); } catch {}
+      try {
+        const parsed = JSON.parse(saved);
+        const ageMs = Date.now() - Date.parse(String(parsed?.fetchedAt || ''));
+        if (parsed?.source === 'wise_live_api' && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 24 * 60 * 60 * 1000) {
+          return parsed;
+        }
+      } catch {}
     }
-    return {
-      cadBalance: 14850.00,
-      usdBalance: 28400.00,
-      totalUSD: 39350.00,
-      profileName: 'Marcel laframboise',
-      accountNumber: '176576596814061',
-      routingNumber: '084009519',
-      bankName: 'Wise US Inc (Wilmington, DE, USA)'
-    };
+    return null;
   });
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
@@ -1106,10 +1109,13 @@ export default function App() {
             cadBalance: data.cadBalance || 0,
             usdBalance: data.usdBalance || 0,
             totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || 'Marcel laframboise',
-            accountNumber: data.accountNumber || '176576596814061',
-            routingNumber: data.routingNumber || '084009519',
-            bankName: data.bankName || 'Wise US Inc (Wilmington, DE, USA)'
+            profileName: data.profileName || '',
+            accountNumber: data.accountNumber || '',
+            routingNumber: data.routingNumber || '',
+            bankName: data.bankName || '',
+            source: data.source,
+            fetchedAt: data.fetchedAt || data.generatedAt,
+            valuationScope: data.valuationScope
           };
           setWiseLiveBalance(wiseObj);
           localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
@@ -1117,6 +1123,28 @@ export default function App() {
       }
     } catch (e) {
       console.warn('Failed to sync Wise live balance:', e);
+    }
+  };
+
+  const syncUnifiedAssetSnapshot = async () => {
+    if (!isAuthenticated || !hasSessionToken()) return;
+    try {
+      const res = await fetch(buildApiUrl('/api/assets/unified'), {
+        headers: buildAuthHeaders(),
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (res.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.observations)) {
+        setUnifiedAssetSnapshot(data);
+      }
+    } catch {
+      // Preserve the last successful snapshot during transient network/provider outages.
     }
   };
 
@@ -1306,12 +1334,21 @@ export default function App() {
           handleAuthExpired();
           return;
         }
+        await syncUnifiedAssetSnapshot();
         await syncCoinbaseBalances();
         await fetchStripeBalance(true);
       }
     };
     initTokenAndSync();
   }, [isAuthenticated, userEmail, userName]);
+
+  // Unified cross-network asset snapshot is refreshed independently of the active tab.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void syncUnifiedAssetSnapshot();
+    const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, userEmail]);
 
   // Increased frequency polling for balances (10s interval for active responsiveness)
   useEffect(() => {
@@ -2522,79 +2559,17 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((scannedBalances: any[], ethBal: string) => {
-    setHoldings(prev => {
-      const nextHoldings = [...prev];
-
-      // Update ETH balance
-      const ethIdx = nextHoldings.findIndex(h => h.symbol === 'ETH');
-      const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-      const ethAmount = parseFloat(ethBal);
-      if (ethIdx > -1) {
-        nextHoldings[ethIdx] = { ...nextHoldings[ethIdx], amount: ethAmount };
-      } else {
-        nextHoldings.push({ symbol: 'ETH', amount: ethAmount, avgBuyPrice: ethPrice });
-      }
-
-      // Update scanned token balances
-      scannedBalances.forEach(token => {
-        const idx = nextHoldings.findIndex(h => h.symbol === token.symbol);
-        const liveAmt = parseFloat(token.balanceFormatted.replace(/,/g, ''));
-
-        if (idx > -1) {
-          // Truth-Preserving Guard: Never overwrite a massive baseline with zero unless verified.
-          const currentAmt = nextHoldings[idx].amount;
-          if (liveAmt > 0 || currentAmt < 1) {
-            nextHoldings[idx] = { ...nextHoldings[idx], amount: liveAmt };
-          }
-        } else if (liveAmt > 0) {
-          nextHoldings.push({
-            symbol: token.symbol,
-            amount: liveAmt,
-            avgBuyPrice: token.unitPriceUsd
-          });
-        }
-      });
-
-      return nextHoldings;
-    });
-
-    // Update Sovereign Intelligence tokens for yield calculations
-    setSovereignTokens(prev => {
-       const updated = [...prev];
-
-       // Sync ETH
-       const sEthIdx = updated.findIndex(t => t.symbol === 'ETH');
-       if (sEthIdx > -1) {
-         updated[sEthIdx] = { ...updated[sEthIdx], balance: ethBal };
-       }
-
-       // Sync others
-       scannedBalances.forEach(token => {
-         const idx = updated.findIndex(t => t.symbol === token.symbol);
-         if (idx > -1) {
-           updated[idx] = {
-             ...updated[idx],
-             balance: token.balanceFormatted.replace(/,/g, ''),
-             usdValue: token.fiatValueUsd.toString()
-           };
-         }
-       });
-       return updated;
-    });
-
-    // Update net worth and marshall config to stay in sync
-    const totalTokenUsd = scannedBalances.reduce((acc, t) => acc + (t.fiatValueUsd || 0), 0);
-    const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-    const totalUsd = (parseFloat(ethBal) * ethPrice) + totalTokenUsd + liveCashBalance;
-
+  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
+    if (assetSnapshot?.success && Array.isArray(assetSnapshot.observations)) {
+      setUnifiedAssetSnapshot(assetSnapshot);
+    }
+    // Keep the existing local portfolio/ledger values intact. A single selected
+    // chain view must not overwrite aggregate holdings for other networks.
     setMarshallConfig(prev => ({
       ...prev,
-      ledgerBalance: totalUsd,
-      baseline: totalUsd,
       lastUpdate: new Date().toISOString()
     }));
-  }, [coins, liveCashBalance]);
+  }, []);
 
   // --- Filtering assets table inside trade tab ---
   const filteredCoinsTable = useMemo(() => {
@@ -3160,6 +3135,7 @@ export default function App() {
                   coins={coins}
                   holdings={holdings}
                   usdBalance={liveCashBalance}
+                  unifiedAssetSnapshot={unifiedAssetSnapshot}
                   onExecuteTrade={handleExecuteTrade}
                 />
               </ErrorBoundary>
@@ -3281,6 +3257,7 @@ export default function App() {
             coins={coins}
             holdings={holdings}
             usdBalance={usdBalance}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
             onUpdateHoldings={(newHoldings) => {
               setHoldings(newHoldings);
               localStorage.setItem('cb_holdings', JSON.stringify(newHoldings));
@@ -3521,6 +3498,7 @@ export default function App() {
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
+                onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
                 onAddressChange={(newAddr) => {
                   setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
                 }}
@@ -4484,9 +4462,12 @@ export default function App() {
                 setSovIntelState(newIntel);
               }}
               sovereignTokens={sovereignTokens}
-              usdRates={{
-                BTC: 98450.00, ETH: 2474.83, SOL: 145.00, POL: 0.52, BNB: 575.00, USDF: 1.00, XAUT: 2350.00, LEO: 5.85, OP: 1.42, ARB: 0.58
-              }}
+              unifiedAssetSnapshot={unifiedAssetSnapshot}
+              usdRates={Object.fromEntries(
+                (unifiedAssetSnapshot?.observations || [])
+                  .filter((item: any) => Number(item.priceUsd) > 0)
+                  .map((item: any) => [String(item.symbol).replace(/^SPL:/, ''), Number(item.priceUsd)])
+              )}
               requestSovereignAuthorization={requestSovereignAuthorization}
               triggerNotification={triggerNotification}
               saveAuditLog={async (uid, action, details) => {
@@ -4537,10 +4518,11 @@ export default function App() {
       {/* --- Google Pay & Pass Hub --- */}
         {currentTab === 'google-pay' && (
           <GooglePayAndPassHub
-            userName={userName || 'Marcel Laframboise'}
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userName={userName || ''}
+            userEmail={userEmail || ''}
             usdBalance={usdBalance}
             portfolioValue={netWorth}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
             onRefreshBalance={() => fetchStripeBalance(true)}
             showToast={showToast}
           />
@@ -4549,10 +4531,11 @@ export default function App() {
         {/* --- Wise Card Dedicated Hub --- */}
         {currentTab === 'wise-card' && (
           <WiseCardDashboard
-            userName={userName || 'Marcel laframboise'}
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userName={userName || ''}
+            userEmail={userEmail || ''}
             onRefreshGlobalState={() => fetchStripeBalance(true)}
             showToast={showToast}
+            unifiedAssetSnapshot={unifiedAssetSnapshot}
           />
         )}
 

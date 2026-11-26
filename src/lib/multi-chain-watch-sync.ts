@@ -7,9 +7,10 @@
  * every balance read to a single observed block per chain.
  */
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
+import { getSortedEndpointsForChain } from './rpc-fallback';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
-export type EvmChainId = 1 | 10 | 42161 | 8453;
+export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
 
 export interface EvmWatchTarget {
   addressId: string;
@@ -51,11 +52,13 @@ export interface EvmChainScanResult {
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
 }
 
-const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string }> = {
-  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1' },
-  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10' },
-  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161' },
-  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453' },
+const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string; fallbackName: string }> = {
+  1: { name: 'Ethereum', rpcEnv: 'EVM_RPC_URL_1', nativeSymbol: 'ETH', fallbackName: 'Ethereum' },
+  10: { name: 'Optimism', rpcEnv: 'EVM_RPC_URL_10', nativeSymbol: 'ETH', fallbackName: 'Optimism' },
+  42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH', fallbackName: 'Arbitrum' },
+  8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH', fallbackName: 'Base' },
+  137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL', fallbackName: 'Polygon' },
+  56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB', fallbackName: 'BNB' },
 };
 
 const ERC20_ABI = [
@@ -112,6 +115,24 @@ function loadTokenConfig(): EvmWatchToken[] {
   });
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index], index);
+    }
+  }));
+  return results;
+}
+
 function formatUnits(raw: bigint, decimals: number): string {
   const base = 10n ** BigInt(decimals);
   const whole = raw / base;
@@ -164,7 +185,7 @@ export function mergeEvmWatchTargets(
       } else if (previous.addressEvidence !== target.addressEvidence) {
         byAddress.set(key, {
           ...previous,
-          addressId: [previous.addressId, target.addressId].join('|'),
+          addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
           label: [previous.label, target.label].join(' + '),
           addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
         });
@@ -180,16 +201,16 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
 
   return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
     const chain = CHAINS[chainId];
-    const rpcUrl = process.env[chain.rpcEnv];
+    const rpcUrl = process.env[chain.rpcEnv] || getSortedEndpointsForChain(chain.fallbackName)[0];
     const chainTargets = targets[chainId];
     if (chainTargets.length === 0) {
-      return { chainId, chainName: chain.name, status: 'FAILED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No valid watch targets are configured for this chain' }] };
+      return { chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const, observations: [], errors: [{ code: 'NO_WATCH_TARGETS', message: 'No authenticated wallet record has an EVM address for this scan' }] };
     }
     if (!rpcUrl) {
       return {
         chainId, chainName: chain.name, status: 'NOT_CONFIGURED' as const,
         observations: [],
-        errors: [{ code: 'RPC_NOT_CONFIGURED', message: chain.rpcEnv + ' is not configured' }],
+        errors: [{ code: 'RPC_NOT_CONFIGURED', message: chain.rpcEnv + ' and public RPC fallback are unavailable' }],
       };
     }
 
@@ -206,13 +227,44 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       const block = await provider.getBlock(blockNumber);
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const observedAt = new Date().toISOString();
+      const discoveredTokens: EvmWatchToken[] = [];
+      // Alchemy's indexed method discovers ERC-20 holdings that are not present
+      // in the static token allowlist. Balance reads below are re-queried at the
+      // pinned block using standard ERC-20 methods.
+      for (const target of chainTargets) {
+        try {
+          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
+          const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
+          const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
+            const contractAddress = String(row?.contractAddress || '');
+            const raw = String(row?.tokenBalance || '0x0');
+            if (!isAddress(contractAddress) || !/^0x[0-9a-f]+$/i.test(raw) || BigInt(raw) === 0n) return null;
+            try {
+              const metadata = await provider!.send('alchemy_getTokenMetadata', [contractAddress]);
+              const symbol = String(metadata?.symbol || ('TOKEN_' + contractAddress.slice(2, 8))).toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20);
+              return symbol ? { chainId, address: contractAddress, symbol } : null;
+            } catch {
+              return { chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() };
+            }
+          });
+          discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
+        } catch {
+          errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
+        }
+      }
+      const tokensForChain = [
+        ...tokens.filter((item) => item.chainId === chainId),
+        ...discoveredTokens
+      ].filter((token, index, all) =>
+        all.findIndex((candidate) => candidate.address.toLowerCase() === token.address.toLowerCase()) === index
+      );
 
       for (const target of chainTargets) {
         try {
           const raw = await provider.getBalance(target.address, blockNumber);
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
-            asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: raw.toString(),
+            asset: chain.nativeSymbol, contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
             blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
@@ -222,30 +274,33 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
-      for (const token of tokens.filter((item) => item.chainId === chainId)) {
-        for (const target of chainTargets) {
-          try {
-            const contract = new Contract(token.address, ERC20_ABI, provider);
-            const [raw, decimalsRaw] = await Promise.all([
-              contract.balanceOf(target.address, { blockTag: blockNumber }),
-              contract.decimals({ blockTag: blockNumber }),
-            ]);
-            const decimals = Number(decimalsRaw);
-            if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('INVALID_TOKEN_DECIMALS');
-            const amount = BigInt(raw.toString());
-            observations.push({
-              chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
-              asset: token.symbol, contractAddress: token.address, decimals,
-              rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
-              blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
-              providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
-              addressEvidence: target.addressEvidence,
-            });
-          } catch {
-            errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
-          }
+      const tokenTargets = tokensForChain.flatMap((token) =>
+        chainTargets.map((target) => ({ token, target }))
+      );
+      await mapWithConcurrency(tokenTargets, 8, async ({ token, target }) => {
+        try {
+          const contract = new Contract(token.address, ERC20_ABI, provider);
+          const [raw, decimalsRaw] = await Promise.all([
+            contract.balanceOf(target.address, { blockTag: blockNumber }),
+            contract.decimals({ blockTag: blockNumber }),
+          ]);
+          const decimals = Number(decimalsRaw);
+          if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('INVALID_TOKEN_DECIMALS');
+          const amount = BigInt(raw.toString());
+          if (amount === 0n) return null;
+          observations.push({
+            chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
+            asset: token.symbol, contractAddress: token.address, decimals,
+            rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
+            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
+            providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
+            addressEvidence: target.addressEvidence,
+          });
+        } catch {
+          errors.push({ addressId: target.addressId, asset: token.symbol, code: 'TOKEN_BALANCE_READ_FAILED', message: 'RPC read failed; consult protected server diagnostics' });
         }
-      }
+        return null;
+      });
 
       // Re-read the same height after all calls; discard if a reorg or provider inconsistency occurred.
       const finalBlock = await provider.getBlock(blockNumber).catch(() => null);
@@ -259,8 +314,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       try { await provider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
     }
 
-    const expectedReads = chainTargets.length * (1 + tokens.filter((item) => item.chainId === chainId).length);
-    const status = observations.length === expectedReads && errors.length === 0
+    const status = errors.length === 0 && observations.length > 0
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
     return { chainId, chainName: chain.name, status, observations, errors };

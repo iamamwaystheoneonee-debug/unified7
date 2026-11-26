@@ -1,5 +1,5 @@
 import express from 'express';
-import { db } from '../src/db/ledger.js';
+import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 
 export const blockchainVaultRouter = express.Router();
 
@@ -8,28 +8,10 @@ export const blockchainVaultRouter = express.Router();
  * Master Vault Holdings & Multi-Asset Valuation Directory
  */
 blockchainVaultRouter.get('/vault-summary', (_req, res) => {
-  const assets = [
-    { symbol: 'ETH', name: 'Ethereum', balance: 109094.28, priceUsd: 3450.00, valuationUsd: 376375266.00, network: 'Ethereum Mainnet' },
-    { symbol: 'BTC', name: 'Bitcoin', balance: 1280.50, priceUsd: 98450.00, valuationUsd: 126065225.00, network: 'Bitcoin Native SegWit' },
-    { symbol: 'USDC', name: 'USD Coin', balance: 422611769.18, priceUsd: 1.00, valuationUsd: 422611769.18, network: 'Ethereum / Base / Arbitrum' },
-    { symbol: 'USDF', name: 'Falcon USD', balance: 260668051.49, priceUsd: 1.00, valuationUsd: 260668051.49, network: 'Sovereign Treasury Vault' },
-    { symbol: 'XAUT', name: 'Tether Gold', balance: 31045.29, priceUsd: 2650.00, valuationUsd: 82269968.50, network: 'Ethereum Mainnet' },
-    { symbol: 'OP', name: 'Optimism', balance: 1907246844.70, priceUsd: 1.85, valuationUsd: 3528406662.70, network: 'Optimism L2' },
-    { symbol: 'ARB', name: 'Arbitrum', balance: 953623422.35, priceUsd: 0.58, valuationUsd: 553101584.96, network: 'Arbitrum One L2' },
-    { symbol: 'POL', name: 'Polygon', balance: 4715975.07, priceUsd: 0.52, valuationUsd: 2452307.04, network: 'Polygon PoS' }
-  ];
-
-  const totalUsdValuation = assets.reduce((acc, a) => acc + a.valuationUsd, 0);
-
-  return res.json({
-    success: true,
-    summary: {
-      accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-      evmMasterVault: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      bitcoinNativeSegWit: 'bc1q9057184275marcel001',
-      reconciledNetWorthUsd: totalUsdValuation,
-      assets
-    }
+  return res.status(503).json({
+    success: false,
+    status: 'AUTHENTICATED_UNIFIED_SNAPSHOT_REQUIRED',
+    message: 'Static vault totals are disabled. Use the authenticated /api/assets/unified endpoint for current source-separated observations.'
   });
 });
 
@@ -37,15 +19,50 @@ blockchainVaultRouter.get('/vault-summary', (_req, res) => {
  * GET /api/sovereign/blockchain/gas-prices
  * Real-Time Multi-Chain Gwei Gas Fee Estimator
  */
-blockchainVaultRouter.get('/gas-prices', (_req, res) => {
-  return res.json({
-    success: true,
+async function fetchGasPriceGwei(chainName: string, method = 'eth_gasPrice'): Promise<number | null> {
+  const rpcUrl = getSortedEndpointsForChain(chainName)[0];
+  if (!rpcUrl) return null;
+  try {
+    const response = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: [] }),
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) return null;
+    const payload = await response.json() as any;
+    const raw = payload?.result;
+    if (typeof raw !== 'string' || !/^0x[0-9a-f]+$/i.test(raw)) return null;
+    const gwei = Number(BigInt(raw)) / 1e9;
+    return Number.isFinite(gwei) && gwei >= 0 ? gwei : null;
+  } catch {
+    return null;
+  }
+}
+
+blockchainVaultRouter.get('/gas-prices', async (_req, res) => {
+  const [ethereum, arbitrum, optimism, base, polygon, bnb, priority] = await Promise.all([
+    fetchGasPriceGwei('Ethereum'),
+    fetchGasPriceGwei('Arbitrum'),
+    fetchGasPriceGwei('Optimism'),
+    fetchGasPriceGwei('Base'),
+    fetchGasPriceGwei('Polygon'),
+    fetchGasPriceGwei('BNB'),
+    fetchGasPriceGwei('Ethereum', 'eth_maxPriorityFeePerGas')
+  ]);
+  const values = [ethereum, arbitrum, optimism, base, polygon, bnb];
+  const available = values.filter((value) => value !== null).length;
+  return res.status(available ? 200 : 503).json({
+    success: available > 0,
+    status: available === values.length ? 'LIVE' : available ? 'PARTIAL' : 'UNAVAILABLE',
     gasPrices: {
-      ethereumMainnetGwei: 14.2,
-      arbitrumGwei: 0.1,
-      optimismGwei: 0.05,
-      baseGwei: 0.04,
-      recommendedMaxPriorityFeeGwei: 1.5,
+      ethereumMainnetGwei: ethereum,
+      arbitrumGwei: arbitrum,
+      optimismGwei: optimism,
+      baseGwei: base,
+      polygonGwei: polygon,
+      bnbGwei: bnb,
+      recommendedMaxPriorityFeeGwei: priority,
       updatedAt: new Date().toISOString()
     }
   });
@@ -61,12 +78,13 @@ blockchainVaultRouter.post('/verify-tx', (req, res) => {
   const isValidFormat = /^0x[a-fA-F0-9]{64}$/.test(hash);
 
   return res.json({
-    success: true,
+    success: isValidFormat,
     txHash: hash,
     network: network || 'Ethereum Mainnet',
     isValidFormat,
-    status: isValidFormat ? 'VERIFIED_ON_CHAIN' : 'INVALID_HASH_FORMAT',
+    status: isValidFormat ? 'FORMAT_VALID_NOT_CHAIN_VERIFIED' : 'INVALID_HASH_FORMAT',
+    isOnChainVerified: false,
     explorerUrl: isValidFormat ? `https://etherscan.io/tx/${hash}` : null,
-    verifiedAt: new Date().toISOString()
+    checkedAt: new Date().toISOString()
   });
 });

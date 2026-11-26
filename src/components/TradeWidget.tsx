@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ArrowUpDown, HelpCircle, CheckCircle2, Wallet, RefreshCw, AlertCircle, ShieldCheck, ExternalLink, Copy, Check } from 'lucide-react';
 import { Coin, Holding } from '../types';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 function isReactEventTargetValue(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>): string {
   return e.target.value;
@@ -25,6 +26,7 @@ interface TradeWidgetProps {
   selectedAssetSymbol?: string;
   citizenship?: string;
   onExecuteOtcTrade?: (side: 'BUY' | 'SELL', asset: string, amount: number) => Promise<any>;
+  unifiedAssetSnapshot?: any;
 }
 
 export default function TradeWidget({
@@ -34,7 +36,8 @@ export default function TradeWidget({
   onExecuteTrade,
   selectedAssetSymbol = 'BTC',
   citizenship = 'US',
-  onExecuteOtcTrade
+  onExecuteOtcTrade,
+  unifiedAssetSnapshot
 }: TradeWidgetProps) {
   if (!coins || coins.length === 0) {
     return (
@@ -322,6 +325,7 @@ export default function TradeWidget({
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-full min-h-[420px]" id="trade-widget">
+      <div className="p-3"><UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact /></div>
       {/* Tabs & 1-Click Toggle Header */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-gray-100 bg-gray-50/50">
         <div className="flex flex-1">
