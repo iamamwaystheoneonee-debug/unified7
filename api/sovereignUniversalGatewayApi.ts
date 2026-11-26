@@ -36,7 +36,8 @@ function requireGatewayAuth(req: any, res: any, next: any) {
  * Master Unified Gateway Status & Telemetry Endpoint
  */
 universalGatewayRouter.get('/gateway-status', requireGatewayAuth, (_req, res) => {
-  const wiseConfigured = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_ACCESS_TOKEN));
+  const wiseConfigured = Boolean(process.env.WISE_PROFILE_ID && (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN));
+  const wiseOwnerBound = Boolean(process.env.WISE_OWNER_USER_ID || process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_EMAIL);
   const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET);
   const evmConfigured = Boolean(process.env.EVM_RPC_URL_1 || process.env.EVM_RPC_URL_10 || process.env.EVM_RPC_URL_42161 || process.env.EVM_RPC_URL_8453);
   return res.json({
@@ -46,7 +47,7 @@ universalGatewayRouter.get('/gateway-status', requireGatewayAuth, (_req, res) =>
     timestamp: new Date().toISOString(),
     status: 'CONFIGURATION_SUMMARY_NOT_HEALTHCHECKED',
     gateways: [
-      { name: 'Wise Multi-Currency API', status: wiseConfigured ? 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' : 'NOT_CONFIGURED' },
+      { name: 'Wise Multi-Currency API', status: !wiseConfigured ? 'NOT_CONFIGURED' : wiseOwnerBound ? 'CREDENTIALS_PRESENT_NOT_HEALTHCHECKED' : 'CREDENTIALS_PRESENT_OWNER_BINDING_REQUIRED' },
       { name: 'Stripe Treasury', status: stripeConfigured ? 'CREDENTIALS_PRESENT_NOT_HEALTHCHECKED' : 'NOT_CONFIGURED' },
       { name: 'EVM RPC Matrix', status: evmConfigured ? 'RPC_ENDPOINTS_PRESENT_NOT_HEALTHCHECKED' : 'PUBLIC_FALLBACK_ONLY' },
       { name: 'Bitcoin Esplora', status: 'PUBLIC_READ_ONLY_ENDPOINT_CONFIGURED' },
