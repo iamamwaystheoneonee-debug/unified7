@@ -112,6 +112,7 @@ interface WiseCardDashboardProps {
   onRefreshGlobalState?: () => void;
   showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
   onAddTransaction?: (tx: any) => void;
+  unifiedAssetSnapshot?: any;
 }
 
 export default function WiseCardDashboard({
@@ -119,7 +120,8 @@ export default function WiseCardDashboard({
   userEmail = '',
   onRefreshGlobalState,
   showToast,
-  onAddTransaction
+  onAddTransaction,
+  unifiedAssetSnapshot
 }: WiseCardDashboardProps) {
   // Service Layer Hook: Synchronizes Wise Card & Google Pay Passes
   const {
