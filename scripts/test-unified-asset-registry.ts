@@ -27,6 +27,7 @@ const snapshot = buildUnifiedAssetSnapshot(
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
+assert.equal(snapshot.sourceCounts.IMPORTED_REGISTRY, 0);
 assert.equal(snapshot.sourceCounts.PROVIDER_API, 1);
 assert.equal(snapshot.observations.length, 4);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
