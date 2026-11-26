@@ -700,9 +700,16 @@ export default function GooglePayAndPassHub({
 
   const fetchWalletPass = async () => {
     setIsLoadingPass(true);
+    const linkedEmail = String(userEmail || '').trim();
+    if (!linkedEmail) {
+      setPassData(null);
+      setQrCodeUrl('');
+      setIsLoadingPass(false);
+      return;
+    }
     try {
       const authHeaders = await getFirebaseAuthHeaders();
-      const emailQuery = encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com');
+      const emailQuery = encodeURIComponent(linkedEmail);
       const res = await fetch(`/api/sovereign/wallet-pass?email=${emailQuery}`, {
         headers: authHeaders,
         credentials: 'include'
