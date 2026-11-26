@@ -7967,19 +7967,34 @@ app.get('/api/coinbase/config', async (req: any, res) => {
   });
 });
 
-app.get('/api/coinbase/health', async (req: any, res) => {
+app.get('/api/coinbase/health', async (_req: any, res) => {
   try {
     const health = await checkCoinbaseHealth();
-    res.json({
-      success: health.isValid,
-      ...health
+    // Never expose raw provider response bodies from a credentialed health check.
+    const authenticated = Boolean(health.isConfigured && health.isValid);
+    return res.status(200).json({
+      success: authenticated,
+      isConfigured: Boolean(health.isConfigured),
+      isValid: authenticated,
+      keyType: health.keyType,
+      httpStatus: typeof health.status === 'number' ? health.status : undefined,
+      accountsCount: authenticated ? Number(health.accountsCount || 0) : undefined,
+      status: authenticated ? 'AUTHENTICATED'
+        : !health.isConfigured ? 'NOT_CONFIGURED'
+        : health.status === 401 ? 'AUTH_FAILED'
+        : health.status === 403 ? 'PERMISSION_DENIED'
+        : 'DEGRADED',
+      error: authenticated || !health.isConfigured
+        ? health.error
+        : 'Authenticated read-only check failed; provider response details are withheld.'
     });
-  } catch (err: any) {
-    res.status(500).json({
+  } catch {
+    return res.status(503).json({
       success: false,
       isConfigured: false,
       isValid: false,
-      error: err?.message || 'Coinbase health check failed.'
+      status: 'DEGRADED',
+      error: 'Coinbase read-only health check failed.'
     });
   }
 });
