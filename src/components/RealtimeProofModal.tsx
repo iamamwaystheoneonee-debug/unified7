@@ -645,7 +645,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">Merkle Root Hash:</span>
                     <span className="text-emerald-400 font-bold">
-                      {marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')).substring(0, 32) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba'}
+                      No ledger Merkle root computed
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
