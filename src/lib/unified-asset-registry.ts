@@ -6,6 +6,7 @@
  * that an observed balance is spendable.
  */
 import type { EvmChainScanResult } from './multi-chain-watch-sync';
+import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 
 export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC';
 export type AssetSpendability = 'NOT_ASSERTED';
@@ -47,6 +48,7 @@ function stableId(parts: Array<string | number | null>): string {
 export function buildUnifiedAssetSnapshot(
   ledgerWallets: Array<Record<string, unknown>>,
   scans: EvmChainScanResult[],
+  bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
@@ -84,6 +86,21 @@ export function buildUnifiedAssetSnapshot(
         spendability: 'NOT_ASSERTED'
       });
     }
+  }
+
+  for (const { walletRecordId, audit } of bitcoinAudits) {
+    if ((audit.status !== 'MATCHED' && audit.status !== 'CHAIN_CONSISTENT') || audit.confirmedBalanceSats === null) continue;
+    const id = stableId(['bitcoin', audit.network, audit.address.toLowerCase()]);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    observations.push({
+      id, source: 'ONCHAIN_RPC', network: 'Bitcoin ' + audit.network, chainId: null,
+      walletRecordId, address: audit.address, symbol: 'BTC', contractAddress: null, decimals: 8,
+      amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
+      blockNumber: audit.tipHeight, blockHash: audit.tipHash,
+      evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', spendability: 'NOT_ASSERTED'
+    });
   }
 
   const networks = scans.map((scan) => ({
