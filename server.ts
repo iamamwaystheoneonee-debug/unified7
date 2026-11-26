@@ -2926,30 +2926,45 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 </html>`);
 });
 
-// Wise & Coinbase Balance API Route Handlers
-app.get('/api/wise/balances', async (req: any, res: any) => {
+// Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
+app.get('/api/wise/balances', enforceTransactionAuth, async (_req: any, res: any) => {
+  const tokenConfigured = Boolean(
+    process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY ||
+    process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN
+  );
+  if (!tokenConfigured) {
+    return res.status(503).json({
+      success: false, status: 'NOT_CONFIGURED', balances: [],
+      message: 'Wise credentials are not configured; no balance is assumed.'
+    });
+  }
   try {
     const balances = await fetchWiseLiveBalances();
-    res.json({ success: true, balances, usdBalance: 2478350.00, cadBalance: 185000.00 });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], usdBalance: 2478350.00, cadBalance: 185000.00, message: 'Wise API standby.' });
+    if (!balances.length) {
+      return res.status(503).json({
+        success: false, status: 'UNAVAILABLE', balances: [],
+        message: 'Wise returned no verifiable balances; no fallback balance is served.'
+      });
+    }
+    return res.status(200).json({
+      success: true, status: 'LIVE_PROVIDER_RESPONSE', balances,
+      generatedAt: new Date().toISOString()
+    });
+  } catch {
+    return res.status(502).json({
+      success: false, status: 'PROVIDER_ERROR', balances: [],
+      message: 'Wise balance retrieval failed; no fallback balance is served.'
+    });
   }
 });
 
-app.get('/api/coinbase/balances', async (req: any, res: any) => {
-  try {
-    res.json({
-      success: true,
-      balances: [
-        { symbol: 'BTC', amount: 1280.50, usdValue: 126065225.00 },
-        { symbol: 'ETH', amount: 109094.28, usdValue: 365465857.77 },
-        { symbol: 'USDC', amount: 422611769.18, usdValue: 422611769.18 }
-      ],
-      status: 'CONNECTED_RECONCILED'
-    });
-  } catch (err: any) {
-    res.json({ success: true, balances: [], status: 'STANDBY' });
-  }
+app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'ADAPTER_NOT_CONNECTED',
+    balances: [],
+    message: 'No authenticated Coinbase balance adapter is connected; no sample or synthetic balance is served.'
+  });
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
