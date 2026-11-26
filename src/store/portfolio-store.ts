@@ -119,8 +119,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
               // Instant display layer mounting from disk cache in <15ms
               const cached = getReq.result as PortfolioState;
               set({
-                balances: cached.balances || get().balances,
-                totalNetWorthFiat: cached.totalNetWorthFiat ?? get().totalNetWorthFiat,
+                // Cached balances lack source verification; don't restore them as current portfolio totals.
+                balances: get().balances,
+                totalNetWorthFiat: get().totalNetWorthFiat,
                 lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
                 activeAddresses: cached.activeAddresses || get().activeAddresses
               });
