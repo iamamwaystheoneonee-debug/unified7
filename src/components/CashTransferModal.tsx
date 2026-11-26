@@ -2459,8 +2459,8 @@ export default function CashTransferModal({
                             <div className="grid grid-cols-3 gap-2 text-center text-xs">
                               <div className="bg-white p-2.5 rounded-xl border border-indigo-100 shadow-2xs">
                                 <span className="text-[9px] text-gray-400 font-mono block">Direct Debit / ACH</span>
-                                <span className="text-xs font-black text-indigo-900 block mt-0.5">Instant / Same-Day</span>
-                                <span className="text-[9px] text-emerald-600 font-semibold">$0.00 Rail Fee</span>
+                                <span className="text-xs font-black text-indigo-900 block mt-0.5">Provider timing not verified</span>
+                                <span className="text-[9px] text-emerald-600 font-semibold">Fee not verified</span>
                               </div>
                               <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs">
                                 <span className="text-[9px] text-gray-400 font-mono block">EFT Canadian Bank</span>
