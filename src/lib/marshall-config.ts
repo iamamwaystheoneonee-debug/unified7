@@ -9,40 +9,60 @@ export type MarshallConfigSnapshot = {
   status: 'STABLE' | 'UNCONFIGURED' | 'MISMATCH';
 };
 
+function getBrowserAddressOverride(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem('cb_marshall_address_override') || '';
+  } catch {
+    return '';
+  }
+}
+
+function sameValidAddress(candidate: string, expected: string): boolean {
+  return Boolean(candidate && ethers.isAddress(candidate) &&
+    ethers.getAddress(candidate) === ethers.getAddress(expected));
+}
+
+function derivePrivateKeyAddress(privateKey: string): string {
+  if (!privateKey) return '';
+  try {
+    return new ethers.Wallet(privateKey).address;
+  } catch {
+    return '';
+  }
+}
+
 export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): string {
-  // A browser session override is an explicit address selection, not ownership proof.
-  if (typeof window !== 'undefined') {
-    const override = localStorage.getItem('cb_marshall_address_override');
-    if (override && ethers.isAddress(override)) return override;
-  }
-
   const configured = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '';
-  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY;
+  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY || '';
+  const override = getBrowserAddressOverride();
+  const derived = derivePrivateKeyAddress(privateKey);
+
+  // A configured key is authoritative. Never let a browser override bypass a mismatch.
   if (privateKey) {
-    try {
-      const derived = new ethers.Wallet(privateKey).address;
-      if (configured && ethers.isAddress(configured) && ethers.getAddress(configured) !== ethers.getAddress(derived)) return '';
-      return derived;
-    } catch {
-      return '';
-    }
+    if (!derived) return '';
+    if (configured && !sameValidAddress(configured, derived)) return '';
+    if (override && !sameValidAddress(override, derived)) return '';
+    return derived;
   }
 
-  return configured && ethers.isAddress(configured) ? configured : '';
+  // Address-only values can be used for read-only lookup, but never establish signer authority.
+  if (override && ethers.isAddress(override)) return ethers.getAddress(override);
+  return configured && ethers.isAddress(configured) ? ethers.getAddress(configured) : '';
 }
 
 export function getMarshallConfigSnapshot(env: NodeJS.ProcessEnv = process.env): MarshallConfigSnapshot {
   const configured = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '';
-  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY;
-  let derivedAddress = '';
-  if (privateKey) {
-    try { derivedAddress = new ethers.Wallet(privateKey).address; } catch { derivedAddress = ''; }
-  }
-  const mismatch = Boolean(configured && derivedAddress && ethers.isAddress(configured) &&
-    ethers.getAddress(configured) !== ethers.getAddress(derivedAddress));
+  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY || '';
+  const override = getBrowserAddressOverride();
+  const derivedAddress = derivePrivateKeyAddress(privateKey);
+  const mismatch = Boolean(privateKey && (
+    !derivedAddress ||
+    (configured && !sameValidAddress(configured, derivedAddress)) ||
+    (override && !sameValidAddress(override, derivedAddress))
+  ));
   const address = mismatch ? '' : deriveMarshallAddress(env);
   const hasPrivateKey = Boolean(derivedAddress && !mismatch);
-  // Address-only configuration is not proof of wallet control.
   const status = mismatch ? 'MISMATCH' : hasPrivateKey ? 'STABLE' : 'UNCONFIGURED';
 
   return {
