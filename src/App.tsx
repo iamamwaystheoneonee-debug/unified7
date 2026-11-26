@@ -2559,77 +2559,17 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((scannedBalances: any[], ethBal: string, assetSnapshot?: any) => {
+  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
     if (assetSnapshot?.success && Array.isArray(assetSnapshot.observations)) {
       setUnifiedAssetSnapshot(assetSnapshot);
     }
-    setHoldings(prev => {
-      const nextHoldings = [...prev];
-
-      // Update ETH balance
-      const ethIdx = nextHoldings.findIndex(h => h.symbol === 'ETH');
-      const ethPrice = coins.find(c => c.symbol === 'ETH')?.price || 3350;
-      const ethAmount = parseFloat(ethBal);
-      if (ethIdx > -1) {
-        nextHoldings[ethIdx] = { ...nextHoldings[ethIdx], amount: ethAmount };
-      } else {
-        nextHoldings.push({ symbol: 'ETH', amount: ethAmount, avgBuyPrice: ethPrice });
-      }
-
-      // Update scanned token balances
-      scannedBalances.forEach(token => {
-        const idx = nextHoldings.findIndex(h => h.symbol === token.symbol);
-        const liveAmt = parseFloat(token.balanceFormatted.replace(/,/g, ''));
-
-        if (idx > -1) {
-          // Truth-Preserving Guard: Never overwrite a massive baseline with zero unless verified.
-          const currentAmt = nextHoldings[idx].amount;
-          if (liveAmt > 0 || currentAmt < 1) {
-            nextHoldings[idx] = { ...nextHoldings[idx], amount: liveAmt };
-          }
-        } else if (liveAmt > 0) {
-          nextHoldings.push({
-            symbol: token.symbol,
-            amount: liveAmt,
-            avgBuyPrice: token.unitPriceUsd
-          });
-        }
-      });
-
-      return nextHoldings;
-    });
-
-    // Update Sovereign Intelligence tokens for yield calculations
-    setSovereignTokens(prev => {
-       const updated = [...prev];
-
-       // Sync ETH
-       const sEthIdx = updated.findIndex(t => t.symbol === 'ETH');
-       if (sEthIdx > -1) {
-         updated[sEthIdx] = { ...updated[sEthIdx], balance: ethBal };
-       }
-
-       // Sync others
-       scannedBalances.forEach(token => {
-         const idx = updated.findIndex(t => t.symbol === token.symbol);
-         if (idx > -1) {
-           updated[idx] = {
-             ...updated[idx],
-             balance: token.balanceFormatted.replace(/,/g, ''),
-             usdValue: token.fiatValueUsd.toString()
-           };
-         }
-       });
-       return updated;
-    });
-
-    // Record the observation refresh time only. On-chain estimates must never
-    // rewrite the user's protected ledger balance or baseline.
+    // Keep the existing local portfolio/ledger values intact. A single selected
+    // chain view must not overwrite aggregate holdings for other networks.
     setMarshallConfig(prev => ({
       ...prev,
       lastUpdate: new Date().toISOString()
     }));
-  }, [coins]);
+  }, []);
 
   // --- Filtering assets table inside trade tab ---
   const filteredCoinsTable = useMemo(() => {
