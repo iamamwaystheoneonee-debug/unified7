@@ -529,11 +529,16 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [
-        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user. Imported Unified6 addresses are scanned only when UNIFIED_ASSET_OWNER_USER_ID or UNIFIED_ASSET_OWNER_EMAIL binds them to this user, and remain labelled unverified.',
-        'ERC-20 discovery uses Alchemy indexed RPC where supported; otherwise it falls back to server-configured EVM_WATCH_TOKENS_JSON entries. Imported Unified6 addresses are included only for the explicitly bound asset owner and remain unverified.',
-        'USD valuation covers only on-chain observations; internal ledger entries and provider-held fiat are excluded to prevent double-counting.',
-        'An address in a wallet record is not cryptographic proof of ownership or signing authority.',
-        'No spendability or transaction capability is asserted.'
+        'Wise balances are included only when WISE_OWNER_USER_ID or WISE_OWNER_EMAIL explicitly binds the provider account to this user.',
+        'Imported Unified6 addresses are scanned only when UNIFIED_ASSET_OWNER_USER_ID or UNIFIED_ASSET_OWNER_EMAIL binds them to this user; imported-only observations remain labelled unverified and are excluded from valuation.',
+        'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC. Without it, only server-configured EVM_WATCH_TOKENS_JSON contracts are scanned.',
+        'Bitcoin observations require publicAddressBitcoin on the authenticated wallet record and use BTC_NETWORK; only confirmed UTXOs are counted.',
+        'Solana observations require publicAddressSolana on the authenticated wallet record and use SOLANA_RPC_URL or the existing public RPC fallback matrix.',
+        'CoinGecko pricing may be partial or rate-limited. Missing prices remain null; USD valuation covers only fully priced authenticated on-chain observations.',
+        'Internal ledger and provider-held fiat balances are kept separate from on-chain valuation to prevent double-counting.',
+        'The background encrypted snapshot requires SOVEREIGN_ENCRYPTION_KEY or SOVEREIGN_DB_ENCRYPTION_KEY; without it, the worker retains no plaintext cache and the API performs live reads.',
+        'An address in a wallet record is not cryptographic proof of ownership or signing authority. No spendability or transaction capability is asserted.',
+        'Coinbase, Stripe, Plaid, Manulife, and Payments Canada bank-rail balances are not included without verified provider adapters.'
       ],
       ...snapshot,
       observations: pricing.observations,
