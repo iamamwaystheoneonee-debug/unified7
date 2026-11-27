@@ -416,7 +416,32 @@ customRouter.post('/api/coinbase/quiz', requireAuth, (_req, res) => {
  * Authenticated, read-only Coinbase Advanced Trade account observation.
  * This endpoint never writes to the UNIFIED7 ledger and never places orders.
  */
-customRouter.get('/api/coinbase/accounts', requireAuth, async (_req, res) => {
+customRouter.get('/api/coinbase/accounts', requireAuth, async (req: any, res) => {
+  const ownerUserId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.COINBASE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!ownerUserId && !ownerEmail) {
+    return res.status(503).json({
+      success: false,
+      status: 'OWNER_BINDING_NOT_CONFIGURED',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_OWNER_BINDING_REQUIRED'
+    });
+  }
+  const isOwner = Boolean(
+    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!isOwner) {
+    return res.status(403).json({
+      success: false,
+      status: 'OWNER_BINDING_REQUIRED',
+      authenticated: false,
+      readOnly: true,
+      error: 'COINBASE_OWNER_ONLY'
+    });
+  }
+
   const keyName = String(process.env.COINBASE_API_KEY_ID || '').trim();
   const privateKey = String(process.env.COINBASE_API_SECRET_RAW || '').replace(/\\n/g, '\n').trim();
 
