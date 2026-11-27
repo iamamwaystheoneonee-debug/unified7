@@ -28,9 +28,13 @@ const provider: OAuthServerProvider = {
   clientsStore,
   async authorize(client:OAuthClientInformationFull, params:AuthorizationParams, res:Response) {
     if(!storageDurable || !process.env.HUB_ADMIN_TOKEN) { res.status(503).send("OAuth is unavailable until secure credentials and durable storage are configured."); return; }
+    const expectedResource=new URL((process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com").replace(/\\/$/,"")+"/mcp").href;
+    if(params.resource && params.resource.href!==expectedResource) { res.status(400).send("Invalid resource indicator."); return; }
+    if((params.scopes??[]).some(scope=>scope!=="mcp")) { res.status(400).send("Unsupported scope requested."); return; }
+    const grantedScopes=["mcp"];
     const flow=randomUUID();
     db.prepare("INSERT INTO oauth_flows(id,client_id,redirect_uri,code_challenge,state,scopes_json,resource,expires_at) VALUES(?,?,?,?,?,?,?,?)")
-      .run(flow,client.client_id,params.redirectUri,params.codeChallenge,params.state??null,JSON.stringify(params.scopes??[]),params.resource?.href??null,now()+600);
+      .run(flow,client.client_id,params.redirectUri,params.codeChallenge,params.state??null,JSON.stringify(grantedScopes),expectedResource,now()+600);
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
     res.status(200).type("html").send("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Authorize UNIFIED Hub</title><style>body{font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#101827;color:#f4f6fb}form{display:grid;gap:14px}input{padding:12px;border-radius:8px;border:1px solid #65728a}button{padding:12px;border:0;border-radius:8px;background:#4d83ef;color:white;font-weight:700}small{color:#b9c4d6}</style></head><body><h1>Authorize UNIFIED AI Integration Hub</h1><p>Enter the hub owner credential to approve this ChatGPT connection. This grants the MCP client access only to the tools and provider accounts you separately connect.</p><form method='post' action='/oauth/consent'><input type='hidden' name='flow' value='"+flow+"'><label>Hub owner credential<input name='ownerToken' type='password' autocomplete='current-password' required></label><button type='submit'>Approve connection</button></form><small>Credentials are checked server-side and are never sent to the MCP client.</small></body></html>");
