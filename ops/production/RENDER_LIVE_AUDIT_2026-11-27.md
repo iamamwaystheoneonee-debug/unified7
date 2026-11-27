@@ -75,7 +75,7 @@ The repository `.dockerignore` excludes `sovereigns_interbank_vault.db`, `data_l
 
 ## Code hardening staged separately
 
-PR #110 changes the transactional SQLite engine to preserve malformed/empty existing files, refuse implicit production bootstrap, require a real `/data` mount in production, and fail if atomic disk persistence fails. The health endpoint now requires a real `/data` mount and both ledger files to be located there before it reports persistent storage as mounted.
+PR #110 changes the transactional SQLite engine to preserve malformed/empty existing files, refuse implicit production bootstrap, require a real `/data` mount in production, and fail if atomic disk persistence fails. The explicit `ALLOW_EMPTY_LEDGER_BOOTSTRAP=true` override bypasses the missing-file guard and must remain unset in production unless the owner has approved a first-time bootstrap after a verified backup/restore drill. The health endpoint now requires a real `/data` mount and both ledger files to be located there before it reports persistent storage as mounted.
 
 ## Status
 
