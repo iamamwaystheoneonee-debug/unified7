@@ -105,7 +105,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       limitations: [
         'Provider-held balances require explicit owner binding and live provider responses.',
         'Imported addresses remain unverified and are excluded from on-chain valuation.',
-        'Automatic ERC-20 discovery uses Alchemy indexed RPC when available, then public Blockscout indexing on Ethereum, Optimism, Polygon, Arbitrum and Base. BNB Smart Chain still requires Alchemy indexing or configured watch contracts.',
+        'Automatic ERC-20 discovery uses Alchemy indexed RPC when available, then optional Blockscout Pro indexing on Ethereum, Optimism, BNB Smart Chain and Arbitrum. Base and Polygon are excluded from the configured Blockscout Pro tier; without Alchemy indexing they require configured watch contracts. If neither indexer is available, token discovery is limited to configured contracts and is reported as unavailable.',
         'Bitcoin and Solana scans use public addresses stored on authenticated wallet records and configured networks.',
         'Prices may be partial/rate-limited; missing prices remain null.',
         'Internal ledger/provider fiat are excluded from on-chain valuation to avoid double counting.',
