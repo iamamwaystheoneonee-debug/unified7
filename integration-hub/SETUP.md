@@ -48,6 +48,6 @@ Open `https://unified-ai-integration-hub.onrender.com/admin`, enter the Render `
 Use the MCP server URL:
 `https://unified-ai-integration-hub.onrender.com/mcp`
 
-The server publishes OAuth discovery metadata, uses authorization code + PKCE, and grants the `mcp:read` scope by default. Complete the owner-consent page in the browser. Verify the ChatGPT connector can list the explicit accounts and call only the read-only provider tools.
+The server publishes OAuth discovery metadata, uses authorization code + PKCE, and grants the `mcp:read` scope by default. Complete the owner-consent page in the browser and select only the provider accounts this ChatGPT connection may access. The server stores grants per OAuth client and checks the client/account pair for every provider tool call. Accounts connected later are not automatically granted; the owner must reconnect/re-consent and select them. Verify the connector lists only its approved accounts and cannot access an unselected account by substituting another account ID.
 
 Account disconnect remains in the owner console. Repository writes, deployments, environment changes, and Drive writes are intentionally not exposed.
