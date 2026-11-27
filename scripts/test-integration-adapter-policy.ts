@@ -40,6 +40,9 @@ assert.equal(validateIntegrationEnvelope(oldRequest, now).code, 'REQUEST_EXPIRED
 const futureRequest = { ...envelope, requested_at: new Date(now + 60 * 1000).toISOString() };
 assert.equal(validateIntegrationEnvelope(futureRequest, now).code, 'REQUEST_EXPIRED');
 
+const oversizedEnvelope = { ...envelope, parameters: { payload: 'x'.repeat(70 * 1024) } };
+assert.equal(validateIntegrationEnvelope(oversizedEnvelope, now).code, 'INVALID_ENVELOPE');
+
 const writeAction = { ...envelope, action: 'wallet.transfer.execute' };
 assert.equal(validateIntegrationEnvelope(writeAction, now).code, 'ACTION_NOT_ALLOWED');
 
