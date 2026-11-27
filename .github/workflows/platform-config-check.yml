@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "ops/platform/**"
+      - "ops/production/**"
       - ".github/workflows/platform-config-check.yml"
   push:
     branches:
@@ -27,6 +28,7 @@ jobs:
         run: |
           sh -n ops/platform/install.sh
           sh -n ops/platform/HOST_PREFLIGHT.sh
+          sh -n ops/production/collect-ledger-inventory.sh
 
       - name: Validate isolated integration lab Compose
         working-directory: ops/platform
