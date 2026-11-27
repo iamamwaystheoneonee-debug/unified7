@@ -67,3 +67,13 @@ A broad instruction to automate integrations is not a provider credential, legal
 ## Production boundary
 
 The integration lab remains separate from the existing UNIFIED7 ledger, wallet stores, identity/KYC records and secrets. No migration, production mount, key rotation, signing or money movement is part of this work.
+
+## Implemented gateway surface
+
+The application mounts `api/integration-gateway.ts` at the server level:
+
+- `GET /api/integrations/registry` requires an authenticated UNIFIED7 session and reports adapter policy/configuration metadata only.
+- `GET /api/integrations/wise/balances` is the first registered adapter operation. It is read-only, requires an explicit `WISE_OWNER_USER_ID` / `WISE_OWNER_EMAIL` (or the corresponding sovereign owner binding) and a server-side Wise token, and returns only profile type, currency, amount, and observation time. It never returns credentials or account identifiers. Empty or failed provider responses remain unavailable, not zero.
+- `POST /api/integrations/:adapterId/operations/:operationId` is a fail-closed dispatch placeholder. Unregistered operations return HTTP 501 with `executed: false`.
+
+A configured Wise token is reported as `CONFIGURED_UNVERIFIED` in the registry until a successful live balance request is made. No write, payout, signing, broadcast, or money-movement operation is enabled by this gateway. The remaining providers are not registered merely because their names appear elsewhere in the application.
