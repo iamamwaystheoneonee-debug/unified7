@@ -581,7 +581,7 @@ customRouter.get('/api/banking/cash-accounts', requireAuth, async (req: any, res
 
     const ledgerAccounts = bankRows.map((account) => {
       const rawNumber = String(account.accountNumber || account.account_number || '');
-      const digits = rawNumber.replace(/\\D/g, '');
+      const digits = rawNumber.replace(/\D/g, '');
       const recordedBalance = Number(account.balance);
       return {
         id: String(account.id || ''),
