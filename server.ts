@@ -12792,57 +12792,60 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 }
 
 // Plaid Link & Stripe Integration Endpoints
-app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
-  const plaidClientId = process.env.PLAID_CLIENT_ID;
-  const plaidSecret = process.env.PLAID_SECRET;
-  const plaidEnv = process.env.PLAID_ENV || 'sandbox';
-
-  if (plaidClientId && plaidSecret) {
-    try {
-      const plaidHost = plaidEnv === 'production' 
-        ? 'https://production.plaid.com' 
-        : plaidEnv === 'development' 
-        ? 'https://development.plaid.com' 
-        : 'https://sandbox.plaid.com';
-
-      const response = await fetch(`${plaidHost}/link/token/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: plaidClientId,
-          secret: plaidSecret,
-          client_name: 'Sovereign Finance',
-          country_codes: ['US', 'CA'],
-          language: 'en',
-          user: { client_user_id: req.user?.id ? String(req.user.id) : 'user_sovereign' },
-          products: ['auth', 'transactions']
-        })
-      });
-      const data = await response.json();
-      if (data && data.link_token) {
-        return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
-      }
-    } catch (e: any) {
-      console.warn('[PLAID LINK] Live token creation error:', e?.message);
-    }
+app.post('/api/plaid/create-link-token', requireAuth, async (req: any, res: any) => {
+  const plaidClientId = String(process.env.PLAID_CLIENT_ID || '').trim();
+  const plaidSecret = String(process.env.PLAID_SECRET || '').trim();
+  const plaidEnv = String(process.env.PLAID_ENV || 'sandbox').trim().toLowerCase();
+  const hosts: Record<string, string> = {
+    production: 'https://production.plaid.com',
+    development: 'https://development.plaid.com',
+    sandbox: 'https://sandbox.plaid.com'
+  };
+  const plaidHost = hosts[plaidEnv];
+  if (!plaidClientId || !plaidSecret || !plaidHost) {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_PROVIDER_NOT_CONFIGURED',
+      message: 'A valid Plaid environment and server-side credentials are required. No demo token was generated.'
+    });
   }
-
-  return res.json({
-    success: true,
-    link_token: `link-sandbox-${Date.now()}`,
-    expiration: new Date(Date.now() + 3600000).toISOString(),
-    message: 'Plaid Link token ready (Sandbox Mode).'
-  });
+  try {
+    const response = await fetch(`${plaidHost}/link/token/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: plaidClientId,
+        secret: plaidSecret,
+        client_name: 'UNIFIED7',
+        country_codes: ['CA', 'US'],
+        language: 'en',
+        user: { client_user_id: String(req.user.id) },
+        products: ['auth', 'transactions']
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const data: any = await response.json().catch(() => null);
+    if (!response.ok || !data?.link_token) {
+      return res.status(502).json({
+        success: false,
+        error: 'PLAID_LINK_TOKEN_REJECTED',
+        request_id: data?.request_id || null
+      });
+    }
+    return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
+  } catch {
+    return res.status(502).json({ success: false, error: 'PLAID_PROVIDER_UNAVAILABLE' });
+  }
 });
 
-app.post('/api/plaid/link', async (req: any, res: any) => {
-  const { public_token, account_id } = req.body || {};
-  return res.json({
-    success: true,
-    access_token: `access-sandbox-${Date.now()}`,
-    item_id: `item-sandbox-${Date.now()}`,
-    account_id: account_id || 'acc_sandbox_01',
-    message: 'Plaid bank account linked successfully.'
+// Bank-link token exchange is intentionally disabled until encrypted, owner-bound
+// persistent storage and a real accounts/balances adapter are available. Never return
+// a Plaid access_token to the browser or fabricate an Item/account identifier.
+app.post('/api/plaid/link', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_SECURE_TOKEN_STORAGE_NOT_READY',
+    message: 'Bank linking is disabled until encrypted server-side token storage and account reconciliation are verified.'
   });
 });
 
