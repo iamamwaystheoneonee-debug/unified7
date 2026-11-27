@@ -8,6 +8,7 @@ on:
       - "scripts/test-platform-isolation.mjs"
       - "scripts/test-integration-adapter-policy.ts"
       - "scripts/test-integration-gateway-contract.ts"
+      - "scripts/test-integration-gateway-http.ts"
       - "api/integration-adapter-policy.ts"
       - "api/integration-gateway.ts"
       - "server.ts"
