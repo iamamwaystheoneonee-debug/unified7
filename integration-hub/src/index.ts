@@ -59,7 +59,7 @@ async function requireMcpAuth(req:express.Request,res:express.Response):Promise<
   if(!header.startsWith("Bearer ")) { res.status(401).json({error:"UNAUTHORIZED"}); return false; }
   try {
     const info=await oauthProvider.verifyAccessToken(header.slice(7));
-    if(!info.scopes.includes("mcp")) { res.status(403).json({error:"INSUFFICIENT_SCOPE"}); return false; }
+    if(!info.scopes.includes("mcp:read")) { res.status(403).json({error:"INSUFFICIENT_SCOPE"}); return false; }
     const expectedResource=new URL((process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com").replace(/\/$/,"")+"/mcp").href;
     if(info.resource && info.resource.href!==expectedResource) { res.status(401).json({error:"INVALID_RESOURCE"}); return false; }
     return true;
@@ -72,10 +72,6 @@ function createServer() {
   server.tool("hub_list_accounts","List connected provider accounts without exposing credentials.",{},async()=>{
     audit(null,"mcp","accounts.list","success");
     return {content:[{type:"text",text:JSON.stringify(accounts())}]};
-  });
-  server.tool("hub_disconnect_account","Disconnect one selected account.",{accountId:z.string()},async({accountId})=>{
-    const ok=disconnectAccount(accountId); audit(accountId,"mcp","account.disconnect",ok?"success":"not_found");
-    return {content:[{type:"text",text:JSON.stringify({disconnected:ok})}]};
   });
   server.tool("github_list_repositories","List repositories for one explicitly selected GitHub account.",{accountId:z.string()},async({accountId})=>{
     const account=accountToken(accountId); if(account.provider!=="github") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
@@ -109,7 +105,7 @@ app.post("/oauth/consent",(req,res)=>{
   res.redirect(302,result.redirect);
 });
 const publicBase=process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com";
-app.use(mcpAuthRouter({provider:oauthProvider,issuerUrl:new URL(publicBase),resourceServerUrl:new URL(publicBase+"/mcp"),scopesSupported:["mcp"],resourceName:"UNIFIED AI Integration Hub"}));
+app.use(mcpAuthRouter({provider:oauthProvider,issuerUrl:new URL(publicBase),resourceServerUrl:new URL(publicBase+"/mcp"),scopesSupported:["mcp:read"],resourceName:"UNIFIED AI Integration Hub"}));
 app.post("/mcp",async(req,res)=>{
   if(!(await requireMcpAuth(req,res))) return;
   const server=createServer();
