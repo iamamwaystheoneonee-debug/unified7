@@ -140,9 +140,8 @@ export default function UnifiedRepoHub({
     };
   });
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-  }, [prodConfig]);
+  // Credential-shaped UI fields are not written back to browser storage. Existing
+  // legacy localStorage data is left untouched pending a controlled server-side migration.
 
   // --- 2. Master System Info State ---
   const [info, setInfo] = useState<UnifiedInfo>(() => {
