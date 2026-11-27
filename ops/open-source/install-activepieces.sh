@@ -33,8 +33,8 @@ AP_TOOL_SEARCH_ENABLED=false
 EOF
 set_env() {
   local key="$1" value="$2"
-  if grep -q "^\${key}=" .env; then
-    sed -i.bak "s|^\${key}=.*|\${key}=\${value}|" .env
+  if grep -q "^${key}=" .env; then
+    sed -i.bak "s|^${key}=.*|${key}=${value}|" .env
     rm -f .env.bak
   fi
 }
