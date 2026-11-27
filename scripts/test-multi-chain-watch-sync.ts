@@ -145,4 +145,43 @@ try {
   else process.env.BLOCKSCOUT_API_KEY = keyBeforeNoKeyCheck;
 }
 
+const originalFetchForPublicFallback = globalThis.fetch;
+const originalKeyForPublicFallback = process.env.BLOCKSCOUT_API_KEY;
+let publicFallbackHost = '';
+let publicFallbackAuthorization: string | null = null;
+process.env.BLOCKSCOUT_API_KEY = 'test-blockscout-key';
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const requestUrl = new URL(String(input));
+  publicFallbackHost = requestUrl.hostname;
+  publicFallbackAuthorization = new Headers(init?.headers).get('authorization');
+  return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
+}) as typeof fetch;
+try {
+  const publicResult = await discoverBlockscoutTokens(8453, '0x0000000000000000000000000000000000000001');
+  assert.equal(publicResult.provider, 'BLOCKSCOUT_PUBLIC',
+    'Base stays on the public instance even when a Pro key exists because that Pro plan is paid.');
+  assert.equal(publicFallbackHost, 'base.blockscout.com');
+  assert.equal(publicFallbackAuthorization, null, 'The Pro key is not sent to paid-plan chains.');
+} finally {
+  globalThis.fetch = originalFetchForPublicFallback;
+  if (originalKeyForPublicFallback === undefined) delete process.env.BLOCKSCOUT_API_KEY;
+  else process.env.BLOCKSCOUT_API_KEY = originalKeyForPublicFallback;
+}
+
+const originalFetchForProError = globalThis.fetch;
+const originalKeyForProError = process.env.BLOCKSCOUT_API_KEY;
+process.env.BLOCKSCOUT_API_KEY = 'test-blockscout-key';
+globalThis.fetch = (async () => new Response('{}', { status: 401 })) as typeof fetch;
+try {
+  await assert.rejects(
+    discoverBlockscoutTokens(56, '0x0000000000000000000000000000000000000001'),
+    /BLOCKSCOUT_PRO_HTTP_401/,
+    'A failed BNB Pro request must preserve a safe status code instead of silently reporting zero.'
+  );
+} finally {
+  globalThis.fetch = originalFetchForProError;
+  if (originalKeyForProError === undefined) delete process.env.BLOCKSCOUT_API_KEY;
+  else process.env.BLOCKSCOUT_API_KEY = originalKeyForProError;
+}
+
 console.log('PASS: EVM watchlist maps U6 chain records, isolates authenticated user wallet records, and paginates optional server-side Blockscout Pro discovery.');
