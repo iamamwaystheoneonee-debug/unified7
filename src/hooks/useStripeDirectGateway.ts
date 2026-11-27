@@ -175,8 +175,6 @@ export function useStripeDirectGateway() {
     setIsProcessing(true);
     setError(null);
 
-    const generatedPayoutId = `po_live_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const auditHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
 
     try {
       const res = await fetch('/api/stripe/payout', {
