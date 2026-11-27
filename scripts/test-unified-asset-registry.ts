@@ -25,7 +25,8 @@ const snapshot = buildUnifiedAssetSnapshot(
       providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK',
       addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED'
     }],
-    errors: []
+    errors: [],
+    tokenDiscoveryProviders: ['BLOCKSCOUT']
   }],
   [],
   [],
