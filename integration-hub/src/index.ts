@@ -101,14 +101,14 @@ function createServer(clientId:string) {
     return {content:[{type:"text",text:JSON.stringify(body)}]};
   });
   server.tool("render_list_services","List services in one explicitly selected Render account.",{accountId:z.string()},async({accountId})=>{
-    const account=await accountToken(accountId); if(account.provider!=="render") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
+    const account=await accountToken(accountId,clientId); if(account.provider!=="render") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
     const response=await fetch("https://api.render.com/v1/services?limit=100",{headers:{Authorization:`Bearer ${account.token}`,"Accept":"application/json"}});
     const body=await response.json(); await audit(accountId,"mcp","render.services.list",response.ok?"success":"error");
     if(!response.ok) throw new Error("RENDER_API_ERROR");
     return {content:[{type:"text",text:JSON.stringify(body)}]};
   });
   server.tool("google_drive_search","Search files in one explicitly selected Google Drive account.",{accountId:z.string(),query:z.string().default("trashed = false")},async({accountId,query})=>{
-    const account=await accountToken(accountId); if(account.provider!=="google_drive") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
+    const account=await accountToken(accountId,clientId); if(account.provider!=="google_drive") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
     const url=new URL("https://www.googleapis.com/drive/v3/files"); url.searchParams.set("q",query); url.searchParams.set("pageSize","100"); url.searchParams.set("fields","files(id,name,mimeType,modifiedTime,webViewLink)");
     const response=await fetch(url,{headers:{Authorization:`Bearer ${account.token}`}});
     const body=await response.json(); await audit(accountId,"mcp","google_drive.search",response.ok?"success":"error");
