@@ -2,7 +2,7 @@
 
 ## What it runs
 
-- Activepieces Community Edition app and worker for approved connectors and workflows.
+- Activepieces Community Edition combined app/worker container for approved connectors and workflows.
 - Dedicated PostgreSQL database for Activepieces only.
 - Dedicated Redis queue.
 
@@ -22,7 +22,7 @@ From the repository root:
 sh ops/platform/install.sh
 ```
 
-The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls the configured images and starts the stack. Existing `.env` credentials are preserved. It never prints generated secret values. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080.
+The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls the configured images and starts the stack. Existing `.env` credentials are preserved. It never prints generated secret values. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080. The Compose stack runs Activepieces in combined APP+WORKER mode to avoid separate worker authentication/configuration.
 
 The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.\n\nAfter startup:
 
@@ -32,7 +32,7 @@ docker compose --env-file .env -f compose.yaml ps
 curl --fail http://127.0.0.1:8080/api/v1/health
 ```
 
-Create the first administrator account in the UI. Check Platform Admin → Operations → Workers and confirm a worker is connected.
+Create the first administrator account in the UI. Confirm the app health endpoint responds and run a harmless test flow.
 
 ## Security and recovery
 
@@ -40,7 +40,7 @@ Create the first administrator account in the UI. Check Platform Admin → Opera
 - Back up `.env` and the PostgreSQL volume together. Without the encryption key, stored connector credentials cannot be decrypted.
 - Restrict access to the host; do not expose port 8080 directly to the public internet.
 - Webhooks need a properly configured public HTTPS URL and secure reverse proxy. Do not use an ad-hoc tunnel for production.
-- This stack uses UNSANDBOXED execution as the Community default. Treat flows as trusted code: only enable approved connectors, use least-privilege credentials and do not let untrusted users create flows. Evaluate sandboxing before accepting untrusted code.
+- This stack explicitly selects SANDBOX_PROCESS execution. Keep the lab isolated and only enable approved connectors. Do not let untrusted users create flows; validate the selected sandbox mode against the pinned image before relying on it.
 - Do not connect production financial credentials or permit financial actions until a separate approval gateway, audit trail and scoped service identities are implemented.
 - Do not mount the existing UNIFIED7 ledger or production secrets into this stack.
 
