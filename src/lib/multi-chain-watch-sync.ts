@@ -74,18 +74,21 @@ function evmAddress(id: string): string | undefined {
 
 /** Build network-specific watch jobs; the same address is deliberately repeated per chain. */
 export function buildEvmWatchTargets(): Record<EvmChainId, EvmWatchTarget[]> {
-  const definitions: Array<{ chainId: EvmChainId; id: string }> = [
-    { chainId: 1, id: 'addr-evm-marshall' },
-    { chainId: 10, id: 'addr-op-reserve' },
-    { chainId: 42161, id: 'addr-arb-reserve' },
-    { chainId: 1, id: 'addr-evm-permanent' },
-    { chainId: 8453, id: 'addr-base-vault' },
+  const allEvmChains = Object.keys(CHAINS).map(Number) as EvmChainId[];
+  const definitions: Array<{ chainIds: EvmChainId[]; id: string }> = [
+    // Generic EVM treasury records are watch candidates on every supported EVM
+    // chain. This is read-only discovery and does not establish ownership.
+    { chainIds: allEvmChains, id: 'addr-evm-marshall' },
+    { chainIds: [10], id: 'addr-op-reserve' },
+    { chainIds: [42161], id: 'addr-arb-reserve' },
+    { chainIds: allEvmChains, id: 'addr-evm-permanent' },
+    { chainIds: [8453], id: 'addr-base-vault' },
   ];
 
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
-  for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
+  for (const chainId of allEvmChains) {
     result[chainId] = definitions
-      .filter((item) => item.chainId === chainId)
+      .filter((item) => item.chainIds.includes(chainId))
       .flatMap(({ id }) => {
         const entry = GITHUB_REAL_ADDRESSES.find((item) => item.id === id);
         const address = evmAddress(id);
