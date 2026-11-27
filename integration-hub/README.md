@@ -43,6 +43,7 @@ Every provider tool requires an explicit account ID, and the server checks that 
 - New accounts are denied to existing OAuth clients until explicitly granted by the owner.
 - No environment-variable values are returned by diagnostics.
 - Admin and MCP endpoints require bearer authentication.
+- Per-IP request throttles protect account-management, OAuth, and MCP routes. They are process-local and are not a substitute for distributed edge rate limiting on a multi-instance deployment.
 - Account creation fails closed until encryption and durable storage are configured.
 - Scope labels supplied during account linking are informational only; they are not treated as provider-verified permissions.
 - The implemented provider operations are read-only requests, but that does not prove a stored credential itself is read-only or incapable of writes elsewhere.
