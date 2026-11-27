@@ -12178,20 +12178,20 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
   if (resolvedTransferId) {
     transfer = ESCROW_LEDGER.get(resolvedTransferId);
     if (transfer) {
-      const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`;
       if (!resolvedCode) {
         logSystemEvent('WARNING', {
-          message: 'Interac callback returned without authorization code. Applying fallback callback token.',
+          message: 'Interac callback returned without an authorization code; refusing to mark authorization received.',
           route: '/api/v1/interac/callback',
           bankKey: String(transfer?.selected_bank_key || transfer?.bankId || 'unknown'),
           transferId: resolvedTransferId,
           queryKeys: Object.keys(req.query || {}),
           userAgent: String(req.get('user-agent') || 'unknown')
         });
+      } else {
+        transfer.status = 'AUTHORIZATION_RECEIVED';
+        transfer.authCode = resolvedCode;
+        ESCROW_LEDGER.set(resolvedTransferId, transfer);
       }
-      transfer.status = 'AUTHORIZATION_RECEIVED';
-      transfer.authCode = callbackCode;
-      ESCROW_LEDGER.set(resolvedTransferId, transfer);
     }
   }
 
@@ -12212,7 +12212,7 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedTransferId,
-    code: resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`,
+    ...(resolvedCode ? { code: resolvedCode } : {}),
     bank_key: String(transfer?.selected_bank_key || transfer?.bankId || ''),
     ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
   }));
@@ -12221,6 +12221,15 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
 
 // Step 3: Headless Transaction Settlement Valve
 app.post("/api/v1/interac/finalize", requireAuth, async (req: any, res: any) => {
+  // This legacy finalizer accepts caller-supplied token strings and can create
+  // Stripe payouts/local settlement records without verified bank confirmation.
+  // Keep the route closed until a real bank adapter and signed confirmation flow exist.
+  return res.status(503).json({
+    success: false,
+    error: 'BANK_ADAPTER_NOT_CONNECTED',
+    message: 'Interac/Manulife settlement finalization is disabled until authenticated bank authorization and external settlement confirmation are available. No payout or ledger settlement was created.'
+  });
+
   const requestOrigin = `${req.protocol}://${req.get('host')}`;
   const { transfer_id, selected_bank_key, oauth_authorization_token } = req.body || {};
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -12531,6 +12540,11 @@ export function mapTransactionToNode(cardId: string): string {
 }
 
 bankAccountStream.on('transaction', async (event: { cardId: string; amount: number; userId?: string }) => {
+  // Internal event-emitter payloads are not authenticated processor or bank
+  // settlement evidence. Never debit or mark a bank transaction settled here.
+  console.warn('[STREAM] Rejected unauthenticated transaction event; external settlement proof is required.');
+  return;
+
   const node = mapTransactionToNode(event.cardId);
   const userId = event.userId || 'guest_gateway';
   const amountUsd = Number(event.amount);
