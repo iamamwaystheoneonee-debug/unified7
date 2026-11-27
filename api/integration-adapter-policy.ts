@@ -81,6 +81,13 @@ export function validateIntegrationEnvelope(
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return { allowed: false, code: 'INVALID_ENVELOPE' };
   }
+  try {
+    if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 64 * 1024) {
+      return { allowed: false, code: 'INVALID_ENVELOPE' };
+    }
+  } catch {
+    return { allowed: false, code: 'INVALID_ENVELOPE' };
+  }
   const value = input as Record<string, unknown>;
   const actor = value.actor as Record<string, unknown> | null;
   const resource = value.resource as Record<string, unknown> | null;
