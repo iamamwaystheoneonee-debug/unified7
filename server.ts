@@ -11195,6 +11195,9 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
 });
 
 app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({ success: false, error: 'LIVE_ASSET_SENDS_DISABLED', status: 'SAFE_STANDBY', message: 'On-chain sends are disabled pending verified wallet ownership, signer, network and destination controls.' });
+  }
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
   }
@@ -11407,6 +11410,9 @@ app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res)
 });
 
 app.post('/api/coinbase/withdraw', requireAuth, withdrawalRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({ success: false, error: 'LIVE_WITHDRAWALS_DISABLED', status: 'SAFE_STANDBY', message: 'Exchange withdrawals are disabled pending provider account, beneficiary and settlement verification.' });
+  }
   const { amount, method, bankName, speed, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -15229,29 +15235,25 @@ async function startServer() {
         return res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'Wise RSA webhook signature verification failed.' });
       }
 
-      const eventResult = await processWiseWebhookEvent(req.body);
-
-      // Instant Balance & Ledger Reconciliation
+      // Bind the event to exactly one previously linked Wise profile before any processing.
       const payload = req.body || {};
-      const eventType = String(payload.event_type || payload.type || eventResult?.eventType || '').trim();
       const eventData = payload.data || payload;
-      const eventId = String(payload.event_id || payload.id || eventResult?.data?.eventId || `evt_${Date.now()}`);
-
-      let balanceUpdated = false;
-      let targetUserId = '';
-
-      // Find user matching profileId if specified
-      const profileId = String(eventData.profile_id || eventData.profileId || '');
+      const profileId = String(eventData.profile_id || eventData.profileId || '').trim();
       const users = db.execute('SELECT * FROM users') as any[];
-      if (profileId) {
-        const matchedUser = users.find(u => String(u.wiseProfileId || '').trim() === profileId);
-        if (matchedUser) {
-          targetUserId = String(matchedUser.id);
-        }
+      const matchedUsers = profileId
+        ? users.filter(u => String(u.wiseProfileId || '').trim() === profileId)
+        : [];
+      if (matchedUsers.length !== 1) {
+        return res.status(403).json({ error: 'WISE_PROFILE_OWNER_NOT_VERIFIED', message: 'Webhook profile does not resolve to exactly one linked UNIFIED7 owner. No ledger update was made.' });
       }
-      if (!targetUserId && users.length > 0) {
-        targetUserId = String(users[0].id);
+      const targetUserId = String(matchedUsers[0].id);
+      const eventId = String(payload.event_id || payload.id || '');
+      if (!eventId) {
+        return res.status(400).json({ error: 'WISE_EVENT_ID_REQUIRED', message: 'A provider event ID is required. No ledger update was made.' });
       }
+      const eventResult = await processWiseWebhookEvent(req.body);
+      const eventType = String(payload.event_type || payload.type || eventResult?.eventType || '').trim();
+      let balanceUpdated = false;
 
       if (eventType === 'balances#credit' || eventType === 'swift-in#credit') {
         const currency = String(eventData.currency || eventData.amount?.currency || 'USD').toUpperCase();
@@ -15487,7 +15489,8 @@ async function startServer() {
   });
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/reconcile', requireAuth, async (_req: any, res: any) => {
+    return res.status(503).json({ success: false, status: 'RECONCILIATION_DISABLED', error: 'CROSS_LEDGER_OVERWRITE_BLOCKED', message: 'Wise provider balances are reported separately and cannot overwrite the UNIFIED7 ledger wallet.' });
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const userId = req.user?.id || req.user?.userId;
