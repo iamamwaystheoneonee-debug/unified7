@@ -51,7 +51,7 @@ if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; 
       { expiresIn: "100y", keyid: "1", algorithm: "HS256", issuer: "activepieces" }
     );
     const envPath = "/out/.env";
-    const lines = fs.readFileSync(envPath, "utf8").split(/\\r?\\n/);
+    const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
     let found = false;
     const updated = lines.map((line) => {
       if (line.startsWith("AP_WORKER_TOKEN=")) {
@@ -62,7 +62,7 @@ if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; 
     });
     if (!found) updated.push("AP_WORKER_TOKEN=" + token);
     const tempPath = envPath + ".tmp";
-    fs.writeFileSync(tempPath, updated.join("\\n").replace(/\\n*$/, "\\n"), { mode: 0o600 });
+    fs.writeFileSync(tempPath, updated.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
     const fd = fs.openSync(tempPath, "r");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tempPath, envPath);
