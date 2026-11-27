@@ -27,12 +27,11 @@ Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId,
 ## MCP
 Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour and are stored hashed. Current tools:
 - `hub_list_accounts`
-- `hub_disconnect_account`
 - `github_list_repositories`
 - `render_list_services`
 - `google_drive_search`
 
-Every provider tool requires an explicit account ID. No deployment, environment mutation, repository write, or Drive write tools are exposed.
+Every provider tool requires an explicit account ID. OAuth grants only the `mcp:read` scope; account disconnection remains an owner-authenticated admin action and is not exposed as a general MCP tool. No deployment, environment mutation, repository write, or Drive write tools are exposed.
 
 ## Security boundaries
 - No provider account is implicitly authorized by another.
