@@ -744,6 +744,9 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   cleanupWiseWebhookReplayCache();
 
   const deliveryId = String(req.header('X-Delivery-Id') || '').trim();
+  if (!deliveryId) {
+    return res.status(400).json({ status: 'rejected', error: 'WISE_DELIVERY_ID_REQUIRED' });
+  }
   const isTestNotification = String(req.header('X-Test-Notification') || '').trim().toLowerCase() === 'true';
   const signatureCheck = verifyWiseWebhookSignature(req);
 
