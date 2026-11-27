@@ -392,15 +392,10 @@ async function finalizeStripePaymentIntent(params: {
     return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
-  let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
-  if (amountUsd <= 0 && amountCad > 0) {
-    const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
-    amountUsd = convertCadToUsd(amountCad, activeRate);
-  }
-
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
+  const amountCad = Number(paymentIntentJson.metadata?.amountCad);
+  const amountUsd = Number(paymentIntentJson.metadata?.amountUsd);
+  if (!Number.isFinite(amountCad) || amountCad <= 0 || !Number.isFinite(amountUsd) || amountUsd <= 0) {
+    throw Object.assign(new Error('PaymentIntent is missing valid server-created CAD/USD amount metadata.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
   const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
