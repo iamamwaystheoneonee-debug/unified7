@@ -196,9 +196,9 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
-      <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-        <strong>Metadata-only view — secure backend not connected.</strong>
-        <div className="mt-1">Credentials must be stored in the server-side Secrets Manager. This browser view does not persist or export secret values. Existing browser-local data from older versions is not read or modified.</div>
+      <div role={inventoryError ? 'alert' : 'status'} aria-live="polite" className={`rounded-xl border p-4 text-sm ${inventoryError ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'}`}>
+        <strong>{inventoryLoading ? 'Loading server-side secrets metadata…' : inventoryError ? 'Secrets metadata unavailable.' : `Connected to server-side Secrets Manager — ${secrets.length} entries returned.`}</strong>
+        <div className="mt-1">{inventoryError || 'Only masked metadata is displayed. Secret values are never sent to this browser view; reveal, copy, rotation, import, and export remain disabled.'}</div>
       </div>
 
       {/* Top Banner Ribbon */}
