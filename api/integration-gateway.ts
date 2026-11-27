@@ -71,7 +71,7 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
       secretsReturned: false,
       arbitraryProviderUrlsAccepted: false
     },
-    message: 'Only the Wise read-only adapter is registered; its status is configuration metadata, not proof of a successful live provider request.'
+    message: 'Only the Wise and Coinbase read-only adapters are registered; their statuses are configuration metadata, not proof of successful live provider requests.'
   });
 });
 
