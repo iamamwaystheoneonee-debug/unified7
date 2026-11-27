@@ -14,6 +14,14 @@ function isInsideDataMount(candidatePath: string): boolean {
   return resolved === '/data' || resolved.startsWith('/data/');
 }
 
+export function isPathOnPersistentDataMount(mountInfo: string, candidatePath: string): boolean {
+  const dataMountPresent = mountInfo.split('\n').some((line) => {
+    const fields = line.split(' ');
+    return fields[4] === '/data';
+  });
+  return dataMountPresent && isInsideDataMount(candidatePath);
+}
+
 export function inspectPersistentLedgerStorage(input: PersistentStorageHealthInput) {
   const dataMountPresent = input.mountInfo.split('\n').some((line) => {
     const fields = line.split(' ');
