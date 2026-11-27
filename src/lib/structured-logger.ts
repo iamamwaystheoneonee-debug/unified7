@@ -25,8 +25,7 @@ const SENSITIVE_KEY = /(?:secret|password|passwd|api[_-]?key|access[_-]?token|re
 const SENSITIVE_VALUE_PATTERNS = [
   /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi,
   /\b(?:sk|pk|api|cdp)_[A-Za-z0-9_-]{8,}\b/gi,
-  /\b0x[a-fA-F0-9]{64}\b/g,
-  /\b[A-Za-z0-9_-]{40,}\b/g,
+  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g,
   /(https?:\/\/[^\s?]+)\?[^\s]*/gi,
 ];
 
