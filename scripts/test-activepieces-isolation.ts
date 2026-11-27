@@ -15,6 +15,7 @@ assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL/, 'The worker mus
 assert.match(worker, /AP_WORKER_TOKEN: \$\{AP_WORKER_TOKEN\}/, 'The worker must authenticate with its scoped token.');
 assert.match(worker, /AP_FRONTEND_URL: http:\/\/activepieces/, 'The worker must connect over the internal app network.');
 assert.match(worker, /AP_NETWORK_MODE: STRICT/, 'Workflow code egress must use the strict network posture.');
+assert.match(worker, /AP_EXECUTION_MODE: SANDBOX_CODE_ONLY/, 'Worker execution must use the recommended code-only sandbox.');
 assert.match(compose, /integration_data:[\s\S]*?name: unified7-integration-data/, 'A dedicated data network must exist.');
 assert.match(installer, /jwt\.sign\(/, 'The installer must generate the worker token using the app JWT secret.');
 assert.match(installer, /umask 077/, 'Installer-generated secrets and temporary files must be owner-only by default.');
