@@ -137,10 +137,12 @@ async function testProductionMissingLedgerWithBootstrapLockFailsClosed() {
 async function testNoBootstrapEnvLeavesEmptyState() {
   const tmp = makeTempDbWorkspace();
   const prevCwd = process.cwd();
+  const prevNodeEnv = process.env.NODE_ENV;
   try {
     process.chdir(tmp);
     setTempDbPath();
     setBootstrapEnv({});
+    process.env.NODE_ENV = 'test';
 
     await importLedger('no-bootstrap-env');
 
@@ -152,6 +154,8 @@ async function testNoBootstrapEnvLeavesEmptyState() {
     assert(!fs.existsSync(lockPath), 'Bootstrap lock file must not exist when no bootstrap user was created.');
   } finally {
     clearTempDbPath();
+    if (typeof prevNodeEnv === 'string') process.env.NODE_ENV = prevNodeEnv;
+    else delete process.env.NODE_ENV;
     process.chdir(prevCwd);
     cleanupTempWorkspace(tmp);
   }
