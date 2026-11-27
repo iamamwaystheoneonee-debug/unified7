@@ -27,6 +27,7 @@ export { activeSessions, authenticateSession } from './auth-session.js';
 import { activeSessions, authenticateSession } from './auth-session.js';
 
 customRouter.get('/api/secrets/inventory', requireAuth, async (req: any, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     await secretsManager.initializeOnStartup();
     const allowedEmails = [
@@ -55,7 +56,6 @@ customRouter.get('/api/secrets/inventory', requireAuth, async (req: any, res) =>
       configured: item.source !== 'missing',
       lastRefreshedAt: item.lastRefreshedAt
     }));
-    res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json({
       success: true,
       scope: 'SERVER_SIDE_SECRET_METADATA_ONLY',
