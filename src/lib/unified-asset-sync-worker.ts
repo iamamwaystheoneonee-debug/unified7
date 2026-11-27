@@ -10,7 +10,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
+import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
@@ -97,7 +97,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+      const onChainPriced = pricing.observations.filter(isOnChainObservationValuationEligible);
       const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
       const onChainUsdTotal = allOnChainPriced
         ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
