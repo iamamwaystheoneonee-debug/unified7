@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TransactionalLedgerEngine } from '../src/lib/transactional-ledger.js';
@@ -21,7 +21,7 @@ try {
   );
   assert.deepEqual(readFileSync(corruptPath), corruptBytes,
     'Invalid existing ledger bytes must remain byte-for-byte unchanged.');
-  assert.equal(existsSync(corruptPath + '.corrupt'), false,
+  assert.equal(readdirSync(root).some((name) => name.startsWith('corrupt.sqlite.corrupt.')), false,
     'The engine must not rename or quarantine the original ledger automatically.');
 
   const emptyPath = join(root, 'empty.sqlite');
