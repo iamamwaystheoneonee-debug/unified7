@@ -36,6 +36,8 @@ assert.equal(isPathOnPersistentDataMount(mounted, '/data/backups'), true,
   'A backup directory under the verified /data mount is durable.');
 assert.equal(isPathOnPersistentDataMount('', '/data/backups'), false,
   'A /data-looking path without an actual mount is not durable.');
+assert.equal(isPathOnPersistentDataMount(mounted, '/data/../tmp/backups'), false,
+  'Path traversal outside /data must not be classified as persistent.');
 
 const traversal = inspectPersistentLedgerStorage({
   mountInfo: mounted,
