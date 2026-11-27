@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { inspectPersistentLedgerStorage } from '../src/lib/persistent-storage-health.js';
+import { inspectPersistentLedgerStorage, isPathOnPersistentDataMount } from '../src/lib/persistent-storage-health.js';
 
 const mounted = '36 25 0:32 / /data rw,relatime - ext4 /dev/sdb rw\n';
 const missingMount = inspectPersistentLedgerStorage({
@@ -32,6 +32,10 @@ const ready = inspectPersistentLedgerStorage({
   transactionalLedgerExists: true
 });
 assert.equal(ready.status, 'MOUNTED_READ_WRITE');
+assert.equal(isPathOnPersistentDataMount(mounted, '/data/backups'), true,
+  'A backup directory under the verified /data mount is durable.');
+assert.equal(isPathOnPersistentDataMount('', '/data/backups'), false,
+  'A /data-looking path without an actual mount is not durable.');
 
 const traversal = inspectPersistentLedgerStorage({
   mountInfo: mounted,
