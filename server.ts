@@ -15237,19 +15237,29 @@ async function startServer() {
   app.post('/api/webhooks/wise', async (req: any, res: any) => {
     try {
       const { verifyWiseProductionWebhook, verifyWiseWebhookSignature, processWiseWebhookEvent, getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const sigHeader = req.headers['x-signature-sha256'] || req.headers['X-Signature-SHA256'] || '';
-      const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+      const sigHeader = String(req.headers['x-signature-sha256'] || req.headers['X-Signature-SHA256'] || '').trim();
+      const rawBody = Buffer.isBuffer(req.rawBody)
+        ? req.rawBody
+        : (Buffer.isBuffer(req.body) ? req.body : null);
 
-      let isValid = false;
-      if (sigHeader) {
-        isValid = await verifyWiseProductionWebhook(rawBody, String(sigHeader));
-        if (!isValid) {
-          isValid = verifyWiseWebhookSignature(rawBody, String(sigHeader));
-        }
+      // Never process an unsigned or unverifiable Wise event. Verify the exact
+      // request bytes captured by express.json(), not a re-serialized object.
+      if (!sigHeader || !rawBody || rawBody.length === 0) {
+        return res.status(401).json({ error: 'WISE_SIGNATURE_REQUIRED', message: 'A valid Wise signature and raw request body are required.' });
       }
 
-      if (!isValid && sigHeader && process.env.NODE_ENV === 'production') {
-        return res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'RSA Webhook signature verification failed.' });
+      const rawBodyText = rawBody.toString('utf8');
+      let isValid = false;
+      try {
+        isValid = await verifyWiseProductionWebhook(rawBodyText, sigHeader);
+        if (!isValid) {
+          isValid = verifyWiseWebhookSignature(rawBodyText, sigHeader);
+        }
+      } catch {
+        isValid = false;
+      }
+      if (!isValid) {
+        return res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'Wise RSA webhook signature verification failed.' });
       }
 
       const eventResult = await processWiseWebhookEvent(req.body);
@@ -15276,7 +15286,7 @@ async function startServer() {
         targetUserId = String(users[0].id);
       }
 
-      if (eventType === 'balances#credit' || eventType === 'swift-in#credit' || eventType === 'balances#update') {
+      if (eventType === 'balances#credit' || eventType === 'swift-in#credit') {
         const currency = String(eventData.currency || eventData.amount?.currency || 'USD').toUpperCase();
         const creditAmt = Number(eventData.amount?.value ?? eventData.amount ?? 0);
         const postBal = Number(eventData.post_balance?.value ?? eventData.post_balance ?? eventData.postBalance ?? 0);
@@ -15371,7 +15381,8 @@ async function startServer() {
             if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
               nextStatus = 'failed';
             } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
-              nextStatus = 'completed';
+              // Wise transfer lifecycle is not proof of beneficiary-bank credit.
+              nextStatus = 'processing';
             } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
               nextStatus = 'processing';
             }
