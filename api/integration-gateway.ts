@@ -1,5 +1,6 @@
 import express from 'express';
 import { authenticateSession } from './auth-session.js';
+import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 export const integrationGatewayRouter = express.Router();
 integrationGatewayRouter.use(authenticateSession);
@@ -23,13 +24,27 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
  * independently implemented, reviewed, registered, and permissioned before
  * this gateway can dispatch provider operations.
  */
-integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedUser, (_req, res) => {
+integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedUser, (req: any, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const userEmail = String(req.user?.email || '').trim().toLowerCase();
+  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  const wiseTokenConfigured = Boolean(String(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '').trim());
+  const wiseStatus = !ownerBound ? 'OWNER_BINDING_REQUIRED' : !wiseTokenConfigured ? 'NOT_CONFIGURED' : 'CONFIGURED_UNVERIFIED';
   return res.status(200).json({
     success: true,
     scope: 'AUTHENTICATED_READ_ONLY_INTEGRATION_CONTROL_PLANE',
     executionAvailable: false,
-    registeredAdapters: [],
+    registeredAdapters: [{
+      adapterId: 'wise-readonly-balances',
+      provider: 'Wise',
+      permission: 'R1',
+      status: wiseStatus,
+      operation: 'read-balances',
+      endpoint: '/api/integrations/wise/balances',
+      moneyMovementEnabled: false
+    }],
     policy: {
       defaultPermission: 'DENY',
       permissionLevels: {
@@ -44,6 +59,49 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
     },
     message: 'No provider adapters are registered in this runtime. Provider connectivity and balances are not asserted.'
   });
+});
+
+/**
+ * Owner-bound, read-only Wise balance observation. The existing provider
+ * client targets Wise's fixed API host and never returns credentials here.
+ * Empty/error responses are not represented as zero balances.
+ */
+integrationGatewayRouter.get('/api/integrations/wise/balances', requireAuthenticatedUser, async (req: any, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const userEmail = String(req.user?.email || '').trim().toLowerCase();
+  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  if (!ownerBound) {
+    return res.status(403).json({ success: false, error: 'WISE_OWNER_BINDING_REQUIRED', balances: [], externalBalancesVerified: false });
+  }
+
+  const tokenConfigured = Boolean(String(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '').trim());
+  if (!tokenConfigured) {
+    return res.status(503).json({ success: false, error: 'WISE_CREDENTIALS_NOT_CONFIGURED', balances: [], externalBalancesVerified: false });
+  }
+
+  try {
+    const providerBalances = await fetchWiseLiveBalances();
+    if (!providerBalances.length) {
+      return res.status(503).json({ success: false, error: 'WISE_LIVE_BALANCES_UNAVAILABLE', balances: [], externalBalancesVerified: false, message: 'Wise returned no usable balance observations. No zero balance was inferred.' });
+    }
+    return res.status(200).json({
+      success: true,
+      provider: 'Wise',
+      scope: 'OWNER_BOUND_READ_ONLY_PROVIDER_BALANCES',
+      externalBalancesVerified: true,
+      moneyMovementEnabled: false,
+      observedAt: new Date().toISOString(),
+      balances: providerBalances.map((balance) => ({
+        profileType: String(balance.type || 'profile'),
+        currency: String(balance.currency || ''),
+        amount: Number(balance.amount)
+      }))
+    });
+  } catch {
+    return res.status(503).json({ success: false, error: 'WISE_PROVIDER_UNAVAILABLE', balances: [], externalBalancesVerified: false, message: 'The live Wise balance request failed. No balance or connectivity was asserted.' });
+  }
 });
 
 /**
