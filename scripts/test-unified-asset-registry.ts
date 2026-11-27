@@ -49,4 +49,5 @@ assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERI
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
+assert.deepEqual(snapshot.networks[0].tokenDiscoveryProviders, ['BLOCKSCOUT']);
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
