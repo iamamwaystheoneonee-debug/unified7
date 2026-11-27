@@ -268,7 +268,7 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
     || ''
   ).trim().toLowerCase();
 
-  let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
+  let nextStatus: 'failed' | 'processing' | null = null;
   if (eventType === 'transfers#payout-failure') {
     nextStatus = 'failed';
   } else if (['completed', 'settled', 'outgoing_payment_sent'].includes(rawState)) {
@@ -294,8 +294,7 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
       state: rawState || null,
       providerEventAmount: eventAmountRaw ?? null,
       providerEventCurrency: eventCurrencyRaw ?? null
-    },
-    ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
+    }
   });
 
   return {
