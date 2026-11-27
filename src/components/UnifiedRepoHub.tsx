@@ -12,8 +12,6 @@ import {
 import { Coin, Holding } from '../types';
 import { 
   GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
   GITHUB_REPO_METADATA, 
   GITHUB_INSTITUTIONAL_PROOF 
 } from '../data/github-unified6-data';
@@ -127,13 +125,13 @@ export default function UnifiedRepoHub({
     }
     // Initially matches the real log standby/blocked state
     return {
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
-      status: 'operational',
-      interacStatus: 'operational',
+      sovereignAdminEmails: '',
+      sovPin: '',
+      mailerSendApiKey: '',
+      atmProviderEnabled: false,
+      isBlocked: true,
+      status: 'blocked',
+      interacStatus: 'standby',
       wiseWsStatus: 'operational',
       sqliteSchemaStatus: 'initialized',
       uwbHardwareStatus: 'active',
@@ -445,52 +443,9 @@ export default function UnifiedRepoHub({
   // FIX & UNBLOCK CREDENTIALS HANDLER (Fixes the exact standby / blocked error)
   // =========================================================================
   const handleApplyFixAndUnblock = () => {
-    const updatedCredentials: ProductionCredentials = {
-      ...prodConfig,
-      sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
-      atmProviderEnabled: true,
-      isBlocked: false,
-      status: 'operational',
-      interacStatus: 'operational'
-    };
-    setProdConfig(updatedCredentials);
-
-    // Append resolution logs
-    const resolutionLogs: TelemetryLog[] = [
-      {
-        id: `log-${Date.now()}-1`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOVEREIGN_ADMIN_EMAILS provisioned: ["whenwerisee@gmail.com"]'
-      },
-      {
-        id: `log-${Date.now()}-2`,
-        timestamp: new Date().toISOString(),
-        level: 'CONFIG',
-        service: 'marshall-banking-hub',
-        message: 'SOV_PIN terminal credential bound: Sovereign terminal sync ACTIVE.'
-      },
-      {
-        id: `log-${Date.now()}-3`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: 'ATM Provider configured and enabled: Standby deactivated. All money-moving features are UNBLOCKED.'
-      },
-      {
-        id: `log-${Date.now()}-4`,
-        timestamp: new Date().toISOString(),
-        level: 'SUCCESS',
-        service: 'marshall-banking-hub',
-        message: '[Interbank] Primary Interac Gateway promoted from standby to FULL OPERATIONAL MODE.'
-      }
-    ];
-
-    setTelemetryLogs((prev) => [...resolutionLogs, ...prev]);
-    showToast('SUCCESS: All credentials applied! Standby lifted & money-moving features UNBLOCKED!', 'success');
+    // Browser-side values cannot configure production secrets or authorize financial execution.
+    // Keep current state unchanged until a server-side secrets-manager/provider check exists.
+    showToast('No credentials were changed. Configure secrets through the server-side secrets manager and verify each provider before enabling financial operations.', 'error');
   };
 
   const handleToggleBlockState = () => {
@@ -1037,14 +992,14 @@ export default function UnifiedRepoHub({
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3" />
-                Live Portfolio Sync
+                Imported Registry Reference
               </span>
               <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-2xs font-mono border border-blue-400/30">
                 Principal: Marcel Laframboise
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Imported address and holdings metadata is reference-only. Live balances must come from authenticated provider or on-chain observations.
             </p>
           </div>
         </div>
@@ -1053,18 +1008,12 @@ export default function UnifiedRepoHub({
           <button
             type="button"
             onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-              setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-              localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
+              showToast('Imported Unified6 holdings are reference metadata, not verified balances. Your existing holdings, cash balance and address book were left unchanged.', 'info');
             }}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
+            <span>Review Imported Asset References</span>
           </button>
         </div>
       </div>
@@ -1840,7 +1789,7 @@ export default function UnifiedRepoHub({
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                Portfolio figures shown here come from the current app state; imported historical figures are not applied as verified balances.
               </p>
             </div>
 
@@ -1848,16 +1797,12 @@ export default function UnifiedRepoHub({
               <button
                 type="button"
                 onClick={() => {
-                  onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-                  onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-                  localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-                  localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
+                  showToast('Imported holdings are not live balances. No portfolio or cash state was changed.', 'info');
                 }}
                 className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
+                <span>Review Imported References</span>
               </button>
 
               <button
