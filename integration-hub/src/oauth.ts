@@ -48,16 +48,29 @@ const provider: OAuthServerProvider = {
     return String(row.code_challenge);
   },
   async exchangeAuthorizationCode(client, code, _codeVerifier, redirectUri, resource):Promise<OAuthTokens> {
-    const row=await queryOne("DELETE FROM oauth_codes WHERE code=$1 AND client_id=$2 AND expires_at >= $3 RETURNING *",[code,client.client_id,now()]);
-    if(!row||(redirectUri&&row.redirect_uri!==redirectUri)||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_AUTHORIZATION_CODE");
     const accessToken=opaque();
     const refreshToken=opaque();
-    const familyId=randomUUID();
-    const scopes=row.scopes_json as string[];
-    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
-      [hash(accessToken),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+3600]);
-    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
-      [hash(refreshToken),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+30*24*3600]);
+    const issuedAt=now();
+    const scopes=await transaction(async(db)=>{
+      // Validate and lock before consuming the one-time code. The delete and
+      // both token inserts commit together, so a partial issuance is impossible.
+      const result=await db.query(
+        "SELECT * FROM oauth_codes WHERE code=$1 AND client_id=$2 AND expires_at >= $3 FOR UPDATE",
+        [code,client.client_id,issuedAt]
+      );
+      const row=result.rows[0];
+      if(!row||(redirectUri&&row.redirect_uri!==redirectUri)||(resource&&row.resource&&resource.href!==row.resource)) {
+        throw new Error("INVALID_AUTHORIZATION_CODE");
+      }
+      const granted=row.scopes_json as string[];
+      await db.query("DELETE FROM oauth_codes WHERE code=$1 AND client_id=$2",[code,client.client_id]);
+      const familyId=randomUUID();
+      await db.query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+        [hash(accessToken),client.client_id,JSON.stringify(granted),row.resource,familyId,issuedAt+3600]);
+      await db.query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+        [hash(refreshToken),client.client_id,JSON.stringify(granted),row.resource,familyId,issuedAt+30*24*3600]);
+      return granted;
+    });
     return {access_token:accessToken,refresh_token:refreshToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async exchangeRefreshToken(client, refreshToken, requestedScopes, resource):Promise<OAuthTokens> {
