@@ -60,7 +60,7 @@ Do not use `down -v`; that deletes the lab's database and queue volumes.
 
 ## Integration security boundary
 
-See [ADAPTER_CONTRACT.md](./ADAPTER_CONTRACT.md) for the required adapter manifest, permission classes, egress policy, audit fields and acceptance tests. The contract is design guidance; no production adapter API has been implemented or enabled yet.
+See [INTEGRATION_ADAPTER_CONTRACT.md](./INTEGRATION_ADAPTER_CONTRACT.md) for the required adapter manifest, permission classes, egress policy, audit fields and acceptance tests. The contract is design guidance; no production adapter API has been implemented or enabled yet.
 
 ## Next integration milestones
 
@@ -73,3 +73,14 @@ See [ADAPTER_CONTRACT.md](./ADAPTER_CONTRACT.md) for the required adapter manife
 ## Status
 
 Files and Compose configuration are committed. Containers have not been started or health-tested on the owner's hardware yet.
+
+## Platform stack decisions
+
+See the following staged design records:
+- [Open-source stack and licence boundaries](OPEN_SOURCE_STACK.md)
+- [Integration adapter contract](INTEGRATION_ADAPTER_CONTRACT.md)
+- [Adapter manifest schema](schemas/integration-adapter-manifest.v1.schema.json)
+- [Private communications and network stack](COMMUNICATIONS_NETWORK_STACK.md)
+- [Platform build index](README.md) — architecture and verification ledger
+
+The adapter contract and communications stack are design documents. They do not mean an adapter, mail server, messaging server, video service or VPN is installed or connected.
