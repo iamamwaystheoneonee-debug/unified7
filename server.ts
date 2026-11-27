@@ -303,39 +303,47 @@ async function finalizeStripeCheckoutSession(params: {
     throw Object.assign(new Error('Session metadata does not contain a valid amount.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
+  db.beginTransaction();
+  try {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (wallets && wallets.length > 0) {
+      const currentBalance = Number(wallets[0].balance || 0);
+      const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+      console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
+    } else {
+      const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
+      const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+      db.execute(
+        'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      );
+      console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    }
 
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      sessionId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
-      sessionId,
-      'completed',
-      'stripe_gateway',
-      'user_wallet'
-    ]
-  );
+    db.execute(
+      `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        sessionId,
+        userId,
+        'RECEIVE',
+        'USD',
+        amountUsd,
+        amountUsd,
+        Date.now(),
+        `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
+        sessionId,
+        'completed',
+        'stripe_gateway',
+        'user_wallet'
+      ]
+    );
+
+    db.commit();
+  } catch (postingError) {
+    try { db.rollback(); } catch (rollbackError) {}
+    throw postingError;
+  }
 
   await recordLedgerEntry({
     type: 'transfer',
@@ -398,39 +406,47 @@ async function finalizeStripePaymentIntent(params: {
     throw Object.assign(new Error('PaymentIntent is missing valid server-created CAD/USD amount metadata.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
+  db.beginTransaction();
+  try {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (wallets && wallets.length > 0) {
+      const currentBalance = Number(wallets[0].balance || 0);
+      const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+      console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
+    } else {
+      const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
+      const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+      db.execute(
+        'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      );
+      console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    }
 
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      paymentIntentId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
-      paymentIntentId,
-      'completed',
-      'stripe_payment_element',
-      'user_wallet'
-    ]
-  );
+    db.execute(
+      `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        paymentIntentId,
+        userId,
+        'RECEIVE',
+        'USD',
+        amountUsd,
+        amountUsd,
+        Date.now(),
+        `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
+        paymentIntentId,
+        'completed',
+        'stripe_payment_element',
+        'user_wallet'
+      ]
+    );
+
+    db.commit();
+  } catch (postingError) {
+    try { db.rollback(); } catch (rollbackError) {}
+    throw postingError;
+  }
 
   await recordLedgerEntry({
     type: 'transfer',
