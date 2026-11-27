@@ -25,7 +25,7 @@ Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encrypti
 Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId, token, and scopes. The service validates GitHub and Google identity, and verifies Render API token access before storing the credential. Tokens are encrypted at rest using AES-256-GCM. The response never returns the token. GET `/admin/accounts` lists metadata only. DELETE `/admin/accounts/:id` disconnects that one account and clears its encrypted credential.
 
 ## MCP
-Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour and are stored hashed. Current tools:
+Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour; rotating refresh tokens expire after 30 days. Both are stored hashed and can be revoked. Current tools:
 - `hub_list_accounts`
 - `github_list_repositories`
 - `render_list_services`
