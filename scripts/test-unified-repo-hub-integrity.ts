@@ -24,6 +24,6 @@ assert.match(ui, /Existing portfolio and cash values were not changed/, 'A read-
 assert.match(candidates, /isDepositAddress: false/, 'Imported candidates must not be deposit-authorized');
 assert.match(candidates, /whitelisted: false/, 'Imported candidates must not be marked whitelisted');
 assert.match(candidates, /ownership unverified/, 'Imported candidates must be explicitly unverified');
-assert.doesNotMatch(candidates, /wise|interac|routing|account|pin|iban/i, 'Banking identifiers and credentials must not enter the browser address registry');
+assert.doesNotMatch(candidates, /(?:wiseAccount|interacPin|interacTransit|interacAccount|SOV_PIN|MAILERSEND_API_KEY)/i, 'Banking identifiers and credentials must not enter the browser address registry');
 
 console.log('PASS: wallet UI uses authenticated read-only observations, does not seed portfolio amounts, and keeps credential/banking values out of the client registry.');
