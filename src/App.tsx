@@ -3459,6 +3459,12 @@ export default function App() {
           <div className="max-w-6xl mx-auto">
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
+                coins={coins}
+                holdings={holdings}
+                usdBalance={usdBalance}
+                privacyMode={privacyMode}
+                onUpdateHoldings={setHoldings}
+                onUpdateUsdBalance={setUsdBalance}
                 userEmail={userEmail}
                 userName={userName || 'Marcel Laframboise'}
                 kycLevel={kycLevel}
