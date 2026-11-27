@@ -220,6 +220,46 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   }
 
   const tx = matches[0];
+  const occurredAt = String(payload?.data?.occurred_at || '').trim();
+  const occurredAtMs = Date.parse(occurredAt);
+  if (!occurredAt || !Number.isFinite(occurredAtMs)) {
+    return { matchedTxId: String(tx.id), reason: 'missing_or_invalid_event_ordering_timestamp' };
+  }
+
+  const currentDetails = parseTransactionDetails(String(tx.details || ''));
+  const previousOccurredAt = String(currentDetails?.wiseWebhook?.lastOccurredAt || '').trim();
+  const previousOccurredAtMs = previousOccurredAt ? Date.parse(previousOccurredAt) : NaN;
+  if (Number.isFinite(previousOccurredAtMs) && occurredAtMs <= previousOccurredAtMs) {
+    return { matchedTxId: String(tx.id), reason: 'stale_or_duplicate_event_ignored' };
+  }
+
+  // When the event contains amount/currency fields, require them to match the
+  // original transaction. A transfer-ID match alone is not enough to mutate
+  // a financial record.
+  const eventAmountRaw =
+    payload?.data?.resource?.sourceAmount?.value
+    ?? payload?.data?.resource?.source_amount?.value
+    ?? payload?.data?.resource?.amount?.value
+    ?? payload?.data?.amount?.value;
+  const eventCurrencyRaw =
+    payload?.data?.resource?.sourceAmount?.currency
+    ?? payload?.data?.resource?.source_amount?.currency
+    ?? payload?.data?.resource?.amount?.currency
+    ?? payload?.data?.currency;
+  if (eventAmountRaw !== undefined && eventAmountRaw !== null) {
+    const eventAmount = Number(eventAmountRaw);
+    if (!Number.isFinite(eventAmount) || Math.abs(eventAmount - Number(tx.amount || 0)) > 0.000001) {
+      return { matchedTxId: String(tx.id), reason: 'event_amount_mismatch' };
+    }
+  }
+  if (eventCurrencyRaw !== undefined && eventCurrencyRaw !== null) {
+    const eventCurrency = String(eventCurrencyRaw).trim().toUpperCase();
+    const transactionCurrency = String(tx.assetSymbol || '').trim().toUpperCase();
+    if (!eventCurrency || eventCurrency !== transactionCurrency) {
+      return { matchedTxId: String(tx.id), reason: 'event_currency_mismatch' };
+    }
+  }
+
   const rawState = String(
     payload?.data?.current_state
     || payload?.data?.status
@@ -231,8 +271,12 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
   if (eventType === 'transfers#payout-failure') {
     nextStatus = 'failed';
-  } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
+  } else if (['completed', 'settled'].includes(rawState)) {
     nextStatus = 'completed';
+  } else if (rawState === 'outgoing_payment_sent') {
+    // Sent to the recipient bank is not confirmation that the beneficiary
+    // account has credited the funds.
+    nextStatus = 'processing';
   } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
   } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
@@ -246,10 +290,12 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   mergeTransactionDetails(String(tx.id), nextStatus, {
     wiseWebhook: {
       lastEventType: eventType,
-      lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
+      lastOccurredAt: occurredAt,
       lastDeliveryId: deliveryId || null,
       transferId,
-      state: rawState || null
+      state: rawState || null,
+      providerEventAmount: eventAmountRaw ?? null,
+      providerEventCurrency: eventCurrencyRaw ?? null
     },
     ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
   });
