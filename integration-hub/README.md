@@ -23,6 +23,8 @@ Required environment variables:
 Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encryption secrets. The current Render Free service has no database configured. Account creation and OAuth client registration remain blocked until `DATABASE_URL` is set and the database schema initializes. A low-frequency GitHub Actions keepalive workflow pings `/healthz` every eight hours after this branch is merged; it wakes the free web service periodically and issues a lightweight database readiness query, but does not make Render Free always-on. The PostgreSQL database holds account records, encrypted provider tokens, OAuth clients/tokens, and audit events. Do not use Render local filesystem storage for this data. Supabase Free projects can pause after seven days of low activity and do not include automatic database backups; the keepalive reduces inactivity risk but is not a substitute for backups or a production SLA.
 
 ## Account management
+Owner console: `/admin`. The owner enters the Render admin credential in the browser; it is held in page memory only and sent in an Authorization header. The console lists accounts, verifies and connects provider tokens, and disconnects one selected account. Provider tokens are not saved in browser storage.
+
 Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId, token, and scopes. The service validates GitHub and Google identity, and verifies Render API token access before storing the credential. Tokens are encrypted at rest using AES-256-GCM. The response never returns the token. GET `/admin/accounts` lists metadata only. DELETE `/admin/accounts/:id` disconnects that one account and clears its encrypted credential.
 
 ## MCP
