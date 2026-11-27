@@ -25,7 +25,7 @@ sh ops/platform/install.sh
 
 The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, pulls the pinned image, generates a worker JWT using the existing AP_JWT_SECRET only when no worker token is already configured, validates the Compose configuration, starts the stack and waits up to four minutes for health checks. Existing `.env` credentials and worker tokens are preserved. Secret values are never printed. The UI is bound to localhost at http://127.0.0.1:8080; no public webhook URL is configured.
 
-After installation, run `./validate.sh` from `ops/platform` for a no-pull/no-start check of required environment keys, `.env` permissions and Compose syntax; it suppresses Compose output so secret values are not printed.
+After installation, run `./validate.sh` from `ops/platform` for a no-pull/no-start check of required environment keys, `.env` permissions and Compose syntax; it suppresses Compose output so secret values are not printed. Run `sh doctor.sh` for read-only container state/health checks and the local HTTP health probe; it does not start, stop, pull or modify containers.
 
 The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.
 
@@ -34,6 +34,7 @@ After startup, run the local configuration validator and inspect service health:
 ```sh
 cd ops/platform
 bash validate.sh
+sh doctor.sh
 docker compose --env-file .env -f compose.yaml ps
 curl --fail http://127.0.0.1:8080/api/v1/health
 ```
