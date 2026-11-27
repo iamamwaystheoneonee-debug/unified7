@@ -61,6 +61,8 @@ export const StripeDirectGatewayPanel: React.FC = () => {
     e.preventDefault();
     clearError();
     setSuccessMessage(null);
+    // Intentionally fail closed: no verified bank destination or settlement adapter is connected.
+    return;
     const amtCad = parseFloat(payoutAmountCad);
     if (isNaN(amtCad) || amtCad <= 0) return;
     const amtUsd = amtCad / DEFAULT_USD_CAD_RATE;
@@ -268,7 +270,7 @@ Status: ${r.status}`;
               </div>
               <button
                 type="submit"
-                disabled={true || isProcessing || !payoutAmountCad || parseFloat(payoutAmountCad) <= 0}
+                disabled
                 className="w-full py-2.5 bg-[#635BFF] hover:bg-[#5349e0] disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-[#635BFF]/25 cursor-pointer"
               >
                 <span>Unavailable — verification required</span>
