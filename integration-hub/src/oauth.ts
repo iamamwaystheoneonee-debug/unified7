@@ -4,7 +4,7 @@ import type { OAuthServerProvider, AuthorizationParams } from "@modelcontextprot
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationRequest } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { db } from "./store.js";
+import { db, storageDurable } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -17,6 +17,7 @@ const clientsStore: OAuthRegisteredClientsStore = {
     return row ? JSON.parse(row.client_json) as OAuthClientInformationFull : undefined;
   },
   registerClient(client) {
+    if(!storageDurable) throw new Error("DURABLE_STORAGE_REQUIRED");
     const full = {...client, client_id:randomUUID(), client_id_issued_at:now()} as OAuthClientInformationFull;
     db.prepare("INSERT INTO oauth_clients(client_id,client_json) VALUES(?,?)").run(full.client_id,JSON.stringify(full));
     return full;
@@ -26,6 +27,7 @@ const clientsStore: OAuthRegisteredClientsStore = {
 const provider: OAuthServerProvider = {
   clientsStore,
   async authorize(client:OAuthClientInformationFull, params:AuthorizationParams, res:Response) {
+    if(!storageDurable || !process.env.HUB_ADMIN_TOKEN) { res.status(503).send("OAuth is unavailable until secure credentials and durable storage are configured."); return; }
     const flow=randomUUID();
     db.prepare("INSERT INTO oauth_flows(id,client_id,redirect_uri,code_challenge,state,scopes_json,resource,expires_at) VALUES(?,?,?,?,?,?,?,?)")
       .run(flow,client.client_id,params.redirectUri,params.codeChallenge,params.state??null,JSON.stringify(params.scopes??[]),params.resource?.href??null,now()+600);
