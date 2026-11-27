@@ -30,6 +30,9 @@ jobs:
           sh -n ops/platform/HOST_PREFLIGHT.sh
           sh -n ops/production/collect-ledger-inventory.sh
 
+      - name: Validate platform shell syntax
+        run: bash -n ops/platform/validate.sh
+
       - name: Validate isolated integration lab Compose
         working-directory: ops/platform
         run: |
