@@ -18,6 +18,31 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
   next();
 }
 
+// Register public addresses submitted by the authenticated profile. These are watch targets only,
+// never proof of ownership, signing authority, or spendability.
+unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUser, async (req: any, res: any) => {
+  try {
+    const submitted = Array.isArray(req.body?.addresses) ? req.body.addresses : [];
+    if (submitted.length < 1 || submitted.length > 50) {
+      return res.status(400).json({ success: false, error: 'INVALID_WALLET_ADDRESS_BATCH', message: 'Submit between 1 and 50 public addresses.' });
+    }
+    const valid: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }> = [];
+    for (const entry of submitted) {
+      const chain = String(entry?.chain || '').toLowerCase();
+      const address = String(entry?.address || '').trim();
+      const ok = chain === 'ethereum' ? /^0x[a-fA-F0-9]{40}$/.test(address)
+        : chain === 'bitcoin' ? (/^(bc1|tb1)[ac-hj-np-z02-9]{11,71}$/i.test(address) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(address))
+        : chain === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) : false;
+      if (!ok) return res.status(400).json({ success: false, error: 'INVALID_PUBLIC_WALLET_ADDRESS', message: 'One or more addresses failed network-format validation.' });
+      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address });
+    }
+    const inserted = db.registerWatchAddresses(String(req.user.id), valid);
+    return res.status(200).json({ success: true, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
+  } catch (error) {
+    return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
+  }
+});
+
 // Dedicated read-only endpoint. It deliberately does not mount the broader custom API router.
 unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
   try {
