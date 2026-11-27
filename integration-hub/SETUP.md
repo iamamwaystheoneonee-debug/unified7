@@ -42,7 +42,7 @@ Proceed only when all of these are true:
 If any is false, do not connect provider accounts. Check the Render deploy logs and PostgreSQL connection URI.
 
 ## 4. Connect provider accounts
-Open `https://unified-ai-integration-hub.onrender.com/admin`, enter the Render `HUB_ADMIN_TOKEN`, and connect each provider account separately. Use provider-issued tokens with the minimum permissions needed. The owner console verifies the token and account identity, encrypts the token, and never saves it in browser storage.
+Open `https://unified-ai-integration-hub.onrender.com/admin`, enter the Render `HUB_ADMIN_TOKEN`, and connect each provider account separately. Use provider-issued tokens with the minimum permissions needed. The owner console checks provider token access and (for GitHub/Google) account identity, encrypts the token, and never saves it in browser storage. Important: the optional scope labels are informational only and are not independently verified. Use read-only provider credentials wherever supported. The hub's implemented provider operations are read-only, but a broad provider token may still have write permissions outside this hub; Render API credentials may be broader than read-only.
 
 ## 5. Connect ChatGPT
 Use the MCP server URL:
