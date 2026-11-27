@@ -10,7 +10,13 @@ for (const forbidden of [
   'GITHUB_REAL_HOLDINGS',
   'GITHUB_REAL_CASH_BALANCE',
   'onUpdateHoldings(GITHUB_REAL_HOLDINGS)',
-  'Auto-Fill & Apply All Credentials'
+  'Auto-Fill & Apply All Credentials',
+  'Routing Number',
+  'Transit / Account',
+  '100% BACKED',
+  'Deloitte Audited',
+  'Proof of Reserves Verified Live',
+  'Wise US Inc Settlement Hub'
 ]) {
   assert.equal(ui.includes(forbidden), false, `Browser UI must not contain ${forbidden}`);
 }
