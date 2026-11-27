@@ -1,4 +1,4 @@
-import { Pool, type QueryResultRow } from "pg";
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import { encryptSecret, decryptSecret } from "./security.js";
 
 export const storageDurable = Boolean(process.env.DATABASE_URL);
@@ -62,6 +62,22 @@ export async function query<T extends QueryResultRow = any>(sql:string, values:u
   if (!ready) throw new Error("DURABLE_DATABASE_NOT_READY");
   const result=await pool.query<T>(sql,values);
   return result.rows;
+}
+
+export async function transaction<T>(work:(client:PoolClient)=>Promise<T>):Promise<T> {
+  if (!ready) throw new Error("DURABLE_DATABASE_NOT_READY");
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result=await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch(error) {
+    await client.query("ROLLBACK").catch(()=>undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export type Provider = "github" | "render" | "google_drive";
