@@ -5,6 +5,7 @@ on:
     paths:
       - "src/lib/multi-chain-watch-sync.ts"
       - "src/lib/unified-asset-registry.ts"
+      - "src/lib/unified-asset-sync-worker.ts"
       - "src/lib/transactional-ledger.ts"
       - "src/lib/system-health.ts"
       - "src/lib/persistent-storage-health.ts"
