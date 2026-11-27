@@ -800,7 +800,7 @@ export default function UnifiedRepoHub({
                   <span>Server-managed credentials are not displayed in this browser; live provider status requires backend verification.</span>
                 </div>
                 <div className="text-2xs text-gray-600 pl-5">
-                  Interac Gateway is on <em>sidecar standby</em> and Sovereign terminal sync was <em>skipped</em>.
+                  Live Interac and terminal status must be checked through authenticated backend diagnostics.
                 </div>
               </div>
             </div>
@@ -809,7 +809,7 @@ export default function UnifiedRepoHub({
               <button
                 onClick={handleOpenServerConfiguration}
                 className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs sm:text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-                id="fix-unblock-button"
+                id="inspect-server-config-button"
               >
                 <Zap className="w-4 h-4" />
                 <span>Inspect server-side configuration</span>
