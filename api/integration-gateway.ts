@@ -20,9 +20,9 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
  * Read-only integration control-plane surface.
  *
  * This intentionally exposes no provider credentials, arbitrary URL fetches,
- * raw provider payloads, or execution capability. An adapter must be
- * independently implemented, reviewed, registered, and permissioned before
- * this gateway can dispatch provider operations.
+ * raw provider payloads, or execution capability. Only the explicitly implemented Wise read-only adapter is registered.
+ * Additional provider operations require independent implementation,
+ * review, registration, and permissioning.
  */
 integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedUser, (req: any, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -57,7 +57,7 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
       secretsReturned: false,
       arbitraryProviderUrlsAccepted: false
     },
-    message: 'No provider adapters are registered in this runtime. Provider connectivity and balances are not asserted.'
+    message: 'Only the Wise read-only adapter is registered; its status is configuration metadata, not proof of a successful live provider request.'
   });
 });
 
