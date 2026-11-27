@@ -3462,7 +3462,6 @@ export default function App() {
                 coins={coins}
                 holdings={holdings}
                 usdBalance={usdBalance}
-                privacyMode={privacyMode}
                 onUpdateHoldings={setHoldings}
                 onUpdateUsdBalance={setUsdBalance}
                 userEmail={userEmail}
