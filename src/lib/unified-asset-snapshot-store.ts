@@ -17,10 +17,23 @@ async function getEncryptionKey(salt: Buffer): Promise<Buffer> {
   if (!secret || secret.length < 16) throw new Error('ASSET_SNAPSHOT_ENCRYPTION_KEY_NOT_CONFIGURED');
   return scryptSync(secret, Buffer.concat([Buffer.from('UNIFIED7-ASSET-SNAPSHOT:'), salt]), 32);
 }
+let activeSnapshotPath: string | null = null;
 function snapshotPath(): string {
-  return process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.enc';
+  return activeSnapshotPath || process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.enc';
 }
-/** Encrypts the per-user snapshot map before writing to the persistent disk. */
+function ephemeralSnapshotPath(): string {
+  return '/tmp/unified7-asset-snapshots.enc';
+}
+async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile): Promise<void> {
+  const dir = dirname(path);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const tempPath = path + '.' + randomBytes(8).toString('hex') + '.tmp';
+  await writeFile(tempPath, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
+  await chmod(tempPath, 0o600);
+  await rename(tempPath, path);
+  await chmod(path, 0o600);
+}
+/** Encrypts the per-user snapshot map. The default /data path is persistent only when a disk is attached; Free fallback is ephemeral. */
 export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Promise<string> {
   const path = snapshotPath();
   const salt = randomBytes(16);
@@ -33,19 +46,31 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
     iv: iv.toString('hex'), tag: cipher.getAuthTag().toString('hex'),
     ciphertext: ciphertext.toString('base64')
   };
-  const dir = dirname(path);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const tempPath = path + '.tmp';
-  await writeFile(tempPath, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
-  await chmod(tempPath, 0o600);
-  await rename(tempPath, path);
-  await chmod(path, 0o600);
-  return path;
+  try {
+    await writeEncryptedRecord(path, record);
+    activeSnapshotPath = path;
+    return path;
+  } catch (error) {
+    // Render Free has no persistent /data disk. Keep an encrypted, instance-local
+    // cache in /tmp so the worker and API can share observations until restart.
+    if (process.env.ASSET_SYNC_SNAPSHOT_PATH || path !== '/data/unified7-asset-snapshots.enc') throw error;
+    const fallback = ephemeralSnapshotPath();
+    await writeEncryptedRecord(fallback, record);
+    activeSnapshotPath = fallback;
+    return fallback;
+  }
 }
 /** Returns null for absent/expired snapshots; authentication failures never return plaintext. */
 export async function readEncryptedUnifiedAssetSnapshot<T = any>(userId: string, maxAgeMs = 20 * 60 * 1000): Promise<{ snapshot: T; generatedAt: string; ageMs: number } | null> {
   try {
-    const record = JSON.parse(await readFile(snapshotPath(), 'utf8')) as EncryptedSnapshotFile;
+    let serialized: string;
+    try {
+      serialized = await readFile(snapshotPath(), 'utf8');
+    } catch (primaryReadError) {
+      if (process.env.ASSET_SYNC_SNAPSHOT_PATH || activeSnapshotPath) throw primaryReadError;
+      serialized = await readFile(ephemeralSnapshotPath(), 'utf8');
+    }
+    const record = JSON.parse(serialized) as EncryptedSnapshotFile;
     if (record.version !== 1 || record.algorithm !== 'aes-256-gcm') return null;
     const salt = Buffer.from(record.salt, 'hex');
     const iv = Buffer.from(record.iv, 'hex');
