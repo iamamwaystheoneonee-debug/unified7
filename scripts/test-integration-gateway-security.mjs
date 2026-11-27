@@ -8,6 +8,7 @@ assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, "g
 assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenticated requests");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/registry'/, "registry must be read-only GET");
 assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "only the implemented Wise read-only adapter may be listed");
+assert.match(gateway, /Only the Wise read-only adapter is registered/, "registry must not overstate adapter coverage");
 assert.match(gateway, /permission:\s*'R1'/, "Wise adapter must be read-only");
 assert.match(gateway, /WISE_OWNER_BINDING_REQUIRED/, "Wise balances must require explicit owner binding");
 assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, "Wise balances must fail closed without server credentials");
