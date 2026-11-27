@@ -132,4 +132,17 @@ try {
   else process.env.BLOCKSCOUT_API_KEY = originalBlockscoutApiKey;
 }
 
+const keyBeforeNoKeyCheck = process.env.BLOCKSCOUT_API_KEY;
+delete process.env.BLOCKSCOUT_API_KEY;
+try {
+  await assert.rejects(
+    discoverBlockscoutTokens(56, '0x0000000000000000000000000000000000000001'),
+    /BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN/,
+    'BNB indexed token discovery remains explicitly unavailable without a server-side Pro key.'
+  );
+} finally {
+  if (keyBeforeNoKeyCheck === undefined) delete process.env.BLOCKSCOUT_API_KEY;
+  else process.env.BLOCKSCOUT_API_KEY = keyBeforeNoKeyCheck;
+}
+
 console.log('PASS: EVM watchlist maps U6 chain records, isolates authenticated user wallet records, and paginates optional server-side Blockscout Pro discovery.');
