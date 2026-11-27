@@ -35,7 +35,7 @@ done
 
 docker compose --env-file .env -f compose.yaml config --quiet
 docker compose --env-file .env -f compose.yaml pull
-docker compose --env-file .env -f compose.yaml up -d
+docker compose --env-file .env -f compose.yaml up -d --wait --wait-timeout 240
 
 echo
 echo 'UNIFIED7 isolated integration lab started.'
