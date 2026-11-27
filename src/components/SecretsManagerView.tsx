@@ -60,8 +60,11 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
           headers: { Accept: 'application/json' },
         });
         if (!response.ok) {
-          if (response.status === 401 || response.status === 403) {
-            throw new Error('Administrator access with an active MFA session is required to view secrets metadata.');
+          if (response.status === 401) {
+            throw new Error('Sign in with an authenticated account to view secrets metadata.');
+          }
+          if (response.status === 403) {
+            throw new Error('Administrator access is required to view secrets metadata. This read-only inventory does not require MFA.');
           }
           if (response.status === 503) {
             throw new Error('Authentication is temporarily unavailable. Check production authentication configuration.');
