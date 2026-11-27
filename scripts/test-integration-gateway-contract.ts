@@ -20,11 +20,12 @@ assert.match(gateway, /credentials\.keyType !== 'cdp_ec'/, 'Coinbase route must 
 assert.match(gateway, /method: 'GET'[\s\S]*path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase route must use a fixed read-only accounts request.');
 assert.match(gateway, /COINBASE_ACCOUNTS_UNAVAILABLE/, 'Coinbase provider failures must fail closed.');
 assert.match(gateway, /STRIPE_OWNER_BINDING_REQUIRED/, 'Stripe balance observations must require explicit owner binding.');
-assert.match(gateway, /https:\\/\\/api\\.stripe\\.com\\/v1\\/balance/, 'Stripe must use its fixed platform balance endpoint.');
+assert.ok(gateway.includes('https://api.stripe.com/v1/balance'), 'Stripe must use its fixed platform balance endpoint.');
 assert.match(gateway, /STRIPE_BALANCE_UNAVAILABLE/, 'Stripe provider failures must fail closed.');
 assert.match(gateway, /ADAPTER_NOT_REGISTERED[\s\S]*executed: false/, 'Unregistered adapter operations must remain non-executable.');
 assert.match(gateway, /moneyMovementEnabled: false/, 'The gateway must report money movement as disabled.');
+assert.match(status, /three implemented adapters/, 'Gateway status must include Wise, Coinbase and Stripe.');
 assert.match(status, /not currently imported or called/, 'The status record must disclose that the service policy is not wired into an inbound route.');
 assert.match(contract, /Activepieces is not yet connected to this gateway/, 'The integration contract must not overstate Activepieces connectivity.');
 
-console.log('PASS: integration gateway mount, authenticated owner-bound read-only Wise/Coinbase routes and fail-closed dispatch contract.');
+console.log('PASS: integration gateway mount, authenticated owner-bound read-only Wise/Coinbase/Stripe routes and fail-closed dispatch contract.');
