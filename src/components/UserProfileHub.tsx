@@ -324,7 +324,7 @@ export default function UserProfileHub({
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-gray-500">USD Cash Balance</div>
             <div className="mt-1 text-2xl sm:text-3xl font-black font-mono text-gray-900">
-              {privacyMode ? '••••••••' : `US${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              {privacyMode ? '••••••••' : `US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </div>
             <div className="mt-1 text-[11px] text-gray-500">App-recorded cash value • shown consistently on Profile and KYC & Limits</div>
           </div>
