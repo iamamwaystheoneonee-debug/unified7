@@ -41,6 +41,7 @@ import { getWiseApiToken } from './src/lib/wise-env.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
+import { isPathOnPersistentDataMount } from './src/lib/persistent-storage-health.js';
 import { createBitcoinInvoice, checkBitcoinInvoiceConfirmation, markPaid, getOrder } from './src/lib/bitcoin-invoice.js';
 import { assertEnvironmentSafeForDestructiveOperation } from './src/lib/environment-safety-guard.js';
 import { canCoverWithdrawal, convertCadToUsd, DEFAULT_USD_CAD_RATE, resolveFxRateFromPayload, isWithinRateTolerance } from './src/lib/financial-hardening.js';
@@ -14170,7 +14171,8 @@ async function createAutomatedLedgerBackup(): Promise<void> {
     path.join('src', 'db', 'database.json')
   ).trim();
   const ledgerPath = path.resolve(process.cwd(), configuredPath);
-  const backupDir = path.join(process.cwd(), 'backups');
+  const configuredBackupDir = String(process.env.SOVEREIGN_BACKUP_DIR || path.join('backups')).trim();
+  const backupDir = path.resolve(process.cwd(), configuredBackupDir);
   if (!fs.existsSync(ledgerPath)) {
     console.warn('[Backup Watchdog] Configured ledger file not found; no backup created.');
     return;
@@ -14178,6 +14180,15 @@ async function createAutomatedLedgerBackup(): Promise<void> {
   const sourceStatsBefore = fs.statSync(ledgerPath);
   if (!sourceStatsBefore.isFile()) throw new Error('Configured ledger path is not a regular file.');
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+
+  let mountInfo = '';
+  try {
+    mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8');
+  } catch {
+    // Non-Linux hosts cannot prove that a backup directory is on Render's /data mount.
+  }
+  const backupIsPersistent = isPathOnPersistentDataMount(mountInfo, backupDir);
+  const durability = backupIsPersistent ? 'PERSISTENT_DATA_MOUNT' : 'EPHEMERAL_CONTAINER';
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}-${process.pid}.bin`);
@@ -14201,7 +14212,10 @@ async function createAutomatedLedgerBackup(): Promise<void> {
     throw new Error('Backup verification failed: source changed during copy or backup bytes differ. Preserve the copy for investigation.');
   }
   fs.chmodSync(backupPath, 0o600);
-  console.log(`[Backup Watchdog] Verified byte-for-byte ledger backup created. sizeBytes=${sourceStatsAfter.size} sha256=${backupHash}. No backups were pruned.`);
+  const durabilityNote = backupIsPersistent
+    ? 'Backup directory is under the verified /data mount.'
+    : 'WARNING: this is an ephemeral container-local copy and will not survive container replacement.';
+  console.log(`[Backup Watchdog] Verified byte-for-byte ledger backup created. sizeBytes=${sourceStatsAfter.size} sha256=${backupHash} durability=${durability}. ${durabilityNote}`);
 }
 
 // =========================================================================
@@ -14233,7 +14247,7 @@ async function startServer() {
             console.log('[Backup Watchdog] Ledger state modification detected. Writing verified byte-for-byte backup...');
             await createAutomatedLedgerBackup();
             lastBackupTime = Date.now();
-            console.log('[Backup Watchdog] Verified backup snapshot written. Existing backups were not pruned.');
+            console.log(`[Backup Watchdog] Verified backup snapshot written. durability=${isPathOnPersistentDataMount(fs.existsSync('/proc/self/mountinfo') ? fs.readFileSync('/proc/self/mountinfo', 'utf8') : '', String(process.env.SOVEREIGN_BACKUP_DIR || path.join('backups')).trim()) ? 'PERSISTENT_DATA_MOUNT' : 'EPHEMERAL_CONTAINER'}. Existing backups were not pruned.`);
           }
         }
       } catch (e) {
