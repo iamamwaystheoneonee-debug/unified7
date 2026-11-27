@@ -11,7 +11,7 @@ assert.match(server, /app\.use\(integrationGatewayRouter\)/, 'The integration ro
 assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, 'All gateway routes must use session authentication.');
 assert.match(gateway, /if \(!req\.user\?\.id\)/, 'Handlers must explicitly reject requests without an authenticated user.');
 assert.match(gateway, /WISE_OWNER_USER_ID[\s\S]*SOVEREIGN_OWNER_USER_ID/, 'Wise access must use an explicit owner binding.');
-assert.equal((gateway.match(/\(!ownerUserId \|\| String\(req\.user\.id\) === ownerUserId\) && \(!ownerEmail \|\| userEmail === ownerEmail\)/g) || []).length, 4, 'Every configured provider and sovereign owner binding must match; one matching fallback must not bypass a conflicting configured identifier.');
+assert.equal((gateway.match(/\(!ownerUserId \|\| String\(req\.user\.id\) === ownerUserId\) && \(!ownerEmail \|\| userEmail === ownerEmail\)/g) || []).length, 6, 'Every configured provider and sovereign owner binding must match; one matching fallback must not bypass a conflicting configured identifier.');
 assert.match(gateway, /fetchWiseLiveBalances\(\)/, 'Wise balance observations must use the fixed server-side client.');
 assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, 'Missing Wise credentials must fail closed.');
 assert.match(gateway, /WISE_LIVE_BALANCES_UNAVAILABLE/, 'Empty provider observations must not be inferred as zero.');
@@ -19,6 +19,9 @@ assert.match(gateway, /COINBASE_OWNER_USER_ID[\s\S]*SOVEREIGN_OWNER_USER_ID/, 'C
 assert.match(gateway, /credentials\.keyType !== 'cdp_ec'/, 'Coinbase route must reject legacy HMAC credentials.');
 assert.match(gateway, /method: 'GET'[\s\S]*path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase route must use a fixed read-only accounts request.');
 assert.match(gateway, /COINBASE_ACCOUNTS_UNAVAILABLE/, 'Coinbase provider failures must fail closed.');
+assert.match(gateway, /STRIPE_OWNER_BINDING_REQUIRED/, 'Stripe balance observations must require explicit owner binding.');
+assert.match(gateway, /https:\\/\\/api\\.stripe\\.com\\/v1\\/balance/, 'Stripe must use its fixed platform balance endpoint.');
+assert.match(gateway, /STRIPE_BALANCE_UNAVAILABLE/, 'Stripe provider failures must fail closed.');
 assert.match(gateway, /ADAPTER_NOT_REGISTERED[\s\S]*executed: false/, 'Unregistered adapter operations must remain non-executable.');
 assert.match(gateway, /moneyMovementEnabled: false/, 'The gateway must report money movement as disabled.');
 assert.match(status, /not currently imported or called/, 'The status record must disclose that the service policy is not wired into an inbound route.');
