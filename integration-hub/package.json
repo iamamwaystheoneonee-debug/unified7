@@ -14,9 +14,9 @@
     "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.25.2",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "express": "5.1.0",
-    "zod": "3.25.76",
+    "zod": "4.6.6",
     "pg": "8.16.3"
   },
   "devDependencies": {
@@ -25,5 +25,8 @@
     "tsx": "4.20.5",
     "typescript": "5.9.2",
     "@types/pg": "8.15.5"
+  },
+  "overrides": {
+    "@hono/node-server": "2.1.3"
   }
 }
