@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 
-export const INTEGRATION_READ_ONLY_ACTIONS = new Set([
+export const INTEGRATION_READ_ONLY_ACTIONS = [
   'system.health.read',
   'provider.status.read',
   'asset.observations.read',
   'workflow.run.status.read'
-]);
+] as const;
 
 export type IntegrationEnvelope = {
   schema_version: '1';
@@ -107,7 +107,7 @@ export function validateIntegrationEnvelope(
     return { allowed: false, code: 'INVALID_ENVELOPE' };
   }
 
-  if (!INTEGRATION_READ_ONLY_ACTIONS.has(value.action)) {
+  if (!(INTEGRATION_READ_ONLY_ACTIONS as readonly string[]).includes(value.action)) {
     return { allowed: false, code: 'ACTION_NOT_ALLOWED' };
   }
 
