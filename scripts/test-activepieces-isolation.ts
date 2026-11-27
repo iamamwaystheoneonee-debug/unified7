@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const compose = readFileSync(new URL('../ops/platform/compose.yaml', import.meta.url), 'utf8');
+const installer = readFileSync(new URL('../ops/platform/install.sh', import.meta.url), 'utf8');
+const envExample = readFileSync(new URL('../ops/platform/.env.example', import.meta.url), 'utf8');
+const worker = compose.split('  activepieces-worker:')[1]?.split('  postgres:')[0] || '';
+
+assert.ok(worker, 'A separate Activepieces worker service must exist.');
+assert.match(compose, /127\.0\.0\.1:8080:80/, 'The UI must bind to loopback only.');
+assert.match(compose, /networks: \[integration_data, worker_link\]/, 'The app must bridge the private data and worker networks.');
+assert.match(worker, /networks: \[worker_link\]/, 'The worker must only join the worker-link network.');
+assert.doesNotMatch(worker, /env_file:/, 'The worker must not receive the app .env file.');
+assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL|/var/run/docker\.sock/, 'The worker must not receive DB/Redis credentials or the Docker socket.');
+assert.match(worker, /AP_WORKER_TOKEN: \$\{AP_WORKER_TOKEN\}/, 'The worker must authenticate with its scoped token.');
+assert.match(worker, /AP_FRONTEND_URL: http:\/\/activepieces/, 'The worker must connect over the internal app network.');
+assert.match(compose, /integration_data:[\s\S]*?name: unified7-integration-data/, 'A dedicated data network must exist.');
+assert.match(installer, /jwt\.sign\(/, 'The installer must generate the worker token using the app JWT secret.');
+assert.match(installer, /AP_WORKER_TOKEN=/, 'The installer must store the generated token in the local env file.');
+assert.match(envExample, /^AP_WORKER_TOKEN=GENERATED_BY_INSTALL_SCRIPT$/m, 'The example env must declare the generated worker-token placeholder.');
+assert.doesNotMatch(compose, /\/var\/run\/docker\.sock/, 'No Docker socket may be mounted into automation services.');
+
+console.log('PASS: Activepieces worker is separated from DB/Redis credentials and network, and the admin UI is loopback-only.');
