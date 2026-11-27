@@ -39,8 +39,7 @@ docker compose --env-file .env -f compose.yaml pull
 worker_token=$(grep -F "AP_WORKER_TOKEN=" .env | cut -d= -f2- || true)
 if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; then
   echo 'Generating a private Activepieces worker token...'
-  docker run --rm --env-file .env -v "$PWD:/out" --entrypoint node ghcr.io/activepieces/activepieces:0.94.0 -e '
-    const fs = require("fs");
+  worker_token=$(docker run --rm --env-file .env --entrypoint node ghcr.io/activepieces/activepieces:0.94.0 -e '
     const crypto = require("crypto");
     const jwt = require("jsonwebtoken");
     const secret = process.env.AP_JWT_SECRET;
@@ -50,23 +49,21 @@ if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; 
       secret,
       { expiresIn: "100y", keyid: "1", algorithm: "HS256", issuer: "activepieces" }
     );
-    const envPath = "/out/.env";
-    const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-    let found = false;
-    const updated = lines.map((line) => {
-      if (line.startsWith("AP_WORKER_TOKEN=")) {
-        found = true;
-        return "AP_WORKER_TOKEN=" + token;
-      }
-      return line;
-    });
-    if (!found) updated.push("AP_WORKER_TOKEN=" + token);
-    const tempPath = envPath + ".tmp";
-    fs.writeFileSync(tempPath, updated.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
-    const fd = fs.openSync(tempPath, "r");
-    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tempPath, envPath);
-  '
+    process.stdout.write(token);
+  ')
+  [ -n "$worker_token" ] || { echo 'Worker token generation failed.' >&2; exit 1; }
+  found=0
+  {
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        AP_WORKER_TOKEN=*) printf 'AP_WORKER_TOKEN=%s\\n' "$worker_token"; found=1 ;;
+        *) printf '%s\\n' "$line" ;;
+      esac
+    done < .env
+    [ "$found" -eq 1 ] || printf 'AP_WORKER_TOKEN=%s\\n' "$worker_token"
+  } > .env.tmp
+  chmod 600 .env.tmp
+  mv .env.tmp .env
 fi
 unset worker_token
 chmod 600 .env
