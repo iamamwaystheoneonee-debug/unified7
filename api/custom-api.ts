@@ -27,26 +27,27 @@ export { activeSessions, authenticateSession } from './auth-session.js';
 import { activeSessions, authenticateSession } from './auth-session.js';
 
 customRouter.get('/api/secrets/inventory', requireAuth, async (req: any, res) => {
-  const allowedEmails = [
-    process.env.SOVEREIGN_OWNER_EMAIL,
-    ...(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
-  ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
-  const allowedUserId = String(process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
-  const userEmail = String(req.user?.email || '').trim().toLowerCase();
-  const userId = String(req.user?.sub || req.user?.id || '').trim();
-
-  if (allowedEmails.length === 0 && !allowedUserId) {
-    return res.status(503).json({
-      success: false,
-      error: 'SECRETS_OWNER_BINDING_NOT_CONFIGURED',
-      message: 'The server-side secrets inventory is available only after an explicit owner identity binding is configured.'
-    });
-  }
-  if (!(userEmail && allowedEmails.includes(userEmail)) && !(userId && allowedUserId && userId === allowedUserId)) {
-    return res.status(403).json({ success: false, error: 'SECRETS_INVENTORY_FORBIDDEN' });
-  }
-
   try {
+    await secretsManager.initializeOnStartup();
+    const allowedEmails = [
+      process.env.SOVEREIGN_OWNER_EMAIL,
+      ...(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',')
+    ].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+    const allowedUserId = String(process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const userEmail = String(req.user?.email || '').trim().toLowerCase();
+    const userId = String(req.user?.sub || req.user?.id || '').trim();
+
+    if (allowedEmails.length === 0 && !allowedUserId) {
+      return res.status(503).json({
+        success: false,
+        error: 'SECRETS_OWNER_BINDING_NOT_CONFIGURED',
+        message: 'The server-side secrets inventory is available only after an explicit owner identity binding is configured.'
+      });
+    }
+    if (!(userEmail && allowedEmails.includes(userEmail)) && !(userId && allowedUserId && userId === allowedUserId)) {
+      return res.status(403).json({ success: false, error: 'SECRETS_INVENTORY_FORBIDDEN' });
+    }
+
     const inventory = await secretsManager.getSecretsInventory();
     const secrets = inventory.map((item) => ({
       name: item.name,
