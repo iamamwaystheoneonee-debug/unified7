@@ -23,6 +23,13 @@ on:
     branches:
       - "ops/four-agent-workstreams-2026-11-27"
     paths:
+      - "src/lib/unified-asset-registry.ts"
+      - "src/lib/transactional-ledger.ts"
+      - "src/lib/system-health.ts"
+      - "src/lib/persistent-storage-health.ts"
+      - "scripts/test-unified-asset-registry.ts"
+      - "scripts/test-transactional-ledger-preservation.ts"
+      - "scripts/test-persistent-storage-health.ts"
       - "src/lib/multi-chain-watch-sync.ts"
       - "scripts/test-multi-chain-watch-sync.ts"
       - "src/components/UnifiedRepoHub.tsx"
