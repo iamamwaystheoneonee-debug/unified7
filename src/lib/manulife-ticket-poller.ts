@@ -3,8 +3,6 @@
  * Audits inbound wire clearing status, polls settlement webhooks,
  * and dispatches real-time email notifications when funds post to Account #1815740.
  */
-import { db } from '../db/ledger.js';
-import { sendServerlessEmail } from './serverless-email.js';
 
 export interface ManulifeTicketStatus {
   ticketNumber: string;
