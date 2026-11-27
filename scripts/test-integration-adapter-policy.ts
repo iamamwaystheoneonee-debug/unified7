@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  INTEGRATION_READ_ONLY_ACTIONS,
   authorizeIntegrationRequest,
   validateIntegrationEnvelope,
   verifyIntegrationBearerToken
 } from '../api/integration-adapter-policy.ts';
 
 const token = 'test-only-integration-token-0123456789abcdef';
+assert.equal(Object.isFrozen(INTEGRATION_READ_ONLY_ACTIONS), true, 'Read-only capability allowlist must be immutable at runtime.');
 const now = Date.parse('2026-11-27T15:00:00.000Z');
 const envelope = {
   schema_version: '1',
