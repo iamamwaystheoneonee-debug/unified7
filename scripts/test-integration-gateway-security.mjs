@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 const gateway = await readFile(new URL("../api/integration-gateway.ts", import.meta.url), "utf8");
 const server = await readFile(new URL("../server.ts", import.meta.url), "utf8");
+const coinbaseClient = await readFile(new URL("../src/lib/coinbase-service.ts", import.meta.url), "utf8");
 
 assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, "gateway must authenticate sessions");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/coinbase\/accounts'/, 'Coinbase accounts route must be GET only');
@@ -20,6 +21,8 @@ assert.match(gateway, /path: `\/api\/v3\/brokerage\/accounts\$\{query\}`/, 'Coin
 assert.match(gateway, /const MAX_PAGES = 5/, 'Coinbase pagination must have a strict page cap');
 assert.match(gateway, /const PAGE_LIMIT = 250/, 'Coinbase pagination must use the documented maximum page size');
 assert.match(gateway, /paginationComplete: !hasMore/, 'Coinbase must disclose whether the account list is exhaustive');
+assert.match(coinbaseClient, /generateCoinbaseJWT\(creds\.apiKeyId, creds\.privateKeyPem, path, method, host\)/, "Coinbase JWT must sign the endpoint path without query parameters");
+assert.match(coinbaseClient, /const url = `https:\/\/\$\{host\}\$\{path\}\$\{query\}`/, "Coinbase query parameters must be appended only to the HTTP URL");
 assert.match(gateway, /COINBASE_PAGINATION_SCHEMA_UNAVAILABLE/, 'Coinbase must fail closed on malformed or repeated pagination cursors');
 assert.match(gateway, /externalAccountsVerified:\\s*true/, 'successful Coinbase account response must be explicitly marked');
 assert.match(gateway, /moneyMovementEnabled:\\s*false/, 'Coinbase adapter must not enable money movement');
