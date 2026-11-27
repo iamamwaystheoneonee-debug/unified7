@@ -58,6 +58,7 @@
     "test:activepieces-isolation": "tsx scripts/test-activepieces-isolation.ts",
     "test:secrets-manager-metadata": "tsx scripts/test-secrets-manager-metadata.ts",
     "test:integration-adapter-policy": "tsx scripts/test-integration-adapter-policy.ts",
+    "test:integration-gateway-contract": "tsx scripts/test-integration-gateway-contract.ts",
     "test:platform-isolation": "node scripts/test-platform-isolation.mjs",
     "test:integration-gateway-security": "node scripts/test-integration-gateway-security.mjs"
   },
