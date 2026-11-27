@@ -6,6 +6,8 @@ Private, isolated MCP gateway for separately authorized GitHub, Render and Googl
 The deployed scaffold provides authenticated Streamable HTTP MCP, provider-specific read-only tools, explicit account selection, encrypted token storage, per-account disconnection, audit events, provider-token verification, and a health endpoint. MCP OAuth 2.1 authorization-code flow with PKCE, dynamic client registration, owner consent, short-lived bearer tokens, token revocation, and automated security tests are now implemented. Provider OAuth authorization flows (GitHub/Google), and production-grade persistent storage provisioning remain incomplete. Do not connect accounts until the health endpoint reports `accountConnectionsReady: true`.
 
 ## Deploy on Render
+See [SETUP.md](./SETUP.md) for the secure first-time PostgreSQL, secrets, account-linking, and ChatGPT connector checklist.
+
 Create a Docker web service from this repository using:
 - Dockerfile path: `integration-hub/Dockerfile`
 - Docker context: `integration-hub`
