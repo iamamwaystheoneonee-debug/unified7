@@ -1,4 +1,4 @@
-import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { Pool, type QueryResultRow } from "pg";
 import { encryptSecret, decryptSecret } from "./security.js";
 
 export const storageDurable = Boolean(process.env.DATABASE_URL);
@@ -8,7 +8,7 @@ const pool = new Pool({
   max: 5,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,
-  ssl: process.env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: false }
+  ssl: process.env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: true }
 });
 
 export async function initStore(): Promise<boolean> {
