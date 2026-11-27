@@ -34,7 +34,7 @@ for key in AP_POSTGRES_PASSWORD AP_ENCRYPTION_KEY AP_JWT_SECRET; do
 done
 
 chmod 600 .env
-docker compose --env-file .env -f compose.yaml pull
+docker pull ghcr.io/activepieces/activepieces:0.94.0
 
 worker_token=$(grep -F "AP_WORKER_TOKEN=" .env | cut -d= -f2- || true)
 if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; then
@@ -77,6 +77,7 @@ for key in AP_POSTGRES_PASSWORD AP_ENCRYPTION_KEY AP_JWT_SECRET AP_WORKER_TOKEN;
 done
 
 docker compose --env-file .env -f compose.yaml config --quiet
+docker compose --env-file .env -f compose.yaml pull
 docker compose --env-file .env -f compose.yaml up -d --wait --wait-timeout 240
 
 echo
