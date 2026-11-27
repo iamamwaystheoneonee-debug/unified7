@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { encryptSecret, decryptSecret } from "./security.js";
 
 const dbPath = process.env.HUB_DATABASE_PATH || "/var/data/unified-hub.sqlite";
+export const storageDurable = !dbPath.startsWith("/tmp/") && dbPath !== ":memory:";
 export const db = new Database(dbPath);
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
