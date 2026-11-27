@@ -45,6 +45,7 @@ on:
       - "src/components/UnifiedRepoHub.tsx"
       - "scripts/test-unified-repo-hub-safety.ts"
       - "api/custom-api.ts"
+      - "api/auth-session.ts"
       - "api/unified-assets-api.ts"
       - "package.json"
       - "package-lock.json"
