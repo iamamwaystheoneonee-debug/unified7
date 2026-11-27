@@ -13047,105 +13047,86 @@ app.post('/api/stripe/confirm-payment-intent', requireAuth, async (req: any, res
 });
 
 app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
+  const ownerUserId = String(process.env.STRIPE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.STRIPE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const isBoundOwner = Boolean(
+    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!ownerUserId && !ownerEmail) {
+    return res.status(503).json({ success: false, status: 'OWNER_BINDING_NOT_CONFIGURED', error: 'STRIPE_OWNER_BINDING_REQUIRED' });
+  }
+  if (!isBoundOwner) {
+    return res.status(403).json({ success: false, status: 'OWNER_ONLY', error: 'STRIPE_OWNER_ONLY' });
+  }
+
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
   if (!stripeKey) {
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      console.warn('[STRIPE BALANCE] Failed to read treasury USD wallet:', walletErr);
-    }
-    return res.status(501).json({
-      error: 'STRIPE_NOT_CONFIGURED',
-      message: 'Stripe is not configured on this server.',
-      available: 0,
-      pending: 0,
-      total: 0,
-      treasuryExternalUsd,
-      consolidatedTotalUsd: treasuryExternalUsd
-    });
+    return res.status(503).json({ success: false, status: 'NOT_CONFIGURED', error: 'STRIPE_NOT_CONFIGURED' });
   }
 
   try {
-    // Trigger aggregated sync across primary & connected accounts
-    await syncAllStripeBalances();
-
-    let primaryAvailable = 0;
-    let primaryPending = 0;
-
-    try {
-      const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${stripeKey}`,
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(3500)
-      });
-
-      if (balanceRes.ok) {
-        const balanceJson = await balanceRes.json() as any;
-        for (const item of balanceJson.available || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          primaryAvailable += curr === 'cad' ? (amt / 100 / DEFAULT_USD_CAD_RATE) : (amt / 100);
-        }
-
-        for (const item of balanceJson.pending || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          primaryPending += curr === 'cad' ? (amt / 100 / DEFAULT_USD_CAD_RATE) : (amt / 100);
-        }
-      }
-    } catch (netErr) {
-      // Offline/timeout fallback: proceed with aggregated cached balance
-    }
-
-    let availableUsd = Math.max(GLOBAL_STRIPE_BALANCE.available || 0, primaryAvailable);
-    let pendingUsd = Math.max(GLOBAL_STRIPE_BALANCE.pending || 0, primaryPending);
-
-    // Include internal treasury USD wallet so UI can show a single reconciled total.
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      // Quiet fallback
-    }
-
-    const stripeTotalUsd = availableUsd + pendingUsd;
-    const consolidatedTotalUsd = stripeTotalUsd + treasuryExternalUsd;
-
-    res.json({
-      available: availableUsd,
-      pending: pendingUsd,
-      total: stripeTotalUsd,
-      treasuryExternalUsd,
-      consolidatedTotalUsd,
-      stripeConfigured: true,
-      lastSyncedAt: new Date().toISOString()
+    const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${stripeKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000)
     });
-  } catch (err: any) {
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
+    const bodyText = await balanceRes.text();
+    let balanceJson: any = {};
+    try { balanceJson = JSON.parse(bodyText); } catch { balanceJson = {}; }
+    if (!balanceRes.ok) {
+      return res.status(502).json({
+        success: false,
+        status: 'PROVIDER_READ_FAILED',
+        error: 'STRIPE_BALANCE_REQUEST_REJECTED',
+        providerStatus: balanceRes.status
+      });
+    }
+
+    const summarize = (items: any[]) => {
+      const totals: Record<string, number> = {};
+      for (const item of Array.isArray(items) ? items : []) {
+        const currency = String(item?.currency || '').toUpperCase();
+        const amountMinor = Number(item?.amount);
+        if (!currency || !Number.isFinite(amountMinor)) continue;
+        totals[currency] = (totals[currency] || 0) + amountMinor / 100;
       }
-    } catch (e) {}
-    res.json({
-      available: GLOBAL_STRIPE_BALANCE.available || 0,
-      pending: GLOBAL_STRIPE_BALANCE.pending || 0,
-      total: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      treasuryExternalUsd,
-      consolidatedTotalUsd: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0) + treasuryExternalUsd,
+      return totals;
+    };
+    const availableByCurrency = summarize(balanceJson.available);
+    const pendingByCurrency = summarize(balanceJson.pending);
+    const ledgerRows = db.execute(
+      'SELECT balance FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+      [req.user.id, 'USD']
+    ) as any[];
+    const appLedgerUsd = ledgerRows.length ? Number(ledgerRows[0].balance || 0) : 0;
+    const observedAt = new Date().toISOString();
+
+    return res.json({
+      success: true,
+      status: 'LIVE_PROVIDER_RESPONSE',
+      source: 'stripe_balance_api',
+      providerBalances: {
+        available: availableByCurrency,
+        pending: pendingByCurrency
+      },
+      // Compatibility fields are USD-only; CAD remains separately denominated.
+      available: Number(availableByCurrency.USD || 0),
+      pending: Number(pendingByCurrency.USD || 0),
+      total: Number(availableByCurrency.USD || 0) + Number(pendingByCurrency.USD || 0),
+      availableCad: Number(availableByCurrency.CAD || 0),
+      pendingCad: Number(pendingByCurrency.CAD || 0),
+      appLedgerUsd,
+      ledgerAndProviderBalancesKeptSeparate: true,
       stripeConfigured: true,
-      lastSyncedAt: new Date().toISOString()
+      observedAt
+    });
+  } catch {
+    return res.status(502).json({
+      success: false,
+      status: 'PROVIDER_UNREACHABLE',
+      error: 'STRIPE_BALANCE_REQUEST_FAILED',
+      message: 'Stripe balance could not be verified. No cached or ledger amount is substituted.'
     });
   }
 });
