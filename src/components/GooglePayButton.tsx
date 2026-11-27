@@ -190,9 +190,7 @@ export function GooglePayButton({
     try {
       const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
       const authResult = await onPaymentAuthorized(paymentData);
-      if (authResult.transactionState !== 'SUCCESS') {
-        onError?.(authResult.error?.message || 'Google Pay payment was not confirmed.');
-      }
+      // onPaymentAuthorized reports its own failure; do not emit a duplicate callback.
     } catch (err: any) {
       if (err?.statusCode !== 'CANCELED') {
         onError?.(err?.message || 'Google Pay could not complete authorization. No payment was submitted.');
