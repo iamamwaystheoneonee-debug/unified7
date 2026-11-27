@@ -192,6 +192,9 @@ class SovereignSecretsManager {
     await this.initializeOnStartup();
 
     const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
       'SOVEREIGN_DB_ENCRYPTION_KEY',
       'MARSHALL_WALLET_PRIVATE_KEY',
       'MAILERSEND_API_KEY',
@@ -209,7 +212,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
     ];
 
     const inventory: SecretMetadata[] = [];
