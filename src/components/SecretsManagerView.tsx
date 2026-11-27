@@ -208,13 +208,13 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-violet-100 text-violet-800 border border-violet-200">
               Module 10 / Security Infrastructure
             </span>
-            <span className="text-xs text-slate-500">Zero-Trust Hardware &amp; API Enclave</span>
+            <span className="text-xs text-slate-500">Server-reported credential metadata</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1">
             Secrets &amp; Key Enclave Manager
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Cryptographic storage, environment variable sync, and hardware partition credentials for {config.projectName}
+            Masked inventory and configuration metadata for {config.projectName}. This view does not verify hardware security modules or external provider connectivity.
           </p>
         </div>
 
@@ -263,38 +263,38 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Total Vault Secrets</span>
+            <span>Inventory Entries</span>
             <KeyRound className="w-4 h-4 text-violet-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{secrets.length}</div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">100% Client-Side Enclave</div>
+          <div className="text-[11px] text-slate-500 font-semibold mt-0.5">Server-reported metadata only</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>HSM Quorum Isolated</span>
+            <span>HSM-Tagged Entries</span>
             <Lock className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-700 mt-1">{hsmCount} Keys</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">FIPS 140-3 L4 Partition</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Label only; not hardware attestation</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Critical Sensitivity</span>
+            <span>Critical Sensitivity Labels</span>
             <AlertTriangle className="w-4 h-4 text-rose-600" />
           </div>
           <div className="text-2xl font-black text-rose-700 mt-1">{criticalCount} Keys</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Automated Drift Protection</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Metadata classification only</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Audit &amp; Rotation</span>
+            <span>Rotation Metadata</span>
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="text-2xl font-black text-emerald-700 mt-1">90-Day Policy</div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">All Secrets Compliant</div>
+          <div className="text-2xl font-black text-emerald-700 mt-1">90-Day Default</div>
+          <div className="text-[11px] text-slate-500 font-semibold mt-0.5">No compliance attestation performed</div>
         </div>
       </div>
 
