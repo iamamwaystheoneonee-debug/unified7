@@ -55,6 +55,9 @@ jobs:
       - name: Test EVM watchlist and indexed-token parsing
         run: npm run test:multi-chain-watch-sync
 
+      - name: Test asset registry provenance
+        run: npm run test:unified-asset-registry
+
       - name: Test portfolio-state preservation
         run: npm run test:unified-repo-hub-safety
 
