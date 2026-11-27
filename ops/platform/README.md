@@ -1,0 +1,67 @@
+# UNIFIED7 local integration lab
+
+## What it runs
+
+- Activepieces Community Edition app and worker for approved connectors and workflows.
+- Dedicated PostgreSQL database for Activepieces only.
+- Dedicated Redis queue.
+
+This stack is isolated from UNIFIED7 production and does not mount the app's ledger, vault, wallet files or secrets. It is a development integration lab, not a production deployment.
+
+## Requirements
+
+- Linux host or Windows with WSL2; Docker Engine and Docker Compose v2; OpenSSL.
+- Activepieces documents a minimum of 2 vCPU and 4 GB RAM for self-hosting. More headroom is needed for concurrent flows. See https://www.activepieces.com/docs/install/options/docker-compose.
+- Stable internet connection for third-party connectors and webhook callbacks.
+
+## Install
+
+From the repository root:
+
+```sh
+sh ops/platform/install.sh
+```
+
+The script creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls pinned images and starts the stack. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080.
+
+After startup:
+
+```sh
+cd ops/platform
+docker compose --env-file .env -f compose.yaml ps
+curl --fail http://127.0.0.1:8080/api/v1/health
+```
+
+Create the first administrator account in the UI. Check Platform Admin → Operations → Workers and confirm a worker is connected.
+
+## Security and recovery
+
+- Never commit `.env`; it contains the database password, connection-encryption key and JWT secret.
+- Back up `.env` and the PostgreSQL volume together. Without the encryption key, stored connector credentials cannot be decrypted.
+- Restrict access to the host; do not expose port 8080 directly to the public internet.
+- Webhooks need a properly configured public HTTPS URL and secure reverse proxy. Do not use an ad-hoc tunnel for production.
+- This stack uses UNSANDBOXED execution as the Community default. Treat flows as trusted code: only enable approved connectors, use least-privilege credentials and do not let untrusted users create flows. Evaluate sandboxing before accepting untrusted code.
+- Do not connect production financial credentials or permit financial actions until a separate approval gateway, audit trail and scoped service identities are implemented.
+- Do not mount the existing UNIFIED7 ledger or production secrets into this stack.
+
+## Stop / inspect
+
+```sh
+cd ops/platform
+docker compose --env-file .env -f compose.yaml logs --tail=200
+docker compose --env-file .env -f compose.yaml down
+```
+
+Do not use `down -v`; that deletes the lab's database and queue volumes.
+
+## Next integration milestones
+
+1. Implement a UNIFIED7 adapter API with per-connector allowlists and scoped credentials.
+2. Add owner approval for every action that can move money, sign transactions, change access or alter production.
+3. Add a durable workflow engine only when concrete UNIFIED7 workflows require it; Temporal is a candidate, not yet installed.
+4. Add backup automation and perform a restore test before relying on this lab.
+5. Select email, private networking, monitoring and voice/video components after host, domain and connectivity requirements are verified.
+
+## Status
+
+Files and Compose configuration are committed. Containers have not been started or health-tested on the owner's hardware yet.
