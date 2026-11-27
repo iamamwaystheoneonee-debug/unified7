@@ -2987,53 +2987,14 @@ app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) 
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
-app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
-  }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+app.post('/api/sovereign/manulife/interac-atomic', requireAuth, (_req: any, res: any) => {
+  // No authenticated Manulife/Interac payment-rail adapter is connected.
+  // Never create a local transaction or claim settlement from a UI request.
+  return res.status(503).json({
+    success: false,
+    status: 'ADAPTER_NOT_CONNECTED',
+    error: 'MANULIFE_INTERAC_ADAPTER_NOT_CONNECTED',
+    message: 'No authenticated Manulife/Interac rail is connected. No transfer was sent and no ledger entry was created.'
   });
 });
 
@@ -11075,6 +11036,9 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
 });
 
 app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async (req: any, res) => {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'LIVE_TRADING_DISABLED', status: 'SAFE_STANDBY', message: 'Live trading is disabled while exchange balances, fills and ledger settlement are being verified.' });
+  }
   const { side, symbol, amount, fiatAmount, targetSymbol, targetAmount } = req.body;
   const normalizedSide = String(side || '').toUpperCase();
   if (normalizedSide !== 'BUY' && normalizedSide !== 'SELL' && normalizedSide !== 'CONVERT') {
@@ -13290,6 +13254,9 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
 });
 
 app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({ error: 'LIVE_PAYOUTS_DISABLED', status: 'SAFE_STANDBY', message: 'Live payouts remain disabled until provider and beneficiary reconciliation is verified.' });
+  }
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
@@ -15448,6 +15415,9 @@ async function startServer() {
   // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
   app.post('/api/wise/payout', requireAuth, async (req: any, res: any) => {
+    if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+      return res.status(503).json({ error: 'LIVE_PAYOUTS_DISABLED', status: 'SAFE_STANDBY', message: 'Live Wise payouts remain disabled pending verified recipient, source-funds and webhook reconciliation.' });
+    }
     try {
       const { executeWisePayout, getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
       const { amount, sourceCurrency = 'USD', targetCurrency = 'CAD', reference } = req.body;
