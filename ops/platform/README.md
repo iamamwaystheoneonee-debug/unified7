@@ -24,7 +24,9 @@ sh ops/platform/install.sh
 
 The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls the configured images and starts the stack. Existing `.env` credentials are preserved. It never prints generated secret values. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080. The Compose stack runs Activepieces in combined APP+WORKER mode to avoid separate worker authentication/configuration.
 
-The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.\n\nAfter startup:
+The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.
+
+After startup:
 
 ```sh
 cd ops/platform
