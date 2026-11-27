@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets, parseBlockscoutTokenBalances } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -62,4 +62,23 @@ assert.deepEqual(
   { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
+
+// Blockscout is an indexed discovery fallback. Only positive ERC-20 entries
+// with valid contract addresses become candidates; NFT rows and malformed rows
+// are ignored. The scanner later re-reads each candidate balance through RPC.
+const blockscoutTokens = parseBlockscoutTokenBalances([
+  { value: '2500000', token: { address_hash: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol: 'USDC', type: 'ERC-20' } },
+  { value: '0', token: { address_hash: '0x0000000000000000000000000000000000000001', symbol: 'ZERO', type: 'ERC-20' } },
+  { value: '1', token: { address_hash: '0x0000000000000000000000000000000000000002', symbol: 'NFT', type: 'ERC-721' } },
+  { value: 'not-a-number', token: { address_hash: '0x0000000000000000000000000000000000000003', symbol: 'BAD', type: 'ERC-20' } },
+  { value: '9', token: { address_hash: 'not-an-address', symbol: 'BAD', type: 'ERC-20' } },
+], 8453);
+assert.deepEqual(blockscoutTokens, [{
+  chainId: 8453,
+  address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+  symbol: 'USDC',
+}], 'Blockscout discovery must return only valid, positive ERC-20 contract candidates.');
+assert.deepEqual(parseBlockscoutTokenBalances({ items: [] }, 1), [],
+  'Malformed indexer payloads must not create token candidates.');
+
 console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
