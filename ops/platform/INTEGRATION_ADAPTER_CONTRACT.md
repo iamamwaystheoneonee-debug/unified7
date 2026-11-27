@@ -61,7 +61,7 @@ The example is a schema illustration, not a real event or evidence record. Never
 ## Processing rules
 
 1. Authenticate the caller before parsing privileged payloads.
-2. Validate schema version, size limits, timestamp and source identity.
+2. Validate schema version, enforce a 64 KiB envelope limit, validate timestamp and source identity.
 3. Verify webhook signatures over the exact raw request bytes; enforce a bounded timestamp window and replay/idempotency store.
 4. Normalize provider status without upgrading evidence strength. A local request, provider acceptance, settlement instruction and externally confirmed settlement are distinct states.
 5. Persist an immutable receipt/evidence record before acknowledging durable intake.
