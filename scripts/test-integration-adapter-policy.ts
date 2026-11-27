@@ -55,7 +55,11 @@ const oldRequest = { ...envelope, requested_at: new Date(now - 6 * 60 * 1000).to
 assert.equal(validateIntegrationEnvelope(oldRequest, now).code, 'REQUEST_EXPIRED');
 
 const futureRequest = { ...envelope, requested_at: new Date(now + 60 * 1000).toISOString() };
+const normalizedInvalidDate = { ...envelope, requested_at: '2026-02-31T15:00:00.000Z' };
+const nonCanonicalTimestamp = { ...envelope, requested_at: '2026-11-27T15:00:00Z' };
 assert.equal(validateIntegrationEnvelope(futureRequest, now).code, 'REQUEST_EXPIRED');
+assert.equal(validateIntegrationEnvelope(normalizedInvalidDate, now).code, 'REQUEST_EXPIRED', 'Calendar dates normalized by Date.parse must not be accepted.');
+assert.equal(validateIntegrationEnvelope(nonCanonicalTimestamp, now).code, 'INVALID_ENVELOPE', 'Timestamps must use canonical UTC milliseconds.');
 
 const oversizedEnvelope = { ...envelope, parameters: { payload: 'x'.repeat(70 * 1024) } };
 assert.equal(validateIntegrationEnvelope(oversizedEnvelope, now).code, 'INVALID_ENVELOPE');
