@@ -11,15 +11,16 @@ Create a Docker web service from this repository using:
 - Docker context: `integration-hub`
 - Branch: `feature/unified-ai-integration-hub` (after review/merge, use main)
 - Health check path: `/healthz`
-- Persistent disk mount: `/var/data` (required for SQLite account registry/audit persistence)
+- PostgreSQL connection: set `DATABASE_URL` to a durable managed Postgres connection string (Supabase Postgres is supported)
 
 Required environment variables:
 - `HUB_ADMIN_TOKEN`: high-entropy bearer secret for administrative account management and MCP authentication
 - `HUB_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
-- `HUB_DATABASE_PATH`: set to `/var/data/unified-hub.sqlite` when a persistent disk is mounted
+- `DATABASE_URL`: TLS-enabled PostgreSQL connection string from the database provider
+- `DATABASE_SSL`: optional; set to `disable` only for a trusted private network (default verifies TLS certificates)
 - `HUB_PUBLIC_URL`: public HTTPS service origin used as the OAuth issuer (defaults to the current Render service URL)
 
-Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encryption secrets. The current Render Free service has no persistent disk attached and uses `/tmp`; account creation is intentionally blocked in this state because data would be lost on restart/redeploy.
+Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encryption secrets. The current Render Free service has no database configured. Account creation and OAuth client registration remain blocked until `DATABASE_URL` is set and the database schema initializes. The PostgreSQL database holds account records, encrypted provider tokens, OAuth clients/tokens, and audit events. Do not use Render local filesystem storage for this data.
 
 ## Account management
 Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId, token, and scopes. The service validates GitHub and Google identity, and verifies Render API token access before storing the credential. Tokens are encrypted at rest using AES-256-GCM. The response never returns the token. GET `/admin/accounts` lists metadata only. DELETE `/admin/accounts/:id` disconnects that one account and clears its encrypted credential.
