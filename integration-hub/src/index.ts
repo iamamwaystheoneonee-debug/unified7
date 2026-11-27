@@ -34,7 +34,7 @@ app.get("/healthz",async(_req,res)=>{
   if(isStoreReady()) { try { await query("SELECT 1"); databaseOk=true; } catch { databaseOk=false; } }
   res.json({ok:true,service:"unified-ai-integration-hub",version:"0.2.0",credentialsConfigured:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY),durableStorage:storageDurable,databaseReady:databaseOk,accountConnectionsReady:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY&&storageDurable&&databaseOk)});
 });
-app.get("/admin/accounts",adminAuth,async(_req,res)=>res.json({accounts:await accounts()}));
+app.get("/admin/accounts",adminAuth,async(_req,res)=>{if(!isStoreReady())return res.status(503).json({error:"DATABASE_NOT_READY"});res.json({accounts:await accounts()});});
 app.post("/admin/accounts",adminAuth,async(req,res)=>{
   const {provider,label,externalAccountId,token,scopes=[]} = req.body ?? {};
   if (![ "github","render","google_drive" ].includes(provider) || typeof label!=="string" || !label.trim() || typeof externalAccountId!=="string" || !externalAccountId.trim() || typeof token!=="string" || token.length<12 || !Array.isArray(scopes) || !scopes.every((v:unknown)=>typeof v==="string")) return res.status(400).json({error:"INVALID_ACCOUNT_INPUT"});
@@ -66,6 +66,7 @@ app.post("/admin/accounts",adminAuth,async(req,res)=>{
   }
 });
 app.delete("/admin/accounts/:id",adminAuth,async(req,res)=>{
+  if(!isStoreReady()) return res.status(503).json({error:"DATABASE_NOT_READY"});
   const accountId=String(req.params.id);
   const ok=await disconnectAccount(accountId);
   if(ok) await audit(accountId,"admin","account.disconnect","success");
