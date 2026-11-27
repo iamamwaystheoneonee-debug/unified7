@@ -182,7 +182,7 @@ export function parseBlockscoutTokenBalances(payload: unknown, chainId: EvmChain
     const contractAddress = String(token.address_hash || token.address || '');
     const rawValue = String(item?.value ?? '');
     if (String(token.type || '').toUpperCase() !== 'ERC-20' ||
-        !isAddress(contractAddress) || !/^\\d+$/.test(rawValue)) continue;
+        !isAddress(contractAddress) || !/^\d+$/.test(rawValue)) continue;
     try {
       if (BigInt(rawValue) === 0n) continue;
     } catch {
