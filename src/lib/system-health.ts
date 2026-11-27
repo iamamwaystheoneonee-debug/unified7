@@ -51,7 +51,7 @@ export async function getSystemHealthReport(req: Request, res: Response) {
   const jsonLedgerPath = process.env.SOVEREIGN_DB_FILE_PATH
     ? path.resolve(process.cwd(), process.env.SOVEREIGN_DB_FILE_PATH)
     : path.join(process.cwd(), 'src', 'db', 'database.json');
-  const dataMountPresent = mountInfo.split('\\n').some((line) => line.split(' ')[4] === '/data');
+  const dataMountPresent = mountInfo.split('\n').some((line) => line.split(' ')[4] === '/data');
   const transactionalLedgerPath = process.env.LEDGER_DB_PATH
     ? path.resolve(process.cwd(), process.env.LEDGER_DB_PATH)
     : dataMountPresent ? '/data/ledger.sqlite' : path.join(process.cwd(), 'ledger_atomic.sqlite');
