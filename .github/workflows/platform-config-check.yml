@@ -1,0 +1,38 @@
+name: UNIFIED7 platform configuration checks
+
+on:
+  pull_request:
+    paths:
+      - "ops/platform/**"
+      - ".github/workflows/platform-config-check.yml"
+  push:
+    branches:
+      - "ops/four-agent-workstreams-2026-11-27"
+    paths:
+      - "ops/platform/**"
+      - ".github/workflows/platform-config-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-platform-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Compose
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate shell scripts
+        run: |
+          sh -n ops/platform/HOST_PREFLIGHT.sh
+
+      - name: Validate isolated integration lab Compose
+        working-directory: ops/platform
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env.example -f compose.yaml config --quiet
+          rm -f .env
