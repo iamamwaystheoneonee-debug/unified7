@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry';
+import { buildUnifiedAssetSnapshot, isEligibleForOnChainValuation } from '../src/lib/unified-asset-registry';
 
 const snapshot = buildUnifiedAssetSnapshot(
   [
@@ -48,4 +48,8 @@ assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERI
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
-console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
+assert.equal(isEligibleForOnChainValuation({ source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }), true);
+assert.equal(isEligibleForOnChainValuation({ source: 'ONCHAIN_RPC', addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY' }), true);
+assert.equal(isEligibleForOnChainValuation({ source: 'ONCHAIN_RPC', addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' }), false);
+assert.equal(isEligibleForOnChainValuation({ source: 'INTERNAL_LEDGER', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }), false);
+console.log('PASS: unified asset registry preserves source provenance, isolates ledger balances, and excludes unverified imported addresses from owner valuation.');
