@@ -31,4 +31,6 @@ jobs:
       - name: Validate isolated integration lab Compose
         working-directory: ops/platform
         run: |
-          docker compose --env-file .env.example -f compose.yaml config --quiet
+          cp .env.example .env
+          docker compose --env-file .env -f compose.yaml config --quiet
+          rm -f .env
