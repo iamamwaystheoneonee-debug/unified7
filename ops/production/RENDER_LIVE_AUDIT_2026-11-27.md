@@ -64,6 +64,7 @@ The repository `.dockerignore` excludes `sovereigns_interbank_vault.db`, `data_l
 
 ## Recovery gates — do not skip
 
+0. On the actual host, run `ops/production/collect-ledger-inventory.sh` from the repository root and retain its metadata-only output. It reports file sizes, timestamps, hashes, mount presence and environment-variable presence without printing values or modifying data.
 1. Do not create, initialize, migrate, rename, truncate or overwrite either ledger to make the health check green.
 2. Inventory every available source copy, backup, snapshot, Render disk, repository artifact and owner-controlled vault. Record exact paths, sizes, timestamps and hashes before any restore.
 3. Identify which copy is authoritative with the owner; do not infer that the 124-byte runtime file is the only copy.
