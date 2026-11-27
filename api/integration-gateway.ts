@@ -21,7 +21,7 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
  * Read-only integration control-plane surface.
  *
  * This intentionally exposes no provider credentials, arbitrary URL fetches,
- * raw provider payloads, or execution capability. Only the explicitly implemented Wise read-only adapter is registered.
+ * raw provider payloads, or execution capability. Only the explicitly implemented Wise and Coinbase read-only adapters are registered.
  * Additional provider operations require independent implementation,
  * review, registration, and permissioning.
  */
