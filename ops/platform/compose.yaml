@@ -1,0 +1,60 @@
+# Isolated UNIFIED7 integration lab. Not connected to production.
+services:
+  activepieces:
+    image: ghcr.io/activepieces/activepieces:0.94.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file: [.env]
+    environment:
+      AP_CONTAINER_TYPE: APP
+    volumes: [activepieces_cache:/usr/src/app/cache]
+    networks: [integration_lab]
+  activepieces-worker:
+    image: ghcr.io/activepieces/activepieces:0.94.0
+    restart: unless-stopped
+    depends_on: [activepieces]
+    env_file: [.env]
+    environment:
+      AP_CONTAINER_TYPE: WORKER
+    stop_grace_period: 705s
+    volumes: [activepieces_cache:/usr/src/app/cache]
+    networks: [integration_lab]
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AP_POSTGRES_DATABASE}
+      POSTGRES_USER: ${AP_POSTGRES_USERNAME}
+      POSTGRES_PASSWORD: ${AP_POSTGRES_PASSWORD}
+    volumes: [integration_postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U ${AP_POSTGRES_USERNAME} -d ${AP_POSTGRES_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [integration_lab]
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [integration_redis:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [integration_lab]
+volumes:
+  activepieces_cache:
+  integration_postgres:
+  integration_redis:
+networks:
+  integration_lab:
+    name: unified7-integration-lab
+    internal: true
