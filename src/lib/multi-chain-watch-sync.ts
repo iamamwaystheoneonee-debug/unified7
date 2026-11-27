@@ -286,6 +286,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     let provider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
+    const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>();
     try {
       provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
       const network = await provider.getNetwork();
@@ -297,7 +298,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const observedAt = new Date().toISOString();
       const discoveredTokens: EvmWatchToken[] = [];
-      const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>();
       // Indexed providers supply contract candidates only. Every balance below
       // is re-read by the chain RPC at the same pinned block before it is reported.
       for (const target of chainTargets) {
@@ -393,6 +393,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     const status = errors.length === 0 && observations.length > 0
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
-    return { chainId, chainName: chain.name, status, observations, errors, tokenDiscoveryProviders: [...(typeof discoveryProviders === 'undefined' ? [] : discoveryProviders)] };
+    return { chainId, chainName: chain.name, status, observations, errors, tokenDiscoveryProviders: [...discoveryProviders] };
   }));
 }
