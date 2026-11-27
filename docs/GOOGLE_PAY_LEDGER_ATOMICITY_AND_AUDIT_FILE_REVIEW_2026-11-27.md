@@ -12,7 +12,7 @@ No provider calls, payment attempts, ledger writes, database changes, deployment
 
 ## Additional confirmed findings
 
-### 1. Google Pay handler does not use available database transaction support
+### 1. The unsafe handler is registered before a later fail-closed handler\n\nA second registration of the same Google Pay process path appears later in `server.ts` (approximately line 15207) and returns fail-closed responses when Stripe is not configured or no verified processor adapter is connected. The earlier handler at approximately line 14806 handles the request first and does not call `next()` on its normal success/error paths. The later handler therefore does not protect requests already handled by the earlier registration. Keep only one authoritative registration and test route ordering.\n\n### 2. Google Pay handler does not use available database transaction support
 
 The relational ledger class exposes `beginTransaction()`, `commit()`, and `rollback()`. The Google Pay handler does not call any of them. Instead, it performs separate operations:
 1. reads the USD wallet;
@@ -24,27 +24,27 @@ The relational ledger class exposes `beginTransaction()`, `commit()`, and `rollb
 
 There is no atomic commit boundary spanning these steps. A failure between writes can leave the transaction table, wallet state, and audit file inconsistent. The handler's existing-wallet branch is empty, so the calculated `newBal` is not persisted for an existing USD wallet.
 
-### 2. The database snapshot transaction cannot make the separate audit file atomic
+### 3. The database snapshot transaction cannot make the separate audit file atomic
 
 `src/db/ledger.ts` transaction methods snapshot the in-memory relational state and save it on commit. `recordLedgerEntry` writes a separate file selected by `SOVEREIGN_LEDGER_PATH` (default `./ledger_db.json`) under `LedgerMutex`. It is not part of the relational database snapshot. Even if the route were wrapped in the database transaction alone, that would not create a single atomic commit across both stores.
 
-### 3. Audit-file recovery path can overwrite evidence after a parse/decrypt error
+### 4. Audit-file recovery path can overwrite evidence after a parse/decrypt error
 
 `recordLedgerEntry` starts with an empty `{ entries: [] }` value. If the audit file exists but reading/decryption/parsing throws, the catch logs “Failed to parse ledger on record, resetting.” and continues. It then appends the new entry and writes the resulting file. This can replace an unreadable existing audit file with a new one-entry file. This is not safe recovery behavior for an audit record store.
 
 The read/parse step also occurs before acquiring `LedgerMutex`; only the final atomic file write is locked. Concurrent calls can therefore each read the same prior snapshot and then serialize writes that overwrite one another's appended entries. The mutex does not protect the complete read-modify-write sequence.
 
-### 4. No route-level idempotency protection was found
+### 5. The stronger transactional-ledger implementation is not called by this route\n\nThe repository also contains `src/lib/transactional-ledger.ts`, with a separate transaction/mutex/idempotency implementation. The Google Pay handler does not call that engine either. Its existence elsewhere in the repository is not evidence that this endpoint benefits from those protections.\n\n### 6. No route-level idempotency protection was found
 
 The Google Pay handler generates a fresh random transaction ID on every request and does not check for a prior provider payment, request idempotency key, or previously processed payment token. Repeated submissions can create multiple local completed rows. This compounds the missing provider confirmation described in `GOOGLE_PAY_PAYMENT_PATH_SAFETY_REVIEW_2026-11-27.md`.
 
-### 5. Frontend fallback still fabricates a payment token
+### 7. Frontend fallback still fabricates a payment token
 
 The Google Pay component submits the literal test token when the Google Pay response has no token and also has a direct fallback token based on the current timestamp after a UI failure. Neither is evidence of an authorized card payment. These client paths must be removed; the server must fail closed when verified provider payment evidence is absent.
 
 ## Required remediation sequence
 
-1. Disable/fail closed the Google Pay processing route until the payment flow is rebuilt and tested. Do not infer that it is disabled in production from this source review.
+1. Remove the earlier unsafe route registration; ensure exactly one route registration remains and it fails closed until the payment flow is rebuilt and tested. Do not infer that it is disabled in production from this source review.
 2. Remove all fabricated/test/direct fallback tokens. Do not allow a client boolean or label to decide whether money is deposited or debited.
 3. Use a server-created payment intent or other explicitly supported Stripe Google Pay flow. Verify the provider's final status, amount, currency, account/merchant context, and server-bound authenticated user before recording any financial effect. Do not treat `processing` as final settlement.
 4. Require a stable provider object ID and idempotency constraint before any local posting. A replay must return the prior result, not create another posting.
