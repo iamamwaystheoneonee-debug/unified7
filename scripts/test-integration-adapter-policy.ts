@@ -31,7 +31,7 @@ assert.equal(authorizeIntegrationRequest({
 const wrongActor = { ...envelope, actor: { type: 'user', id: 'admin' } };
 assert.equal(validateIntegrationEnvelope(wrongActor, now).code, 'INVALID_ENVELOPE');
 
-const weakIdempotency = { ...envelope, idempotency_key: 'short' };
+const badUuid = { ...envelope, request_id: 'not-a-uuid' };\nassert.equal(validateIntegrationEnvelope(badUuid, now).code, 'INVALID_ENVELOPE');\n\nconst unknownResource = { ...envelope, resource: { type: 'arbitrary_url', id: 'https://example.com' } };\nassert.equal(validateIntegrationEnvelope(unknownResource, now).code, 'INVALID_ENVELOPE');\n\nconst secretParameter = { ...envelope, parameters: { api_key: 'must-not-enter-workflow-payloads' } };\nassert.equal(validateIntegrationEnvelope(secretParameter, now).code, 'INVALID_ENVELOPE');\n\nconst oversizedParameters = { ...envelope, parameters: { blob: 'x'.repeat(17 * 1024) } };\nassert.equal(validateIntegrationEnvelope(oversizedParameters, now).code, 'INVALID_ENVELOPE');\n\nconst weakIdempotency = { ...envelope, idempotency_key: 'short' };
 assert.equal(validateIntegrationEnvelope(weakIdempotency, now).code, 'INVALID_ENVELOPE');
 
 const oldRequest = { ...envelope, requested_at: new Date(now - 6 * 60 * 1000).toISOString() };
@@ -51,4 +51,4 @@ assert.equal(authorizeIntegrationRequest({
   authorization: 'Bearer invalid', expectedToken: token, envelope, nowMs: now
 }).code, 'UNAUTHORIZED');
 
-console.log('PASS: integration adapter token, actor, envelope, freshness and read-only action policy.');
+console.log('PASS: integration adapter token, actor, resource allowlist, payload bounds, freshness and read-only action policy.');
