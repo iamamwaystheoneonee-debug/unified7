@@ -3,7 +3,7 @@
 Private, isolated MCP gateway for separately authorized GitHub, Render and Google Drive accounts.
 
 ## Current implementation status
-The deployed scaffold provides authenticated Streamable HTTP MCP, provider-specific read-only API operations, explicit account selection, encrypted token storage, per-account disconnection, audit events, provider identity/token-access checks, and a health endpoint. MCP OAuth 2.1 authorization-code flow with PKCE, dynamic client registration, owner consent, short-lived bearer tokens, token revocation, and automated security tests are now implemented. Provider OAuth authorization flows (GitHub/Google), and production-grade persistent storage provisioning remain incomplete. Do not connect accounts until the health endpoint reports `accountConnectionsReady: true`.
+The deployed scaffold provides authenticated Streamable HTTP MCP, provider-specific read-only API operations, explicit account selection, encrypted token storage, per-account disconnection, audit events, provider identity/token-access checks, and a health endpoint. MCP OAuth 2.1 authorization-code flow with PKCE, dynamic client registration, owner consent, short-lived bearer tokens, rotating refresh tokens, token-family revocation, and automated security tests are now implemented. Provider OAuth authorization flows (GitHub/Google), and production-grade persistent storage provisioning remain incomplete. Do not connect accounts until the health endpoint reports `accountConnectionsReady: true`.
 
 ## Deploy on Render
 See [SETUP.md](./SETUP.md) for the secure first-time PostgreSQL, secrets, account-linking, and ChatGPT connector checklist.
@@ -30,7 +30,7 @@ Owner console: `/admin`. The owner enters the Render admin credential in the bro
 Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId, token, and scopes. The service validates GitHub and Google identity, and verifies Render API token access before storing the credential. It does not independently attest the provider token's full permission set. The submitted `scopes` values are informational metadata only and must not be treated as verified authorization. Provider calls implemented by this service use read-only HTTP operations; use provider-issued read-only credentials wherever supported. Render API credentials may be broader than read-only, so protect them accordingly. Tokens are encrypted at rest using AES-256-GCM. The response never returns the token. GET `/admin/accounts` lists metadata only. DELETE `/admin/accounts/:id` disconnects that one account and clears its encrypted credential.
 
 ## MCP
-Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour; rotating refresh tokens expire after 30 days. Both are stored hashed and can be revoked. Current tools:
+Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour; rotating refresh tokens expire after 30 days. Both are stored hashed and linked by a token-family identifier, so revoking either token revokes the whole family. Current tools:
 - `hub_list_accounts`
 - `github_list_repositories`
 - `render_list_services`
