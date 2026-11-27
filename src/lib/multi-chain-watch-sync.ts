@@ -50,7 +50,7 @@ export interface EvmChainScanResult {
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED';
   observations: EvmBalanceObservation[];
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
-  tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC' | 'CONFIGURED_CONTRACTS_ONLY'>;
+  tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'CONFIGURED_CONTRACTS_ONLY'>;
 }
 
 const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string; fallbackName: string }> = {
@@ -165,17 +165,10 @@ function formatUnits(raw: bigint, decimals: number): string {
   return fraction ? whole.toString() + '.' + fraction : whole.toString();
 }
 
-// Public per-instance token-balances endpoints are retained as free fallbacks; Blockscout is moving integrations to the paginated Pro API.
-const BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
-  1: 'eth.blockscout.com',
-  10: 'optimism.blockscout.com',
-  137: 'polygon.blockscout.com',
-  42161: 'arbitrum.blockscout.com',
-  8453: 'base.blockscout.com',
-};
-// Blockscout's free Pro API tier covers most chains; Base and Polygon remain on
-// their public instances because Blockscout currently marks those Pro plans paid.
+// Blockscout's free Pro API tier covers most chains. Base and Polygon are excluded
+// because Blockscout currently marks those Pro plans as paid.
 const BLOCKSCOUT_PRO_FREE_CHAIN_IDS = new Set<EvmChainId>([1, 10, 56, 42161]);
+const BLOCKSCOUT_PRO_PAID_CHAIN_IDS = new Set<EvmChainId>([137, 8453]);
 const BLOCKSCOUT_PRO_MAX_PAGES = 50;
 
 /**
@@ -254,32 +247,17 @@ async function discoverBlockscoutProTokens(chainId: EvmChainId, address: string,
 
 export async function discoverBlockscoutTokens(chainId: EvmChainId, address: string): Promise<{
   tokens: EvmWatchToken[];
-  provider: 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC';
+  provider: 'BLOCKSCOUT_PRO';
 }> {
   const apiKey = process.env.BLOCKSCOUT_API_KEY?.trim();
-  let proFailureCode: string | null = null;
-  if (apiKey && BLOCKSCOUT_PRO_FREE_CHAIN_IDS.has(chainId)) {
-    try {
-      return { tokens: await discoverBlockscoutProTokens(chainId, address, apiKey), provider: 'BLOCKSCOUT_PRO' };
-    } catch (error) {
-      proFailureCode = error instanceof Error && /^BLOCKSCOUT_PRO_[A-Z0-9_]+$/.test(error.message)
-        ? error.message
-        : 'BLOCKSCOUT_PRO_DISCOVERY_FAILED';
-      // Fall back to a public per-chain instance where one exists. Never log the API key or URL.
-    }
+  if (!apiKey) throw new Error('BLOCKSCOUT_API_KEY_NOT_CONFIGURED');
+  if (BLOCKSCOUT_PRO_PAID_CHAIN_IDS.has(chainId)) {
+    throw new Error('BLOCKSCOUT_PRO_PLAN_REQUIRED_FOR_CHAIN');
   }
-  const host = BLOCKSCOUT_API_HOSTS[chainId];
-  if (!host) throw new Error(proFailureCode || 'BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN');
-  const response = await fetch(
-    'https://' + host + '/api/v2/addresses/' + encodeURIComponent(address) + '/token-balances',
-    { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
-  );
-  if (!response.ok) throw new Error('BLOCKSCOUT_PUBLIC_HTTP_' + response.status);
-  const body = await response.text();
-  if (body.length > 15_000_000) throw new Error('BLOCKSCOUT_PUBLIC_RESPONSE_TOO_LARGE');
-  const payload: unknown = JSON.parse(body);
-  if (!Array.isArray(payload)) throw new Error('BLOCKSCOUT_PUBLIC_INVALID_RESPONSE');
-  return { tokens: parseBlockscoutTokenBalances(payload, chainId), provider: 'BLOCKSCOUT_PUBLIC' };
+  if (!BLOCKSCOUT_PRO_FREE_CHAIN_IDS.has(chainId)) {
+    throw new Error('BLOCKSCOUT_PRO_CHAIN_NOT_ENABLED');
+  }
+  return { tokens: await discoverBlockscoutProTokens(chainId, address, apiKey), provider: 'BLOCKSCOUT_PRO' };
 }
 
 /**
@@ -359,7 +337,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     let provider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
-    const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC' | 'CONFIGURED_CONTRACTS_ONLY'>();
+    const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'CONFIGURED_CONTRACTS_ONLY'>();
     try {
       provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
       const network = await provider.getNetwork();
