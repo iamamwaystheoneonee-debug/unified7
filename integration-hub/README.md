@@ -36,10 +36,11 @@ Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic c
 - `render_list_services`
 - `google_drive_search`
 
-Every provider tool requires an explicit account ID. OAuth grants only the `mcp:read` scope; account disconnection remains an owner-authenticated admin action and is not exposed as a general MCP tool. No deployment, environment mutation, repository write, or Drive write tools are exposed.
+Every provider tool requires an explicit account ID, and the server checks that the authenticated OAuth client has an owner-approved grant for that exact account. The OAuth consent screen requires the owner to select the accounts this client may see; unselected accounts and accounts connected later are denied by default. Re-consenting replaces that client's account allowlist. Account disconnection remains an owner-authenticated admin action and is not exposed as a general MCP tool. No deployment, environment mutation, repository write, or Drive write tools are exposed.
 
 ## Security boundaries
-- No provider account is implicitly authorized by another.
+- Provider account grants are bound to the OAuth client ID; every tool lookup enforces the client/account pair server-side.
+- New accounts are denied to existing OAuth clients until explicitly granted by the owner.
 - No environment-variable values are returned by diagnostics.
 - Admin and MCP endpoints require bearer authentication.
 - Account creation fails closed until encryption and durable storage are configured.
