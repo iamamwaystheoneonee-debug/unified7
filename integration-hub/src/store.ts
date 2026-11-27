@@ -72,9 +72,26 @@ export async function accountsForClient(clientId:string) {
   return query("SELECT a.id,a.provider,a.label,a.external_account_id,a.scopes_json,a.created_at FROM accounts a INNER JOIN oauth_account_grants g ON g.account_id=a.id WHERE g.client_id=$1 AND a.disconnected_at IS NULL ORDER BY a.created_at",[clientId]);
 }
 export async function setClientAccountGrants(clientId:string, accountIds:string[]) {
+  if (!ready) throw new Error("DURABLE_DATABASE_NOT_READY");
   const ids=[...new Set(accountIds)];
-  const row=await queryOne("WITH selected AS (SELECT id FROM accounts WHERE id=ANY($2::text[]) AND disconnected_at IS NULL), valid AS (SELECT id FROM selected WHERE (SELECT count(*) FROM selected)=cardinality($2::text[])), removed AS (DELETE FROM oauth_account_grants WHERE client_id=$1 AND (SELECT count(*) FROM selected)=cardinality($2::text[]) AND account_id NOT IN (SELECT id FROM valid) RETURNING account_id), inserted AS (INSERT INTO oauth_account_grants(client_id,account_id) SELECT $1,id FROM valid ON CONFLICT DO NOTHING RETURNING account_id) SELECT (SELECT count(*) FROM selected)::int AS selected_count,(SELECT count(*) FROM valid)::int AS valid_count",[clientId,ids]);
-  return Number(row?.selected_count)===ids.length && Number(row?.valid_count)===ids.length;
+  const client=await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const selected=await client.query("SELECT id FROM accounts WHERE id=ANY($1::text[]) AND disconnected_at IS NULL",[ids]);
+    if(selected.rowCount!==ids.length) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    await client.query("DELETE FROM oauth_account_grants WHERE client_id=$1 AND NOT (account_id=ANY($2::text[]))",[clientId,ids]);
+    if(ids.length) await client.query("INSERT INTO oauth_account_grants(client_id,account_id) SELECT $1,UNNEST($2::text[]) ON CONFLICT DO NOTHING",[clientId,ids]);
+    await client.query("COMMIT");
+    return true;
+  } catch(error) {
+    await client.query("ROLLBACK").catch(()=>undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 export async function accountToken(id:string, clientId:string) {
   const row=await queryOne("SELECT a.* FROM accounts a INNER JOIN oauth_account_grants g ON g.account_id=a.id WHERE a.id=$1 AND g.client_id=$2 AND a.disconnected_at IS NULL",[id,clientId]);
