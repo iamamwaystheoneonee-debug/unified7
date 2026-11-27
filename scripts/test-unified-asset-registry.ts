@@ -58,4 +58,16 @@ assert.deepEqual(snapshot.networks[0].tokenDiscoveryProviders, ['BLOCKSCOUT']);
 const workerSource = readFileSync(new URL('../src/lib/unified-asset-sync-worker.ts', import.meta.url), 'utf8');
 assert.match(workerSource, /filter\(isOnChainObservationValuationEligible\)/,
   'The background worker must apply the same authenticated-address valuation gate as the API.');
+assert.match(workerSource, /Boolean\(\(ownerUserId \|\| ownerEmail\)/,
+  'Wise sync must require at least one configured owner binding.');
+assert.match(workerSource, /!ownerUserId \|\| String\(user\.id \|\| ''\) === ownerUserId/,
+  'Wise sync must match a configured owner ID when present.');
+assert.match(workerSource, /!ownerEmail \|\| String\(user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === ownerEmail/,
+  'Wise sync must match a configured owner email when present.');
+assert.match(workerSource, /Boolean\(\(assetOwnerUserId \|\| assetOwnerEmail\)/,
+  'Imported watch addresses must require at least one configured asset-owner binding.');
+assert.match(workerSource, /!assetOwnerUserId \|\| String\(user\.id \|\| ''\) === assetOwnerUserId/,
+  'Imported watch addresses must match a configured asset-owner ID when present.');
+assert.match(workerSource, /!assetOwnerEmail \|\| String\(user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === assetOwnerEmail/,
+  'Imported watch addresses must match a configured asset-owner email when present.');
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
