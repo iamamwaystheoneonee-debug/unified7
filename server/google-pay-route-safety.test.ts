@@ -77,4 +77,21 @@ describe('Google Pay processing route safety boundary', () => {
     expect(finalizer).toContain("String(existingTx[0].user_id) !== userId");
   });
 
+  it('wraps Stripe wallet and transaction database writes in rollback-capable transactions', () => {
+    for (const [startMarker, endMarker] of [
+      ['async function finalizeStripeCheckoutSession', 'async function finalizeStripePaymentIntent'],
+      ['async function finalizeStripePaymentIntent', 'const CANADIAN_BANK_PORTAL_URLS']
+    ]) {
+      const start = serverSource.indexOf(startMarker);
+      const end = serverSource.indexOf(endMarker, start);
+      expect(start).toBeGreaterThanOrEqual(0);
+      expect(end).toBeGreaterThan(start);
+      const finalizer = serverSource.slice(start, end);
+      expect(finalizer.indexOf('db.beginTransaction()')).toBeGreaterThan(-1);
+      expect(finalizer.indexOf('db.commit()')).toBeGreaterThan(finalizer.indexOf('db.beginTransaction()'));
+      expect(finalizer.indexOf('db.rollback()')).toBeGreaterThan(finalizer.indexOf('db.commit()'));
+      expect(finalizer.indexOf('await recordLedgerEntry')).toBeGreaterThan(finalizer.indexOf('db.commit()'));
+    }
+  });
+
 });
