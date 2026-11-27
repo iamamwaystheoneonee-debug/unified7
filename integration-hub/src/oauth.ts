@@ -30,8 +30,8 @@ const provider: OAuthServerProvider = {
     if(!storageDurable || !process.env.HUB_ADMIN_TOKEN) { res.status(503).send("OAuth is unavailable until secure credentials and durable storage are configured."); return; }
     const expectedResource=new URL((process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com").replace(/\/$/,"")+"/mcp").href;
     if(params.resource && params.resource.href!==expectedResource) { res.status(400).send("Invalid resource indicator."); return; }
-    if((params.scopes??[]).some(scope=>scope!=="mcp")) { res.status(400).send("Unsupported scope requested."); return; }
-    const grantedScopes=["mcp"];
+    if((params.scopes??[]).some(scope=>scope!=="mcp:read")) { res.status(400).send("Unsupported scope requested."); return; }
+    const grantedScopes=["mcp:read"];
     const flow=randomUUID();
     db.prepare("INSERT INTO oauth_flows(id,client_id,redirect_uri,code_challenge,state,scopes_json,resource,expires_at) VALUES(?,?,?,?,?,?,?,?)")
       .run(flow,client.client_id,params.redirectUri,params.codeChallenge,params.state??null,JSON.stringify(grantedScopes),expectedResource,now()+600);
