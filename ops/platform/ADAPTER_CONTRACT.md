@@ -79,3 +79,9 @@ The application mounts `api/integration-gateway.ts` at the server level:
 - `POST /api/integrations/:adapterId/operations/:operationId` is a fail-closed dispatch placeholder. Unregistered operations return HTTP 501 with `executed: false`.
 
 A configured Wise token is reported as `CONFIGURED_UNVERIFIED` in the registry until a successful live balance request is made. No write, payout, signing, broadcast, or money-movement operation is enabled by this gateway. The remaining providers are not registered merely because their names appear elsewhere in the application.
+
+## Provider not yet eligible: Plaid
+
+Plaid is intentionally not registered in the gateway. Repository inspection found frontend flows that synthesize `public-sandbox-*` / `access-sandbox-*` tokens, and one modal can add a selected account's displayed balance to local holdings without a verified Plaid account response. The expected Link-token creation and public-token exchange calls appear in UI code, but a corresponding server-side Plaid client/exchange implementation and verified encrypted access-token persistence were not located in this review. Therefore UI presence, environment-variable presence, or a successful-looking modal transition must not be treated as a live Plaid connection or verified bank balance.
+
+Before enabling Plaid, implement server-side Link token creation and public-token exchange with the official SDK, bind the resulting Item to the authenticated owner, encrypt access tokens using the existing approved secrets/storage mechanism, implement read-only `/accounts/balance/get` with pagination and freshness metadata, and remove all synthetic-token and local-balance-credit fallbacks. Do not import any UI-provided bank balance into holdings or the financial ledger.
