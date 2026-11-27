@@ -106,7 +106,7 @@ app.post("/oauth/consent",(req,res)=>{
 });
 const publicBase=process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com";
 app.use(mcpAuthRouter({provider:oauthProvider,issuerUrl:new URL(publicBase),resourceServerUrl:new URL(publicBase+"/mcp"),scopesSupported:["mcp:read"],resourceName:"UNIFIED AI Integration Hub"}));
-app.post("/mcp",async(req,res)=>{
+app.all("/mcp",async(req,res)=>{
   if(!(await requireMcpAuth(req,res))) return;
   const server=createServer();
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});
