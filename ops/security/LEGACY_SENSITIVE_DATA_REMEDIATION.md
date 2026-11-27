@@ -5,7 +5,7 @@
 A read-only source review found legacy sensitive-looking values embedded in the repository:
 
 - `src/data/github-unified6-data.ts` contains account-routing metadata and a PIN-like field in a static exported object.
-- The historical `UnifiedRepoHub` UI stored credential-shaped fields in browser local storage. This branch removes the hardcoded fallback values and disables the fake production-unblock action, but existing browser storage is deliberately not cleared or rewritten.
+- The historical `UnifiedRepoHub` UI stored credential-shaped fields in browser local storage. The current UI no longer reads or writes the legacy credential-cache key and no longer exposes credential editing or fake production-unblock controls. Existing browser storage is deliberately not cleared or rewritten.
 - The previous imported-holdings buttons applied static reference figures directly over the active portfolio. Those overwrites have been removed in this branch.
 
 The values are not reproduced in this report. Their authenticity and current validity have not been established.
@@ -13,7 +13,7 @@ The values are not reproduced in this report. Their authenticity and current val
 ## Preservation and containment
 
 - No existing credential was rotated, deleted, exported, or copied into a new store.
-- No local-storage keys were cleared and no account profile, KYC state, wallet record, ledger, or production secret was changed.
+- No local-storage keys were cleared and no account profile, KYC state, wallet record, ledger, or production secret was changed. The browser component now uses a separate public-chain candidate manifest that excludes bank account and credential-like fields.
 - The source fields should be treated as sensitive until the owner and the responsible provider confirm otherwise.
 - Do not use repository values as proof of account ownership, provider authentication, available balance, or authority to move funds.
 
