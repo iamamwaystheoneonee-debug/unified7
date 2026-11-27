@@ -62,7 +62,9 @@ Do not use `down -v`; that deletes the lab's database and queue volumes.
 
 ## Integration security boundary
 
-See [INTEGRATION_ADAPTER_CONTRACT.md](./INTEGRATION_ADAPTER_CONTRACT.md) for the required adapter manifest, permission classes, egress policy, audit fields and acceptance tests. The contract is design guidance; no production adapter API has been implemented or enabled yet.
+See [INTEGRATION_ADAPTER_CONTRACT.md](./INTEGRATION_ADAPTER_CONTRACT.md) for the required adapter manifest, permission classes, egress policy, audit fields and acceptance tests. See [INTEGRATION_GATEWAY_STATUS.md](./INTEGRATION_GATEWAY_STATUS.md) for the current code review: the browser-session gateway and Wise read-only route exist, but the Activepieces service-envelope policy is not yet wired into an inbound service route.
+
+The contract is design guidance; no Activepieces service adapter API has been implemented or enabled yet.
 
 ## Next integration milestones
 
