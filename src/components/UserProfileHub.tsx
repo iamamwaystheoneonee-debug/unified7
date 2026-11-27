@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   User, Landmark, Mail, ShieldCheck, ExternalLink, Plus, Edit2, Trash2, 
   RefreshCw, TrendingUp, TrendingDown, Wallet, DollarSign, ArrowUpRight, 
@@ -27,6 +27,7 @@ interface UserProfileHubProps {
   onUpdateHoldings?: (newHoldings: Holding[]) => void;
   onUpdateUsdBalance?: (newBalance: number) => void;
   onNavigateToTab?: (tab: string) => void;
+  unifiedAssetSnapshot?: any;
 }
 
 export default function UserProfileHub({
@@ -48,8 +49,29 @@ export default function UserProfileHub({
   wiseLiveBalance,
   onUpdateHoldings = () => {},
   onUpdateUsdBalance = () => {},
-  onNavigateToTab = () => {}
+  onNavigateToTab = () => {},
+  unifiedAssetSnapshot: suppliedSnapshot = null
 }: UserProfileHubProps) {
+  const [fetchedSnapshot, setFetchedSnapshot] = useState<any>(null);
+  const unifiedSnapshot = suppliedSnapshot || fetchedSnapshot;
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/assets/unified', { credentials: 'include', cache: 'no-store' });
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (active && payload?.success && Array.isArray(payload.observations)) setFetchedSnapshot(payload);
+      } catch (error) { console.warn('[PROFILE ASSET SYNC]', error); }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 5 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+  const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
+  const pricedAssets = onChainAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
+  const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
+
   // Add/Edit Asset Modal states
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
   const [selectedCoinSymbol, setSelectedCoinSymbol] = useState(coins[0]?.symbol || 'BTC');
@@ -297,12 +319,13 @@ export default function UserProfileHub({
           {/* Quick Portfolio Stat Chips in Header */}
           <div className="bg-white/5 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col justify-center min-w-[240px]">
             <div className="flex items-center justify-between text-2xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              <span>Actual Total Assets</span>
-              <span className="text-blue-400 font-mono">LIVE SYNC</span>
+              <span>Priced On-Chain Assets (USD)</span>
+              <span className="text-blue-400 font-mono">{unifiedSnapshot?.pricing?.status || unifiedSnapshot?.valuation?.status || 'SYNC PENDING'}</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
-              {privacyMode ? '$••••••••••' : `$${totalNetWorth.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+              {privacyMode ? '$••••••••••' : pricedAssets.length ? `$${pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
             </div>
+            <div className="text-[10px] text-slate-400 mt-1">{unifiedSnapshot ? `Priced ${pricedAssets.length} of ${onChainAssets.length} on-chain assets` : 'Waiting for authenticated wallet snapshot'}</div>
             <div className="flex items-center gap-2 mt-2">
               <span className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                 overallPnlUsd >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
@@ -315,6 +338,25 @@ export default function UserProfileHub({
           </div>
         </div>
       </div>
+
+      <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
+        <div><h2 className="text-sm font-bold text-gray-900">All connected wallet assets</h2><p className="text-xs text-gray-500">Read-only multi-chain balances with live prices where available.</p></div>
+        {onChainAssets.length ? <>
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Assets</div><b>{onChainAssets.length}</b></div>
+            <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Priced</div><b>{pricedAssets.length}</b></div>
+            <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Priced subtotal USD</div><b>{pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Unavailable'}</b></div>
+          </div>
+          <div className="max-h-80 overflow-auto divide-y divide-slate-100">
+            {onChainAssets.map((item: any) => {
+              const amount = Number(item.amount), price = Number(item.priceUsd);
+              const valued = Number.isFinite(amount) && Number.isFinite(price) && price > 0;
+              return <div key={String(item.id)} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Unknown network')} · {item.contractAddress ? String(item.contractAddress) : 'Native'}</div></div><div className="text-right"><div className="text-xs tabular-nums">{String(item.amount)}</div><div className="text-[10px] text-slate-500">{valued ? '$' + (amount * price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div></div>;
+            })}
+          </div>
+          <p className="text-[10px] text-slate-500">{pricedAssets.length === onChainAssets.length ? 'All returned on-chain assets are priced.' : 'Subtotal includes priced assets only; unpriced balances are shown separately and are not assigned estimated values.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
+        </> : <p className="text-xs text-slate-500">{unifiedSnapshot ? 'No on-chain observations returned. Wallet-record coverage needs investigation.' : 'Waiting for wallet snapshot; no balances or prices are fabricated.'}</p>}
+      </section>
 
       {/* Asset Allocation & Quick Sync Action Bar */}
       <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-6">
