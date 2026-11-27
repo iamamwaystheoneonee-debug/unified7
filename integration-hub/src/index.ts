@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { accounts, accountToken, addAccount, audit, disconnectAccount, type Provider } from "./store.js";
+import { accounts, accountToken, addAccount, audit, disconnectAccount, storageDurable, type Provider } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 
 const app = express();
@@ -13,15 +13,37 @@ const adminAuth: express.RequestHandler = (req,res,next) => {
   if (!process.env.HUB_ADMIN_TOKEN || !constantTimeBearer(req.header("authorization"), process.env.HUB_ADMIN_TOKEN)) return res.status(401).json({error:"UNAUTHORIZED"});
   next();
 };
-app.get("/healthz",(_req,res)=>res.json({ok:true,service:"unified-ai-integration-hub",version:"0.1.0",credentialsConfigured:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY)}));
+app.get("/healthz",(_req,res)=>res.json({ok:true,service:"unified-ai-integration-hub",version:"0.1.0",credentialsConfigured:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY),durableStorage:storageDurable,accountConnectionsReady:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY&&storageDurable)}));
 app.get("/admin/accounts",adminAuth,(_req,res)=>res.json({accounts:accounts()}));
-app.post("/admin/accounts",adminAuth,(req,res)=>{
+app.post("/admin/accounts",adminAuth,async(req,res)=>{
   const {provider,label,externalAccountId,token,scopes=[]} = req.body ?? {};
-  if (![ "github","render","google_drive" ].includes(provider) || !label || !externalAccountId || !token) return res.status(400).json({error:"INVALID_ACCOUNT_INPUT"});
-  const id=randomUUID();
-  addAccount({id,provider:provider as Provider,label:String(label),externalAccountId:String(externalAccountId),token:String(token),scopes:Array.isArray(scopes)?scopes.map(String):[]});
-  audit(id,"admin","account.connect","success",{provider,label});
-  res.status(201).json({id,provider,label,externalAccountId});
+  if (![ "github","render","google_drive" ].includes(provider) || typeof label!=="string" || !label.trim() || typeof externalAccountId!=="string" || !externalAccountId.trim() || typeof token!=="string" || token.length<12 || !Array.isArray(scopes) || !scopes.every((v:unknown)=>typeof v==="string")) return res.status(400).json({error:"INVALID_ACCOUNT_INPUT"});
+  if (!storageDurable) return res.status(503).json({error:"DURABLE_STORAGE_REQUIRED",message:"Account connections are disabled until persistent storage is configured."});
+  if (!process.env.HUB_ENCRYPTION_KEY) return res.status(503).json({error:"ENCRYPTION_NOT_CONFIGURED"});
+  try {
+    let verifiedId="";
+    if(provider==="github"){
+      const check=await fetch("https://api.github.com/user",{headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
+      if(!check.ok) return res.status(422).json({error:"PROVIDER_TOKEN_REJECTED"});
+      const profile:any=await check.json(); verifiedId=String(profile.id);
+      if(externalAccountId!==verifiedId && externalAccountId!==String(profile.login)) return res.status(422).json({error:"ACCOUNT_ID_MISMATCH"});
+    } else if(provider==="google_drive"){
+      const check=await fetch("https://www.googleapis.com/oauth2/v2/userinfo",{headers:{Authorization:"Bearer "+token}});
+      if(!check.ok) return res.status(422).json({error:"PROVIDER_TOKEN_REJECTED"});
+      const profile:any=await check.json(); verifiedId=String(profile.id);
+      if(externalAccountId!==verifiedId && externalAccountId!==String(profile.email)) return res.status(422).json({error:"ACCOUNT_ID_MISMATCH"});
+    } else {
+      const check=await fetch("https://api.render.com/v1/services?limit=1",{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
+      if(!check.ok) return res.status(422).json({error:"PROVIDER_TOKEN_REJECTED"});
+      verifiedId=externalAccountId;
+    }
+    const id=randomUUID();
+    addAccount({id,provider:provider as Provider,label:label.trim(),externalAccountId:verifiedId||externalAccountId,token,scopes:scopes.map(String)});
+    audit(id,"admin","account.connect","success",{provider,label:label.trim()});
+    res.status(201).json({id,provider,label:label.trim(),externalAccountId:verifiedId||externalAccountId});
+  } catch {
+    res.status(502).json({error:"PROVIDER_VERIFICATION_FAILED"});
+  }
 });
 app.delete("/admin/accounts/:id",adminAuth,(req,res)=>{
   const accountId=String(req.params.id);
