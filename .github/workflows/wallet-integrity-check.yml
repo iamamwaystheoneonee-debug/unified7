@@ -16,6 +16,10 @@ on:
       - "src/components/UnifiedRepoHub.tsx"
       - "scripts/test-unified-repo-hub-safety.ts"
       - "api/custom-api.ts"
+      - "src/lib/secrets-manager.ts"
+      - "src/data/secret-catalog.ts"
+      - "src/components/SecretsManagerView.tsx"
+      - "scripts/test-secrets-manager-metadata.ts"
       - "api/unified-assets-api.ts"
       - "package.json"
       - "package-lock.json"
@@ -86,6 +90,9 @@ jobs:
 
       - name: Test Activepieces worker isolation
         run: npm run test:activepieces-isolation
+
+      - name: Test secrets inventory metadata safety
+        run: npm run test:secrets-manager-metadata
 
       - name: Type-check the application
         run: npm run lint
