@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 
-export const INTEGRATION_READ_ONLY_ACTIONS = [
+export const INTEGRATION_READ_ONLY_ACTIONS = Object.freeze([
   'system.health.read',
   'provider.status.read',
   'asset.observations.read',
   'workflow.run.status.read'
-] as const;
+] as const);
 
 export type IntegrationEnvelope = {
   schema_version: '1';
