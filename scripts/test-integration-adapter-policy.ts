@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {
+  authorizeIntegrationRequest,
+  validateIntegrationEnvelope,
+  verifyIntegrationBearerToken
+} from '../api/integration-adapter-policy.ts';
+
+const token = 'test-only-integration-token-0123456789abcdef';
+const now = Date.parse('2026-11-27T15:00:00.000Z');
+const envelope = {
+  schema_version: '1',
+  request_id: '123e4567-e89b-12d3-a456-426614174000',
+  idempotency_key: 'request-key-000001',
+  actor: { type: 'service', id: 'activepieces-adapter' },
+  action: 'provider.status.read',
+  resource: { type: 'provider_connection', id: 'provider-opaque-1' },
+  requested_at: new Date(now).toISOString(),
+  parameters: {}
+};
+
+assert.equal(verifyIntegrationBearerToken(`Bearer ${token}`, token), true);
+assert.equal(verifyIntegrationBearerToken(`Bearer ${token}`, 'wrong-token-value-that-is-long-enough'), false);
+assert.equal(verifyIntegrationBearerToken(token, token), false);
+assert.equal(verifyIntegrationBearerToken(`Bearer ${token}`, ''), false);
+
+assert.equal(validateIntegrationEnvelope(envelope, now).allowed, true);
+assert.equal(authorizeIntegrationRequest({
+  authorization: `Bearer ${token}`, expectedToken: token, envelope, nowMs: now
+}).allowed, true);
+
+const wrongActor = { ...envelope, actor: { type: 'user', id: 'admin' } };
+assert.equal(validateIntegrationEnvelope(wrongActor, now).code, 'INVALID_ENVELOPE');
+
+const weakIdempotency = { ...envelope, idempotency_key: 'short' };
+assert.equal(validateIntegrationEnvelope(weakIdempotency, now).code, 'INVALID_ENVELOPE');
+
+const oldRequest = { ...envelope, requested_at: new Date(now - 6 * 60 * 1000).toISOString() };
+assert.equal(validateIntegrationEnvelope(oldRequest, now).code, 'REQUEST_EXPIRED');
+
+const futureRequest = { ...envelope, requested_at: new Date(now + 60 * 1000).toISOString() };
+assert.equal(validateIntegrationEnvelope(futureRequest, now).code, 'REQUEST_EXPIRED');
+
+const writeAction = { ...envelope, action: 'wallet.transfer.execute' };
+assert.equal(validateIntegrationEnvelope(writeAction, now).code, 'ACTION_NOT_ALLOWED');
+
+assert.equal(authorizeIntegrationRequest({
+  authorization: `Bearer ${token}`, expectedToken: '', envelope, nowMs: now
+}).code, 'ADAPTER_NOT_CONFIGURED');
+
+assert.equal(authorizeIntegrationRequest({
+  authorization: 'Bearer invalid', expectedToken: token, envelope, nowMs: now
+}).code, 'UNAUTHORIZED');
+
+console.log('PASS: integration adapter token, actor, envelope, freshness and read-only action policy.');
