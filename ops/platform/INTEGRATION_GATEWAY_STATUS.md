@@ -11,7 +11,9 @@ Scope: source-level review of the integration gateway, adapter policy, server mo
 - The registry now exposes two implemented adapters: owner-bound, read-only Wise balance observations and Coinbase Advanced Trade account balance observations using CDP ES256 credentials.
 - The Wise route checks explicit owner binding and server-side credential presence, uses the fixed existing Wise client, returns no credential material, and fails closed when live observations are unavailable.
 - The Coinbase route checks explicit owner binding, accepts only parsed CDP ES256 credentials (not legacy HMAC), makes a fixed GET request to the Advanced Trade accounts endpoint, returns currency and available-balance observations without account identifiers, and fails closed on unsupported credentials or provider errors.
+- Both provider routes require every configured owner binding (user ID and/or email) to match; a matching email cannot override a conflicting configured owner ID.
 - The Coinbase registry entry reports configuration metadata only; a configured key is not proof of a successful provider request or independent ownership verification.
+- A static source-contract regression test now checks router mounting, session authentication, owner-bound provider routes, CDP-only Coinbase credentials, fixed GET-only account lookup and fail-closed generic dispatch. This is not a substitute for HTTP route tests with mocked provider responses.
 - Generic adapter operation POSTs return HTTP 501 with `executed: false`; no provider request is made.
 - `api/integration-adapter-policy.ts` independently validates a narrow read-only action allowlist, service actor identity, resource types, request size, parameter shape, secret-like parameter keys, bearer-token format and request freshness.
 - The policy test syntax was corrected in commit `f8d032ec186b1d78774ab459ee5e79e505d914f9`.
@@ -38,7 +40,7 @@ Do not describe the Activepieces adapter bridge as connected or operational unti
 
 - Source review: completed for the files listed above.
 - Policy test source: syntax defect corrected and re-fetched from GitHub to confirm actual line breaks.
-- Test execution: **not run** in this review; no passing CI run was available for the correction commit.
+- Test execution: **not verified** in this review; the regression test is committed, but no passing CI run is available for the latest branch commits.
 - Production deployment: not performed.
 - Activepieces service: not connected to the production ledger, wallet, secrets manager or financial execution paths.
 
