@@ -12,6 +12,9 @@ assert.match(gateway, /STRIPE_LIVE_SECRET_NOT_CONFIGURED/, 'Stripe adapter must 
 assert.match(gateway, /https:\/\/api\.stripe\.com\/v1\/balance/, 'Stripe adapter must use the fixed platform balance endpoint');
 assert.match(gateway, /method: 'GET'/, 'Stripe provider request must be read-only');
 assert.match(gateway, /COINBASE_OWNER_BINDING_REQUIRED/, 'Coinbase must require owner binding');
+assert.match(gateway, /const coinbaseOwnerBound = Boolean\(\(coinbaseOwnerId \|\| coinbaseOwnerEmail\)/, 'Coinbase registry must mirror strict owner binding');
+assert.match(gateway, /const stripeOwnerBound = Boolean\(\(stripeOwnerId \|\| stripeOwnerEmail\)/, 'Stripe registry must mirror strict owner binding');
+assert.match(gateway, /STRIPE_LIVE_SECRET_NOT_CONFIGURED/, 'Stripe must require live credentials');
 assert.match(gateway, /COINBASE_CDP_ES256_CREDENTIALS_REQUIRED/, 'Coinbase must reject legacy HMAC keys in gateway');
 assert.match(gateway, /path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase adapter must use the read-only accounts endpoint');
 assert.match(gateway, /externalAccountsVerified:\\s*true/, 'successful Coinbase account response must be explicitly marked');
