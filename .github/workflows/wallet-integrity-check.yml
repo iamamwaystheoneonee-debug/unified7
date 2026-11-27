@@ -19,6 +19,10 @@ on:
       - "api/unified-assets-api.ts"
       - "package.json"
       - "package-lock.json"
+      - "ops/platform/compose.yaml"
+      - "ops/platform/install.sh"
+      - "ops/platform/.env.example"
+      - "scripts/test-activepieces-isolation.ts"
       - ".github/workflows/wallet-integrity-check.yml"
   push:
     branches:
@@ -79,6 +83,9 @@ jobs:
 
       - name: Test portfolio-state preservation
         run: npm run test:unified-repo-hub-safety
+
+      - name: Test Activepieces worker isolation
+        run: npm run test:activepieces-isolation
 
       - name: Type-check the application
         run: npm run lint
