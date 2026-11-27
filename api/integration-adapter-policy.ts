@@ -18,6 +18,28 @@ export type IntegrationEnvelope = {
   parameters: Record<string, unknown>;
 };
 
+const ALLOWED_RESOURCE_TYPES = new Set([
+  'system',
+  'provider_connection',
+  'asset_observation',
+  'workflow_run'
+]);
+
+const FORBIDDEN_PARAMETER_KEYS = /(?:authorization|cookie|password|secret|token|private.?key|seed.?phrase|mnemonic|api.?key)/i;
+
+function isSafeParameterObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length > 32) return false;
+  if (entries.some(([key]) => FORBIDDEN_PARAMETER_KEYS.test(key))) return false;
+  try {
+    const serialized = JSON.stringify(value);
+    return typeof serialized === 'string' && Buffer.byteLength(serialized, 'utf8') <= 16 * 1024;
+  } catch {
+    return false;
+  }
+}
+
 export type AdapterDecision =
   | { allowed: true; envelope: IntegrationEnvelope }
   | { allowed: false; code: 'ADAPTER_NOT_CONFIGURED' | 'UNAUTHORIZED' | 'INVALID_ENVELOPE' | 'ACTION_NOT_ALLOWED' | 'REQUEST_EXPIRED' };
@@ -56,12 +78,12 @@ export function validateIntegrationEnvelope(
 
   if (
     value.schema_version !== '1' ||
-    typeof value.request_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.request_id) ||
+    typeof value.request_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.request_id) ||
     typeof value.idempotency_key !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(value.idempotency_key) ||
     !actor || actor.type !== 'service' || actor.id !== 'activepieces-adapter' ||
     typeof value.action !== 'string' ||
-    !resource || typeof resource.type !== 'string' || resource.type.length < 1 || resource.type.length > 80 ||
-    typeof resource.id !== 'string' || resource.id.length < 1 || resource.id.length > 160 ||
+    !resource || typeof resource.type !== 'string' || !ALLOWED_RESOURCE_TYPES.has(resource.type) ||
+    typeof resource.id !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(resource.id) ||
     typeof value.requested_at !== 'string' ||
     !parameters || typeof parameters !== 'object' || Array.isArray(parameters)
   ) {
