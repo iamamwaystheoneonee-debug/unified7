@@ -99,6 +99,7 @@ export default function UnifiedRepoHub({
   usdBalance,
   privacyMode,
   onUpdateHoldings,
+  onUpdateUsdBalance,
   onNavigateToTab,
   showToast
 }: UnifiedRepoHubProps) {
@@ -601,9 +602,24 @@ export default function UnifiedRepoHub({
   }, [wiseAmount, wiseFromCurrency, wiseToCurrency]);
 
   // Master JSON Payload
-  const displayAddresses = addresses.filter((addr) =>
-    ['EVM', 'BTC', 'BTC-COLD', 'OP', 'ARB', 'SOL', 'PERM', 'BASE', 'ETH', 'POL', 'BNB'].includes(addr.networkBadge)
-  );
+  const displayAddresses = addresses.filter((addr) => {
+    if (['EVM', 'OP', 'ARB', 'PERM', 'BASE', 'ETH', 'POL', 'BNB'].includes(addr.networkBadge)) {
+      return /^0x[0-9a-fA-F]{40}$/.test(addr.address);
+    }
+    if (['BTC', 'BTC-COLD'].includes(addr.networkBadge)) {
+      return /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(addr.address);
+    }
+    if (addr.networkBadge === 'SOL') {
+      return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.address);
+    }
+    return false;
+  }).map((addr) => ({
+    ...addr,
+    label: 'Imported candidate — ownership unverified',
+    memo: undefined,
+    isDepositAddress: false,
+    whitelisted: false
+  }));
   const unifiedPayload = {
     system: 'Marshall Banking Hub & Sovereign Interbank Vault',
     service: info.serviceName,
@@ -769,11 +785,11 @@ export default function UnifiedRepoHub({
                   <h3 className="text-base sm:text-lg font-black text-amber-900 tracking-tight flex items-center gap-2">
                     <span>PRODUCTION CONFIGURATION STANDBY ALERT</span>
                     <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-2xs font-extrabold uppercase">
-                      status: 'blocked'
+                      status: 'not verified'
                     </span>
                   </h3>
                   <p className="text-xs text-amber-800 font-medium mt-0.5">
-                    Service <code className="font-bold bg-amber-100 px-1 py-0.5 rounded text-slate-900 font-mono">marshall-banking-hub</code> is running in standby mode on <a href={info.renderUrl} target="_blank" rel="noopener noreferrer" className="underline font-bold text-blue-800">{info.renderUrl}</a>. Money-moving features are deactivated.
+                    This browser uses safe standby because live server-side configuration is not verified here. Money-moving capabilities are not controlled by this panel.
                   </p>
                 </div>
               </div>
@@ -781,7 +797,7 @@ export default function UnifiedRepoHub({
               <div className="p-3 bg-white/80 rounded-xl border border-amber-300 font-mono text-xs text-amber-950 space-y-1">
                 <div className="text-rose-700 font-bold flex items-center gap-1.5">
                   <XSquare className="w-4 h-4 shrink-0" />
-                  <span>Missing credentials: SOVEREIGN_ADMIN_EMAILS, SOV_PIN, MAILERSEND_API_KEY, ATM Provider</span>
+                  <span>Server-managed credentials are not displayed in this browser; live provider status requires backend verification.</span>
                 </div>
                 <div className="text-2xs text-gray-600 pl-5">
                   Interac Gateway is on <em>sidecar standby</em> and Sovereign terminal sync was <em>skipped</em>.
@@ -796,13 +812,13 @@ export default function UnifiedRepoHub({
                 id="fix-unblock-button"
               >
                 <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
+                <span>Inspect server-side configuration</span>
               </button>
               <button
                 onClick={() => setActivePillar('fix-status')}
                 className="px-4 py-3 rounded-2xl bg-white hover:bg-amber-50 text-amber-950 border border-amber-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Inspect Missing Env Vars</span>
+                <span>View server-side status</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -834,13 +850,13 @@ export default function UnifiedRepoHub({
               title="Test standby mode"
             >
               <Power className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Simulate Standby Toggle</span>
+              <span>Inspect Configuration</span>
             </button>
             <button
               onClick={() => setActivePillar('fix-status')}
               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              Configure Credentials
+              View Server Configuration
             </button>
           </div>
         </div>
@@ -1036,7 +1052,7 @@ export default function UnifiedRepoHub({
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-            <span>Fix Credentials & Standby</span>
+            <span>Production Configuration</span>
           </button>
 
           <button
