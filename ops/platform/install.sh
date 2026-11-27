@@ -40,7 +40,7 @@ docker pull ghcr.io/activepieces/activepieces:0.94.0
 worker_token=$(grep -F "AP_WORKER_TOKEN=" .env | cut -d= -f2- || true)
 if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; then
   echo 'Generating a private Activepieces worker token...'
-  worker_token=$(docker run --rm --env-file .env --entrypoint node ghcr.io/activepieces/activepieces:0.94.0 -e '
+  worker_token=$(docker run --rm --network none --env-file .env --entrypoint node ghcr.io/activepieces/activepieces:0.94.0 -e '
     const crypto = require("crypto");
     const jwt = require("jsonwebtoken");
     const secret = process.env.AP_JWT_SECRET;
