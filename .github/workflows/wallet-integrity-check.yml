@@ -1,0 +1,60 @@
+name: UNIFIED7 wallet integrity checks
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/multi-chain-watch-sync.ts"
+      - "scripts/test-multi-chain-watch-sync.ts"
+      - "src/components/UnifiedRepoHub.tsx"
+      - "scripts/test-unified-repo-hub-safety.ts"
+      - "api/custom-api.ts"
+      - "api/unified-assets-api.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/wallet-integrity-check.yml"
+  push:
+    branches:
+      - "ops/four-agent-workstreams-2026-11-27"
+    paths:
+      - "src/lib/multi-chain-watch-sync.ts"
+      - "scripts/test-multi-chain-watch-sync.ts"
+      - "src/components/UnifiedRepoHub.tsx"
+      - "scripts/test-unified-repo-hub-safety.ts"
+      - "api/custom-api.ts"
+      - "api/unified-assets-api.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/wallet-integrity-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallet-integrity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wallet-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts
+
+      - name: Test EVM watchlist and indexed-token parsing
+        run: npm run test:multi-chain-watch-sync
+
+      - name: Test portfolio-state preservation
+        run: npm run test:unified-repo-hub-safety
+
+      - name: Type-check the application
+        run: npm run lint
