@@ -204,7 +204,9 @@ async function discoverBlockscoutTokens(chainId: EvmChainId, address: string): P
     { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
   );
   if (!response.ok) throw new Error('BLOCKSCOUT_HTTP_' + response.status);
-  const payload: unknown = await response.json();
+  const body = await response.text();
+  if (body.length > 15_000_000) throw new Error('BLOCKSCOUT_RESPONSE_TOO_LARGE');
+  const payload: unknown = JSON.parse(body);
   if (!Array.isArray(payload)) throw new Error('BLOCKSCOUT_INVALID_RESPONSE');
   return parseBlockscoutTokenBalances(payload, chainId);
 }
