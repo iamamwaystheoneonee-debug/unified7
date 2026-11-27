@@ -254,6 +254,40 @@ class RelationalLedgerDatabase {
     return this.transactionSnapshot || this.state;
   }
 
+  /** Store authenticated, user-submitted public watch addresses without asserting ownership or changing balances. */
+  public registerWatchAddresses(userId: string, addresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>): number {
+    const targetState = this.transactionSnapshot || this.state;
+    const user = targetState.users.find((candidate) => candidate.id === userId);
+    if (!user) throw new Error('AUTHENTICATED_WALLET_OWNER_NOT_FOUND');
+    let inserted = 0;
+    for (const item of addresses) {
+      const chain = item.chain;
+      const address = String(item.address || '').trim();
+      const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
+      const exists = targetState.wallets.some((wallet) => wallet.userId === userId && String(wallet[field] || '').toLowerCase() === address.toLowerCase());
+      if (exists) continue;
+      const digest = crypto.createHash('sha256').update(chain + ':' + address.toLowerCase()).digest('hex').slice(0, 16);
+      const wallet: DBWallet = {
+        id: 'watch-' + userId + '-' + digest,
+        userId,
+        assetSymbol: 'WATCH_' + chain.toUpperCase() + '_' + digest.slice(0, 6),
+        balance: 0,
+        publicAddressEthereum: chain === 'ethereum' ? address : '',
+        publicAddressBitcoin: chain === 'bitcoin' ? address : '',
+        publicAddressSolana: chain === 'solana' ? address : '',
+        identityLocked: true,
+        productionMode: 'live',
+        blockchainLinked: false,
+        lockedToEmail: String(user.email || '').toLowerCase(),
+        lockedAt: new Date().toISOString()
+      };
+      targetState.wallets.push(wallet);
+      inserted++;
+    }
+    if (inserted > 0 && !this.transactionSnapshot) this.save();
+    return inserted;
+  }
+
   public exportEncryptedState() {
     return {
       filePath: DB_FILE_PATH,
