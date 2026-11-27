@@ -34,6 +34,7 @@ services:
       AP_REUSE_SANDBOX: "true"
       AP_EXECUTION_MODE: SANDBOX_CODE_ONLY
       AP_NETWORK_MODE: STRICT
+    volumes: [activepieces_worker_cache:/usr/src/app/cache]
     networks: [worker_link]
 
   postgres:
@@ -65,6 +66,7 @@ services:
 
 volumes:
   activepieces_cache:
+  activepieces_worker_cache:
   integration_postgres:
   integration_redis:
 
