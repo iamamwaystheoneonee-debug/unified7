@@ -599,13 +599,14 @@ export default function UnifiedRepoHub({
 
   // Master JSON Payload
   const displayAddresses = addresses.filter((addr) => {
-    if (['EVM', 'OP', 'ARB', 'PERM', 'BASE', 'ETH', 'POL', 'BNB'].includes(addr.networkBadge)) {
+    const badge = String(addr.networkBadge || '').toUpperCase();
+    if (['EVM', 'OP', 'OPTIMISM', 'ARB', 'ARBITRUM', 'PERM', 'BASE', 'ETH', 'ETHEREUM', 'POL', 'POLYGON', 'BNB'].includes(badge)) {
       return /^0x[0-9a-fA-F]{40}$/.test(addr.address);
     }
-    if (['BTC', 'BTC-COLD'].includes(addr.networkBadge)) {
+    if (['BTC', 'BTC-COLD', 'BITCOIN'].includes(badge)) {
       return /^(bc1[ac-hj-np-z02-9]{11,71}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/.test(addr.address);
     }
-    if (addr.networkBadge === 'SOL') {
+    if (['SOL', 'SOLANA'].includes(badge)) {
       return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.address);
     }
     return false;
