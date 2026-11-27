@@ -271,11 +271,9 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
   if (eventType === 'transfers#payout-failure') {
     nextStatus = 'failed';
-  } else if (['completed', 'settled'].includes(rawState)) {
-    nextStatus = 'completed';
-  } else if (rawState === 'outgoing_payment_sent') {
-    // Sent to the recipient bank is not confirmation that the beneficiary
-    // account has credited the funds.
+  } else if (['completed', 'settled', 'outgoing_payment_sent'].includes(rawState)) {
+    // Wise transfer completion or dispatch is provider-side status, not proof
+    // that the beneficiary bank credited the recipient account.
     nextStatus = 'processing';
   } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
@@ -341,22 +339,37 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
   }
 
   const tx = candidates[0];
-  mergeTransactionDetails(String(tx.id), 'completed', {
-    wiseWebhook: {
+  const occurredAt = String(payload?.data?.occurred_at || '').trim();
+  const occurredAtMs = Date.parse(occurredAt);
+  if (!occurredAt || !Number.isFinite(occurredAtMs)) {
+    return { matchedTxId: String(tx.id), reason: 'credit_event_missing_valid_ordering_timestamp' };
+  }
+
+  const details = parseTransactionDetails(String(tx.details || ''));
+  const previousOccurredAt = String(details?.wiseWebhook?.lastOccurredAt || '').trim();
+  const previousOccurredAtMs = previousOccurredAt ? Date.parse(previousOccurredAt) : NaN;
+  if (Number.isFinite(previousOccurredAtMs) && occurredAtMs <= previousOccurredAtMs) {
+    return { matchedTxId: String(tx.id), reason: 'stale_or_duplicate_credit_event_ignored' };
+  }
+
+  // A Wise balance-credit notification is not recipient-bank credit evidence.
+  // Keep the payout pending/processing; a separate authenticated beneficiary
+  // bank confirmation is required before any final settlement state.
+  mergeTransactionDetails(String(tx.id), 'processing', {
+    wiseBalanceCreditObserved: {
       lastEventType: String(payload?.event_type || ''),
-      lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
+      lastOccurredAt: occurredAt,
       lastDeliveryId: deliveryId || null,
       reference,
       creditedAmount: amountValue,
       creditedCurrency: currency
-    },
-    wiseClearedAt: new Date().toISOString()
+    }
   });
 
   return {
     matchedTxId: String(tx.id),
-    nextStatus: 'completed',
-    reason: 'reconciled_by_reference_amount_currency'
+    nextStatus: 'processing',
+    reason: 'wise_balance_credit_observed_not_beneficiary_bank_confirmation'
   };
 }
 
