@@ -31,7 +31,7 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const userEmail = String(req.user?.email || '').trim().toLowerCase();
-  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  const ownerBound = Boolean((ownerUserId || ownerEmail) && (!ownerUserId || String(req.user.id) === ownerUserId) && (!ownerEmail || userEmail === ownerEmail));
   const wiseTokenConfigured = Boolean(String(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '').trim());
   const wiseStatus = !ownerBound ? 'OWNER_BINDING_REQUIRED' : !wiseTokenConfigured ? 'NOT_CONFIGURED' : 'CONFIGURED_UNVERIFIED';
   const coinbaseOwnerId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
@@ -98,7 +98,7 @@ integrationGatewayRouter.get('/api/integrations/wise/balances', requireAuthentic
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const userEmail = String(req.user?.email || '').trim().toLowerCase();
-  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  const ownerBound = Boolean((ownerUserId || ownerEmail) && (!ownerUserId || String(req.user.id) === ownerUserId) && (!ownerEmail || userEmail === ownerEmail));
   if (!ownerBound) {
     return res.status(403).json({ success: false, error: 'WISE_OWNER_BINDING_REQUIRED', balances: [], externalBalancesVerified: false });
   }
@@ -141,7 +141,7 @@ integrationGatewayRouter.get('/api/integrations/coinbase/accounts', requireAuthe
   const ownerUserId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.COINBASE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const userEmail = String(req.user?.email || '').trim().toLowerCase();
-  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  const ownerBound = Boolean((ownerUserId || ownerEmail) && (!ownerUserId || String(req.user.id) === ownerUserId) && (!ownerEmail || userEmail === ownerEmail));
   if (!ownerBound) {
     return res.status(403).json({ success: false, error: 'COINBASE_OWNER_BINDING_REQUIRED', accounts: [], externalAccountsVerified: false });
   }
@@ -193,7 +193,7 @@ integrationGatewayRouter.get('/api/integrations/stripe/balance', requireAuthenti
   const ownerUserId = String(process.env.STRIPE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.STRIPE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const userEmail = String(req.user?.email || '').trim().toLowerCase();
-  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  const ownerBound = Boolean((ownerUserId || ownerEmail) && (!ownerUserId || String(req.user.id) === ownerUserId) && (!ownerEmail || userEmail === ownerEmail));
   if (!ownerBound) {
     return res.status(403).json({ success: false, error: 'STRIPE_OWNER_BINDING_REQUIRED', balances: [], externalBalanceVerified: false });
   }
