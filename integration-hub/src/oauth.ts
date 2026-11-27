@@ -125,6 +125,8 @@ const provider: OAuthServerProvider = {
   }
 };
 
+export { provider as oauthProvider };
+
 export async function authorizeConsent(flowId:string, ownerToken:string, accountIds:string[]) {
   if(!storageDurable || !isStoreReady() || !process.env.HUB_ADMIN_TOKEN || !constantTimeBearer("Bearer "+ownerToken,process.env.HUB_ADMIN_TOKEN)) return {ok:false as const};
   if(!Array.isArray(accountIds) || !accountIds.every(id=>typeof id==="string")) return {ok:false as const};
