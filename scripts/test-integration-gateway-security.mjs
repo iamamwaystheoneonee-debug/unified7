@@ -6,6 +6,11 @@ const server = await readFile(new URL("../server.ts", import.meta.url), "utf8");
 
 assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, "gateway must authenticate sessions");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/coinbase\/accounts'/, 'Coinbase accounts route must be GET only');
+assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/stripe\/balance'/, 'Stripe balance route must be GET only');
+assert.match(gateway, /STRIPE_OWNER_BINDING_REQUIRED/, 'Stripe must require owner binding');
+assert.match(gateway, /STRIPE_LIVE_SECRET_NOT_CONFIGURED/, 'Stripe adapter must require a live server-side secret');
+assert.match(gateway, /https:\/\/api\.stripe\.com\/v1\/balance/, 'Stripe adapter must use the fixed platform balance endpoint');
+assert.match(gateway, /method: 'GET'/, 'Stripe provider request must be read-only');
 assert.match(gateway, /COINBASE_OWNER_BINDING_REQUIRED/, 'Coinbase must require owner binding');
 assert.match(gateway, /COINBASE_CDP_ES256_CREDENTIALS_REQUIRED/, 'Coinbase must reject legacy HMAC keys in gateway');
 assert.match(gateway, /path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase adapter must use the read-only accounts endpoint');
@@ -15,7 +20,8 @@ assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenti
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/registry'/, "registry must be read-only GET");
 assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "Wise read-only adapter must be listed");
 assert.match(gateway, /adapterId:\s*'coinbase-readonly-accounts'/, "Coinbase read-only adapter must be listed");
-assert.match(gateway, /Only the Wise and Coinbase read-only adapters are registered/, "registry must not overstate adapter coverage");
+assert.match(gateway, /adapterId:\s*'stripe-readonly-platform-balance'/, "Stripe read-only adapter must be listed");
+assert.match(gateway, /Only the Wise, Coinbase, and Stripe read-only adapters are registered/, "registry must not overstate adapter coverage");
 assert.match(gateway, /permission:\s*'R1'/, "Wise adapter must be read-only");
 assert.match(gateway, /WISE_OWNER_BINDING_REQUIRED/, "Wise balances must require explicit owner binding");
 assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, "Wise balances must fail closed without server credentials");
@@ -27,8 +33,9 @@ assert.match(gateway, /secretsReturned:\s*false/, "secrets must never be returne
 assert.match(gateway, /arbitraryProviderUrlsAccepted:\s*false/, "arbitrary provider URLs must not be accepted");
 assert.match(gateway, /status\(501\)\.json/, "unregistered operations must fail closed");
 assert.match(gateway, /executed:\s*false/, "denied operation must explicitly report not executed");
-assert.doesNotMatch(gateway, /fetch\s*\(|axios\.|https?:\/\//, "gateway must not perform arbitrary outbound provider requests");
+assert.doesNotMatch(gateway, /req\.(body|query|params)\.(url|host)/, "gateway must not accept caller-controlled provider destinations");
+assert.match(gateway, /https:\/\/api\.stripe\.com\/v1\/balance/, "outbound provider host must be fixed and explicit");
 assert.match(server, /import \{ integrationGatewayRouter \} from '\.\/api\/integration-gateway\.js';/, "server must import gateway");
 assert.match(server, /app\.use\(integrationGatewayRouter\)/, "server must mount gateway");
 
-console.log("PASS: authenticated integration gateway and owner-bound Wise read-only invariants");
+console.log("PASS: authenticated integration gateway and owner-bound read-only provider invariants");
