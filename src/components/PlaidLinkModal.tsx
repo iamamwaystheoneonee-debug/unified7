@@ -222,9 +222,9 @@ export default function PlaidLinkModal({
                 <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 space-y-1">
                   <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-800">
                     <Sparkles className="w-4 h-4 text-indigo-600" />
-                    <span>Instant Holding Sync</span>
+                    <span>Bank Balance Visibility</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">Adds verified cash directly to your holdings.</p>
+                  <p className="text-[11px] text-slate-500">Shows provider-reported cash separately; linking never credits wallet holdings.</p>
                 </div>
               </div>
 
@@ -316,12 +316,12 @@ export default function PlaidLinkModal({
                   {isLinking ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Syncing Account to Holdings...</span>
+                      <span>Linking verified bank account...</span>
                     </>
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Link Account to Unified Finance Hub</span>
+                      <span>Link Bank Account</span>
                     </>
                   )}
                 </button>
