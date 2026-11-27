@@ -30,8 +30,6 @@ export interface UnifiedInfo {
   ensDomain: string;
   solDomain: string;
   jurisdiction: string;
-  wiseAccount: string;
-  wiseRouting: string;
   dailyFiatLimit: number;
   dailyCryptoLimit: string;
   lastSyncedAt: string;
@@ -144,8 +142,6 @@ export default function UnifiedRepoHub({
       ensDomain: 'whenwerisee.eth',
       solDomain: 'whenwerisee.sol',
       jurisdiction: 'Oshawa, Ontario, Canada',
-      wiseAccount: '176576596814061',
-      wiseRouting: '084009519',
       dailyFiatLimit: 1000000,
       dailyCryptoLimit: 'Unlimited',
       lastSyncedAt: new Date().toISOString(),
@@ -1919,92 +1915,33 @@ export default function UnifiedRepoHub({
             </table>
           </div>
 
-          {/* Institutional Proof of Backing & Wise Banking Hub Cards */}
+          {/* Provider observations and external reserve evidence are never inferred from static client data. */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-            {/* Wise US Inc Banking Hub Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-blue-950 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
-                    <DollarSign className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
-                    <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
-                <div>
-                  <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
-                <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
-              </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3">
+              <h4 className="text-sm font-bold text-slate-900">Wise provider balance observations</h4>
+              {liveAssetInventory.status === 'success' ? (
+                <>
+                  {liveAssetInventory.observations.filter((item) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise')).length > 0 ? (
+                    liveAssetInventory.observations.filter((item) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise')).map((item, index) => (
+                      <div key={String(item.id || index)} className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 text-xs">
+                        <span className="font-semibold text-slate-700">{String(item.symbol || 'Currency')}</span>
+                        <span className="font-mono font-bold text-slate-900">{String(item.amount || '—')}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-amber-800">No owner-bound Wise balance observations were returned by the last authenticated request.</p>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs text-slate-600">Refresh the authenticated wallet inventory to check for owner-bound provider observations.</p>
+              )}
+              <p className="text-2xs text-slate-500">Bank account identifiers, routing details and credentials are not stored or displayed in this browser panel.</p>
             </div>
 
-            {/* Institutional Proof of Backing Card */}
-            <div className="bg-gradient-to-br from-slate-900 to-amber-950/60 rounded-2xl p-5 border border-slate-800 text-white space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-400/30 flex items-center justify-center text-amber-400">
-                    <ShieldCheck className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Institutional Custody & Audited Backing</h4>
-                    <span className="text-2xs text-amber-300 font-mono">Falcon USDF & Tether Gold XAUT</span>
-                  </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10">
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
-                  </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
-                  </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
-                  <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-2xs text-slate-300 flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-                <span>Custodian: <strong>BNY Mellon & Swiss Vaults</strong></span>
-                <span className="text-emerald-400 font-bold">Proof of Reserves Verified Live</span>
-              </div>
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-3">
+              <h4 className="text-sm font-bold text-slate-900">External custody and reserve evidence</h4>
+              <p className="text-xs text-slate-700">Not verified by this wallet inventory. No custodian, audit, reserve-backing or proof-of-reserves claim is asserted by this interface.</p>
+              <p className="text-2xs text-slate-500">Third-party statements and attestations must be independently authenticated and reconciled before they can support a balance or backing claim.</p>
             </div>
           </div>
         </div>
