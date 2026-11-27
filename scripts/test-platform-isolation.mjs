@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const compose = await readFile(new URL("../ops/platform/compose.yaml", import.meta.url), "utf8");
+const doctor = await readFile(new URL("../ops/platform/doctor.sh", import.meta.url), "utf8");
 const adapter = await readFile(new URL("../ops/platform/ADAPTER_CONTRACT.md", import.meta.url), "utf8");
 const manifestSchema = JSON.parse(await readFile(new URL("../ops/platform/adapter-manifest.schema.json", import.meta.url), "utf8"));
 
@@ -37,5 +38,11 @@ assert.ok(manifestSchema.required.includes("operations"), "manifest must declare
 assert.deepEqual(manifestSchema.properties.operations.items.properties.permission.enum, ["R0", "R1", "W1", "M1"]);
 assert.equal(manifestSchema.properties.logging.properties.storesRawPayloads.const, false, "raw payload logging must be disabled");
 assert.equal(manifestSchema.properties.logging.properties.redactsAuthorization.const, true, "authorization redaction must be mandatory");
+assert.match(doctor, /config --quiet/, "doctor must validate Compose without printing resolved secrets");
+assert.match(doctor, /ps --format json/, "doctor must inspect service state");
+assert.match(doctor, /127\\.0\\.0\\.1:8080|127\\.0\\.0\\.1:8080/, "doctor must probe the loopback-only UI endpoint");
+assert.match(doctor, /values withheld/, "doctor must not print local secret values");
+assert.doesNotMatch(doctor, /docker compose[^\\n]*(?: up | down | pull| restart| rm )/, "doctor must not mutate containers");
+assert.doesNotMatch(doctor, /docker exec|docker run|docker compose[^\\n]*logs/, "doctor must not execute inside containers or dump logs");
 
 console.log("PASS: isolated integration lab static security invariants");
