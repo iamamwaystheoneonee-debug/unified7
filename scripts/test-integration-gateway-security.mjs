@@ -16,7 +16,11 @@ assert.match(gateway, /const coinbaseOwnerBound = Boolean\(\(coinbaseOwnerId \|\
 assert.match(gateway, /const stripeOwnerBound = Boolean\(\(stripeOwnerId \|\| stripeOwnerEmail\)/, 'Stripe registry must mirror strict owner binding');
 assert.match(gateway, /STRIPE_LIVE_SECRET_NOT_CONFIGURED/, 'Stripe must require live credentials');
 assert.match(gateway, /COINBASE_CDP_ES256_CREDENTIALS_REQUIRED/, 'Coinbase must reject legacy HMAC keys in gateway');
-assert.match(gateway, /path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase adapter must use the read-only accounts endpoint');
+assert.match(gateway, /path: `\/api\/v3\/brokerage\/accounts\$\{query\}`/, 'Coinbase adapter must use the fixed read-only accounts endpoint with bounded pagination');
+assert.match(gateway, /const MAX_PAGES = 5/, 'Coinbase pagination must have a strict page cap');
+assert.match(gateway, /const PAGE_LIMIT = 250/, 'Coinbase pagination must use the documented maximum page size');
+assert.match(gateway, /paginationComplete: !hasMore/, 'Coinbase must disclose whether the account list is exhaustive');
+assert.match(gateway, /COINBASE_PAGINATION_SCHEMA_UNAVAILABLE/, 'Coinbase must fail closed on malformed or repeated pagination cursors');
 assert.match(gateway, /externalAccountsVerified:\\s*true/, 'successful Coinbase account response must be explicitly marked');
 assert.match(gateway, /moneyMovementEnabled:\\s*false/, 'Coinbase adapter must not enable money movement');
 assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenticated requests");
