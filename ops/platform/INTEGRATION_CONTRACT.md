@@ -4,6 +4,12 @@
 
 Define the boundary between the existing UNIFIED7 application and the isolated Activepieces integration lab. This is a contract for the next implementation phase; it does not claim that an API adapter, webhook receiver, or connector is already deployed.
 
+## Current implementation boundary (2026-11-27)
+
+The application currently mounts an authenticated browser-session integration router. It exposes a metadata-only registry and one owner-bound, read-only Wise balance observation route. Generic adapter POST dispatch remains fail-closed with HTTP 501 and `executed: false`. The service-envelope validator in `api/integration-adapter-policy.ts` is not yet wired to an inbound Activepieces service route; it does not provide durable idempotency, resource ownership enforcement, or persistent audit by itself. Therefore, **Activepieces is not yet connected to this gateway**. See [INTEGRATION_GATEWAY_STATUS.md](./INTEGRATION_GATEWAY_STATUS.md) for the source-level review and outstanding gates.
+
+The proposed API shape and permission identifiers below remain a design target for the separate service-to-service bridge, not an assertion that those endpoints are live.
+
 ## Authority and data ownership
 
 - The existing UNIFIED7 ledger remains authoritative for current financial records.
