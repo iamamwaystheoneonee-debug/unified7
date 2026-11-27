@@ -13,8 +13,8 @@ test("AES-256-GCM rejects modified ciphertext", () => {
   process.env.HUB_ENCRYPTION_KEY = "0123456789abcdef".repeat(4);
   const encrypted = encryptSecret("provider-token-secret");
   const parts = encrypted.split(".");
-  const last = parts[2] ?? "";
-  parts[2] = (last.endsWith("A") ? last.slice(0, -1) + "B" : last.slice(0, -1) + "A");
+  const body = parts[2] ?? "";
+  parts[2] = (body.startsWith("A") ? "B" : "A") + body.slice(1);
   assert.throws(() => decryptSecret(parts.join(".")));
 });
 
