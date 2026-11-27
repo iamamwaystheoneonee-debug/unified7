@@ -8,11 +8,12 @@ Scope: source-level review of the integration gateway, adapter policy, server mo
 
 - `api/integration-gateway.ts` is mounted by `server.ts`.
 - The router applies the existing authenticated-session middleware globally and rejects requests without an authenticated user ID.
-- The registry now exposes two implemented adapters: owner-bound, read-only Wise balance observations and Coinbase Advanced Trade account balance observations using CDP ES256 credentials.
+- The registry exposes three implemented adapters: owner-bound, read-only Wise balance observations, Coinbase Advanced Trade account available-balance observations using CDP ES256 credentials, and Stripe platform-balance observations.
 - The Wise route checks explicit owner binding and server-side credential presence, uses the fixed existing Wise client, returns no credential material, and fails closed when live observations are unavailable.
 - The Coinbase route checks explicit owner binding, accepts only parsed CDP ES256 credentials (not legacy HMAC), makes a fixed GET request to the Advanced Trade accounts endpoint, returns currency and available-balance observations without account identifiers, and fails closed on unsupported credentials or provider errors.
 - Both provider routes require every configured owner binding (user ID and/or email) to match; a matching email cannot override a conflicting configured owner ID.
-- The Coinbase registry entry reports configuration metadata only; a configured key is not proof of a successful provider request or independent ownership verification.
+- The Stripe route checks explicit owner binding and a live server-side key, calls only the fixed `/v1/balance` GET endpoint, keeps available and pending currency balances separate, and fails closed on provider/schema errors.
+- The registry entries report configuration metadata only; configured credentials are not proof of successful provider requests or independent ownership verification.
 - A static source-contract regression test now checks router mounting, session authentication, owner-bound provider routes, CDP-only Coinbase credentials, fixed GET-only account lookup and fail-closed generic dispatch. This is not a substitute for HTTP route tests with mocked provider responses.
 - Generic adapter operation POSTs return HTTP 501 with `executed: false`; no provider request is made.
 - `api/integration-adapter-policy.ts` independently validates a narrow read-only action allowlist, service actor identity, resource types, request size, parameter shape, secret-like parameter keys, bearer-token format and request freshness.
