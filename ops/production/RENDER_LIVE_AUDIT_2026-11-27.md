@@ -60,7 +60,7 @@ The checked-in `render.yaml` does not describe the live service observed above:
 - It contains repeated duplicate `disk` keys.
 - It sets `LEDGER_DB_PATH=/data/ledger.sqlite`, but the JSON ledger implementation reads `SOVEREIGN_DB_FILE_PATH` and otherwise defaults to `src/db/database.json`.
 
-The JSON ledger and transactional SQLite ledger are separate code paths. The presence of `LEDGER_DB_PATH` does not redirect the JSON-backed user/wallet ledger. The live diagnostic confirms the JSON ledger was not on `/data` at the observed startup.
+The JSON ledger and transactional SQLite ledger are separate code paths. The presence of `LEDGER_DB_PATH` does not redirect the JSON-backed user/wallet ledger. The live diagnostic confirms the JSON ledger was not on `/data` at the observed startup. The JSON ledger source also contains a legacy hardcoded fallback encryption key and a plaintext-read/plaintext-write fallback when configured encryption keys are absent. The production logs reported the encryption key missing/weak. This path requires a controlled recovery and encryption migration; do not rotate or replace keys until all existing encrypted/plaintext copies are inventoried and restorable.
 
 ## Recovery gates — do not skip
 
@@ -75,7 +75,7 @@ The JSON ledger and transactional SQLite ledger are separate code paths. The pre
 
 ## Code hardening staged separately
 
-PR #110 also changes the transactional SQLite engine to preserve malformed/empty existing files, refuse implicit production bootstrap, require a real `/data` mount in production, and fail if atomic disk persistence fails. The health endpoint is being corrected so an arbitrary file or directory cannot be reported as persistent storage.
+PR #110 changes the transactional SQLite engine to preserve malformed/empty existing files, refuse implicit production bootstrap, require a real `/data` mount in production, and fail if atomic disk persistence fails. The health endpoint now requires a real `/data` mount and both ledger files to be located there before it reports persistent storage as mounted.
 
 ## Status
 
