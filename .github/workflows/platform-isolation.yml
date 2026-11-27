@@ -7,6 +7,7 @@ on:
       - "scripts/test-activepieces-isolation.ts"
       - "scripts/test-platform-isolation.mjs"
       - "scripts/test-integration-adapter-policy.ts"
+      - "scripts/test-integration-gateway-contract.ts"
       - "api/integration-adapter-policy.ts"
       - "package.json"
       - "package-lock.json"
@@ -44,4 +45,4 @@ jobs:
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts
       - name: Verify isolated integration runtime and adapter contract
-        run: npm run test:activepieces-isolation && npm run test:integration-adapter-policy && npm run test:platform-isolation
+        run: npm run test:activepieces-isolation && npm run test:integration-adapter-policy && npm run test:integration-gateway-contract && npm run test:platform-isolation
