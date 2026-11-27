@@ -48,8 +48,9 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const allowImportedRegistry = Boolean(
-      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
-      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
+      (importedOwnerUserId || importedOwnerEmail) &&
+      (!importedOwnerUserId || String(req.user.id) === importedOwnerUserId) &&
+      (!importedOwnerEmail || String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
     );
     const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
@@ -73,8 +74,9 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
 
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const isWiseOwner = Boolean((ownerUserId && String(req.user.id) === ownerUserId) ||
-      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail));
+    const isWiseOwner = Boolean((ownerUserId || ownerEmail) &&
+      (!ownerUserId || String(req.user.id) === ownerUserId) &&
+      (!ownerEmail || String(req.user.email || '').trim().toLowerCase() === ownerEmail));
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (isWiseOwner) {
       try {
