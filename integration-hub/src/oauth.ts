@@ -49,13 +49,28 @@ const provider: OAuthServerProvider = {
     if(!row||row.client_id!==client.client_id||row.expires_at<now()||(redirectUri&&row.redirect_uri!==redirectUri)||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_AUTHORIZATION_CODE");
     db.prepare("DELETE FROM oauth_codes WHERE code=?").run(code);
     const accessToken=opaque();
+    const refreshToken=opaque();
     const scopes=JSON.parse(row.scopes_json) as string[];
     db.prepare("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES(?,?,?,?,?)")
       .run(hash(accessToken),client.client_id,JSON.stringify(scopes),row.resource,now()+3600);
-    return {access_token:accessToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
+    db.prepare("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES(?,?,?,?,?)")
+      .run(hash(refreshToken),client.client_id,JSON.stringify(scopes),row.resource,now()+30*24*3600);
+    return {access_token:accessToken,refresh_token:refreshToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
-  async exchangeRefreshToken():Promise<OAuthTokens> {
-    throw new Error("REFRESH_TOKENS_NOT_SUPPORTED");
+  async exchangeRefreshToken(client, refreshToken, requestedScopes, resource):Promise<OAuthTokens> {
+    const row=db.prepare("SELECT * FROM oauth_refresh_tokens WHERE token_hash=? AND revoked_at IS NULL").get(hash(refreshToken)) as any;
+    if(!row||row.client_id!==client.client_id||row.expires_at<now()||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_REFRESH_TOKEN");
+    const storedScopes=JSON.parse(row.scopes_json) as string[];
+    const scopes=requestedScopes?.length?requestedScopes:storedScopes;
+    if(scopes.some(scope=>!storedScopes.includes(scope))) throw new Error("INVALID_REFRESH_SCOPE");
+    db.prepare("UPDATE oauth_refresh_tokens SET revoked_at=? WHERE token_hash=?").run(now(),hash(refreshToken));
+    const nextAccess=opaque();
+    const nextRefresh=opaque();
+    db.prepare("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES(?,?,?,?,?)")
+      .run(hash(nextAccess),client.client_id,JSON.stringify(scopes),row.resource,now()+3600);
+    db.prepare("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES(?,?,?,?,?)")
+      .run(hash(nextRefresh),client.client_id,JSON.stringify(scopes),row.resource,now()+30*24*3600);
+    return {access_token:nextAccess,refresh_token:nextRefresh,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async verifyAccessToken(token):Promise<AuthInfo> {
     const row=db.prepare("SELECT * FROM oauth_tokens WHERE token_hash=? AND revoked_at IS NULL").get(hash(token)) as any;
@@ -64,6 +79,7 @@ const provider: OAuthServerProvider = {
   },
   async revokeToken(_client, request:OAuthTokenRevocationRequest) {
     db.prepare("UPDATE oauth_tokens SET revoked_at=? WHERE token_hash=?").run(now(),hash(request.token));
+    db.prepare("UPDATE oauth_refresh_tokens SET revoked_at=? WHERE token_hash=?").run(now(),hash(request.token));
   }
 };
 
