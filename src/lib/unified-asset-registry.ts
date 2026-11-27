@@ -160,3 +160,11 @@ export function buildUnifiedAssetSnapshot(
     spendability: 'NOT_ASSERTED'
   };
 }
+
+/** Only authenticated wallet addresses may contribute to owner-specific on-chain valuation. */
+export function isEligibleForOnChainValuation(observation: Pick<UnifiedAssetObservation, 'source' | 'addressEvidence'>): boolean {
+  return observation.source === 'ONCHAIN_RPC' && (
+    observation.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+    observation.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY'
+  );
+}
