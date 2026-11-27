@@ -152,18 +152,62 @@ integrationGatewayRouter.get('/api/integrations/coinbase/accounts', requireAuthe
   }
 
   try {
-    const result = await coinbaseRequest<{ accounts?: Array<{ currency?: string; available_balance?: { value?: string; currency?: string } }> }>({
-      method: 'GET',
-      path: '/api/v3/brokerage/accounts',
-      keyId: credentials.apiKeyId,
-      secretRaw: credentials.privateKeyPem,
-      timeoutMs: 10000
-    });
-    if (!result.ok || !Array.isArray(result.data?.accounts)) {
-      return res.status(503).json({ success: false, error: 'COINBASE_ACCOUNTS_UNAVAILABLE', accounts: [], externalAccountsVerified: false });
+    // Coinbase returns cursor-based pages (maximum limit 250). Bound this
+    // request to five pages so a large account set cannot monopolize a worker.
+    const MAX_PAGES = 5;
+    const PAGE_LIMIT = 250;
+    const providerAccounts: Array<{ currency?: string; available_balance?: { value?: string; currency?: string } }> = [];
+    const seenCursors = new Set<string>();
+    let cursor = '';
+    let hasMore = false;
+    let pagesFetched = 0;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const query = cursor
+        ? `?limit=${PAGE_LIMIT}&cursor=${encodeURIComponent(cursor)}`
+        : `?limit=${PAGE_LIMIT}`;
+      const result = await coinbaseRequest<{
+        accounts?: Array<{ currency?: string; available_balance?: { value?: string; currency?: string } }>;
+        has_next?: boolean;
+        cursor?: string;
+      }>({
+        method: 'GET',
+        path: `/api/v3/brokerage/accounts${query}`,
+        keyId: credentials.apiKeyId,
+        secretRaw: credentials.privateKeyPem,
+        timeoutMs: 10000
+      });
+
+      if (!result.ok || !Array.isArray(result.data?.accounts)) {
+        return res.status(503).json({
+          success: false,
+          error: 'COINBASE_ACCOUNTS_UNAVAILABLE',
+          accounts: [],
+          externalAccountsVerified: false,
+          pagesFetched
+        });
+      }
+
+      providerAccounts.push(...result.data.accounts);
+      pagesFetched += 1;
+      hasMore = result.data.has_next === true;
+      if (!hasMore) break;
+
+      const nextCursor = String(result.data.cursor || '');
+      if (!nextCursor || nextCursor.length > 2048 || seenCursors.has(nextCursor)) {
+        return res.status(503).json({
+          success: false,
+          error: 'COINBASE_PAGINATION_SCHEMA_UNAVAILABLE',
+          accounts: [],
+          externalAccountsVerified: false,
+          pagesFetched
+        });
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
     }
 
-    const accounts = result.data.accounts.map((account) => {
+    const accounts = providerAccounts.map((account) => {
       const currency = String(account.available_balance?.currency || account.currency || '').trim().toUpperCase();
       const amount = Number(account.available_balance?.value);
       return { currency, availableBalance: Number.isFinite(amount) ? amount : null };
@@ -174,6 +218,9 @@ integrationGatewayRouter.get('/api/integrations/coinbase/accounts', requireAuthe
       provider: 'Coinbase',
       scope: 'OWNER_BOUND_READ_ONLY_ACCOUNT_BALANCES',
       externalAccountsVerified: true,
+      paginationComplete: !hasMore,
+      hasMore,
+      pagesFetched,
       moneyMovementEnabled: false,
       observedAt: new Date().toISOString(),
       accounts
