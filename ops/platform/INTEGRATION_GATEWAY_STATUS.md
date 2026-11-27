@@ -43,7 +43,7 @@ Do not describe the Activepieces adapter bridge as connected or operational unti
 
 - Source review: completed for the files listed above.
 - Policy test source: syntax defect corrected and re-fetched from GitHub to confirm actual line breaks.
-- Test execution: **not verified** in this review; the regression test is committed, but no passing CI run is available for the latest branch commits.
+- Test execution: **not verified**. The latest GitHub Actions run (`46028385159`) ended as `startup_failure` with zero jobs created; this is not a test assertion failure, and the available run metadata does not identify the runner/startup cause. No passing CI run is available for the latest branch commits.
 - Production deployment: not performed.
 - Activepieces service: not connected to the production ledger, wallet, secrets manager or financial execution paths.
 
