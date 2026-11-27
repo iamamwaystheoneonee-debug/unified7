@@ -10,7 +10,7 @@ Initial adapter mode is **read-only**. A provider-specific adapter must declare 
 
 ## Required adapter manifest
 
-Each adapter must ship a reviewed manifest containing:
+Each adapter must ship a reviewed manifest conforming to [`adapter-manifest.schema.json`](./adapter-manifest.schema.json). The schema is a metadata contract; it does not grant permissions or enable runtime execution. Each manifest must contain:
 
 - Stable adapter ID and version; source repository and exact licence.
 - Provider name, API base domains, documented authentication method and required scopes.
