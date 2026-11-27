@@ -180,9 +180,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes: even partial credential disclosure is sensitive.
+    return val && val.length > 0 ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
