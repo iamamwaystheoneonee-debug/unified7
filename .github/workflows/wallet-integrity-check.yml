@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - "src/lib/multi-chain-watch-sync.ts"
+      - "src/lib/unified-asset-registry.ts"
       - "scripts/test-multi-chain-watch-sync.ts"
+      - "scripts/test-unified-asset-registry.ts"
       - "src/components/UnifiedRepoHub.tsx"
       - "scripts/test-unified-repo-hub-safety.ts"
       - "api/custom-api.ts"
