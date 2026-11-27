@@ -70,6 +70,24 @@ function cleanupWiseWebhookReplayCache(now = Date.now()) {
   }
 }
 
+/**
+ * Durable duplicate detection using the existing append-only audit log.
+ * No schema or ledger migration is required. Only successfully processed
+ * deliveries are considered final; failed deliveries remain retryable.
+ */
+function hasPersistedWiseWebhookReplay(replayKeys: string[], deliveryId: string): boolean {
+  const logs = db.execute('SELECT * FROM audit_logs') as any[];
+  return logs.some((log) => {
+    if (String(log?.action || '') !== 'WISE_WEBHOOK_PROCESSED' || String(log?.status || '') !== 'success') {
+      return false;
+    }
+    const details = parseTransactionDetails(String(log?.details || ''));
+    if (deliveryId && String(details?.deliveryId || '') === deliveryId) return true;
+    const priorKeys = Array.isArray(details?.replayKeys) ? details.replayKeys.map(String) : [];
+    return replayKeys.some((key) => priorKeys.includes(key));
+  });
+}
+
 function readWiseWebhookPublicKey(): string {
   const inlinePem = getWiseWebhookPublicKeyInlinePem();
   if (inlinePem) {
@@ -228,14 +246,12 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
     || ''
   ).trim().toLowerCase();
 
-  let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
-  if (eventType === 'transfers#payout-failure') {
+  let nextStatus: 'failed' | 'processing' | null = null;
+  if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
-  } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
-    nextStatus = 'completed';
-  } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
-    nextStatus = 'failed';
-  } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
+  } else if (['outgoing_payment_sent', 'completed', 'settled', 'incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
+    // A Wise transfer-state event confirms provider workflow state, not a
+    // beneficiary-bank credit. Only a matching credit event may complete it.
     nextStatus = 'processing';
   }
 
@@ -249,15 +265,17 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
       lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
       lastDeliveryId: deliveryId || null,
       transferId,
-      state: rawState || null
-    },
-    ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
+      state: rawState || null,
+      bankCreditConfirmed: false
+    }
   });
 
   return {
     matchedTxId: String(tx.id),
     nextStatus,
-    reason: 'reconciled_by_transfer_id'
+    reason: nextStatus === 'processing'
+      ? 'provider_transfer_state_recorded_waiting_for_exact_credit_event'
+      : 'provider_transfer_failed'
   };
 }
 
@@ -727,20 +745,16 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
   const eventType = String(payload?.event_type || 'unknown').trim();
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
+  const persistedDuplicate = hasPersistedWiseWebhookReplay(replayKeys, deliveryId);
 
-  if (duplicateKey) {
-    logger.info('Ignoring duplicate Wise webhook delivery', {
+  if (duplicateKey || persistedDuplicate) {
+    logger.info('Ignoring previously processed Wise webhook delivery', {
       deliveryId,
       eventType,
-      duplicateKey
+      duplicateKey: duplicateKey || 'persistent_audit_match'
     });
     return res.status(200).json({ status: 'ok', duplicate: true });
   }
-
-  const now = Date.now();
-  replayKeys.forEach((key) => {
-    wiseWebhookReplayCache.set(key, now);
-  });
 
   try {
     writeAuditLog('WISE_WEBHOOK_RECEIVED', 'success', {
@@ -753,6 +767,8 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     });
 
     if (isTestNotification) {
+      const testAt = Date.now();
+      replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, testAt));
       return res.status(200).json({ status: 'ok', test: true });
     }
 
@@ -766,8 +782,11 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
     writeAuditLog('WISE_WEBHOOK_PROCESSED', 'success', {
       deliveryId: deliveryId || null,
       eventType,
+      replayKeys,
       outcome
     });
+    const processedAt = Date.now();
+    replayKeys.forEach((key) => wiseWebhookReplayCache.set(key, processedAt));
 
     return res.status(200).json({
       status: 'ok',
