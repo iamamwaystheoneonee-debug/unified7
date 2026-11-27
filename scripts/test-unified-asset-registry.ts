@@ -56,6 +56,6 @@ assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
 assert.deepEqual(snapshot.networks[0].tokenDiscoveryProviders, ['BLOCKSCOUT']);
 const workerSource = readFileSync(new URL('../src/lib/unified-asset-sync-worker.ts', import.meta.url), 'utf8');
-assert.match(workerSource, /filter\\(isOnChainObservationValuationEligible\\)/,
+assert.match(workerSource, /filter\(isOnChainObservationValuationEligible\)/,
   'The background worker must apply the same authenticated-address valuation gate as the API.');
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
