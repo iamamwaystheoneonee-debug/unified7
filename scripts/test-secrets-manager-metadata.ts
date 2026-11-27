@@ -37,21 +37,21 @@ assert.equal(secretsManager.maskSecret('sensitive-test-value'), '•••••
   'Mask helper must not reveal prefixes or suffixes.');
 
 const ui = readFileSync(new URL('../src/components/SecretsManagerView.tsx', import.meta.url), 'utf8');
-const api = readFileSync(new URL('../api/custom-api.ts', import.meta.url), 'utf8');
+const api = readFileSync(new URL('../api/secrets-inventory-api.ts', import.meta.url), 'utf8');
+const server = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
 const authSession = readFileSync(new URL('../api/auth-session.ts', import.meta.url), 'utf8');
 assert.match(ui, /fetch\('\/api\/secrets\/inventory'/, 'Secrets UI must use the server inventory endpoint.');
 assert.match(ui, /credentials: 'same-origin'/, 'Secrets UI must use the authenticated session.');
 assert.doesNotMatch(ui, /localStorage|sessionStorage|toggleReveal|valuePreview/,
   'Secrets UI must not store, reveal or render secret values in browser storage.');
-assert.match(api, /customRouter\.get\('\/api\/secrets\/inventory'/,
+assert.match(api, /secretsInventoryRouter\.get\('\/api\/secrets\/inventory'/,
   'Server must expose the owner-bound metadata endpoint.');
+assert.match(server, /app\.use\(secretsInventoryRouter\)/, 'Server must mount the dedicated secrets inventory router.');
 assert.match(authSession, /const jwtSecret = String\(process\.env\.JWT_SECRET/,
   'Auth middleware must resolve JWT secret at request time after startup secret loading.');
 assert.doesNotMatch(authSession, /const JWT_SECRET =/,
   'Auth middleware must not freeze an empty JWT secret at module import.');
-const routeStart = api.indexOf("customRouter.get('/api/secrets/inventory'");
-const routeEnd = api.indexOf("\n\nfunction requireAuth", routeStart);
-const route = api.slice(routeStart, routeEnd);
+const route = api;
 assert.ok(route.includes('SOVEREIGN_ADMIN_EMAILS') && route.includes('SOVEREIGN_OWNER_USER_ID'),
   'Secrets inventory must require explicit owner identity binding.');
 assert.doesNotMatch(route, /valuePreview|secretValue|item\.value/,
