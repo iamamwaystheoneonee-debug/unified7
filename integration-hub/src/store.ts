@@ -26,6 +26,7 @@ export async function initStore(): Promise<boolean> {
     );
     CREATE INDEX IF NOT EXISTS accounts_provider_idx ON accounts(provider);
     CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, client_json JSONB NOT NULL);
+    CREATE TABLE IF NOT EXISTS oauth_account_grants (client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(client_id,account_id));
     CREATE TABLE IF NOT EXISTS oauth_flows (id TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, state TEXT, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS oauth_codes (code TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL, revoked_at BIGINT);
@@ -67,8 +68,16 @@ export async function addAccount(input: {id:string;provider:Provider;label:strin
 export async function accounts() {
   return query("SELECT id,provider,label,external_account_id,scopes_json,created_at FROM accounts WHERE disconnected_at IS NULL ORDER BY created_at");
 }
-export async function accountToken(id:string) {
-  const row=await queryOne("SELECT * FROM accounts WHERE id=$1 AND disconnected_at IS NULL",[id]);
+export async function accountsForClient(clientId:string) {
+  return query("SELECT a.id,a.provider,a.label,a.external_account_id,a.scopes_json,a.created_at FROM accounts a INNER JOIN oauth_account_grants g ON g.account_id=a.id WHERE g.client_id=$1 AND a.disconnected_at IS NULL ORDER BY a.created_at",[clientId]);
+}
+export async function setClientAccountGrants(clientId:string, accountIds:string[]) {
+  const ids=[...new Set(accountIds)];
+  const row=await queryOne("WITH selected AS (SELECT id FROM accounts WHERE id=ANY($2::text[]) AND disconnected_at IS NULL), valid AS (SELECT id FROM selected WHERE (SELECT count(*) FROM selected)=cardinality($2::text[])), removed AS (DELETE FROM oauth_account_grants WHERE client_id=$1 AND (SELECT count(*) FROM selected)=cardinality($2::text[]) AND account_id NOT IN (SELECT id FROM valid) RETURNING account_id), inserted AS (INSERT INTO oauth_account_grants(client_id,account_id) SELECT $1,id FROM valid ON CONFLICT DO NOTHING RETURNING account_id) SELECT (SELECT count(*) FROM selected)::int AS selected_count,(SELECT count(*) FROM valid)::int AS valid_count",[clientId,ids]);
+  return Number(row?.selected_count)===ids.length && Number(row?.valid_count)===ids.length;
+}
+export async function accountToken(id:string, clientId:string) {
+  const row=await queryOne("SELECT a.* FROM accounts a INNER JOIN oauth_account_grants g ON g.account_id=a.id WHERE a.id=$1 AND g.client_id=$2 AND a.disconnected_at IS NULL",[id,clientId]);
   if (!row) throw new Error("ACCOUNT_NOT_FOUND");
   return { provider: row.provider as Provider, token: decryptSecret(row.encrypted_access_token), label: row.label, externalAccountId: row.external_account_id };
 }
