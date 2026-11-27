@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DealConfig, SovereignSecret, SecretCategory } from '../types';
 import { INITIAL_SOVEREIGN_SECRETS } from '../data/dealData';
 import { 
@@ -43,9 +43,70 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   onShowToast,
   onNavigateToTab,
 }) => {
-  // This screen is a metadata-only placeholder until a server-side secret backend is connected.
-  // Never store provider credentials in browser localStorage.
-  const [secrets] = useState<SovereignSecret[]>(INITIAL_SOVEREIGN_SECRETS);
+  // Load masked metadata from the authenticated server. Never fetch or store secret values in the browser.
+  const [secrets, setSecrets] = useState<SovereignSecret[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadInventory = async () => {
+      setInventoryLoading(true);
+      setInventoryError(null);
+      try {
+        const response = await fetch('/api/secrets/inventory', {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403) {
+            throw new Error('Administrator access with an active MFA session is required to view secrets metadata.');
+          }
+          if (response.status === 503) {
+            throw new Error('Authentication is temporarily unavailable. Check production authentication configuration.');
+          }
+          throw new Error(`Secrets inventory request failed (HTTP ${response.status}).`);
+        }
+        const payload = await response.json();
+        if (!payload?.success || !Array.isArray(payload.secrets)) {
+          throw new Error('The server returned an invalid secrets inventory response.');
+        }
+        const mapped: SovereignSecret[] = payload.secrets.map((item: any) => {
+          const template = INITIAL_SOVEREIGN_SECRETS.find(secret => secret.envVariable === item.name);
+          const category: SecretCategory = template?.category ||
+            (/(WALLET|HSM|KEY|SIGNER|ENCRYPTION|TAPROOT)/i.test(item.name) ? 'HSM & Cryptographic Enclave' :
+             /(MAIL|SMTP|EMAIL|WEBHOOK)/i.test(item.name) ? 'Serverless Email & Dispatch' :
+             /(GCP|GOOGLE|AWS|NITRO|RENDER|CLOUD)/i.test(item.name) ? 'Cloud & Infrastructure' :
+             /(FINTRAC|PLAID|STRIPE|WISE|TWILIO)/i.test(item.name) ? 'Legal, Identity & Compliance' :
+             'Banking & RTGS Rails');
+          return {
+            id: template?.id || `server-${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            name: template?.name || item.name.replace(/_/g, ' '),
+            category,
+            // valuePreview is already masked by the server; never receive the underlying credential.
+            value: String(item.valuePreview || (item.isMasked ? '••••••••' : 'NOT_CONFIGURED')),
+            description: template?.description || 'Server-reported credential metadata. No secret value is exposed in this view.',
+            envVariable: item.name,
+            environment: template?.environment || 'Production',
+            lastRotated: item.lastRefreshedAt ? String(item.lastRefreshedAt).slice(0, 10) : 'Unknown',
+            rotationIntervalDays: template?.rotationIntervalDays || 90,
+            sensitivity: template?.sensitivity || 'High',
+          };
+        });
+        if (active) setSecrets(mapped);
+      } catch (error: any) {
+        if (active) {
+          setSecrets([]);
+          setInventoryError(error?.message || 'Unable to load secrets metadata.');
+        }
+      } finally {
+        if (active) setInventoryLoading(false);
+      }
+    };
+    void loadInventory();
+    return () => { active = false; };
+  }, []);
 
   // UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
