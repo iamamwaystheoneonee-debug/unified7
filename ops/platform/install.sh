@@ -56,11 +56,11 @@ if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; 
   {
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in
-        AP_WORKER_TOKEN=*) printf 'AP_WORKER_TOKEN=%s\\n' "$worker_token"; found=1 ;;
-        *) printf '%s\\n' "$line" ;;
+        AP_WORKER_TOKEN=*) printf 'AP_WORKER_TOKEN=%s\n' "$worker_token"; found=1 ;;
+        *) printf '%s\n' "$line" ;;
       esac
     done < .env
-    [ "$found" -eq 1 ] || printf 'AP_WORKER_TOKEN=%s\\n' "$worker_token"
+    [ "$found" -eq 1 ] || printf 'AP_WORKER_TOKEN=%s\n' "$worker_token"
   } > .env.tmp
   chmod 600 .env.tmp
   mv .env.tmp .env
