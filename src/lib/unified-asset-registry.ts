@@ -41,6 +41,11 @@ export interface UnifiedAssetSnapshot {
   spendability: 'NOT_ASSERTED';
 }
 
+/** Imported-only addresses are scan candidates, not verified valuation subjects. */
+export function isOnChainObservationValuationEligible(item: UnifiedAssetObservation): boolean {
+  return item.source === 'ONCHAIN_RPC' && item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED';
+}
+
 function stableId(parts: Array<string | number | null>): string {
   return parts.map((part) => String(part ?? '')).join(':').toLowerCase();
 }
