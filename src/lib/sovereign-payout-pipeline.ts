@@ -213,7 +213,7 @@ export async function executeSovereignPayoutPipeline(params: {
   splitWise?: boolean;      // also send portion to Wise
   wiseAmount?: number;      // specific amount to send to Wise (USD)
 }): Promise<PipelineResult> {
-  const { symbol, amount } = params;
+  const { symbol, amount, targetCurrency = 'CAD', splitWise = true, wiseAmount } = params;
   const steps: Record<string, any> = {};
 
   // Fail closed: this legacy pipeline can create market sells and independent
