@@ -53,7 +53,7 @@ export default function UserProfileHub({
   unifiedAssetSnapshot: suppliedSnapshot = null
 }: UserProfileHubProps) {
   const [fetchedSnapshot, setFetchedSnapshot] = useState<any>(null);
-  const unifiedSnapshot = suppliedSnapshot || fetchedSnapshot;
+  const unifiedSnapshot = fetchedSnapshot || suppliedSnapshot;
   useEffect(() => {
     let active = true;
     const refresh = async () => {
@@ -333,7 +333,7 @@ export default function UserProfileHub({
                 {overallPnlUsd >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                 {overallPnlUsd >= 0 ? '+' : ''}${Math.abs(overallPnlUsd).toLocaleString(undefined, { minimumFractionDigits: 2 })} ({overallPnlPercent.toFixed(2)}%)
               </span>
-              <span className="text-2xs text-slate-400">Total All-Time PnL</span>
+              <span className="text-2xs text-slate-400">Legacy profile holdings PnL (separate from on-chain total)</span>
             </div>
           </div>
         </div>
