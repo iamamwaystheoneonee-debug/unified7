@@ -110,14 +110,14 @@ function readWiseWebhookPublicKey(): string {
   return String(fs.readFileSync(resolvedPath, 'utf8') || '').trim();
 }
 
-function getWiseWebhookRawBody(req: any): Buffer {
-  if (Buffer.isBuffer(req?.rawBody)) {
+function getWiseWebhookRawBody(req: any): Buffer | null {
+  if (Buffer.isBuffer(req?.rawBody) && req.rawBody.length > 0) {
     return req.rawBody;
   }
-  if (typeof req?.rawBody === 'string') {
+  if (typeof req?.rawBody === 'string' && req.rawBody.length > 0) {
     return Buffer.from(req.rawBody, 'utf8');
   }
-  return Buffer.from(JSON.stringify(req?.body || {}), 'utf8');
+  return null;
 }
 
 function verifyWiseWebhookSignature(req: any): { ok: boolean; reason?: string } {
@@ -130,10 +130,14 @@ function verifyWiseWebhookSignature(req: any): { ok: boolean; reason?: string } 
   if (!publicKey) {
     return { ok: false, reason: 'WISE_WEBHOOK_PUBLIC_KEY_NOT_CONFIGURED' };
   }
+  const rawBody = getWiseWebhookRawBody(req);
+  if (!rawBody) {
+    return { ok: false, reason: 'WISE_WEBHOOK_RAW_BODY_UNAVAILABLE' };
+  }
 
   try {
     const verify = crypto.createVerify('RSA-SHA256');
-    verify.update(getWiseWebhookRawBody(req));
+    verify.update(rawBody);
     verify.end();
     const isValid = verify.verify(publicKey, Buffer.from(signature, 'base64'));
     return isValid
@@ -152,7 +156,9 @@ function normalizeWiseWebhookPayload(req: any): WiseWebhookPayload {
     return req.body as WiseWebhookPayload;
   }
 
-  const raw = getWiseWebhookRawBody(req).toString('utf8');
+  const rawBody = getWiseWebhookRawBody(req);
+  if (!rawBody) return {};
+  const raw = rawBody.toString('utf8');
   try {
     return JSON.parse(raw) as WiseWebhookPayload;
   } catch {
@@ -223,7 +229,7 @@ function mergeTransactionDetails(txId: string, nextStatus: 'pending' | 'complete
   );
 }
 
-function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
+function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
   const eventType = String(payload?.event_type || '').trim();
   const transferId = String(payload?.data?.resource?.id || payload?.data?.transfer_id || '').trim();
   if (!transferId) {
@@ -231,6 +237,7 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   }
 
   const matches = (db.execute('SELECT * FROM transactions') as any[])
+    .filter((tx) => String(tx?.userId || tx?.user_id || '') === ownerUserId)
     .filter((tx) => String(tx?.wiseTransferId || '').trim() === transferId);
 
   if (matches.length !== 1) {
@@ -279,7 +286,7 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   };
 }
 
-function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
+function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
   const reference = String(payload?.data?.resource?.reference || '').trim();
   const amountValue = Number(
     payload?.data?.resource?.settled_amount?.value
@@ -299,6 +306,7 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
   }
 
   const candidates = (db.execute('SELECT * FROM transactions') as any[])
+    .filter((tx) => String(tx?.userId || tx?.user_id || '') === ownerUserId)
     .filter((tx) => String(tx?.type || '') === 'WISE_WITHDRAWAL')
     .filter((tx) => ['pending', 'processing'].includes(String(tx?.status || '')))
     .filter((tx) => Math.abs(Number(tx?.amount || 0) - amountValue) < 0.000001)
@@ -313,32 +321,35 @@ function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: strin
   }
 
   const tx = candidates[0];
-  mergeTransactionDetails(String(tx.id), 'completed', {
+  // A Wise balance/SWIFT credit event proves a credit into a Wise balance,
+  // not receipt by an external beneficiary bank. Keep the withdrawal processing.
+  mergeTransactionDetails(String(tx.id), 'processing', {
     wiseWebhook: {
       lastEventType: String(payload?.event_type || ''),
       lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
       lastDeliveryId: deliveryId || null,
       reference,
       creditedAmount: amountValue,
-      creditedCurrency: currency
-    },
-    wiseClearedAt: new Date().toISOString()
+      creditedCurrency: currency,
+      wiseBalanceCreditObserved: true,
+      beneficiaryBankCredit: 'NOT_VERIFIED'
+    }
   });
 
   return {
     matchedTxId: String(tx.id),
-    nextStatus: 'completed',
-    reason: 'reconciled_by_reference_amount_currency'
+    nextStatus: 'processing',
+    reason: 'wise_balance_credit_observed_beneficiary_bank_not_verified'
   };
 }
 
-function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
+function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string, ownerUserId: string) {
   const eventType = String(payload?.event_type || '').trim();
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
-    return reconcileWiseTransferEvent(payload, deliveryId);
+    return reconcileWiseTransferEvent(payload, deliveryId, ownerUserId);
   }
   if (eventType === 'swift-in#credit' || eventType === 'balances#credit') {
-    return reconcileWiseCreditEvent(payload, deliveryId);
+    return reconcileWiseCreditEvent(payload, deliveryId, ownerUserId);
   }
   return { reason: 'audit_only_event' };
 }
@@ -743,6 +754,25 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
 
   const payload = normalizeWiseWebhookPayload(req);
   const eventType = String(payload?.event_type || 'unknown').trim();
+  const profileId = String(
+    payload?.data?.profile_id
+    || payload?.data?.profileId
+    || payload?.data?.resource?.profile_id
+    || payload?.data?.resource?.profileId
+    || ''
+  ).trim();
+  if (!profileId) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_ID_REQUIRED' });
+  }
+  const linkedOwners = (db.execute('SELECT * FROM users') as any[])
+    .filter((user) => String(user?.wiseProfileId || user?.wise_profile_id || '').trim() === profileId);
+  if (linkedOwners.length !== 1) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_OWNER_NOT_UNIQUE' });
+  }
+  const ownerUserId = String(linkedOwners[0]?.id || linkedOwners[0]?.user_id || '').trim();
+  if (!ownerUserId) {
+    return res.status(403).json({ status: 'rejected', error: 'WISE_PROFILE_OWNER_ID_MISSING' });
+  }
   const replayKeys = buildWiseWebhookReplayKeys(payload, deliveryId);
   const duplicateKey = replayKeys.find((key) => wiseWebhookReplayCache.has(key));
   const persistedDuplicate = hasPersistedWiseWebhookReplay(replayKeys, deliveryId);
@@ -772,7 +802,7 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
       return res.status(200).json({ status: 'ok', test: true });
     }
 
-    const outcome = processWiseWebhook(payload, deliveryId);
+    const outcome = processWiseWebhook(payload, deliveryId, ownerUserId);
     logger.info('Processed Wise webhook', {
       deliveryId,
       eventType,
