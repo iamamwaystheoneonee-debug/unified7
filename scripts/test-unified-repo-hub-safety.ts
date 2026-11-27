@@ -18,6 +18,8 @@ assert.equal(source.includes('ms_live_'), false,
   'No provider credential-like literal may be embedded in the UI component.');
 assert.equal(source.includes("sovPin: '"), false,
   'No terminal PIN literal may be embedded in the UI component.');
+assert.equal(source.includes("localStorage.setItem('cb_unified_prod_credentials'"), false,
+  'Credential-shaped UI state must not be persisted back to browser local storage.');
 assert.match(source, /Imported Unified6 holdings are reference metadata, not verified balances/,
   'The UI must clearly distinguish imported reference data from verified live balances.');
 assert.match(source, /No credentials were changed/,
