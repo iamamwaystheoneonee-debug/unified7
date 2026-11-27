@@ -61,7 +61,7 @@ const provider: OAuthServerProvider = {
     return {access_token:accessToken,refresh_token:refreshToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async exchangeRefreshToken(client, refreshToken, requestedScopes, resource):Promise<OAuthTokens> {
-    const row=await queryOne("DELETE FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at >= $3 RETURNING *",
+    const row=await queryOne("UPDATE oauth_refresh_tokens SET revoked_at=$3 WHERE token_hash=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at >= $3 RETURNING *",
       [hash(refreshToken),client.client_id,now()]);
     if(!row||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_REFRESH_TOKEN");
     const storedScopes=row.scopes_json as string[];
