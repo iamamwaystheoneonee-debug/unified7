@@ -56,6 +56,19 @@ assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
 assert.deepEqual(snapshot.networks[0].tokenDiscoveryProviders, ['BLOCKSCOUT']);
 const workerSource = readFileSync(new URL('../src/lib/unified-asset-sync-worker.ts', import.meta.url), 'utf8');
+const assetApiSource = readFileSync(new URL('../api/unified-assets-api.ts', import.meta.url), 'utf8');
+assert.match(assetApiSource, /\(importedOwnerUserId \|\| importedOwnerEmail\)/,
+  'Live asset API must require at least one configured imported-registry owner binding.');
+assert.match(assetApiSource, /!importedOwnerUserId \|\| String\(req\.user\.id\) === importedOwnerUserId/,
+  'Live asset API must match a configured imported-registry owner ID when present.');
+assert.match(assetApiSource, /!importedOwnerEmail \|\| String\(req\.user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === importedOwnerEmail/,
+  'Live asset API must match a configured imported-registry owner email when present.');
+assert.match(assetApiSource, /\(ownerUserId \|\| ownerEmail\)/,
+  'Live Wise balance API must require at least one configured owner binding.');
+assert.match(assetApiSource, /!ownerUserId \|\| String\(req\.user\.id\) === ownerUserId/,
+  'Live Wise balance API must match a configured owner ID when present.');
+assert.match(assetApiSource, /!ownerEmail \|\| String\(req\.user\.email \|\| ''\)\.trim\(\)\.toLowerCase\(\) === ownerEmail/,
+  'Live Wise balance API must match a configured owner email when present.');
 assert.match(workerSource, /filter\(isOnChainObservationValuationEligible\)/,
   'The background worker must apply the same authenticated-address valuation gate as the API.');
 assert.match(workerSource, /Boolean\(\(ownerUserId \|\| ownerEmail\)/,
