@@ -137,7 +137,7 @@ delete process.env.BLOCKSCOUT_API_KEY;
 try {
   await assert.rejects(
     discoverBlockscoutTokens(56, '0x0000000000000000000000000000000000000001'),
-    /BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN/,
+    /BLOCKSCOUT_API_KEY_NOT_CONFIGURED/,
     'BNB indexed token discovery remains explicitly unavailable without a server-side Pro key.'
   );
 } finally {
@@ -145,27 +145,25 @@ try {
   else process.env.BLOCKSCOUT_API_KEY = keyBeforeNoKeyCheck;
 }
 
-const originalFetchForPublicFallback = globalThis.fetch;
-const originalKeyForPublicFallback = process.env.BLOCKSCOUT_API_KEY;
-let publicFallbackHost = '';
-let publicFallbackAuthorization: string | null = null;
+const originalFetchForPaidChain = globalThis.fetch;
+const originalKeyForPaidChain = process.env.BLOCKSCOUT_API_KEY;
+let paidChainRequests = 0;
 process.env.BLOCKSCOUT_API_KEY = 'test-blockscout-key';
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const requestUrl = new URL(String(input));
-  publicFallbackHost = requestUrl.hostname;
-  publicFallbackAuthorization = new Headers(init?.headers).get('authorization');
+globalThis.fetch = (async () => {
+  paidChainRequests++;
   return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } });
 }) as typeof fetch;
 try {
-  const publicResult = await discoverBlockscoutTokens(8453, '0x0000000000000000000000000000000000000001');
-  assert.equal(publicResult.provider, 'BLOCKSCOUT_PUBLIC',
-    'Base stays on the public instance even when a Pro key exists because that Pro plan is paid.');
-  assert.equal(publicFallbackHost, 'base.blockscout.com');
-  assert.equal(publicFallbackAuthorization, null, 'The Pro key is not sent to paid-plan chains.');
+  await assert.rejects(
+    discoverBlockscoutTokens(8453, '0x0000000000000000000000000000000000000001'),
+    /BLOCKSCOUT_PRO_PLAN_REQUIRED_FOR_CHAIN/,
+    'Base must not use the paid Pro API or a deprecated unauthenticated per-instance fallback.'
+  );
+  assert.equal(paidChainRequests, 0, 'No Blockscout request is sent for a chain excluded from the free tier.');
 } finally {
-  globalThis.fetch = originalFetchForPublicFallback;
-  if (originalKeyForPublicFallback === undefined) delete process.env.BLOCKSCOUT_API_KEY;
-  else process.env.BLOCKSCOUT_API_KEY = originalKeyForPublicFallback;
+  globalThis.fetch = originalFetchForPaidChain;
+  if (originalKeyForPaidChain === undefined) delete process.env.BLOCKSCOUT_API_KEY;
+  else process.env.BLOCKSCOUT_API_KEY = originalKeyForPaidChain;
 }
 
 const originalFetchForProError = globalThis.fetch;
