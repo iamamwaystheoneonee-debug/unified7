@@ -50,6 +50,7 @@ export interface EvmChainScanResult {
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED';
   observations: EvmBalanceObservation[];
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
+  tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>;
 }
 
 const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string; fallbackName: string }> = {
@@ -161,6 +162,53 @@ function formatUnits(raw: bigint, decimals: number): string {
   return fraction ? whole.toString() + '.' + fraction : whole.toString();
 }
 
+const BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
+  1: 'eth.blockscout.com',
+  10: 'optimism.blockscout.com',
+  137: 'polygon.blockscout.com',
+  42161: 'arbitrum.blockscout.com',
+  8453: 'base.blockscout.com',
+};
+
+/**
+ * Parse Blockscout's indexed holdings as discovery hints only. Every candidate
+ * contract is subsequently queried through the configured RPC at the pinned block.
+ */
+export function parseBlockscoutTokenBalances(payload: unknown, chainId: EvmChainId): EvmWatchToken[] {
+  if (!Array.isArray(payload)) return [];
+  const byContract = new Map<string, EvmWatchToken>();
+  for (const item of payload) {
+    const token = item?.token || {};
+    const contractAddress = String(token.address_hash || token.address || '');
+    const rawValue = String(item?.value ?? '');
+    if (String(token.type || '').toUpperCase() !== 'ERC-20' ||
+        !isAddress(contractAddress) || !/^\\d+$/.test(rawValue)) continue;
+    try {
+      if (BigInt(rawValue) === 0n) continue;
+    } catch {
+      continue;
+    }
+    const symbol = String(token.symbol || ('TOKEN_' + contractAddress.slice(2, 8)))
+      .toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20);
+    if (!symbol) continue;
+    byContract.set(contractAddress.toLowerCase(), { chainId, address: contractAddress, symbol });
+  }
+  return [...byContract.values()];
+}
+
+async function discoverBlockscoutTokens(chainId: EvmChainId, address: string): Promise<EvmWatchToken[]> {
+  const host = BLOCKSCOUT_API_HOSTS[chainId];
+  if (!host) throw new Error('BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN');
+  const response = await fetch(
+    'https://' + host + '/api/v2/addresses/' + encodeURIComponent(address) + '/token-balances',
+    { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
+  );
+  if (!response.ok) throw new Error('BLOCKSCOUT_HTTP_' + response.status);
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) throw new Error('BLOCKSCOUT_INVALID_RESPONSE');
+  return parseBlockscoutTokenBalances(payload, chainId);
+}
+
 /**
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
@@ -249,9 +297,9 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const observedAt = new Date().toISOString();
       const discoveredTokens: EvmWatchToken[] = [];
-      // Alchemy's indexed method discovers ERC-20 holdings that are not present
-      // in the static token allowlist. Balance reads below are re-queried at the
-      // pinned block using standard ERC-20 methods.
+      const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>();
+      // Indexed providers supply contract candidates only. Every balance below
+      // is re-read by the chain RPC at the same pinned block before it is reported.
       for (const target of chainTargets) {
         try {
           const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
@@ -269,8 +317,15 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             }
           });
           discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
+          discoveryProviders.add('ALCHEMY');
         } catch {
-          errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
+          try {
+            discoveredTokens.push(...await discoverBlockscoutTokens(chainId, target.address));
+            discoveryProviders.add('BLOCKSCOUT');
+          } catch {
+            discoveryProviders.add('CONFIGURED_CONTRACTS_ONLY');
+            errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'Alchemy and Blockscout token indexing were unavailable; only configured token contracts could be scanned' });
+          }
         }
       }
       const tokensForChain = [
@@ -338,6 +393,6 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     const status = errors.length === 0 && observations.length > 0
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
-    return { chainId, chainName: chain.name, status, observations, errors };
+    return { chainId, chainName: chain.name, status, observations, errors, tokenDiscoveryProviders: [...(typeof discoveryProviders === 'undefined' ? [] : discoveryProviders)] };
   }));
 }
