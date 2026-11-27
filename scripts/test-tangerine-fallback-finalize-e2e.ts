@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fetch from 'node-fetch';
 
 async function run() {
   process.env.NODE_ENV = 'test';
