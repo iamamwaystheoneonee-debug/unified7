@@ -165,7 +165,8 @@ function formatUnits(raw: bigint, decimals: number): string {
   return fraction ? whole.toString() + '.' + fraction : whole.toString();
 }
 
-// Public per-instance token-balances endpoints are retained as free fallbacks; Blockscout is moving integrations to the paginated Pro API.\nconst BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
+// Public per-instance token-balances endpoints are retained as free fallbacks; Blockscout is moving integrations to the paginated Pro API.
+const BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
   1: 'eth.blockscout.com',
   10: 'optimism.blockscout.com',
   137: 'polygon.blockscout.com',
