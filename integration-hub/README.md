@@ -3,7 +3,7 @@
 Private, isolated MCP gateway for separately authorized GitHub, Render and Google Drive accounts.
 
 ## Current implementation status
-The deployed scaffold provides authenticated Streamable HTTP MCP, provider-specific read-only tools, explicit account selection, encrypted token storage, per-account disconnection, audit events, provider-token verification, and a health endpoint. Provider OAuth authorization flows, ChatGPT OAuth client onboarding, automated tests, and production-grade persistent storage provisioning remain incomplete. Do not connect accounts until the health endpoint reports `accountConnectionsReady: true`.
+The deployed scaffold provides authenticated Streamable HTTP MCP, provider-specific read-only tools, explicit account selection, encrypted token storage, per-account disconnection, audit events, provider-token verification, and a health endpoint. MCP OAuth 2.1 authorization-code flow with PKCE, dynamic client registration, owner consent, short-lived bearer tokens, token revocation, and automated security tests are now implemented. Provider OAuth authorization flows (GitHub/Google), and production-grade persistent storage provisioning remain incomplete. Do not connect accounts until the health endpoint reports `accountConnectionsReady: true`.
 
 ## Deploy on Render
 Create a Docker web service from this repository using:
@@ -17,6 +17,7 @@ Required environment variables:
 - `HUB_ADMIN_TOKEN`: high-entropy bearer secret for administrative account management and MCP authentication
 - `HUB_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hexadecimal characters
 - `HUB_DATABASE_PATH`: set to `/var/data/unified-hub.sqlite` when a persistent disk is mounted
+- `HUB_PUBLIC_URL`: public HTTPS service origin used as the OAuth issuer (defaults to the current Render service URL)
 
 Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encryption secrets. The current Render Free service has no persistent disk attached and uses `/tmp`; account creation is intentionally blocked in this state because data would be lost on restart/redeploy.
 
@@ -24,7 +25,7 @@ Never commit credentials. Do not reuse UNIFIED7 wallet, ledger, JWT, or encrypti
 Authenticated POST `/admin/accounts` accepts provider, label, externalAccountId, token, and scopes. The service validates GitHub and Google identity, and verifies Render API token access before storing the credential. Tokens are encrypted at rest using AES-256-GCM. The response never returns the token. GET `/admin/accounts` lists metadata only. DELETE `/admin/accounts/:id` disconnects that one account and clears its encrypted credential.
 
 ## MCP
-Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. Current tools:
+Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`. OAuth discovery and dynamic client registration are served from the service root. The owner must complete the consent screen with the hub admin credential. Access tokens expire after one hour and are stored hashed. Current tools:
 - `hub_list_accounts`
 - `hub_disconnect_account`
 - `github_list_repositories`
