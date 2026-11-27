@@ -29,8 +29,12 @@ export async function initStore(): Promise<boolean> {
     CREATE TABLE IF NOT EXISTS oauth_account_grants (client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(client_id,account_id));
     CREATE TABLE IF NOT EXISTS oauth_flows (id TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, state TEXT, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL);
     CREATE TABLE IF NOT EXISTS oauth_codes (code TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL);
-    CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL, revoked_at BIGINT);
-    CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, expires_at BIGINT NOT NULL, revoked_at BIGINT);
+    CREATE TABLE IF NOT EXISTS oauth_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, family_id TEXT, expires_at BIGINT NOT NULL, revoked_at BIGINT);
+    CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (token_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, scopes_json JSONB NOT NULL, resource TEXT, family_id TEXT, expires_at BIGINT NOT NULL, revoked_at BIGINT);
+    ALTER TABLE oauth_tokens ADD COLUMN IF NOT EXISTS family_id TEXT;
+    ALTER TABLE oauth_refresh_tokens ADD COLUMN IF NOT EXISTS family_id TEXT;
+    CREATE INDEX IF NOT EXISTS oauth_tokens_family_idx ON oauth_tokens(family_id);
+    CREATE INDEX IF NOT EXISTS oauth_refresh_tokens_family_idx ON oauth_refresh_tokens(family_id);
     CREATE TABLE IF NOT EXISTS audit_log (
       id BIGSERIAL PRIMARY KEY,
       account_id TEXT,
