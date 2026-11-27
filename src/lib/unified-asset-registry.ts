@@ -43,7 +43,10 @@ export interface UnifiedAssetSnapshot {
 
 /** Imported-only addresses are scan candidates, not verified valuation subjects. */
 export function isOnChainObservationValuationEligible(item: UnifiedAssetObservation): boolean {
-  return item.source === 'ONCHAIN_RPC' && item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED';
+  return item.source === 'ONCHAIN_RPC' && (
+    item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+    item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY'
+  );
 }
 
 function stableId(parts: Array<string | number | null>): string {
