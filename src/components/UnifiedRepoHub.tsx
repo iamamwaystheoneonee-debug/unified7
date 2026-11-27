@@ -454,8 +454,8 @@ export default function UnifiedRepoHub({
       const nextStatus = nextBlocked ? 'blocked' : 'operational';
       showToast(
         nextBlocked 
-          ? 'Switched system to STANDBY (BLOCKED) mode.' 
-          : 'System UNBLOCKED: Full operational mode activated.',
+          ? 'Changed local UI simulation to STANDBY. Production access was not changed.' 
+          : 'Changed local UI simulation only. Production access was not changed.',
         nextBlocked ? 'error' : 'success'
       );
       return {
@@ -802,7 +802,7 @@ export default function UnifiedRepoHub({
                 id="fix-unblock-button"
               >
                 <Zap className="w-4 h-4" />
-                <span>Fix & Unblock All Features Now</span>
+                <span>Review Configuration Requirements</span>
               </button>
               <button
                 onClick={() => setActivePillar('fix-status')}
@@ -1154,7 +1154,7 @@ export default function UnifiedRepoHub({
                 <span>Production Environment Credentials & Standby Resolver</span>
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                Resolves startup validation warnings and unblocks money-moving features in Render production.
+                This panel is informational only. Production secrets and provider access must be configured and verified server-side; this control cannot unblock financial operations.
               </p>
             </div>
 
@@ -1163,7 +1163,7 @@ export default function UnifiedRepoHub({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
             >
               <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
+              <span>Review Required Server Configuration</span>
             </button>
           </div>
 
