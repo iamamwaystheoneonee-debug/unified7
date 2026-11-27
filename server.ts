@@ -275,11 +275,6 @@ async function finalizeStripeCheckoutSession(params: {
 }) {
   const { sessionId, stripeKey, sessionJson, expectedUserId } = params;
 
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
   if (sessionJson.payment_status !== 'paid') {
     throw Object.assign(new Error('This Stripe transaction has not been marked as paid.'), { code: 'PAYMENT_NOT_PAID' });
   }
@@ -290,6 +285,15 @@ async function finalizeStripeCheckoutSession(params: {
   }
   if (expectedUserId && userId !== expectedUserId) {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+  }
+
+  // Check idempotency only after the provider object is paid and owner-bound.
+  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
+  if (existingTx && existingTx.length > 0) {
+    if (String(existingTx[0].user_id) !== userId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
+    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
   const amountCad = parseFloat(sessionJson.metadata?.amountCad || '0');
@@ -303,7 +307,8 @@ async function finalizeStripeCheckoutSession(params: {
   if (wallets && wallets.length > 0) {
     const currentBalance = Number(wallets[0].balance || 0);
     const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
   } else {
     const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
     const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
@@ -364,21 +369,27 @@ async function finalizeStripePaymentIntent(params: {
 }) {
   const { paymentIntentId, stripeKey, paymentIntentJson, expectedUserId } = params;
 
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
+  // Only a final provider-confirmed success may be posted as a completed deposit.
+  if (paymentIntentJson.status !== 'succeeded') {
     throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
   }
 
-  const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
+  // Ownership must come from the retrieved Stripe object, never from the caller as a fallback.
+  const userId = String(paymentIntentJson.metadata?.userId || '').trim();
   if (!userId) {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
   }
   if (expectedUserId && userId !== expectedUserId) {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+  }
+
+  // Idempotent retries are safe only after the provider object is confirmed and owner-bound.
+  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
+  if (existingTx && existingTx.length > 0) {
+    if (String(existingTx[0].user_id) !== userId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
+    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
   const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
@@ -396,7 +407,8 @@ async function finalizeStripePaymentIntent(params: {
   if (wallets && wallets.length > 0) {
     const currentBalance = Number(wallets[0].balance || 0);
     const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
   } else {
     const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
     const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
