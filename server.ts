@@ -14164,7 +14164,7 @@ async function hashLedgerFile(filePath: string): Promise<string> {
   return hash.digest('hex');
 }
 
-async function createAutomatedLedgerBackup(): Promise<void> {
+async function createAutomatedLedgerBackup(): Promise<boolean | null> {
   const configuredPath = String(
     process.env.SOVEREIGN_DB_FILE_PATH ||
     process.env.SOVEREIGN_LEDGER_PATH ||
@@ -14175,7 +14175,7 @@ async function createAutomatedLedgerBackup(): Promise<void> {
   const backupDir = path.resolve(process.cwd(), configuredBackupDir);
   if (!fs.existsSync(ledgerPath)) {
     console.warn('[Backup Watchdog] Configured ledger file not found; no backup created.');
-    return;
+    return null;
   }
   const sourceStatsBefore = fs.statSync(ledgerPath);
   if (!sourceStatsBefore.isFile()) throw new Error('Configured ledger path is not a regular file.');
@@ -14216,6 +14216,7 @@ async function createAutomatedLedgerBackup(): Promise<void> {
     ? 'Backup directory is under the verified /data mount.'
     : 'WARNING: this is an ephemeral container-local copy and will not survive container replacement.';
   console.log(`[Backup Watchdog] Verified byte-for-byte ledger backup created. sizeBytes=${sourceStatsAfter.size} sha256=${backupHash} durability=${durability}. ${durabilityNote}`);
+  return backupIsPersistent;
 }
 
 // =========================================================================
@@ -14245,9 +14246,11 @@ async function startServer() {
           const stats = fs.statSync(ledgerPath);
           if (stats.mtimeMs > lastBackupTime) {
             console.log('[Backup Watchdog] Ledger state modification detected. Writing verified byte-for-byte backup...');
-            await createAutomatedLedgerBackup();
-            lastBackupTime = Date.now();
-            console.log(`[Backup Watchdog] Verified backup snapshot written. durability=${isPathOnPersistentDataMount(fs.existsSync('/proc/self/mountinfo') ? fs.readFileSync('/proc/self/mountinfo', 'utf8') : '', String(process.env.SOVEREIGN_BACKUP_DIR || path.join('backups')).trim()) ? 'PERSISTENT_DATA_MOUNT' : 'EPHEMERAL_CONTAINER'}. Existing backups were not pruned.`);
+            const backupIsPersistent = await createAutomatedLedgerBackup();
+            if (backupIsPersistent !== null) {
+              lastBackupTime = Date.now();
+              console.log(`[Backup Watchdog] Verified backup snapshot written. durability=${backupIsPersistent ? 'PERSISTENT_DATA_MOUNT' : 'EPHEMERAL_CONTAINER'}. Existing backups were not pruned.`);
+            }
           }
         }
       } catch (e) {
