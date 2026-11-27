@@ -4,7 +4,7 @@ import type { OAuthServerProvider, AuthorizationParams } from "@modelcontextprot
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationRequest } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { query, queryOne, storageDurable, isStoreReady } from "./store.js";
+import { query, queryOne, storageDurable, isStoreReady, accounts, setClientAccountGrants } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -33,11 +33,14 @@ const provider: OAuthServerProvider = {
     if((params.scopes??[]).some(scope=>scope!=="mcp:read")) { res.status(400).send("Unsupported scope requested."); return; }
     const grantedScopes=["mcp:read"];
     const flow=randomUUID();
+    const connected=await accounts();
+    const escapeHtml=(value:unknown)=>String(value??"").replace(/[&<>"']/g,(ch)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]!));
+    const accountOptions=connected.map((account:any)=>"<label class='account'><input type='checkbox' name='accountIds' value='"+escapeHtml(account.id)+"'><span><strong>"+escapeHtml(account.provider)+" · "+escapeHtml(account.label)+"</strong><br><small>"+escapeHtml(account.external_account_id)+"</small></span></label>").join("");
     await query("INSERT INTO oauth_flows(id,client_id,redirect_uri,code_challenge,state,scopes_json,resource,expires_at) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8)",
       [flow,client.client_id,params.redirectUri,params.codeChallenge,params.state??null,JSON.stringify(grantedScopes),expectedResource,now()+600]);
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    res.status(200).type("html").send("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Authorize UNIFIED Hub</title><style>body{font:16px system-ui;max-width:560px;margin:12vh auto;padding:24px;background:#101827;color:#f4f6fb}form{display:grid;gap:14px}input{padding:12px;border-radius:8px;border:1px solid #65728a}button{padding:12px;border:0;border-radius:8px;background:#4d83ef;color:white;font-weight:700}small{color:#b9c4d6}</style></head><body><h1>Authorize UNIFIED AI Integration Hub</h1><p>Enter the hub owner credential to approve this ChatGPT connection. This grants the MCP client read-only access to tools and provider accounts you separately connect.</p><form method='post' action='/oauth/consent'><input type='hidden' name='flow' value='"+flow+"'><label>Hub owner credential<input name='ownerToken' type='password' autocomplete='current-password' required></label><button type='submit'>Approve read-only connection</button></form><small>Credentials are checked server-side and are never sent to the MCP client.</small></body></html>");
+    res.status(200).type("html").send("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Authorize UNIFIED Hub</title><style>body{font:16px system-ui;max-width:560px;margin:8vh auto;padding:24px;background:#101827;color:#f4f6fb}form{display:grid;gap:14px}input{padding:12px;border-radius:8px;border:1px solid #65728a}button{padding:12px;border:0;border-radius:8px;background:#4d83ef;color:white;font-weight:700}.account{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid #35445d;border-radius:8px}small{color:#b9c4d6}</style></head><body><h1>Authorize UNIFIED AI Integration Hub</h1><p>Select only the provider accounts this ChatGPT connection may access. Unselected accounts remain inaccessible, including accounts connected later. You can authorize zero accounts now and reconnect later.</p><form method='post' action='/oauth/consent'><input type='hidden' name='flow' value='"+flow+"'><h2>Approved accounts</h2>"+(accountOptions||"<p>No provider accounts are connected yet.</p>")+"<label>Hub owner credential<input name='ownerToken' type='password' autocomplete='current-password' required></label><button type='submit'>Approve selected accounts</button></form><small>Credentials are checked server-side and are never sent to the MCP client.</small></body></html>");
   },
   async challengeForAuthorizationCode(client, code) {
     const row=await queryOne("SELECT code_challenge,client_id,expires_at FROM oauth_codes WHERE code=$1",[code]);
@@ -82,10 +85,13 @@ const provider: OAuthServerProvider = {
   }
 };
 
-export async function authorizeConsent(flowId:string, ownerToken:string) {
+export async function authorizeConsent(flowId:string, ownerToken:string, accountIds:string[]) {
   if(!storageDurable || !isStoreReady() || !process.env.HUB_ADMIN_TOKEN || !constantTimeBearer("Bearer "+ownerToken,process.env.HUB_ADMIN_TOKEN)) return {ok:false as const};
   const flow=await queryOne("DELETE FROM oauth_flows WHERE id=$1 AND expires_at >= $2 RETURNING *",[flowId,now()]);
   if(!flow) return {ok:false as const};
+  if(!Array.isArray(accountIds) || !accountIds.every(id=>typeof id==="string")) return {ok:false as const};
+  const granted=await setClientAccountGrants(String(flow.client_id),accountIds);
+  if(!granted) return {ok:false as const};
   const code=opaque();
   await query("INSERT INTO oauth_codes(code,client_id,redirect_uri,code_challenge,scopes_json,resource,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)",
     [code,flow.client_id,flow.redirect_uri,flow.code_challenge,JSON.stringify(flow.scopes_json),flow.resource,now()+120]);
