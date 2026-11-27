@@ -5,12 +5,14 @@ on:
     paths:
       - "ops/platform/**"
       - "ops/production/**"
+      - "scripts/test-platform-isolation.mjs"
       - ".github/workflows/platform-config-check.yml"
   push:
     branches:
       - "ops/four-agent-workstreams-2026-11-27"
     paths:
       - "ops/platform/**"
+      - "scripts/test-platform-isolation.mjs"
       - ".github/workflows/platform-config-check.yml"
 
 permissions:
