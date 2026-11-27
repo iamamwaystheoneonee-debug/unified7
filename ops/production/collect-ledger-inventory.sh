@@ -4,6 +4,10 @@
 set -eu
 
 ROOT=$(pwd)
+if [ ! -f "$ROOT/src/db/ledger.ts" ] || [ ! -f "$ROOT/ops/production/RENDER_LIVE_AUDIT_2026-11-27.md" ]; then
+  echo "Run this script from the root of a UNIFIED7 checkout." >&2
+  exit 1
+fi
 echo "UNIFIED7 ledger recovery inventory"
 echo "timestamp_utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo unavailable)"
 echo "working_directory=$ROOT"
