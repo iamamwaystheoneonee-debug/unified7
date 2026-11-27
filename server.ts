@@ -13303,6 +13303,16 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
 });
 
 app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
+  // Fail closed: this legacy endpoint can create Stripe liquidity top-ups and payouts
+  // from a local wallet balance without a verified source-funds bridge or destination binding.
+  // Keep the API blocked until an audited provider-backed flow replaces it.
+  return res.status(503).json({
+    error: 'PAYOUT_EXECUTION_DISABLED',
+    message: 'No payout or top-up was initiated. This legacy route is disabled pending verified funding provenance and destination binding.',
+    ledgerChanged: false,
+    externalExecution: false
+  });
+
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
