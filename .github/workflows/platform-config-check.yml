@@ -5,6 +5,10 @@ on:
     paths:
       - "ops/platform/**"
       - "ops/production/**"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "package.json"
+      - "scripts/test-integration-gateway-security.mjs"
       - "scripts/test-platform-isolation.mjs"
       - ".github/workflows/platform-config-check.yml"
   push:
@@ -12,6 +16,10 @@ on:
       - "ops/four-agent-workstreams-2026-11-27"
     paths:
       - "ops/platform/**"
+      - "api/integration-gateway.ts"
+      - "server.ts"
+      - "package.json"
+      - "scripts/test-integration-gateway-security.mjs"
       - "scripts/test-platform-isolation.mjs"
       - ".github/workflows/platform-config-check.yml"
 
@@ -37,6 +45,9 @@ jobs:
 
       - name: Test integration lab isolation invariants
         run: node scripts/test-platform-isolation.mjs
+
+      - name: Test authenticated integration gateway policy
+        run: node scripts/test-integration-gateway-security.mjs
 
       - name: Validate isolated integration lab Compose
         working-directory: ops/platform
