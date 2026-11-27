@@ -50,7 +50,7 @@ export interface EvmChainScanResult {
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'NOT_CONFIGURED';
   observations: EvmBalanceObservation[];
   errors: Array<{ addressId?: string; asset?: string; code: string; message: string }>;
-  tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>;
+  tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC' | 'CONFIGURED_CONTRACTS_ONLY'>;
 }
 
 const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: string; fallbackName: string }> = {
@@ -172,6 +172,10 @@ const BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
   42161: 'arbitrum.blockscout.com',
   8453: 'base.blockscout.com',
 };
+// Blockscout's free Pro API tier covers most chains; Base and Polygon remain on
+// their public instances because Blockscout currently marks those Pro plans paid.
+const BLOCKSCOUT_PRO_FREE_CHAIN_IDS = new Set<EvmChainId>([1, 10, 56, 42161]);
+const BLOCKSCOUT_PRO_MAX_PAGES = 50;
 
 /**
  * Parse Blockscout's indexed holdings as discovery hints only. Every candidate
@@ -185,7 +189,7 @@ export function parseBlockscoutTokenBalances(payload: unknown, chainId: EvmChain
     const contractAddress = String(token.address_hash || token.address || '');
     const rawValue = String(item?.value ?? '');
     if (String(token.type || '').toUpperCase() !== 'ERC-20' ||
-        !isAddress(contractAddress) || !/^\d+$/.test(rawValue)) continue;
+        !isAddress(contractAddress) || !/^\\d+$/.test(rawValue)) continue;
     try {
       if (BigInt(rawValue) === 0n) continue;
     } catch {
@@ -199,19 +203,78 @@ export function parseBlockscoutTokenBalances(payload: unknown, chainId: EvmChain
   return [...byContract.values()];
 }
 
-async function discoverBlockscoutTokens(chainId: EvmChainId, address: string): Promise<EvmWatchToken[]> {
+export function parseBlockscoutTokenPage(payload: unknown, chainId: EvmChainId): {
+  tokens: EvmWatchToken[];
+  nextPageParams: Record<string, unknown> | null;
+} {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { tokens: [], nextPageParams: null };
+  }
+  const page = payload as { items?: unknown; next_page_params?: unknown };
+  const next = page.next_page_params;
+  const nextPageParams = next && typeof next === 'object' && !Array.isArray(next) && Object.keys(next).length > 0
+    ? next as Record<string, unknown>
+    : null;
+  return {
+    tokens: parseBlockscoutTokenBalances(page.items, chainId),
+    nextPageParams
+  };
+}
+
+async function discoverBlockscoutProTokens(chainId: EvmChainId, address: string, apiKey: string): Promise<EvmWatchToken[]> {
+  const byContract = new Map<string, EvmWatchToken>();
+  let nextPageParams: Record<string, unknown> | null = null;
+  const seenCursors = new Set<string>();
+  for (let pageNumber = 0; pageNumber < BLOCKSCOUT_PRO_MAX_PAGES; pageNumber++) {
+    const url = new URL('https://api.blockscout.com/' + chainId + '/api/v2/addresses/' + encodeURIComponent(address) + '/tokens');
+    url.searchParams.set('type', 'ERC-20');
+    if (nextPageParams) {
+      for (const [key, value] of Object.entries(nextPageParams)) {
+        if (value !== null && value !== undefined) url.searchParams.set(key, String(value));
+      }
+    }
+    const response = await fetch(url.toString(), {
+      headers: { Accept: 'application/json', Authorization: 'Bearer ' + apiKey },
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('BLOCKSCOUT_PRO_HTTP_' + response.status);
+    const body = await response.text();
+    if (body.length > 5_000_000) throw new Error('BLOCKSCOUT_PRO_RESPONSE_TOO_LARGE');
+    const page = parseBlockscoutTokenPage(JSON.parse(body), chainId);
+    for (const token of page.tokens) byContract.set(token.address.toLowerCase(), token);
+    if (!page.nextPageParams) return [...byContract.values()];
+    const cursor = JSON.stringify(page.nextPageParams);
+    if (seenCursors.has(cursor)) throw new Error('BLOCKSCOUT_PRO_CURSOR_STALLED');
+    seenCursors.add(cursor);
+    nextPageParams = page.nextPageParams;
+  }
+  throw new Error('BLOCKSCOUT_PRO_PAGE_LIMIT_REACHED');
+}
+
+export async function discoverBlockscoutTokens(chainId: EvmChainId, address: string): Promise<{
+  tokens: EvmWatchToken[];
+  provider: 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC';
+}> {
+  const apiKey = process.env.BLOCKSCOUT_API_KEY?.trim();
+  if (apiKey && BLOCKSCOUT_PRO_FREE_CHAIN_IDS.has(chainId)) {
+    try {
+      return { tokens: await discoverBlockscoutProTokens(chainId, address, apiKey), provider: 'BLOCKSCOUT_PRO' };
+    } catch {
+      // Fall back to a public per-chain instance where one exists. Never log the API key or URL.
+    }
+  }
   const host = BLOCKSCOUT_API_HOSTS[chainId];
   if (!host) throw new Error('BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN');
   const response = await fetch(
     'https://' + host + '/api/v2/addresses/' + encodeURIComponent(address) + '/token-balances',
     { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
   );
-  if (!response.ok) throw new Error('BLOCKSCOUT_HTTP_' + response.status);
+  if (!response.ok) throw new Error('BLOCKSCOUT_PUBLIC_HTTP_' + response.status);
   const body = await response.text();
-  if (body.length > 15_000_000) throw new Error('BLOCKSCOUT_RESPONSE_TOO_LARGE');
+  if (body.length > 15_000_000) throw new Error('BLOCKSCOUT_PUBLIC_RESPONSE_TOO_LARGE');
   const payload: unknown = JSON.parse(body);
-  if (!Array.isArray(payload)) throw new Error('BLOCKSCOUT_INVALID_RESPONSE');
-  return parseBlockscoutTokenBalances(payload, chainId);
+  if (!Array.isArray(payload)) throw new Error('BLOCKSCOUT_PUBLIC_INVALID_RESPONSE');
+  return { tokens: parseBlockscoutTokenBalances(payload, chainId), provider: 'BLOCKSCOUT_PUBLIC' };
 }
 
 /**
@@ -306,6 +369,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       // Indexed providers supply contract candidates only. Every balance below
       // is re-read by the chain RPC at the same pinned block before it is reported.
       for (const target of chainTargets) {
+        let alchemyTokens: EvmWatchToken[] = [];
         try {
           const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
           const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
@@ -321,12 +385,18 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               return { chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() };
             }
           });
-          discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
-          discoveryProviders.add('ALCHEMY');
+          alchemyTokens = metadataTokens.filter((token): token is EvmWatchToken => token !== null);
         } catch {
+          alchemyTokens = [];
+        }
+        if (alchemyTokens.length > 0) {
+          discoveredTokens.push(...alchemyTokens);
+          discoveryProviders.add('ALCHEMY');
+        } else {
           try {
-            discoveredTokens.push(...await discoverBlockscoutTokens(chainId, target.address));
-            discoveryProviders.add('BLOCKSCOUT');
+            const indexedFallback = await discoverBlockscoutTokens(chainId, target.address);
+            discoveredTokens.push(...indexedFallback.tokens);
+            discoveryProviders.add(indexedFallback.provider);
           } catch {
             discoveryProviders.add('CONFIGURED_CONTRACTS_ONLY');
             errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'Alchemy and Blockscout token indexing were unavailable; only configured token contracts could be scanned' });
