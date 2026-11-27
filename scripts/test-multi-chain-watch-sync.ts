@@ -18,11 +18,11 @@ assert.deepEqual(
   Object.fromEntries(Object.entries(targets).map(([chain, rows]) => [chain, rows.map((row) => row.addressId)])),
   {
     '1': ['addr-evm-marshall', 'addr-evm-permanent'],
-    '10': ['addr-evm-marshall'],
-    '42161': ['addr-evm-marshall'],
-    '8453': ['addr-base-vault'],
-    '137': [],
-    '56': [],
+    '10': ['addr-evm-marshall', 'addr-op-reserve', 'addr-evm-permanent'],
+    '42161': ['addr-evm-marshall', 'addr-arb-reserve', 'addr-evm-permanent'],
+    '8453': ['addr-evm-marshall', 'addr-evm-permanent', 'addr-base-vault'],
+    '137': ['addr-evm-marshall', 'addr-evm-permanent'],
+    '56': ['addr-evm-marshall', 'addr-evm-permanent'],
   },
   'Every imported EVM watch address must be assigned to the intended chain(s)',
 );
