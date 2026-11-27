@@ -81,15 +81,22 @@ const provider: OAuthServerProvider = {
     if(!row) throw new Error("INVALID_ACCESS_TOKEN");
     return {token,clientId:String(row.client_id),scopes:row.scopes_json as string[],expiresAt:Number(row.expires_at),resource:row.resource?new URL(String(row.resource)):undefined};
   },
-  async revokeToken(_client, request:OAuthTokenRevocationRequest) {
+  async revokeToken(client, request:OAuthTokenRevocationRequest) {
     const tokenHash=hash(request.token);
-    const row=await queryOne("SELECT family_id FROM oauth_tokens WHERE token_hash=$1 UNION ALL SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 LIMIT 1",[tokenHash]);
-    if(row?.family_id) {
-      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE family_id=$2",[now(),row.family_id]);
-      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE family_id=$2",[now(),row.family_id]);
+    // RFC 7009 revocation is scoped to the authenticated client. Never let one
+    // registered client revoke another client's token family by presenting a
+    // token value it happens to know.
+    const row=await queryOne(
+      "SELECT family_id FROM oauth_tokens WHERE token_hash=$1 AND client_id=$2 UNION ALL SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 LIMIT 1",
+      [tokenHash,client.client_id]
+    );
+    if(!row) return;
+    if(row.family_id) {
+      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE family_id=$2 AND client_id=$3",[now(),row.family_id,client.client_id]);
+      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE family_id=$2 AND client_id=$3",[now(),row.family_id,client.client_id]);
     } else {
-      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),tokenHash]);
-      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),tokenHash]);
+      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE token_hash=$2 AND client_id=$3",[now(),tokenHash,client.client_id]);
+      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE token_hash=$2 AND client_id=$3",[now(),tokenHash,client.client_id]);
     }
   }
 };
