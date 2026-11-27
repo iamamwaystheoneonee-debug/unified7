@@ -164,6 +164,9 @@ export class TransactionalLedgerEngine {
         if (checkStmt.step()) {
           checkStmt.free();
           db.run('ROLLBACK');
+          // A previous commit may have reached memory but failed its disk write.
+          // Retry persistence before acknowledging the idempotent duplicate.
+          this.persistToDisk();
           return {
             success: true,
             duplicateSkipped: true,
@@ -246,7 +249,7 @@ export class TransactionalLedgerEngine {
         };
       } catch (err: any) {
         try { db.run('ROLLBACK'); } catch (e) {}
-        throw new Error(`[TransactionalLedgerEngine] Transaction rolled back: ${err.message}`);
+        throw new Error(`[TransactionalLedgerEngine] Transaction did not complete durably: ${err.message}`);
       }
     });
   }
