@@ -3,6 +3,9 @@
 ## Goal
 Provide a continuously available coordinator and four isolated work queues for UNIFIED7 development. A scheduled ChatGPT automation is a periodic trigger, not a 24/7 process. This document describes the infrastructure required before calling the system always-on.
 
+## Queue implementation contract
+See [`DURABLE_QUEUE_CONTRACT.md`](./DURABLE_QUEUE_CONTRACT.md) for the durable PostgreSQL job-state contract, claim/lease protocol, retry and dead-letter handling, security roles, and crash-recovery acceptance tests. It is a design specification only; no worker or database has been provisioned.
+
 ## Proposed topology
 - **Coordinator API/worker:** long-running service that accepts work items, enforces ownership and policy, dispatches tasks and records run state.
 - **Queue:** durable Redis-compatible queue (for example Render Key Value/Valkey) for retries, leases, dead-letter handling and task coordination.
