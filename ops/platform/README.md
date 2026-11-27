@@ -27,10 +27,11 @@ The script checks Docker daemon access, creates a local `ops/platform/.env` with
 
 The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.
 
-After startup:
+After startup, run the local configuration validator and inspect service health:
 
 ```sh
 cd ops/platform
+bash validate.sh
 docker compose --env-file .env -f compose.yaml ps
 curl --fail http://127.0.0.1:8080/api/v1/health
 ```
@@ -56,6 +57,10 @@ docker compose --env-file .env -f compose.yaml down
 ```
 
 Do not use `down -v`; that deletes the lab's database and queue volumes.
+
+## Integration security boundary
+
+See [ADAPTER_CONTRACT.md](./ADAPTER_CONTRACT.md) for the required adapter manifest, permission classes, egress policy, audit fields and acceptance tests. The contract is design guidance; no production adapter API has been implemented or enabled yet.
 
 ## Next integration milestones
 
