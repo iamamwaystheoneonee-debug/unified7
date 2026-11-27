@@ -110,11 +110,9 @@ const provider: OAuthServerProvider = {
     await transaction(async(db)=>{
       // Lock and scope lookup to the authenticated client before revoking the
       // whole family. Both token tables are updated atomically.
-      const found=await db.query(
-        "SELECT family_id FROM oauth_tokens WHERE token_hash=$1 AND client_id=$2 UNION ALL SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 LIMIT 1 FOR UPDATE",
-        [tokenHash,client.client_id]
-      );
-      const row=found.rows[0];
+      const access=await db.query("SELECT family_id FROM oauth_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE",[tokenHash,client.client_id]);
+      const refresh=access.rows.length?{rows:[]} : await db.query("SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 FOR UPDATE",[tokenHash,client.client_id]);
+      const row=access.rows[0]??refresh.rows[0];
       if(!row) return;
       if(row.family_id) {
         await db.query("UPDATE oauth_tokens SET revoked_at=$1 WHERE family_id=$2 AND client_id=$3",[revokedAt,row.family_id,client.client_id]);
