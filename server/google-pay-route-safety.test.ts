@@ -11,6 +11,11 @@ describe('Google Pay processing route safety boundary', () => {
     expect(serverSource).not.toContain('Process a Google Pay token against sovereign ledger');
   });
 
+  it('routes both public aliases through the same fail-closed handler', () => {
+    const registrations = serverSource.match(/app\\.post\\(\\s*\\[\\s*['"]\\/api\\/sovereign\\/googlepay\\/process['"],\\s*['"]\\/api\\/googlepay\\/process['"]\\s*\\],\\s*handleGooglePayProcess\\s*\\)/g) || [];
+    expect(registrations).toHaveLength(1);
+  });
+
   it('keeps the registered processor fail-closed until a verified adapter exists', () => {
     const handlerStart = serverSource.indexOf('const handleGooglePayProcess');
     const routeStart = serverSource.indexOf("app.post(['/api/sovereign/googlepay/process'", handlerStart);
