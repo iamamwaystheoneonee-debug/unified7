@@ -10,7 +10,7 @@ assert.ok(worker, 'A separate Activepieces worker service must exist.');
 assert.match(compose, /127\.0\.0\.1:8080:80/, 'The UI must bind to loopback only.');
 assert.match(compose, /networks: \[integration_data, worker_link\]/, 'The app must bridge the private data and worker networks.');
 assert.match(worker, /networks: \[worker_link\]/, 'The worker must only join the worker-link network.');
-assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL/, 'The worker must not receive DB/Redis credentials.');
+assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL|AP_JWT_SECRET|AP_ENCRYPTION_KEY/, 'The worker must not receive DB/Redis credentials.');
 assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL/, 'The worker must not receive DB/Redis credentials.');
 assert.match(worker, /AP_WORKER_TOKEN: \$\{AP_WORKER_TOKEN\}/, 'The worker must authenticate with its scoped token.');
 assert.match(worker, /AP_FRONTEND_URL: http:\/\/activepieces/, 'The worker must connect over the internal app network.');
