@@ -17,7 +17,7 @@ assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, 'Missing Wise credentia
 assert.match(gateway, /WISE_LIVE_BALANCES_UNAVAILABLE/, 'Empty provider observations must not be inferred as zero.');
 assert.match(gateway, /COINBASE_OWNER_USER_ID[\s\S]*SOVEREIGN_OWNER_USER_ID/, 'Coinbase access must use an explicit owner binding.');
 assert.match(gateway, /credentials\.keyType !== 'cdp_ec'/, 'Coinbase route must reject legacy HMAC credentials.');
-assert.match(gateway, /method: 'GET'[\s\S]*path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase route must use a fixed read-only accounts request.');
+assert.match(gateway, /method: 'GET'[\\s\\S]*path: `\\/api\\/v3\\/brokerage\\/accounts\\$\\{query\\}`/, 'Coinbase route must use a fixed read-only paginated accounts request.');
 assert.match(gateway, /COINBASE_ACCOUNTS_UNAVAILABLE/, 'Coinbase provider failures must fail closed.');\nassert.match(gateway, /paginationComplete: !hasMore/, 'Coinbase response must disclose incomplete pagination.');
 assert.match(gateway, /STRIPE_OWNER_BINDING_REQUIRED/, 'Stripe balance observations must require explicit owner binding.');
 assert.ok(gateway.includes('https://api.stripe.com/v1/balance'), 'Stripe must use its fixed platform balance endpoint.');
