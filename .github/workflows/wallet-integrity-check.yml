@@ -17,6 +17,8 @@ on:
       - "scripts/test-unified-repo-hub-safety.ts"
       - "api/custom-api.ts"
       - "api/auth-session.ts"
+      - "api/secrets-inventory-api.ts"
+      - "server.ts"
       - "src/lib/secrets-manager.ts"
       - "src/data/secret-catalog.ts"
       - "src/components/SecretsManagerView.tsx"
