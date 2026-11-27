@@ -18,6 +18,7 @@ import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
+import { getWiseApiToken } from '../src/lib/wise-env.js';
 import { unifiedAssetsHandler } from './unified-assets-api.js';
 
 const customRouter = express.Router();
@@ -97,6 +98,75 @@ function requireAuth(req: any, res: any, next: any) {
   }
   next();
 }
+
+/**
+ * Read-only cash account observations from the authenticated Wise profile set.
+ * Provider balances are deliberately not copied into the internal ledger and
+ * do not imply that funds are available for withdrawal or spending.
+ */
+customRouter.get('/api/banking/cash-accounts/live', requireAuth, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const isBoundOwner = Boolean(
+    (ownerUserId && String(req.user.id) === ownerUserId) ||
+    (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail)
+  );
+  if (!isBoundOwner) {
+    return res.status(403).json({
+      success: false,
+      status: 'OWNER_BINDING_REQUIRED',
+      error: 'WISE_OWNER_BINDING_REQUIRED',
+      message: 'This Wise provider connection is not explicitly bound to the authenticated account.'
+    });
+  }
+  if (!getWiseApiToken()) {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_CONFIGURED',
+      error: 'WISE_API_TOKEN_NOT_CONFIGURED',
+      accounts: []
+    });
+  }
+  try {
+    const observedAt = new Date().toISOString();
+    const balances = await fetchWiseLiveBalances();
+    const accounts = balances
+      .filter((balance) => ['CAD', 'USD'].includes(String(balance.currency || '').toUpperCase()))
+      .map((balance) => ({
+        provider: 'WISE',
+        source: 'AUTHENTICATED_PROVIDER_BALANCE',
+        profileType: String(balance.type || 'unknown'),
+        profileId: String(balance.profileId),
+        balanceId: String(balance.balanceId),
+        currency: String(balance.currency).toUpperCase(),
+        amount: Number(balance.amount),
+        observedAt
+      }))
+      .filter((account) => Number.isFinite(account.amount));
+    return res.status(200).json({
+      success: true,
+      status: accounts.length ? 'LIVE_READ_ONLY' : 'NO_CAD_USD_BALANCES_RETURNED',
+      currencyScope: ['CAD', 'USD'],
+      accounts,
+      limitations: [
+        'These are read-only Wise provider observations, not internal ledger balances.',
+        'No account or ledger balance was created, credited, or changed.',
+        'Provider balance visibility does not establish ownership of external bank accounts beyond the configured Wise owner binding.',
+        'Spendability, payout permissions, and bank settlement are not verified by this endpoint.'
+      ]
+    });
+  } catch {
+    return res.status(502).json({
+      success: false,
+      status: 'PROVIDER_UNAVAILABLE',
+      error: 'WISE_BALANCE_OBSERVATION_FAILED',
+      accounts: [],
+      message: 'Wise balances could not be verified. No ledger or account state was changed.'
+    });
+  }
+});
+
 
 // Global middleware registration
 customRouter.use(authenticateSession);
