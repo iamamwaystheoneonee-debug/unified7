@@ -14266,8 +14266,9 @@ async function startServer() {
   // SECRETS MANAGER & SERVERLESS EMAIL ENGINE ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/secrets/inventory — Masked metadata only; require an MFA-verified administrator.
-  app.get('/api/secrets/inventory', requireAuth, requireMfa, async (req: any, res: any) => {
+  // GET /api/secrets/inventory — Read-only masked metadata; require an authenticated administrator.
+  // Keep MFA on state-changing routes so initial page loads do not trigger MFA redirect loops.
+  app.get('/api/secrets/inventory', requireAuth, async (req: any, res: any) => {
     if (!isAdminRequest(req)) {
       return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Secrets inventory is restricted to administrators.' });
     }
