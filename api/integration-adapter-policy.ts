@@ -113,7 +113,7 @@ export function validateIntegrationEnvelope(
   }
 
   const requestedAt = Date.parse(value.requested_at);
-  if (!Number.isFinite(requestedAt) || requestedAt > nowMs + 30_000 || nowMs - requestedAt > maxAgeMs) {
+  if (!Number.isFinite(requestedAt) || new Date(requestedAt).toISOString() !== value.requested_at || requestedAt > nowMs + 30_000 || nowMs - requestedAt > maxAgeMs) {
     return { allowed: false, code: 'REQUEST_EXPIRED' };
   }
 
