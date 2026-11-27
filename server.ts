@@ -12039,32 +12039,31 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
     return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
   }
 
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
   if (!resolvedCode) {
     const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
     logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
+      message: 'Bank callback returned without authorization code; refusing to mark authorization received.',
       route: '/api/withdraw/callback',
       bankKey,
       state: resolvedState,
       queryKeys: Object.keys(req.query || {}),
       userAgent: String(req.get('user-agent') || 'unknown')
     });
+  } else {
+    // Only persist a real code supplied by the bank authorization callback.
+    transfer.status = 'AUTHORIZATION_RECEIVED';
+    transfer.authCode = resolvedCode;
+    ESCROW_LEDGER.set(resolvedState, transfer);
   }
-
-  // Store the authorization code for later token exchange / finalization
-  transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
-  ESCROW_LEDGER.set(resolvedState, transfer);
 
   const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
   const bankKey = String(transfer.selected_bank_key || transfer.bankId || '');
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedState,
-    code: callbackCode,
+    ...(resolvedCode ? { code: resolvedCode } : {}),
     bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
+    ...(resolvedCode ? {} : { warning: 'BANK_AUTHORIZATION_CODE_MISSING' })
   }));
 });
 
