@@ -43,10 +43,12 @@ assert.match(ui, /fetch\('\/api\/secrets\/inventory'/, 'Secrets UI must use the 
 assert.match(ui, /credentials: 'same-origin'/, 'Secrets UI must use the authenticated session.');
 assert.doesNotMatch(ui, /localStorage|sessionStorage|toggleReveal|valuePreview/,
   'Secrets UI must not store, reveal or render secret values in browser storage.');
-assert.match(api, /customRouter\.get\('\/api\/secrets\/inventory'/,
-assert.match(authSession, /const jwtSecret = String\(process\.env\.JWT_SECRET/, 'Auth middleware must resolve JWT secret at request time after startup secret loading.');
-assert.doesNotMatch(authSession, /const JWT_SECRET =/, 'Auth middleware must not freeze an empty JWT secret at module import.');
+assert.match(api, /customRouter\\.get\\('\\/api\\/secrets\\/inventory'/,
   'Server must expose the owner-bound metadata endpoint.');
+assert.match(authSession, /const jwtSecret = String\\(process\\.env\\.JWT_SECRET/,
+  'Auth middleware must resolve JWT secret at request time after startup secret loading.');
+assert.doesNotMatch(authSession, /const JWT_SECRET =/,
+  'Auth middleware must not freeze an empty JWT secret at module import.');
 const routeStart = api.indexOf("customRouter.get('/api/secrets/inventory'");
 const routeEnd = api.indexOf("\n\nfunction requireAuth", routeStart);
 const route = api.slice(routeStart, routeEnd);
