@@ -12,8 +12,9 @@ describe('Google Pay processing route safety boundary', () => {
   });
 
   it('routes both public aliases through the same fail-closed handler', () => {
-    const registration = "app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess)";
+    const registration = "app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], requireAuth, handleGooglePayProcess)";
     expect(serverSource.split(registration)).toHaveLength(2);
+    expect(registration).toContain('requireAuth');
   });
 
   it('keeps the registered processor fail-closed until a verified adapter exists', () => {
