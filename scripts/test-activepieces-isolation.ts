@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const compose = readFileSync(new URL('../ops/platform/compose.yaml', import.meta.url), 'utf8');
 const installer = readFileSync(new URL('../ops/platform/install.sh', import.meta.url), 'utf8');
 const envExample = readFileSync(new URL('../ops/platform/.env.example', import.meta.url), 'utf8');
+const contract = readFileSync(new URL('../ops/platform/INTEGRATION_CONTRACT.md', import.meta.url), 'utf8');
 const worker = compose.split('  activepieces-worker:')[1]?.split('  postgres:')[0] || '';
 
 assert.ok(worker, 'A separate Activepieces worker service must exist.');
@@ -25,4 +26,11 @@ assert.match(installer, /AP_WORKER_TOKEN=/, 'The installer must store the genera
 assert.match(envExample, /^AP_WORKER_TOKEN=GENERATED_BY_INSTALL_SCRIPT$/m, 'The example env must declare the generated worker-token placeholder.');
 assert.doesNotMatch(compose, /\/var\/run\/docker\.sock/, 'No Docker socket may be mounted into automation services.');
 
-console.log('PASS: Activepieces worker is separated from DB/Redis credentials and network, and the admin UI is loopback-only.');
+assert.match(contract, /The existing UNIFIED7 ledger remains authoritative/, 'The integration contract must preserve the current ledger as authority.');
+assert.match(contract, /idempotency_key/, 'Integration requests must carry idempotency keys.');
+assert.match(contract, /provider signature/, 'Webhook signatures must be verified.');
+assert.match(contract, /Human approval/, 'High-risk production actions must require owner approval.');
+assert.match(contract, /Do not expose transaction creation, signing, broadcasting, withdrawal/, 'The initial adapter permission set must exclude money movement.');
+assert.match(contract, /A workflow completion event is not equivalent to `confirmed`/, 'Workflow completion must not imply external settlement confirmation.');
+
+console.log('PASS: Activepieces isolation and read-only integration contract safeguards are present.');
