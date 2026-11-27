@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets, parseBlockscoutTokenBalances } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, discoverBlockscoutTokens, loadTokenConfig, mergeEvmWatchTargets, parseBlockscoutTokenBalances, parseBlockscoutTokenPage } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -81,4 +81,55 @@ assert.deepEqual(blockscoutTokens, [{
 assert.deepEqual(parseBlockscoutTokenBalances({ items: [] }, 1), [],
   'Malformed indexer payloads must not create token candidates.');
 
-console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
+const paged = parseBlockscoutTokenPage({
+  items: [{ value: '12', token: { address_hash: '0x0000000000000000000000000000000000000004', symbol: 'PAGE1', type: 'ERC-20' } }],
+  next_page_params: { items_count: 50, value: '12' }
+}, 56);
+assert.deepEqual(paged.tokens, [{
+  chainId: 56,
+  address: '0x0000000000000000000000000000000000000004',
+  symbol: 'PAGE1'
+}], 'Blockscout Pro page parser accepts positive ERC-20 items.');
+assert.deepEqual(paged.nextPageParams, { items_count: 50, value: '12' },
+  'Blockscout Pro pagination cursor is preserved without transforming provider values.');
+assert.deepEqual(parseBlockscoutTokenPage({ items: [], next_page_params: null }, 56),
+  { tokens: [], nextPageParams: null }, 'Final Blockscout Pro page terminates cleanly.');
+
+const originalFetch = globalThis.fetch;
+const originalBlockscoutApiKey = process.env.BLOCKSCOUT_API_KEY;
+const proRequests: Array<{ url: URL; authorization: string | null }> = [];
+process.env.BLOCKSCOUT_API_KEY = 'test-blockscout-key';
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const requestUrl = new URL(String(input));
+  const headers = new Headers(init?.headers);
+  proRequests.push({ url: requestUrl, authorization: headers.get('authorization') });
+  const page = proRequests.length === 1
+    ? {
+        items: [{ value: '10', token: { address_hash: '0x0000000000000000000000000000000000000006', symbol: 'PAGE1', type: 'ERC-20' } }],
+        next_page_params: { items_count: 50, value: '10' }
+      }
+    : {
+        items: [{ value: '20', token: { address_hash: '0x0000000000000000000000000000000000000007', symbol: 'PAGE2', type: 'ERC-20' } }],
+        next_page_params: null
+      };
+  return new Response(JSON.stringify(page), { status: 200, headers: { 'content-type': 'application/json' } });
+}) as typeof fetch;
+try {
+  const proResult = await discoverBlockscoutTokens(56, '0x0000000000000000000000000000000000000001');
+  assert.equal(proResult.provider, 'BLOCKSCOUT_PRO', 'BNB token discovery uses the optional server-side Pro key.');
+  assert.deepEqual(proResult.tokens.map((token) => token.symbol), ['PAGE1', 'PAGE2'],
+    'All Blockscout Pro pages are collected and deduplicated.');
+  assert.equal(proRequests.length, 2, 'The next_page_params cursor is followed exactly once.');
+  assert.equal(proRequests[0].url.hostname, 'api.blockscout.com');
+  assert.equal(proRequests[0].url.pathname, '/56/api/v2/addresses/0x0000000000000000000000000000000000000001/tokens');
+  assert.equal(proRequests[0].url.searchParams.get('type'), 'ERC-20');
+  assert.equal(proRequests[0].url.searchParams.has('apikey'), false, 'API key must never appear in the request URL.');
+  assert.equal(proRequests[0].authorization, 'Bearer test-blockscout-key', 'API key is sent in the server-side Authorization header.');
+  assert.equal(proRequests[1].url.searchParams.get('value'), '10', 'The provider cursor is passed to the next page.');
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalBlockscoutApiKey === undefined) delete process.env.BLOCKSCOUT_API_KEY;
+  else process.env.BLOCKSCOUT_API_KEY = originalBlockscoutApiKey;
+}
+
+console.log('PASS: EVM watchlist maps U6 chain records, isolates authenticated user wallet records, and paginates optional server-side Blockscout Pro discovery.');
