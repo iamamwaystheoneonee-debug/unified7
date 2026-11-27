@@ -22,6 +22,7 @@ assert.match(gateway, /moneyMovementEnabled:\\s*false/, 'Coinbase adapter must n
 assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenticated requests");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/registry'/, "registry must be read-only GET");
 assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "Wise read-only adapter must be listed");
+assert.doesNotMatch(gateway, /adapterId:\\s*'plaid/, 'Plaid must remain unregistered until server-side token exchange and encrypted token storage exist');
 assert.match(gateway, /adapterId:\s*'coinbase-readonly-accounts'/, "Coinbase read-only adapter must be listed");
 assert.match(gateway, /adapterId:\s*'stripe-readonly-platform-balance'/, "Stripe read-only adapter must be listed");
 assert.match(gateway, /Only the Wise, Coinbase, and Stripe read-only adapters are registered/, "registry must not overstate adapter coverage");
