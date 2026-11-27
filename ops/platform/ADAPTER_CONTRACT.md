@@ -1,0 +1,69 @@
+# UNIFIED7 integration adapter contract
+
+Status: design contract for the isolated integration lab. No production connector is authorized by this document.
+
+## Boundary
+
+All external providers are accessed through a UNIFIED7-owned adapter API. Workflow tools may request adapter operations, but they must not receive production database credentials, wallet seed phrases, private keys, signing keys, or unrestricted provider tokens.
+
+Initial adapter mode is **read-only**. A provider-specific adapter must declare its capabilities and data classification before it can be enabled.
+
+## Required adapter manifest
+
+Each adapter must ship a reviewed manifest containing:
+
+- Stable adapter ID and version; source repository and exact licence.
+- Provider name, API base domains, documented authentication method and required scopes.
+- Declared operations, each marked read-only or write-capable.
+- Data collected, data emitted, retention period and jurisdiction considerations.
+- Rate limits, timeout, retry policy, idempotency support and pagination behavior.
+- Health probe that does not expose credentials or personal data.
+- Redaction rules for logs and error messages.
+- Test fixtures using synthetic data only.
+
+## API shape
+
+Use a versioned internal API. Example contract (illustrative, not an implemented endpoint):
+
+```http
+GET /internal/adapters/v1
+GET /internal/adapters/v1/{adapterId}/health
+POST /internal/adapters/v1/{adapterId}/operations/{operationId}
+```
+
+Every request must carry an authenticated workload identity, correlation ID, bounded deadline and an idempotency key for operations that can change external state. The gateway validates the adapter manifest and the caller's permission before dispatch.
+
+## Permission classes
+
+| Class | Examples | Default |
+|---|---|---|
+| R0 | Health, public metadata | Allow in lab |
+| R1 | Read owner-authorized account data | Disabled until explicit account consent and scoped credentials |
+| W1 | Create/update provider-side records | Deny; require explicit per-operation approval |
+| M1 | Payments, withdrawals, transfers, signing, broadcasting | Deny in this platform slice; separate high-assurance authorization design required |
+
+A broad instruction to automate integrations is not a provider credential, legal authority, or approval to move money.
+
+## Reliability and audit
+
+- Enforce allowlisted outbound domains; deny arbitrary URLs and private-network SSRF targets.
+- Apply per-provider concurrency and rate limits.
+- Use bounded exponential backoff with jitter; do not retry non-idempotent writes automatically.
+- Persist operation metadata and status, not secrets or raw sensitive payloads.
+- Record actor, adapter/version, operation, permission decision, correlation ID, timestamps and outcome.
+- Redact authorization headers, cookies, tokens, personal identifiers and financial account details.
+- Fail closed when authentication, policy, provider schema or audit persistence is unavailable.
+
+## Acceptance tests before enabling any adapter
+
+1. Manifest schema and licence review pass.
+2. Synthetic read-only contract tests pass.
+3. Egress policy blocks unapproved hosts and private IP targets.
+4. Logs and traces contain no credentials or sensitive payloads.
+5. Timeout, rate-limit, provider outage and malformed-response tests pass.
+6. Permission denial is verified for every write and money-moving operation.
+7. Owner explicitly approves the provider, scopes and environment.
+
+## Production boundary
+
+The integration lab remains separate from the existing UNIFIED7 ledger, wallet stores, identity/KYC records and secrets. No migration, production mount, key rotation, signing or money movement is part of this work.
