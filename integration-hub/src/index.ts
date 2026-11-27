@@ -4,15 +4,19 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { accounts, accountsForClient, accountToken, addAccount, audit, disconnectAccount, storageDurable, isStoreReady, initStore, query, type Provider } from "./store.js";
-import { constantTimeBearer } from "./security.js";
+import { constantTimeBearer, createIpRateLimiter } from "./security.js";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { authorizeConsent, oauthProvider } from "./oauth.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy",1);
 app.use(express.json({limit:"256kb"}));
 app.use(express.urlencoded({extended:false,limit:"16kb"}));
+app.use("/admin/accounts",createIpRateLimiter(20,60_000));
+app.use(["/oauth/consent","/register","/authorize","/token","/revoke"],createIpRateLimiter(60,60_000));
+app.use("/mcp",createIpRateLimiter(300,60_000));
 const adminAuth: express.RequestHandler = (req,res,next) => {
   if (!process.env.HUB_ADMIN_TOKEN || !constantTimeBearer(req.header("authorization"), process.env.HUB_ADMIN_TOKEN)) return res.status(401).json({error:"UNAUTHORIZED"});
   next();
