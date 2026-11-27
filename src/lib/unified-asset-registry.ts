@@ -34,7 +34,7 @@ export interface UnifiedAssetObservation {
 export interface UnifiedAssetSnapshot {
   generatedAt: string;
   observations: UnifiedAssetObservation[];
-  networks: Array<{ network: string; status: string; observationCount: number; errors: number }>;
+  networks: Array<{ network: string; status: string; observationCount: number; errors: number; tokenDiscoveryProviders?: Array<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'> }>;
   sourceCounts: Record<AssetSource, number>;
   valuation: { status: 'UNAVAILABLE'; currency: 'USD'; total: null };
   ownership: 'NOT_ASSERTED';
@@ -140,7 +140,8 @@ export function buildUnifiedAssetSnapshot(
 
   const networks = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
-    observationCount: scan.observations.length, errors: scan.errors.length
+    observationCount: scan.observations.length, errors: scan.errors.length,
+    ...(scan.tokenDiscoveryProviders?.length ? { tokenDiscoveryProviders: scan.tokenDiscoveryProviders } : {})
   }));
 
   networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
