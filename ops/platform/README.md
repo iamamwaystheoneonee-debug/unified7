@@ -81,6 +81,5 @@ See the following staged design records:
 - [Integration adapter contract](INTEGRATION_ADAPTER_CONTRACT.md)
 - [Adapter manifest schema](schemas/integration-adapter-manifest.v1.schema.json)
 - [Private communications and network stack](COMMUNICATIONS_NETWORK_STACK.md)
-- [Platform build index](README.md) — architecture and verification ledger
 
 The adapter contract and communications stack are design documents. They do not mean an adapter, mail server, messaging server, video service or VPN is installed or connected.
