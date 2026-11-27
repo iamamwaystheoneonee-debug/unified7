@@ -4,7 +4,7 @@ import type { OAuthServerProvider, AuthorizationParams } from "@modelcontextprot
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationRequest } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { query, queryOne, storageDurable, isStoreReady, accounts, setClientAccountGrants } from "./store.js";
+import { query, queryOne, transaction, storageDurable, isStoreReady, accounts, setClientAccountGrants } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -61,19 +61,29 @@ const provider: OAuthServerProvider = {
     return {access_token:accessToken,refresh_token:refreshToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async exchangeRefreshToken(client, refreshToken, requestedScopes, resource):Promise<OAuthTokens> {
-    const row=await queryOne("UPDATE oauth_refresh_tokens SET revoked_at=$3 WHERE token_hash=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at >= $3 RETURNING *",
-      [hash(refreshToken),client.client_id,now()]);
-    if(!row||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_REFRESH_TOKEN");
-    const storedScopes=row.scopes_json as string[];
-    const scopes=requestedScopes?.length?requestedScopes:storedScopes;
-    if(scopes.some(scope=>!storedScopes.includes(scope))) throw new Error("INVALID_REFRESH_SCOPE");
     const nextAccess=opaque();
     const nextRefresh=opaque();
-    const familyId=String(row.family_id??randomUUID());
-    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
-      [hash(nextAccess),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+3600]);
-    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
-      [hash(nextRefresh),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+30*24*3600]);
+    const issuedAt=now();
+    const scopes=await transaction(async(db)=>{
+      // Lock before consuming: concurrent refresh attempts serialize, and an
+      // invalid resource/scope request rolls back without burning the token.
+      const result=await db.query(
+        "SELECT * FROM oauth_refresh_tokens WHERE token_hash=$1 AND client_id=$2 AND revoked_at IS NULL AND expires_at >= $3 FOR UPDATE",
+        [hash(refreshToken),client.client_id,issuedAt]
+      );
+      const row=result.rows[0];
+      if(!row||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_REFRESH_TOKEN");
+      const storedScopes=row.scopes_json as string[];
+      const granted=requestedScopes?.length?requestedScopes:storedScopes;
+      if(granted.some(scope=>!storedScopes.includes(scope))) throw new Error("INVALID_REFRESH_SCOPE");
+      const familyId=String(row.family_id??randomUUID());
+      await db.query("UPDATE oauth_refresh_tokens SET revoked_at=$3 WHERE token_hash=$1 AND client_id=$2",[hash(refreshToken),client.client_id,issuedAt]);
+      await db.query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+        [hash(nextAccess),client.client_id,JSON.stringify(granted),row.resource,familyId,issuedAt+3600]);
+      await db.query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+        [hash(nextRefresh),client.client_id,JSON.stringify(granted),row.resource,familyId,issuedAt+30*24*3600]);
+      return granted;
+    });
     return {access_token:nextAccess,refresh_token:nextRefresh,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async verifyAccessToken(token):Promise<AuthInfo> {
