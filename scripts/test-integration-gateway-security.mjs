@@ -5,16 +5,17 @@ const gateway = await readFile(new URL("../api/integration-gateway.ts", import.m
 const server = await readFile(new URL("../server.ts", import.meta.url), "utf8");
 
 assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, "gateway must authenticate sessions");
-assert.match(gateway, /integrationGatewayRouter\\.get\\('\\/api\\/integrations\\/coinbase\\/accounts'/, 'Coinbase accounts route must be GET only');
+assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/coinbase\/accounts'/, 'Coinbase accounts route must be GET only');
 assert.match(gateway, /COINBASE_OWNER_BINDING_REQUIRED/, 'Coinbase must require owner binding');
 assert.match(gateway, /COINBASE_CDP_ES256_CREDENTIALS_REQUIRED/, 'Coinbase must reject legacy HMAC keys in gateway');
-assert.match(gateway, /path: '\\/api\\/v3\\/brokerage\\/accounts'/, 'Coinbase adapter must use the read-only accounts endpoint');
+assert.match(gateway, /path: '\/api\/v3\/brokerage\/accounts'/, 'Coinbase adapter must use the read-only accounts endpoint');
 assert.match(gateway, /externalAccountsVerified:\\s*true/, 'successful Coinbase account response must be explicitly marked');
 assert.match(gateway, /moneyMovementEnabled:\\s*false/, 'Coinbase adapter must not enable money movement');
 assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenticated requests");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/registry'/, "registry must be read-only GET");
-assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "only the implemented Wise read-only adapter may be listed");
-assert.match(gateway, /Only the Wise read-only adapter is registered/, "registry must not overstate adapter coverage");
+assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "Wise read-only adapter must be listed");
+assert.match(gateway, /adapterId:\s*'coinbase-readonly-accounts'/, "Coinbase read-only adapter must be listed");
+assert.match(gateway, /Only the Wise and Coinbase read-only adapters are registered/, "registry must not overstate adapter coverage");
 assert.match(gateway, /permission:\s*'R1'/, "Wise adapter must be read-only");
 assert.match(gateway, /WISE_OWNER_BINDING_REQUIRED/, "Wise balances must require explicit owner binding");
 assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, "Wise balances must fail closed without server credentials");
