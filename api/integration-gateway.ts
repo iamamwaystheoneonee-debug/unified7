@@ -172,7 +172,8 @@ integrationGatewayRouter.get('/api/integrations/coinbase/accounts', requireAuthe
         cursor?: string;
       }>({
         method: 'GET',
-        path: `/api/v3/brokerage/accounts${query}`,
+        path: '/api/v3/brokerage/accounts',
+        query,
         keyId: credentials.apiKeyId,
         secretRaw: credentials.privateKeyPem,
         timeoutMs: 10000
