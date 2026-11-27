@@ -165,7 +165,7 @@ function formatUnits(raw: bigint, decimals: number): string {
   return fraction ? whole.toString() + '.' + fraction : whole.toString();
 }
 
-const BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
+// Public per-instance token-balances endpoints are retained as free fallbacks; Blockscout is moving integrations to the paginated Pro API.\nconst BLOCKSCOUT_API_HOSTS: Partial<Record<EvmChainId, string>> = {
   1: 'eth.blockscout.com',
   10: 'optimism.blockscout.com',
   137: 'polygon.blockscout.com',
@@ -189,7 +189,7 @@ export function parseBlockscoutTokenBalances(payload: unknown, chainId: EvmChain
     const contractAddress = String(token.address_hash || token.address || '');
     const rawValue = String(item?.value ?? '');
     if (String(token.type || '').toUpperCase() !== 'ERC-20' ||
-        !isAddress(contractAddress) || !/^\\d+$/.test(rawValue)) continue;
+        !isAddress(contractAddress) || !/^\d+$/.test(rawValue)) continue;
     try {
       if (BigInt(rawValue) === 0n) continue;
     } catch {
