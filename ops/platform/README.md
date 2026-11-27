@@ -10,7 +10,7 @@ This stack is isolated from UNIFIED7 production and does not mount the app's led
 
 ## Requirements
 
-- Linux host or Windows with WSL2; Docker Engine and Docker Compose v2; OpenSSL; `git` checkout of this repository.
+- Linux host or Windows with WSL2; Docker Engine and Docker Compose v2.17 or newer (for health-gated `up --wait`); OpenSSL; `git` checkout of this repository.
 - Activepieces documents a minimum of 2 vCPU and 4 GB RAM for self-hosting. More headroom is needed for concurrent flows. See https://www.activepieces.com/docs/install/options/docker-compose.
 - Stable internet connection for third-party connectors and webhook callbacks.
 
@@ -22,7 +22,7 @@ From the repository root:
 sh ops/platform/install.sh
 ```
 
-The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls the configured images and starts the stack. Existing `.env` credentials are preserved. It never prints generated secret values. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080. The Compose stack runs Activepieces in combined APP+WORKER mode to avoid separate worker authentication/configuration.
+The script checks Docker daemon access, creates a local `ops/platform/.env` with fresh secrets if it does not exist, validates the Compose configuration, pulls the configured images, starts the stack and waits up to four minutes for services with health checks to become healthy. Existing `.env` credentials are preserved. It never prints generated secret values. It does not configure a public webhook URL. The UI is bound to localhost at http://127.0.0.1:8080. The Compose stack runs Activepieces in combined APP+WORKER mode to avoid separate worker authentication/configuration.
 
 The installer is safe to re-run: it preserves the existing `.env` and named volumes. It does not run `down -v`, reset databases or touch production data. Review the Compose file and image tags before running it.
 
