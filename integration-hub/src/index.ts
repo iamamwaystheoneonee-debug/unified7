@@ -24,8 +24,9 @@ app.post("/admin/accounts",adminAuth,(req,res)=>{
   res.status(201).json({id,provider,label,externalAccountId});
 });
 app.delete("/admin/accounts/:id",adminAuth,(req,res)=>{
-  const ok=disconnectAccount(req.params.id);
-  if(ok) audit(req.params.id,"admin","account.disconnect","success");
+  const accountId=String(req.params.id);
+  const ok=disconnectAccount(accountId);
+  if(ok) audit(accountId,"admin","account.disconnect","success");
   res.status(ok?200:404).json({disconnected:ok});
 });
 function requireMcpAuth(req:express.Request,res:express.Response):boolean {
