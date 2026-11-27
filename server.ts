@@ -368,8 +368,13 @@ async function finalizeStripePaymentIntent(params: {
     return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
-    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
+  // Do not credit a local ledger for asynchronous processing/pending states.
+  // Only a provider-retrieved, succeeded CAD PaymentIntent may be reconciled.
+  if (paymentIntentJson.status !== 'succeeded') {
+    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}; only succeeded payments can be reconciled.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
+  }
+  if (String(paymentIntentJson.currency || '').toLowerCase() !== 'cad' || !Number.isInteger(paymentIntentJson.amount) || paymentIntentJson.amount <= 0) {
+    throw Object.assign(new Error('PaymentIntent currency or amount is invalid; expected a positive integer CAD amount in minor units.'), { code: 'INVALID_PAYMENT_AMOUNT' });
   }
 
   const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
@@ -380,15 +385,20 @@ async function finalizeStripePaymentIntent(params: {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
   }
 
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
+  const providerAmountCad = paymentIntentJson.amount / 100;
+  const metadataAmountCad = Number(paymentIntentJson.metadata?.amountCad || providerAmountCad);
+  if (!Number.isFinite(metadataAmountCad) || Math.abs(metadataAmountCad - providerAmountCad) > 0.01) {
+    throw Object.assign(new Error('PaymentIntent metadata amount does not match the amount charged by Stripe.'), { code: 'PAYMENT_AMOUNT_MISMATCH' });
+  }
+  const amountCad = providerAmountCad;
   let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
   if (amountUsd <= 0 && amountCad > 0) {
     const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
     amountUsd = convertCadToUsd(amountCad, activeRate);
   }
 
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    throw Object.assign(new Error('A valid USD conversion amount is required; no fallback credit is permitted.'), { code: 'INVALID_CONVERSION_AMOUNT' });
   }
 
   const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
