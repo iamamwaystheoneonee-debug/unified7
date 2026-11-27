@@ -12849,62 +12849,26 @@ app.post('/api/plaid/link', requireAuth, (_req: any, res: any) => {
   });
 });
 
-app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
-  try {
-    const { public_token, access_token, account_id, bank_name, last_four, currency, user_email } = req.body || {};
-
-    const resolvedAccessToken = access_token || `access-live-plaid-${Date.now()}`;
-    const resolvedAccountId = account_id || `acc_plaid_${Date.now().toString(36)}`;
-    const resolvedEmail = user_email || req.user?.email || 'user@sovereigns.ca';
-    const resolvedBankName = bank_name || 'Chase Bank';
-    const resolvedLastFour = last_four || '8329';
-    const resolvedCurrency = currency || 'USD';
-
-    // 1. Generate Plaid Processor Token for Stripe
-    const bankAccountToken = await createPlaidStripeProcessorToken(resolvedAccessToken, resolvedAccountId);
-
-    // 2. Attach Bank Token to Stripe Customer
-    const stripeIntegration = await attachBankTokenToStripeCustomer(bankAccountToken, resolvedEmail, resolvedBankName);
-
-    const record: PlaidStripeConnectedBank = {
-      id: `plaid_stripe_${Date.now()}`,
-      plaidAccessToken: resolvedAccessToken,
-      plaidAccountId: resolvedAccountId,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      status: 'ACTIVE_STRIPE_ACH',
-      createdAt: new Date().toISOString(),
-      userEmail: resolvedEmail
-    };
-
-    PLAID_STRIPE_CONNECTED_BANKS.unshift(record);
-
-    return res.json({
-      success: true,
-      connected: true,
-      processor: 'plaid_stripe_ach',
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      status: 'ACTIVE_STRIPE_ACH',
-      record,
-      message: `Plaid bank account (${resolvedBankName} ••••${resolvedLastFour}) successfully connected to Stripe for instant ACH payments.`
-    });
-  } catch (err: any) {
-    console.error('[PLAID STRIPE CONNECT ERROR]', err);
-    return res.status(500).json({
-      error: 'PLAID_STRIPE_CONNECT_FAILED',
-      message: err.message || 'Failed to connect Plaid bank account to Stripe.'
-    });
-  }
+app.post('/api/plaid/stripe-connect', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_STRIPE_CONNECTOR_NOT_READY',
+    message: 'No encrypted owner-bound Plaid token store or verified Stripe bank-account adapter is available. No bank was connected.'
+  });
 });
+
+app.get('/api/plaid/stripe-status', requireAuth, (_req: any, res: any) => {
+  return res.json({ success: true, connectedSources: [], totalConnected: 0, status: 'UNVERIFIED' });
+});
+
+app.post('/api/stripe/plaid-ach-payment', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PLAID_ACH_PAYMENT_NOT_READY',
+    message: 'ACH payments are disabled until a real linked bank, Stripe payment method, durable idempotency, and verified settlement webhook are available. No payment was submitted.'
+  });
+});
+
 
 app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
   return res.json({
@@ -16154,17 +16118,12 @@ async function startServer() {
     return res.json({ success: true, message: 'Ledger state reset successfully.' });
   });
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
+  // Plaid access tokens must never be fabricated or returned to the browser.
+  app.post('/api/plaid/exchange-public-token', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      error: 'PLAID_SECURE_TOKEN_STORAGE_NOT_READY',
+      message: 'Token exchange is disabled until encrypted persistent storage and owner-bound account reconciliation are verified.'
     });
   });
 
