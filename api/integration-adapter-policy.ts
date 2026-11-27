@@ -27,11 +27,21 @@ const ALLOWED_RESOURCE_TYPES = new Set([
 
 const FORBIDDEN_PARAMETER_KEYS = /(?:authorization|cookie|password|secret|token|private.?key|seed.?phrase|mnemonic|api.?key)/i;
 
+function containsForbiddenParameter(value: unknown, depth = 0): boolean {
+  if (depth > 6) return true;
+  if (Array.isArray(value)) {
+    return value.length > 100 || value.some((item) => containsForbiddenParameter(item, depth + 1));
+  }
+  if (!value || typeof value !== 'object') return false;
+  const entries = Object.entries(value as Record<string, unknown>);
+  return entries.length > 32 || entries.some(([key, child]) =>
+    FORBIDDEN_PARAMETER_KEYS.test(key) || containsForbiddenParameter(child, depth + 1)
+  );
+}
+
 function isSafeParameterObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const entries = Object.entries(value as Record<string, unknown>);
-  if (entries.length > 32) return false;
-  if (entries.some(([key]) => FORBIDDEN_PARAMETER_KEYS.test(key))) return false;
+  if (containsForbiddenParameter(value)) return false;
   try {
     const serialized = JSON.stringify(value);
     return typeof serialized === 'string' && Buffer.byteLength(serialized, 'utf8') <= 16 * 1024;
