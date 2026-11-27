@@ -17,6 +17,7 @@ on:
     paths:
       - "ops/platform/**"
       - "scripts/test-activepieces-isolation.ts"
+      - "scripts/test-platform-isolation.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/platform-isolation.yml"
