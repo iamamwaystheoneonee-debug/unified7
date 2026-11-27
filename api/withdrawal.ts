@@ -621,14 +621,8 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'DISBURSEMENT_ADAPTER_NOT_CONNECTED', status: 'SAFE_STANDBY', message: 'No authenticated disbursement provider is connected. No payout was created.' });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
@@ -719,6 +713,18 @@ function requireWiseOwner(req: any, res: any, next: any) {
     return res.status(403).json({
       success: false, status: 'OWNER_BINDING_REQUIRED',
       message: 'Wise provider access requires an explicit WISE_OWNER_USER_ID or WISE_OWNER_EMAIL binding.'
+    });
+  }
+  return next();
+}
+
+function requireLiveMoneyMovement(req: any, res: any, next: any) {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({
+      success: false,
+      status: 'SAFE_STANDBY',
+      error: 'LIVE_MONEY_MOVEMENT_DISABLED',
+      message: 'Live money movement is disabled until provider accounts, asset ownership, destination and settlement verification pass.'
     });
   }
   return next();
@@ -858,7 +864,7 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1026,12 +1032,9 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
+withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'BANK_RETURN_SIGNATURE_ADAPTER_NOT_CONNECTED', status: 'SAFE_STANDBY', message: 'Unauthenticated payment-return callbacks are disabled. No ledger reversal or re-credit was applied.' });
+});
   }
 
   const timestamp = new Date().toISOString();
@@ -1112,32 +1115,8 @@ withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
  * POST /api/withdrawal/initiate
  * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
  */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
-  });
-
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
-  });
+withdrawalRouter.post('/initiate', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'BANK_AUTH_ADAPTER_NOT_CONNECTED', status: 'SAFE_STANDBY', message: 'No authenticated Manulife or bank authorization adapter is connected. No session token or authorization claim was created.' });
 });
 
 withdrawalRouter.post('/wise/reconcile', requireRouterAuth, requireWiseOwner, async (_req, res) => {
@@ -1213,7 +1192,7 @@ withdrawalRouter.post('/wise/card/simulate-pos', requireRouterAuth, wiseCardUnav
  *
  * The withdrawal amount is sourced from the internal ledger transaction only.
  */
-withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const { bankRouting, bankAccount, recipientName, currency, address, transferReference } = req.body;
 
@@ -1392,7 +1371,7 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1486,7 +1465,7 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1570,7 +1549,7 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1646,7 +1625,7 @@ withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1758,7 +1737,7 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -1934,7 +1913,7 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
  *   }
  * }
  */
-withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = req.user?.id;
 
@@ -2144,7 +2123,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
@@ -2196,7 +2175,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * 1) optional Wise conversion quote to CAD
  * 2) Stripe CAD payout execution
  */
-withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { sourceCurrency, transferReference } = req.body || {};
@@ -2354,7 +2333,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLiveMoneyMovement, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
   const userId = String(req.user?.id || '').trim();
   const { destinationAddress, network } = req.body || {};
