@@ -18,7 +18,7 @@ describe('Google Pay processing route safety boundary', () => {
 
   it('keeps the registered processor fail-closed until a verified adapter exists', () => {
     const handlerStart = serverSource.indexOf('const handleGooglePayProcess');
-    const routeStart = serverSource.indexOf("app.post(\\n    ['/api/sovereign/googlepay/process'", handlerStart);
+    const routeStart = serverSource.indexOf('app.post(', handlerStart);
     const routeEnd = serverSource.indexOf('\n  // GET /api/wise/mtls/status', routeStart);
 
     expect(handlerStart).toBeGreaterThanOrEqual(0);
