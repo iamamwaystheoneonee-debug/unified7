@@ -101,7 +101,8 @@ export function validateIntegrationEnvelope(
     typeof value.action !== 'string' ||
     !resource || typeof resource.type !== 'string' || !ALLOWED_RESOURCE_TYPES.has(resource.type) ||
     typeof resource.id !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(resource.id) ||
-    typeof value.requested_at !== 'string' ||\n    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(value.requested_at) ||
+    typeof value.requested_at !== 'string' ||
+    !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(value.requested_at) ||
     !isSafeParameterObject(parameters)
   ) {
     return { allowed: false, code: 'INVALID_ENVELOPE' };
