@@ -1,3 +1,4 @@
+import type { RequestHandler } from "express";
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 
 export function encryptionKey(): Buffer {
@@ -23,4 +24,31 @@ export function constantTimeBearer(reqHeader: string | undefined, expected: stri
   const supplied = Buffer.from(reqHeader.slice(7));
   const target = Buffer.from(expected);
   return supplied.length === target.length && timingSafeEqual(supplied, target);
+}
+
+export function createIpRateLimiter(maxRequests:number, windowMs:number):RequestHandler {
+  if(!Number.isInteger(maxRequests)||maxRequests<1||!Number.isFinite(windowMs)||windowMs<1) throw new Error("Invalid rate-limit configuration");
+  const buckets=new Map<string,{count:number;resetAt:number}>();
+  return (req,res,next)=>{
+    const now=Date.now();
+    const key=req.ip||req.socket.remoteAddress||"unknown";
+    let bucket=buckets.get(key);
+    if(!bucket||bucket.resetAt<=now) {
+      if(buckets.size>=10_000) {
+        for(const [ip,entry] of buckets) if(entry.resetAt<=now) buckets.delete(ip);
+        if(buckets.size>=10_000) {
+          res.setHeader("Retry-After",String(Math.ceil(windowMs/1000)));
+          return res.status(429).json({error:"RATE_LIMITED"});
+        }
+      }
+      bucket={count:0,resetAt:now+windowMs};
+      buckets.set(key,bucket);
+    }
+    bucket.count+=1;
+    if(bucket.count>maxRequests) {
+      res.setHeader("Retry-After",String(Math.max(1,Math.ceil((bucket.resetAt-now)/1000))));
+      return res.status(429).json({error:"RATE_LIMITED"});
+    }
+    next();
+  };
 }
