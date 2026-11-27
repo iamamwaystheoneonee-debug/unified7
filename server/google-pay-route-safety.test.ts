@@ -32,4 +32,31 @@ describe('Google Pay processing route safety boundary', () => {
     expect(handlerAndRegistration).not.toContain('recordLedgerEntry');
     expect(handlerAndRegistration).not.toContain('success: true');
   });
+  it('does not credit a PaymentIntent while Stripe reports processing', () => {
+    const finalizerStart = serverSource.indexOf('async function finalizeStripePaymentIntent');
+    const finalizerEnd = serverSource.indexOf('const CANADIAN_BANK_PORTAL_URLS', finalizerStart);
+    expect(finalizerStart).toBeGreaterThanOrEqual(0);
+    expect(finalizerEnd).toBeGreaterThan(finalizerStart);
+    const finalizer = serverSource.slice(finalizerStart, finalizerEnd);
+    expect(finalizer).toContain("paymentIntentJson.status !== 'succeeded'");
+    expect(finalizer).not.toContain("paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing'");
+  });
+
+  it('checks Stripe PaymentIntent ownership before idempotent success', () => {
+    const finalizerStart = serverSource.indexOf('async function finalizeStripePaymentIntent');
+    const finalizerEnd = serverSource.indexOf('const CANADIAN_BANK_PORTAL_URLS', finalizerStart);
+    const finalizer = serverSource.slice(finalizerStart, finalizerEnd);
+    expect(finalizer.indexOf('const userId = String(paymentIntentJson.metadata?.userId')).toBeGreaterThanOrEqual(0);
+    expect(finalizer.indexOf('expectedUserId && userId !== expectedUserId')).toBeGreaterThan(-1);
+    expect(finalizer.indexOf('const existingTx = db.execute')).toBeGreaterThan(finalizer.indexOf('expectedUserId && userId !== expectedUserId'));
+    expect(finalizer).toContain("String(existingTx[0].user_id) !== userId");
+  });
+
+  it('updates an existing USD wallet when a Stripe PaymentIntent is finalized', () => {
+    const finalizerStart = serverSource.indexOf('async function finalizeStripePaymentIntent');
+    const finalizerEnd = serverSource.indexOf('const CANADIAN_BANK_PORTAL_URLS', finalizerStart);
+    const finalizer = serverSource.slice(finalizerStart, finalizerEnd);
+    expect(finalizer).toContain("UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?");
+  });
+
 });
