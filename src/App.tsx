@@ -3475,6 +3475,7 @@ export default function App() {
                 btcBalance={holdings.find(h => h.symbol === 'BTC')?.amount || 0}
                 marshallConfig={marshallConfig}
                 wiseLiveBalance={wiseLiveBalance}
+                unifiedAssetSnapshot={unifiedAssetSnapshot}
               />
             </ErrorBoundary>
           </div>
