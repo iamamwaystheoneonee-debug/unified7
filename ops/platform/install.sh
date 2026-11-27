@@ -10,9 +10,9 @@ if [ ! -f .env ]; then
   DB_PASS=$(openssl rand -hex 32)
   ENC_KEY=$(openssl rand -hex 16)
   JWT_SECRET=$(openssl rand -hex 32)
-  sed -i.bak "s/GENERATED_BY_INSTALL_SCRIPT/$DB_PASS/" .env
-  sed -i.bak "s/GENERATED_BY_INSTALL_SCRIPT/$ENC_KEY/" .env
-  sed -i.bak "s/GENERATED_BY_INSTALL_SCRIPT/$JWT_SECRET/" .env
+  sed -i.bak "s|^AP_POSTGRES_PASSWORD=.*|AP_POSTGRES_PASSWORD=$DB_PASS|" .env
+  sed -i.bak "s|^AP_ENCRYPTION_KEY=.*|AP_ENCRYPTION_KEY=$ENC_KEY|" .env
+  sed -i.bak "s|^AP_JWT_SECRET=.*|AP_JWT_SECRET=$JWT_SECRET|" .env
   rm -f .env.bak
   chmod 600 .env
 fi
