@@ -55,7 +55,7 @@ Standing permission to develop infrastructure is not a per-transaction approval 
 - Bind the Activepieces UI to loopback until a hardened reverse proxy, TLS, MFA and access policy are in place.
 - Do not mount the Docker socket into automation containers.
 - Do not share host PID/network namespaces.
-- Use outbound allowlists when connector requirements are known; block access to cloud metadata endpoints and private control planes where feasible.
+- Set Activepieces worker user-code egress to `AP_NETWORK_MODE=STRICT`; keep an explicit allowlist for any later internal integration exception. The worker must not reach cloud metadata endpoints, private control planes, loopback or link-local destinations from flow code.
 - Keep production credentials out of the lab.
 
 ## Rollout gates
