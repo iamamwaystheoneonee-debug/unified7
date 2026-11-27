@@ -4,23 +4,20 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { accounts, accountToken, addAccount, audit, disconnectAccount, type Provider } from "./store.js";
-import { constantTimeBearer, encryptionKey } from "./security.js";
+import { constantTimeBearer } from "./security.js";
 
-const required = ["HUB_ADMIN_TOKEN","HUB_ENCRYPTION_KEY"];
-for (const key of required) if (!process.env[key]) throw new Error(`Missing required environment variable: ${key}`);
-encryptionKey();
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({limit:"256kb"}));
 const adminAuth: express.RequestHandler = (req,res,next) => {
-  if (!constantTimeBearer(req.header("authorization"), process.env.HUB_ADMIN_TOKEN!)) return res.status(401).json({error:"UNAUTHORIZED"});
+  if (!process.env.HUB_ADMIN_TOKEN || !constantTimeBearer(req.header("authorization"), process.env.HUB_ADMIN_TOKEN)) return res.status(401).json({error:"UNAUTHORIZED"});
   next();
 };
-app.get("/healthz",(_req,res)=>res.json({ok:true,service:"unified-ai-integration-hub",version:"0.1.0"}));
+app.get("/healthz",(_req,res)=>res.json({ok:true,service:"unified-ai-integration-hub",version:"0.1.0",credentialsConfigured:Boolean(process.env.HUB_ADMIN_TOKEN&&process.env.HUB_ENCRYPTION_KEY)}));
 app.get("/admin/accounts",adminAuth,(_req,res)=>res.json({accounts:accounts()}));
 app.post("/admin/accounts",adminAuth,(req,res)=>{
   const {provider,label,externalAccountId,token,scopes=[]} = req.body ?? {};
-  if (!["github","render","google_drive"].includes(provider) || !label || !externalAccountId || !token) return res.status(400).json({error:"INVALID_ACCOUNT_INPUT"});
+  if (![ "github","render","google_drive" ].includes(provider) || !label || !externalAccountId || !token) return res.status(400).json({error:"INVALID_ACCOUNT_INPUT"});
   const id=randomUUID();
   addAccount({id,provider:provider as Provider,label:String(label),externalAccountId:String(externalAccountId),token:String(token),scopes:Array.isArray(scopes)?scopes.map(String):[]});
   audit(id,"admin","account.connect","success",{provider,label});
@@ -32,7 +29,7 @@ app.delete("/admin/accounts/:id",adminAuth,(req,res)=>{
   res.status(ok?200:404).json({disconnected:ok});
 });
 function requireMcpAuth(req:express.Request,res:express.Response):boolean {
-  if(constantTimeBearer(req.header("authorization"),process.env.HUB_ADMIN_TOKEN!)) return true;
+  if(process.env.HUB_ADMIN_TOKEN && constantTimeBearer(req.header("authorization"),process.env.HUB_ADMIN_TOKEN)) return true;
   res.status(401).json({error:"UNAUTHORIZED"}); return false;
 }
 function createServer() {
