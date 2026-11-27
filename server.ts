@@ -6,6 +6,7 @@
 import express from 'express';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
 import { integrationGatewayRouter } from './api/integration-gateway.js';
+import { secretsInventoryRouter } from './api/secrets-inventory-api.js';
 import compression from 'compression';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -1863,6 +1864,7 @@ app.use('/api/admin', strictLimiter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
 app.use(unifiedAssetsRouter);
 app.use(integrationGatewayRouter);
+app.use(secretsInventoryRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
