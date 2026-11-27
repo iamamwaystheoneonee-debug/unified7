@@ -337,7 +337,7 @@ function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
     return reconcileWiseTransferEvent(payload, deliveryId);
   }
-  if (eventType === 'swift-in#credit' || eventType === 'balances#credit' || eventType === 'balances#update') {
+  if (eventType === 'swift-in#credit' || eventType === 'balances#credit') {
     return reconcileWiseCreditEvent(payload, deliveryId);
   }
   return { reason: 'audit_only_event' };
