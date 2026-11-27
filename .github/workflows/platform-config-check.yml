@@ -33,6 +33,9 @@ jobs:
       - name: Validate platform shell syntax
         run: bash -n ops/platform/validate.sh
 
+      - name: Test integration lab isolation invariants
+        run: node scripts/test-platform-isolation.mjs
+
       - name: Validate isolated integration lab Compose
         working-directory: ops/platform
         run: |
