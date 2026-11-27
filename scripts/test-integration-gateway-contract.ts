@@ -11,6 +11,7 @@ assert.match(server, /app\.use\(integrationGatewayRouter\)/, 'The integration ro
 assert.match(gateway, /integrationGatewayRouter\.use\(authenticateSession\)/, 'All gateway routes must use session authentication.');
 assert.match(gateway, /if \(!req\.user\?\.id\)/, 'Handlers must explicitly reject requests without an authenticated user.');
 assert.match(gateway, /WISE_OWNER_USER_ID[\s\S]*SOVEREIGN_OWNER_USER_ID/, 'Wise access must use an explicit owner binding.');
+assert.equal((gateway.match(/\(!ownerUserId \|\| String\(req\.user\.id\) === ownerUserId\) && \(!ownerEmail \|\| userEmail === ownerEmail\)/g) || []).length, 4, 'Every configured provider and sovereign owner binding must match; one matching fallback must not bypass a conflicting configured identifier.');
 assert.match(gateway, /fetchWiseLiveBalances\(\)/, 'Wise balance observations must use the fixed server-side client.');
 assert.match(gateway, /WISE_CREDENTIALS_NOT_CONFIGURED/, 'Missing Wise credentials must fail closed.');
 assert.match(gateway, /WISE_LIVE_BALANCES_UNAVAILABLE/, 'Empty provider observations must not be inferred as zero.');
