@@ -12,17 +12,19 @@ describe('Google Pay processing route safety boundary', () => {
   });
 
   it('keeps the registered processor fail-closed until a verified adapter exists', () => {
-    const routeStart = serverSource.indexOf("app.post(['/api/sovereign/googlepay/process'");
-    expect(routeStart).toBeGreaterThanOrEqual(0);
-
+    const handlerStart = serverSource.indexOf('const handleGooglePayProcess');
+    const routeStart = serverSource.indexOf("app.post(['/api/sovereign/googlepay/process'", handlerStart);
     const routeEnd = serverSource.indexOf('\n  // GET /api/wise/mtls/status', routeStart);
+
+    expect(handlerStart).toBeGreaterThanOrEqual(0);
+    expect(routeStart).toBeGreaterThan(handlerStart);
     expect(routeEnd).toBeGreaterThan(routeStart);
 
-    const route = serverSource.slice(routeStart, routeEnd);
-    expect(route).toContain('GOOGLE_PAY_PROCESSOR_NOT_CONNECTED');
-    expect(route).toContain('res.status(501)');
-    expect(route).not.toContain('db.execute');
-    expect(route).not.toContain('recordLedgerEntry');
-    expect(route).not.toContain('success: true');
+    const handlerAndRegistration = serverSource.slice(handlerStart, routeEnd);
+    expect(handlerAndRegistration).toContain('GOOGLE_PAY_PROCESSOR_NOT_CONNECTED');
+    expect(handlerAndRegistration).toContain('res.status(501)');
+    expect(handlerAndRegistration).not.toContain('db.execute');
+    expect(handlerAndRegistration).not.toContain('recordLedgerEntry');
+    expect(handlerAndRegistration).not.toContain('success: true');
   });
 });
