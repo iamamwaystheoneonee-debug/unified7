@@ -31,6 +31,11 @@ The installer refuses to overwrite an existing .env. It does not touch the UNIFI
 | Keycloak | Identity federation / SSO | Candidate only after mapping existing UNIFIED7 auth; do not replace current auth or migrate users in this phase. |
 | OpenBao | Secrets management | Candidate after vault compatibility and recovery design; never import/rotate existing production secrets as an experiment. |
 
+| Mailcow | Full self-hosted email/groupware | Candidate only after domain, static public IP, reverse DNS, MX/SPF/DKIM/DMARC and firewall are confirmed; needs at least 6 GiB RAM + swap and 20 GiB disk before mail data. GPL-3.0. |
+| Matrix Synapse / Element | Private messaging, federation and voice/video ecosystem | Candidate for internal communications; Synapse is AGPL-3.0 and has a multi-service deployment footprint. Review federation and moderation exposure before enabling. |
+| NetBird | Self-hosted WireGuard-based private network control plane | Candidate for secure remote access; community self-hosting is available, but verify exact edition feature boundaries. |
+| MikoPBX / Asterisk | PBX, extensions, voicemail and carrier/SIP trunk bridge | Candidate only if we need SIP/PSTN calling; Asterisk is GPLv2 and any public telephone-number connectivity depends on a carrier/SIP provider contract. |
+
 ## Integration contract
 
 All components must be connected through explicit UNIFIED7 adapters:
