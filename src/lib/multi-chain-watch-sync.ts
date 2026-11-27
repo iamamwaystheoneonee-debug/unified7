@@ -257,15 +257,19 @@ export async function discoverBlockscoutTokens(chainId: EvmChainId, address: str
   provider: 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC';
 }> {
   const apiKey = process.env.BLOCKSCOUT_API_KEY?.trim();
+  let proFailureCode: string | null = null;
   if (apiKey && BLOCKSCOUT_PRO_FREE_CHAIN_IDS.has(chainId)) {
     try {
       return { tokens: await discoverBlockscoutProTokens(chainId, address, apiKey), provider: 'BLOCKSCOUT_PRO' };
-    } catch {
+    } catch (error) {
+      proFailureCode = error instanceof Error && /^BLOCKSCOUT_PRO_[A-Z0-9_]+$/.test(error.message)
+        ? error.message
+        : 'BLOCKSCOUT_PRO_DISCOVERY_FAILED';
       // Fall back to a public per-chain instance where one exists. Never log the API key or URL.
     }
   }
   const host = BLOCKSCOUT_API_HOSTS[chainId];
-  if (!host) throw new Error('BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN');
+  if (!host) throw new Error(proFailureCode || 'BLOCKSCOUT_NOT_AVAILABLE_FOR_CHAIN');
   const response = await fetch(
     'https://' + host + '/api/v2/addresses/' + encodeURIComponent(address) + '/token-balances',
     { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }
