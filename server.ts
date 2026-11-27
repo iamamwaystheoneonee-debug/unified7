@@ -6629,26 +6629,13 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+// Fee acceleration requires a real chain-specific replacement transaction and receipt.
+app.post('/api/transactions/speed-up', requireAuth, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'TRANSACTION_REPLACEMENT_ADAPTER_NOT_CONNECTED',
+    message: 'No verified replacement-transaction adapter is connected. Existing transaction status was not changed.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
@@ -13987,11 +13974,12 @@ async function handleStripeWebhookRequest(req: any, res: any) {
               const details = JSON.parse(matchedTx.details || '{}');
               const settledDetails = {
                 ...details,
-                payout_status: 'PAYOUT_EXECUTED',
-                settledAt: new Date().toISOString(),
+                payout_status: 'STRIPE_PROVIDER_REPORTED_PAID',
+                stripeProviderPaidAt: new Date().toISOString(),
+                beneficiaryBankCredit: 'NOT_VERIFIED',
                 stripeEventType: 'payout.paid'
               };
-              db.execute("UPDATE transactions SET status = 'completed', details = ? WHERE id = ?", [JSON.stringify(settledDetails), matchedTx.id]);
+              db.execute("UPDATE transactions SET status = 'processing', details = ? WHERE id = ?", [JSON.stringify(settledDetails), matchedTx.id]);
             } catch (parseErr) {
               console.warn('[STRIPE WEBHOOK] Could not update pending payout status:', parseErr);
             }
@@ -15993,48 +15981,20 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
-    });
+  app.post('/api/withdrawal/wise/deposit', requireAuth, (_req: any, res: any) => {
+    return res.status(501).json({ success: false, error: 'WISE_DEPOSIT_NOT_CONNECTED', message: 'No verified Wise deposit adapter is connected; no deposit ID or ledger credit was created.' });
   });
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
-    });
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, (_req: any, res: any) => {
+    return res.status(501).json({ success: false, error: 'WISE_TRANSFER_NOT_CONNECTED', message: 'No verified Wise transfer adapter is connected; no transfer ID or ledger debit was created.' });
   });
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
+  app.get('/api/deposit/stripe-canada-details', (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'BANK_INSTRUCTIONS_NOT_VERIFIED',
+      error: 'STRIPE_CANADA_DEPOSIT_INSTRUCTIONS_UNVERIFIED',
+      message: 'No authenticated Stripe treasury/bank instruction source is connected. Static beneficiary and account details are not presented as verified.'
     });
   });
 
