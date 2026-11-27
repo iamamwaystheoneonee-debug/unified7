@@ -60,6 +60,8 @@ async function requireMcpAuth(req:express.Request,res:express.Response):Promise<
   try {
     const info=await oauthProvider.verifyAccessToken(header.slice(7));
     if(!info.scopes.includes("mcp")) { res.status(403).json({error:"INSUFFICIENT_SCOPE"}); return false; }
+    const expectedResource=new URL((process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com").replace(/\\/$/,"")+"/mcp").href;
+    if(info.resource && info.resource.href!==expectedResource) { res.status(401).json({error:"INVALID_RESOURCE"}); return false; }
     return true;
   } catch {
     res.status(401).json({error:"UNAUTHORIZED"}); return false;
