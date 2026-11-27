@@ -332,7 +332,19 @@ export async function saveTransactionWithOfflineFallback(
     }
   }
 
-  // If Firestore is not enabled, transaction is safely stored in local IndexedDB
+  // Firestore is enabled but no authenticated Firebase identity is present.
+  // Keep the item queued locally rather than reporting an unsynced write as complete.
+  if (isFirestoreAvailable) {
+    await queueOfflineTransaction(cleanTx, email);
+    return {
+      success: true,
+      queuedLocally: true,
+      syncedToFirestore: false,
+      id: txId
+    };
+  }
+
+  // Firestore is disabled: the committed IndexedDB cache is the only local copy.
   return {
     success: true,
     queuedLocally: false,
