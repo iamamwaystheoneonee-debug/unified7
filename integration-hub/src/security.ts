@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 
-const keyText = process.env.HUB_ENCRYPTION_KEY ?? "";
 export function encryptionKey(): Buffer {
+  const keyText = process.env.HUB_ENCRYPTION_KEY ?? "";
   if (!/^[a-f0-9]{64}$/i.test(keyText)) throw new Error("HUB_ENCRYPTION_KEY must be 32 bytes encoded as 64 hex characters");
   return Buffer.from(keyText, "hex");
 }
