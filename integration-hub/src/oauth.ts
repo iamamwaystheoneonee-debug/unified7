@@ -52,11 +52,12 @@ const provider: OAuthServerProvider = {
     if(!row||(redirectUri&&row.redirect_uri!==redirectUri)||(resource&&row.resource&&resource.href!==row.resource)) throw new Error("INVALID_AUTHORIZATION_CODE");
     const accessToken=opaque();
     const refreshToken=opaque();
+    const familyId=randomUUID();
     const scopes=row.scopes_json as string[];
-    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES($1,$2,$3::jsonb,$4,$5)",
-      [hash(accessToken),client.client_id,JSON.stringify(scopes),row.resource,now()+3600]);
-    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES($1,$2,$3::jsonb,$4,$5)",
-      [hash(refreshToken),client.client_id,JSON.stringify(scopes),row.resource,now()+30*24*3600]);
+    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+      [hash(accessToken),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+3600]);
+    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+      [hash(refreshToken),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+30*24*3600]);
     return {access_token:accessToken,refresh_token:refreshToken,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async exchangeRefreshToken(client, refreshToken, requestedScopes, resource):Promise<OAuthTokens> {
@@ -68,10 +69,11 @@ const provider: OAuthServerProvider = {
     if(scopes.some(scope=>!storedScopes.includes(scope))) throw new Error("INVALID_REFRESH_SCOPE");
     const nextAccess=opaque();
     const nextRefresh=opaque();
-    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES($1,$2,$3::jsonb,$4,$5)",
-      [hash(nextAccess),client.client_id,JSON.stringify(scopes),row.resource,now()+3600]);
-    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,expires_at) VALUES($1,$2,$3::jsonb,$4,$5)",
-      [hash(nextRefresh),client.client_id,JSON.stringify(scopes),row.resource,now()+30*24*3600]);
+    const familyId=String(row.family_id??randomUUID());
+    await query("INSERT INTO oauth_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+      [hash(nextAccess),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+3600]);
+    await query("INSERT INTO oauth_refresh_tokens(token_hash,client_id,scopes_json,resource,family_id,expires_at) VALUES($1,$2,$3::jsonb,$4,$5,$6)",
+      [hash(nextRefresh),client.client_id,JSON.stringify(scopes),row.resource,familyId,now()+30*24*3600]);
     return {access_token:nextAccess,refresh_token:nextRefresh,token_type:"Bearer",expires_in:3600,scope:scopes.join(" ")};
   },
   async verifyAccessToken(token):Promise<AuthInfo> {
@@ -80,8 +82,15 @@ const provider: OAuthServerProvider = {
     return {token,clientId:String(row.client_id),scopes:row.scopes_json as string[],expiresAt:Number(row.expires_at),resource:row.resource?new URL(String(row.resource)):undefined};
   },
   async revokeToken(_client, request:OAuthTokenRevocationRequest) {
-    await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),hash(request.token)]);
-    await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),hash(request.token)]);
+    const tokenHash=hash(request.token);
+    const row=await queryOne("SELECT family_id FROM oauth_tokens WHERE token_hash=$1 UNION ALL SELECT family_id FROM oauth_refresh_tokens WHERE token_hash=$1 LIMIT 1",[tokenHash]);
+    if(row?.family_id) {
+      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE family_id=$2",[now(),row.family_id]);
+      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE family_id=$2",[now(),row.family_id]);
+    } else {
+      await query("UPDATE oauth_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),tokenHash]);
+      await query("UPDATE oauth_refresh_tokens SET revoked_at=$1 WHERE token_hash=$2",[now(),tokenHash]);
+    }
   }
 };
 
