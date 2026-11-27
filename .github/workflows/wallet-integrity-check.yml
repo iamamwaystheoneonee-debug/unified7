@@ -16,6 +16,7 @@ on:
       - "src/components/UnifiedRepoHub.tsx"
       - "scripts/test-unified-repo-hub-safety.ts"
       - "api/custom-api.ts"
+      - "api/auth-session.ts"
       - "src/lib/secrets-manager.ts"
       - "src/data/secret-catalog.ts"
       - "src/components/SecretsManagerView.tsx"
