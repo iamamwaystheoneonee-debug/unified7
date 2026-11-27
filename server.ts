@@ -2987,10 +2987,25 @@ app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any)
       .filter((balance) => String(balance.currency || '').toUpperCase() === 'CAD')
       .reduce((sum, balance) => sum + Number(balance.amount || 0), 0);
     const fetchedAt = new Date().toISOString();
+    const cashAccounts = balances
+      .filter((balance) => ['CAD', 'USD'].includes(String(balance.currency || '').toUpperCase()))
+      .map((balance) => ({
+        provider: 'WISE',
+        accountKind: 'PROVIDER_BALANCE',
+        profileType: String(balance.type || 'unknown'),
+        profileId: String(balance.profileId),
+        balanceId: String(balance.balanceId),
+        currency: String(balance.currency || '').toUpperCase(),
+        amount: Number(balance.amount),
+        observedAt: fetchedAt
+      }))
+      .filter((account) => Number.isFinite(account.amount));
     return res.status(200).json({
       success: true, status: 'LIVE_PROVIDER_RESPONSE', source: 'wise_live_api',
-      balances, usdBalance, cadBalance, totalUSD: usdBalance,
+      balances, cashAccounts, usdBalance, cadBalance, totalUSD: usdBalance,
       valuationScope: 'USD_BALANCES_ONLY_CAD_REPORTED_SEPARATELY',
+      spendability: 'NOT_VERIFIED',
+      ledgerReconciliation: 'NOT_PERFORMED',
       fetchedAt, generatedAt: fetchedAt
     });
   } catch {
