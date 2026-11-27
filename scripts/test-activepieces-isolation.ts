@@ -13,6 +13,7 @@ assert.match(worker, /networks: \[worker_link\]/, 'The worker must only join the
 assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL|AP_JWT_SECRET|AP_ENCRYPTION_KEY/, 'The worker must not receive DB/Redis credentials.');
 assert.doesNotMatch(worker, /AP_POSTGRES|AP_REDIS|DATABASE_URL/, 'The worker must not receive DB/Redis credentials.');
 assert.match(worker, /AP_WORKER_TOKEN: \$\{AP_WORKER_TOKEN\}/, 'The worker must authenticate with its scoped token.');
+assert.match(worker, /activepieces_worker_cache/, 'The worker must use its own persistent sandbox cache volume.');
 assert.match(worker, /AP_FRONTEND_URL: http:\/\/activepieces/, 'The worker must connect over the internal app network.');
 assert.match(worker, /AP_NETWORK_MODE: STRICT/, 'Workflow code egress must use the strict network posture.');
 assert.match(worker, /AP_EXECUTION_MODE: SANDBOX_CODE_ONLY/, 'Worker execution must use the recommended code-only sandbox.');
