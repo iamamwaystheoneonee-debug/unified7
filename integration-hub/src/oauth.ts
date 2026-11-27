@@ -4,7 +4,7 @@ import type { OAuthServerProvider, AuthorizationParams } from "@modelcontextprot
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import type { OAuthClientInformationFull, OAuthTokens, OAuthTokenRevocationRequest } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { query, queryOne, transaction, storageDurable, isStoreReady, accounts, setClientAccountGrants } from "./store.js";
+import { query, queryOne, transaction, storageDurable, isStoreReady, accounts } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -126,18 +126,27 @@ const provider: OAuthServerProvider = {
 
 export async function authorizeConsent(flowId:string, ownerToken:string, accountIds:string[]) {
   if(!storageDurable || !isStoreReady() || !process.env.HUB_ADMIN_TOKEN || !constantTimeBearer("Bearer "+ownerToken,process.env.HUB_ADMIN_TOKEN)) return {ok:false as const};
-  const flow=await queryOne("DELETE FROM oauth_flows WHERE id=$1 AND expires_at >= $2 RETURNING *",[flowId,now()]);
-  if(!flow) return {ok:false as const};
   if(!Array.isArray(accountIds) || !accountIds.every(id=>typeof id==="string")) return {ok:false as const};
-  const granted=await setClientAccountGrants(String(flow.client_id),accountIds);
-  if(!granted) return {ok:false as const};
   const code=opaque();
-  await query("INSERT INTO oauth_codes(code,client_id,redirect_uri,code_challenge,scopes_json,resource,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)",
-    [code,flow.client_id,flow.redirect_uri,flow.code_challenge,JSON.stringify(flow.scopes_json),flow.resource,now()+120]);
-  const target=new URL(String(flow.redirect_uri));
-  target.searchParams.set("code",code);
-  if(flow.state) target.searchParams.set("state",String(flow.state));
-  return {ok:true as const,redirect:target.href};
+  const issuedAt=now();
+  const redirect=await transaction(async(db)=>{
+    const found=await db.query("SELECT * FROM oauth_flows WHERE id=$1 AND expires_at >= $2 FOR UPDATE",[flowId,issuedAt]);
+    const flow=found.rows[0];
+    if(!flow) return null;
+    const ids=[...new Set(accountIds)];
+    const selected=await db.query("SELECT id FROM accounts WHERE id=ANY($1::text[]) AND disconnected_at IS NULL",[ids]);
+    if(selected.rowCount!==ids.length) return null;
+    // Account grants, one-time flow consumption, and code issuance are one
+    // transaction; a failed step leaves the user able to retry the consent.
+    await db.query("DELETE FROM oauth_account_grants WHERE client_id=$1 AND NOT (account_id=ANY($2::text[]))",[flow.client_id,ids]);
+    if(ids.length) await db.query("INSERT INTO oauth_account_grants(client_id,account_id) SELECT $1,UNNEST($2::text[]) ON CONFLICT DO NOTHING",[flow.client_id,ids]);
+    await db.query("DELETE FROM oauth_flows WHERE id=$1",[flowId]);
+    await db.query("INSERT INTO oauth_codes(code,client_id,redirect_uri,code_challenge,scopes_json,resource,expires_at) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)",
+      [code,flow.client_id,flow.redirect_uri,flow.code_challenge,JSON.stringify(flow.scopes_json),flow.resource,issuedAt+120]);
+    const target=new URL(String(flow.redirect_uri));
+    target.searchParams.set("code",code);
+    if(flow.state) target.searchParams.set("state",String(flow.state));
+    return target.href;
+  });
+  return redirect ? {ok:true as const,redirect} : {ok:false as const};
 }
-
-export { provider as oauthProvider };
