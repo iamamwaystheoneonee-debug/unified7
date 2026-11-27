@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { accounts, accountToken, addAccount, audit, disconnectAccount, storageDurable, isStoreReady, initStore, query, type Provider } from "./store.js";
+import { accounts, accountsForClient, accountToken, addAccount, audit, disconnectAccount, storageDurable, isStoreReady, initStore, query, type Provider } from "./store.js";
 import { constantTimeBearer } from "./security.js";
 import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { authorizeConsent, oauthProvider } from "./oauth.js";
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -72,28 +73,28 @@ app.delete("/admin/accounts/:id",adminAuth,async(req,res)=>{
   if(ok) await audit(accountId,"admin","account.disconnect","success");
   res.status(ok?200:404).json({disconnected:ok});
 });
-async function requireMcpAuth(req:express.Request,res:express.Response):Promise<boolean> {
-  if(!isStoreReady()) { res.status(503).json({error:"DATABASE_NOT_READY"}); return false; }
+async function requireMcpAuth(req:express.Request,res:express.Response):Promise<AuthInfo|null> {
+  if(!isStoreReady()) { res.status(503).json({error:"DATABASE_NOT_READY"}); return null; }
   const header=req.header("authorization")??"";
-  if(!header.startsWith("Bearer ")) { res.status(401).json({error:"UNAUTHORIZED"}); return false; }
+  if(!header.startsWith("Bearer ")) { res.status(401).json({error:"UNAUTHORIZED"}); return null; }
   try {
     const info=await oauthProvider.verifyAccessToken(header.slice(7));
-    if(!info.scopes.includes("mcp:read")) { res.status(403).json({error:"INSUFFICIENT_SCOPE"}); return false; }
+    if(!info.scopes.includes("mcp:read")) { res.status(403).json({error:"INSUFFICIENT_SCOPE"}); return null; }
     const expectedResource=new URL((process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com").replace(/\/$/,"")+"/mcp").href;
-    if(info.resource && info.resource.href!==expectedResource) { res.status(401).json({error:"INVALID_RESOURCE"}); return false; }
-    return true;
+    if(info.resource && info.resource.href!==expectedResource) { res.status(401).json({error:"INVALID_RESOURCE"}); return null; }
+    return info;
   } catch {
-    res.status(401).json({error:"UNAUTHORIZED"}); return false;
+    res.status(401).json({error:"UNAUTHORIZED"}); return null;
   }
 }
-function createServer() {
+function createServer(clientId:string) {
   const server=new McpServer({name:"unified-ai-integration-hub",version:"0.1.0"});
   server.tool("hub_list_accounts","List connected provider accounts without exposing credentials.",{},async()=>{
-    const list=await accounts(); await audit(null,"mcp","accounts.list","success");
+    const list=await accountsForClient(clientId); await audit(null,"mcp","accounts.list","success",{clientId});
     return {content:[{type:"text",text:JSON.stringify(list)}]};
   });
   server.tool("github_list_repositories","List repositories for one explicitly selected GitHub account.",{accountId:z.string()},async({accountId})=>{
-    const account=await accountToken(accountId); if(account.provider!=="github") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
+    const account=await accountToken(accountId,clientId); if(account.provider!=="github") throw new Error("ACCOUNT_PROVIDER_MISMATCH");
     const response=await fetch("https://api.github.com/user/repos?per_page=100&sort=updated",{headers:{Authorization:`Bearer ${account.token}`,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}});
     const body=await response.json(); await audit(accountId,"mcp","github.repositories.list",response.ok?"success":"error");
     if(!response.ok) throw new Error("GITHUB_API_ERROR");
@@ -119,15 +120,18 @@ function createServer() {
 app.post("/oauth/consent",async(req,res)=>{
   const flow=String(req.body?.flow??"");
   const ownerToken=String(req.body?.ownerToken??"");
-  const result=await authorizeConsent(flow,ownerToken);
+  const rawAccountIds=req.body?.accountIds;
+  const accountIds=rawAccountIds===undefined?[]:(Array.isArray(rawAccountIds)?rawAccountIds:[rawAccountIds]);
+  const result=await authorizeConsent(flow,ownerToken,accountIds);
   if(!result.ok) return res.status(401).type("text").send("Authorization failed. Check the owner credential or restart the authorization flow.");
   res.redirect(302,result.redirect);
 });
 const publicBase=process.env.HUB_PUBLIC_URL||"https://unified-ai-integration-hub.onrender.com";
 app.use(mcpAuthRouter({provider:oauthProvider,issuerUrl:new URL(publicBase),resourceServerUrl:new URL(publicBase+"/mcp"),scopesSupported:["mcp:read"],resourceName:"UNIFIED AI Integration Hub"}));
 app.all("/mcp",async(req,res)=>{
-  if(!(await requireMcpAuth(req,res))) return;
-  const server=createServer();
+  const auth=await requireMcpAuth(req,res);
+  if(!auth) return;
+  const server=createServer(auth.clientId);
   const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined});
   res.on("close",()=>{void transport.close();void server.close();});
   try { await server.connect(transport); await transport.handleRequest(req,res,req.body); }
