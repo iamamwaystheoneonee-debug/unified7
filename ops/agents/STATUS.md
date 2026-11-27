@@ -1,6 +1,6 @@
 # UNIFIED7 Agent Status Board
 
-Last verified update: 2026-11-27 — initial production/runtime investigation. No always-on agents provisioned.
+Last verified update: 2026-11-27 — live Render storage audit, wallet provenance hardening and isolated automation lab staged. No always-on agents provisioned; CI and host execution remain unverified.
 
 | Workstream | State | Branch / PR | Evidence | Blocker / next action |
 |---|---|---|---|---|
