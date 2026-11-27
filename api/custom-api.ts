@@ -496,8 +496,20 @@ customRouter.get('/api/coinbase/accounts', requireAuth, async (req: any, res) =>
     });
   }
 
+  const cursor = String(req.query?.cursor || '').trim();
+  if (cursor.length > 1024) {
+    return res.status(400).json({
+      success: false,
+      status: 'INVALID_CURSOR',
+      readOnly: true,
+      error: 'COINBASE_CURSOR_TOO_LONG'
+    });
+  }
+  const query = new URLSearchParams({ limit: '250' });
+  if (cursor) query.set('cursor', cursor);
+
   try {
-    const response = await fetch(`https://api.coinbase.com${requestPath}?limit=250`, {
+    const response = await fetch(`https://api.coinbase.com${requestPath}?${query.toString()}`, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${token}`,
