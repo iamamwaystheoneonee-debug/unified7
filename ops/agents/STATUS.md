@@ -1,17 +1,21 @@
 # UNIFIED7 Agent Status Board
 
-Last verified update: charter initialization only; no autonomous agents provisioned by this file.
+Last verified update: 2026-11-27 — initial production/runtime investigation. No always-on agents provisioned.
 
 | Workstream | State | Branch / PR | Evidence | Blocker / next action |
 |---|---|---|---|---|
-| Wallet & Digital Assets | Charter defined | Pending | Scope recorded | Inspect current wallet/address registry and scan coverage |
-| Core Banking & Security | Charter defined | Pending | Scope recorded | Verify durable data attachment, auth boundaries and secrets wiring |
-| Integrations & Infrastructure | Charter defined | Pending | Scope recorded | Verify provider states, workers, storage and deployment configuration |
-| Application & Quality | Charter defined | Pending | Scope recorded | Map UI routes to authenticated APIs and add end-to-end tests |
-| Lead Integrator | Charter defined | Pending | Shared protocol recorded | Review dependencies, CI and consolidated readiness |
+| Wallet & Digital Assets | Investigation in progress; no safe code change yet | Pending | Live read-only worker ran and persisted encrypted snapshot; latest log reports 1 user and 4 observations. Worker falls back to /tmp because /data is not mounted. The active relational ledger reports 0 users, 0 wallets and 0 transactions. Imported registry candidates remain unverified and are excluded from valuation. | Restore/identify the original owner-bound ledger and wallet records from a verified source before scanning or valuing them. Confirm supported RPC/indexer configuration and authenticated owner binding. |
+| Core Banking & Security | Storage split and empty active ledger confirmed | Pending | src/db/ledger.ts reads SOVEREIGN_DB_FILE_PATH and defaults to src/db/database.json. LEDGER_DB_PATH is used by the separate sql.js transactional ledger. Render startup reports the JSON file at /opt/render/project/src/src/db/database.json, 124 bytes, with zero records; /data mount absent. Secrets Manager reports 0/23 operational secrets loaded. | Identify the original authoritative data file and encryption key source without exposing values. Verify backup restore before any path change or restore. |
+| Integrations & Infrastructure | Hosting mismatch confirmed | Pending | Live Render service is Free; render.yaml declares Starter and repeats the same /data disk three times, and its RENDER_SERVICE_ID differs from the live service ID. Render logs show SIGTERM around 15 minutes after startup; in-process worker is not continuous. | Owner decision required before paid compute or persistent disk. Correct manifest only after actual target service and data source are reconciled. |
+| Application & Quality | Wallet API is authenticated/read-only; live owner data unavailable | Pending | GET /api/assets/unified is session-authenticated. API limitations explicitly require Alchemy-compatible indexed RPC for automatic ERC-20 discovery; otherwise configured watch contracts only. No authenticated wallet sync/owner-bound inventory has been verified. | After verified data recovery, test owner-scoped API, stale/empty states, chain coverage and token discovery. |
+| Lead Integrator | Coordination active; release readiness blocked | PR #110 (draft) / PR #112 (draft) | PR #110 adds workstream charters and runner plan; PR #112 stages isolated Activepieces CE setup. GitHub workflow runs for both heads ended in startup_failure before jobs; no build/test pass is established. Main commit aaf40c9b has no reported status checks. | Keep PRs draft. Resolve storage/data recovery and get actual CI jobs running before recommending merge. No paid infrastructure or production settings changed. |
 
 ## Update protocol
 Every work session must append a dated entry below with links to commits/PRs and actual test/deployment evidence. Do not mark a task complete based only on intended behavior.
 
 ## Activity log
 - 2026-11-27: Added four workstream charters and coordination protocol on a dedicated branch. This is documentation setup, not implementation completion or 24/7 agent deployment.
+- 2026-11-27: Lead/Wallet investigation verified live Render Free service has no /data mount; relational JSON ledger resolves to /opt/render/project/src/src/db/database.json (124 bytes; 0 users, 0 wallets, 0 transactions). The app has two distinct stores: JSON-backed relational ledger (SOVEREIGN_DB_FILE_PATH) and sql.js transactional ledger (LEDGER_DB_PATH). Do not map one path onto the other.
+- 2026-11-27: Live asset worker scheduled at 15-minute intervals, wrote encrypted snapshots to ephemeral /tmp, and logged 1 user / 4 observations. This is not a verified owner-bound token inventory or durable backup. A subsequent SIGTERM confirms the in-process worker is not an always-on process on the current Free service.
+- 2026-11-27: Repository .dockerignore excludes sovereigns_interbank_vault.db from the Docker build context. Its presence in repository scripts/docs does not establish that the live service can access it. No restore, migration, key change, production configuration change, merge or deployment was performed.
+- 2026-11-27: PR #110 and dependent PR #112 remain draft. Their latest associated GitHub Actions runs ended in startup_failure before jobs were created; build/test validation remains unverified.
