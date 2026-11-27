@@ -4,7 +4,7 @@ COPY package*.json ./
 RUN npm install
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev
+RUN npm test && npm run build && npm prune --omit=dev
 ENV NODE_ENV=production
 EXPOSE 10000
 CMD ["npm", "start"]
