@@ -1,28 +1,36 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
 
-// Regression guard: imported Unified6 snapshots are historical/reference data.
-// They must never be applied over the live wallet/fiat state from this UI.
-const source = readFileSync(resolve(process.cwd(), 'src/components/UnifiedRepoHub.tsx'), 'utf8');
+const ui = await readFile(new URL('../src/components/UnifiedRepoHub.tsx', import.meta.url), 'utf8');
+const candidates = await readFile(new URL('../src/data/public-chain-address-candidates.ts', import.meta.url), 'utf8');
 
-assert.equal(source.includes('GITHUB_REAL_HOLDINGS'), false,
-  'UnifiedRepoHub must not import or apply static historical holdings.');
-assert.equal(source.includes('GITHUB_REAL_CASH_BALANCE'), false,
-  'UnifiedRepoHub must not apply static historical cash balances.');
-assert.equal(source.includes('onUpdateHoldings(GITHUB_REAL_HOLDINGS)'), false,
-  'Imported holdings must never overwrite the active portfolio.');
-assert.equal(source.includes('onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE)'), false,
-  'Imported cash must never overwrite the active fiat balance.');
-assert.equal(source.includes('ms_live_'), false,
-  'No provider credential-like literal may be embedded in the UI component.');
-assert.equal(source.includes("sovPin: '"), false,
-  'No terminal PIN literal may be embedded in the UI component.');
-assert.equal(source.includes("localStorage.setItem('cb_unified_prod_credentials'"), false,
-  'Credential-shaped UI state must not be persisted back to browser local storage.');
-assert.match(source, /Imported Unified6 holdings are reference metadata, not verified balances/,
-  'The UI must clearly distinguish imported reference data from verified live balances.');
-assert.match(source, /No credentials were changed/,
-  'The local credential control must not claim to configure production secrets.');
+for (const forbidden of [
+  'sovPin',
+  'mailerSendApiKey',
+  'GITHUB_REAL_HOLDINGS',
+  'GITHUB_REAL_CASH_BALANCE',
+  'onUpdateHoldings(GITHUB_REAL_HOLDINGS)',
+  'Auto-Fill & Apply All Credentials',
+  'cb_unified_prod_credentials',
+  'Routing Number',
+  'Transit / Account',
+  '100% BACKED',
+  'Deloitte Audited',
+  'Proof of Reserves Verified Live',
+  'Wise US Inc Settlement Hub'
+]) {
+  assert.equal(ui.includes(forbidden), false, `Browser UI must not contain ${forbidden}`);
+}
 
-console.log('PASS: UnifiedRepoHub cannot overwrite live portfolio state with imported reference snapshots or simulate production credential activation.');
+assert.match(ui, /fetch\('\/api\/assets\/unified'/, 'Wallet refresh must use the authenticated asset API');
+assert.match(ui, /credentials: 'same-origin'/, 'Wallet refresh must send the existing same-origin session');
+assert.match(ui, /source === 'ONCHAIN_RPC'/, 'Live chain observations must remain source-separated');
+assert.match(ui, /Ownership and spendability are not asserted/, 'The UI must not overstate ownership or spendability');
+assert.match(ui, /Existing portfolio and cash values were not changed/, 'A read-only scan must not overwrite local balances');
+
+assert.match(candidates, /isDepositAddress: false/, 'Imported candidates must not be deposit-authorized');
+assert.match(candidates, /whitelisted: false/, 'Imported candidates must not be marked whitelisted');
+assert.match(candidates, /ownership unverified/, 'Imported candidates must be explicitly unverified');
+assert.doesNotMatch(candidates, /(?:wiseAccount|interacPin|interacTransit|interacAccount|SOV_PIN|MAILERSEND_API_KEY)/i, 'Banking identifiers and credentials must not enter the browser address registry');
+
+console.log('PASS: wallet UI uses authenticated read-only observations, does not seed portfolio amounts, and keeps credential/banking values out of the client registry.');
