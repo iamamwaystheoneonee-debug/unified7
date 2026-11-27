@@ -223,7 +223,7 @@ class SovereignSecretsManager {
       inventory.push({
         name: key,
         source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
+        lastRefreshedAt: cached?.fetchedAt ? new Date(cached.fetchedAt).toISOString() : 'Unknown',
         isMasked: Boolean(val && val.length > 0),
         valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
       });
