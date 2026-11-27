@@ -8,8 +8,10 @@ Scope: source-level review of the integration gateway, adapter policy, server mo
 
 - `api/integration-gateway.ts` is mounted by `server.ts`.
 - The router applies the existing authenticated-session middleware globally and rejects requests without an authenticated user ID.
-- The registry exposes one implemented adapter: owner-bound, read-only Wise balance observations.
+- The registry now exposes two implemented adapters: owner-bound, read-only Wise balance observations and Coinbase Advanced Trade account balance observations using CDP ES256 credentials.
 - The Wise route checks explicit owner binding and server-side credential presence, uses the fixed existing Wise client, returns no credential material, and fails closed when live observations are unavailable.
+- The Coinbase route checks explicit owner binding, accepts only parsed CDP ES256 credentials (not legacy HMAC), makes a fixed GET request to the Advanced Trade accounts endpoint, returns currency and available-balance observations without account identifiers, and fails closed on unsupported credentials or provider errors.
+- The Coinbase registry entry reports configuration metadata only; a configured key is not proof of a successful provider request or independent ownership verification.
 - Generic adapter operation POSTs return HTTP 501 with `executed: false`; no provider request is made.
 - `api/integration-adapter-policy.ts` independently validates a narrow read-only action allowlist, service actor identity, resource types, request size, parameter shape, secret-like parameter keys, bearer-token format and request freshness.
 - The policy test syntax was corrected in commit `f8d032ec186b1d78774ab459ee5e79e505d914f9`.
