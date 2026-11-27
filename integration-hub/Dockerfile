@@ -2,7 +2,7 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 COPY package*.json ./
 RUN npm install
-RUN (npm audit --omit=dev --json > /tmp/npm-audit.json || true) && cat /tmp/npm-audit.json
+RUN npm audit --omit=dev
 COPY tsconfig.json ./
 COPY src ./src
 COPY test ./test
