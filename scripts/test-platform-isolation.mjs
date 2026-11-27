@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 const compose = await readFile(new URL("../ops/platform/compose.yaml", import.meta.url), "utf8");
 const adapter = await readFile(new URL("../ops/platform/ADAPTER_CONTRACT.md", import.meta.url), "utf8");
+const manifestSchema = JSON.parse(await readFile(new URL("../ops/platform/adapter-manifest.schema.json", import.meta.url), "utf8"));
 
 function section(name, nextName) {
   const start = compose.indexOf(`  ${name}:\n`);
@@ -32,5 +33,9 @@ assert.doesNotMatch(postgres + redis, /\bports\s*:/, "data services must not pub
 assert.doesNotMatch(compose, /container_name:|privileged:\s*true|network_mode:\s*host/, "avoid fixed container names, privileged mode and host networking");
 assert.match(adapter, /M1[\s\S]*Deny/, "money-moving adapter permission must default to deny");
 assert.match(adapter, /fail closed/i, "adapter contract must require fail-closed behavior");
+assert.ok(manifestSchema.required.includes("operations"), "manifest must declare operations");
+assert.deepEqual(manifestSchema.properties.operations.items.properties.permission.enum, ["R0", "R1", "W1", "M1"]);
+assert.equal(manifestSchema.properties.logging.properties.storesRawPayloads.const, false, "raw payload logging must be disabled");
+assert.equal(manifestSchema.properties.logging.properties.redactsAuthorization.const, true, "authorization redaction must be mandatory");
 
 console.log("PASS: isolated integration lab static security invariants");
