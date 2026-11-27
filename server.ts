@@ -14266,27 +14266,34 @@ async function startServer() {
   // SECRETS MANAGER & SERVERLESS EMAIL ENGINE ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // GET /api/secrets/inventory — Returns masked secrets metadata
+  // GET /api/secrets/inventory — Read-only masked metadata; require an authenticated administrator.
+  // Keep MFA on state-changing routes so initial page loads do not trigger MFA redirect loops.
   app.get('/api/secrets/inventory', requireAuth, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Secrets inventory is restricted to administrators.' });
+    }
     try {
       const inventory = await secretsManager.getSecretsInventory();
       return res.json({ success: true, secrets: inventory, timestamp: new Date().toISOString() });
     } catch (e: any) {
-      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: e.message });
+      return res.status(500).json({ error: 'SECRETS_INVENTORY_ERROR', message: 'Unable to read secrets metadata.' });
     }
   });
 
-  // POST /api/secrets/override — Update/override secret in memory
+  // Secret overrides are process-local and must never be exposed to ordinary accounts.
   app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Secret changes are restricted to administrators.' });
+    }
     try {
       const { key, value } = req.body;
       if (!key || value === undefined) {
         return res.status(400).json({ error: 'KEY_VALUE_REQUIRED', message: 'key and value are required.' });
       }
       secretsManager.setSecretInMemory(key, String(value));
-      return res.json({ success: true, key, message: `Secret ${key} updated successfully in Secrets Manager.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: e.message });
+      return res.json({ success: true, key, message: `Secret ${key} updated in process memory only; it is not durable secret storage.` });
+    } catch {
+      return res.status(500).json({ error: 'SECRET_OVERRIDE_ERROR', message: 'Unable to apply the in-memory secret override.' });
     }
   });
 

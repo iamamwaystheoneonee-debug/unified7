@@ -180,9 +180,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes: even partial credential disclosure is sensitive.
+    return val && val.length > 0 ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
@@ -192,6 +191,9 @@ class SovereignSecretsManager {
     await this.initializeOnStartup();
 
     const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
       'SOVEREIGN_DB_ENCRYPTION_KEY',
       'MARSHALL_WALLET_PRIVATE_KEY',
       'MAILERSEND_API_KEY',
@@ -209,7 +211,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
     ];
 
     const inventory: SecretMetadata[] = [];
@@ -219,7 +223,7 @@ class SovereignSecretsManager {
       inventory.push({
         name: key,
         source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
+        lastRefreshedAt: cached?.fetchedAt ? new Date(cached.fetchedAt).toISOString() : 'Unknown',
         isMasked: Boolean(val && val.length > 0),
         valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
       });
