@@ -46,3 +46,17 @@ The separate `recordLedgerEntry()` function in `server.ts:7913-7956` reads/decry
 ## Current status
 
 This is a source-review finding and remediation specification only. No application code was changed by this document. The route should not be described as safely disabled or protected by the later fail-closed handler: that handler is commented out in the inspected source. Do not represent any Google Pay request as paid, settled, or credited based on this route's current response.
+
+
+## Review-branch remediation update — 2026-11-27
+
+After this source finding, the review branch was updated (not `main`):
+
+- Removed the earlier permissive Google Pay processing route.
+- Replaced the previously commented-out fail-closed stub with one actual registration for both Google Pay process aliases.
+- Applied `requireAuth` to the registered fail-closed route.
+- The handler rejects missing tokens and invalid/non-finite amounts, returns an explicit configuration failure when Stripe is not configured, and otherwise returns `501 GOOGLE_PAY_PROCESSOR_NOT_CONNECTED`. It performs no provider call and contains no wallet, transaction, or JSON-ledger write.
+- The client no longer fabricates either test or fallback tokens and reports success only when the server explicitly returns `providerConfirmed: true`.
+- Added static safety tests for route uniqueness, fail-closed server behavior, client token handling, and success callback gating. Added `test:google-pay-safety` to the standard `npm test` chain.
+
+**Verification limitation:** GitHub Actions runs observed for the latest review-branch commits ended with `startup_failure` and returned no jobs. Therefore the new tests have not been confirmed as executed, and no passing build/typecheck/test result is claimed. The PR remains draft/open. `main` and the deployed service were not changed.
