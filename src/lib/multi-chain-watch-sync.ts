@@ -354,7 +354,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     let provider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
-    const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT' | 'CONFIGURED_CONTRACTS_ONLY'>();
+    const discoveryProviders = new Set<'ALCHEMY' | 'BLOCKSCOUT_PRO' | 'BLOCKSCOUT_PUBLIC' | 'CONFIGURED_CONTRACTS_ONLY'>();
     try {
       provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
       const network = await provider.getNetwork();
