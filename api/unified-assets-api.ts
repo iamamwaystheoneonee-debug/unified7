@@ -10,8 +10,8 @@ import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
-const router = express.Router();
-router.use(authenticateSession);
+export const unifiedAssetsRouter = express.Router();
+unifiedAssetsRouter.use(authenticateSession);
 
 function requireAuthenticatedUser(req: any, res: any, next: any) {
   if (!req.user?.id) return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Authentication required' });
@@ -19,7 +19,7 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
 }
 
 // Dedicated read-only endpoint. It deliberately does not mount the broader custom API router.
-router.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
+unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
     const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id));
@@ -130,4 +130,4 @@ router.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res
   }
 });
 
-export default router;
+export default unifiedAssetsRouter;
