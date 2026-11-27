@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry';
+import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from '../src/lib/unified-asset-registry';
 
 const snapshot = buildUnifiedAssetSnapshot(
   [
@@ -45,6 +45,10 @@ assert.equal(snapshot.ownership, 'NOT_ASSERTED');
 assert.equal(snapshot.spendability, 'NOT_ASSERTED');
 assert.notEqual(snapshot.observations[0].source, snapshot.observations[2].source);
 assert.equal(snapshot.observations[3].source, 'IMPORTED_REGISTRY');
+assert.equal(isOnChainObservationValuationEligible(snapshot.observations[2]), true,
+  'Authenticated wallet observations may be included in on-chain valuation when priced.');
+assert.equal(isOnChainObservationValuationEligible(snapshot.observations[3]), false,
+  'Imported-only watch candidates must never be included in on-chain valuation.');
 assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
