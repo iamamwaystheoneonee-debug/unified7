@@ -6,7 +6,7 @@ Define the boundary between the isolated Activepieces integration lab and the UN
 
 ## Trust zones
 
-1. **Automation lab** — Activepieces app/worker, its own PostgreSQL and Redis volumes. Treat every flow and connector package as executable third-party code.
+1. **Automation lab** — Activepieces app, a separate worker, and dedicated PostgreSQL/Redis volumes. The worker receives only its scoped worker token and internal app URL; it has no DB/Redis credentials and no network route to those data services. Treat every flow and connector package as executable third-party code.
 2. **Adapter gateway (planned)** — a small UNIFIED7-owned API that authenticates service identities, validates schemas, enforces allowlists and records immutable request/response audit events.
 3. **Application API** — existing UNIFIED7 application services. The automation lab must not connect directly to the ledger database, filesystem, wallet store or secrets vault.
 4. **Financial execution boundary** — signing, withdrawal, transfer, payout, trading and cash-out operations. No automation flow may invoke these directly.
@@ -51,7 +51,7 @@ Standing permission to develop infrastructure is not a per-transaction approval 
 
 ## Network rules
 
-- Keep PostgreSQL and Redis private to the Compose network.
+- Keep PostgreSQL and Redis on the private data network shared only with the Activepieces app. The worker must remain on the separate worker-link network and must not receive an `.env` file or DB/Redis credentials.
 - Bind the Activepieces UI to loopback until a hardened reverse proxy, TLS, MFA and access policy are in place.
 - Do not mount the Docker socket into automation containers.
 - Do not share host PID/network namespaces.
