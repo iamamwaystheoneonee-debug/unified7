@@ -33,6 +33,7 @@ services:
       AP_WORKER_CONCURRENCY: "1"
       AP_REUSE_SANDBOX: "true"
       AP_EXECUTION_MODE: SANDBOX_PROCESS
+      AP_NETWORK_MODE: STRICT
     networks: [worker_link]
 
   postgres:
