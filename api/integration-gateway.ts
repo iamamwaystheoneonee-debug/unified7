@@ -36,12 +36,12 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
   const wiseStatus = !ownerBound ? 'OWNER_BINDING_REQUIRED' : !wiseTokenConfigured ? 'NOT_CONFIGURED' : 'CONFIGURED_UNVERIFIED';
   const coinbaseOwnerId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const coinbaseOwnerEmail = String(process.env.COINBASE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-  const coinbaseOwnerBound = Boolean((coinbaseOwnerId && String(req.user.id) === coinbaseOwnerId) || (coinbaseOwnerEmail && userEmail === coinbaseOwnerEmail));
+  const coinbaseOwnerBound = Boolean((coinbaseOwnerId || coinbaseOwnerEmail) && (!coinbaseOwnerId || String(req.user.id) === coinbaseOwnerId) && (!coinbaseOwnerEmail || userEmail === coinbaseOwnerEmail));
   const coinbaseCreds = parseCoinbaseCredentials();
   const coinbaseStatus = !coinbaseOwnerBound ? 'OWNER_BINDING_REQUIRED' : !coinbaseCreds.isValid || coinbaseCreds.keyType !== 'cdp_ec' ? 'NOT_CONFIGURED_OR_UNSUPPORTED_KEY' : 'CONFIGURED_UNVERIFIED';
   const stripeOwnerId = String(process.env.STRIPE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const stripeOwnerEmail = String(process.env.STRIPE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-  const stripeOwnerBound = Boolean((stripeOwnerId && String(req.user.id) === stripeOwnerId) || (stripeOwnerEmail && userEmail === stripeOwnerEmail));
+  const stripeOwnerBound = Boolean((stripeOwnerId || stripeOwnerEmail) && (!stripeOwnerId || String(req.user.id) === stripeOwnerId) && (!stripeOwnerEmail || userEmail === stripeOwnerEmail));
   const stripeStatus = !stripeOwnerBound ? 'OWNER_BINDING_REQUIRED' : !isUsableStripeKey(process.env.STRIPE_SECRET_KEY) || !String(process.env.STRIPE_SECRET_KEY).startsWith('sk_live_') ? 'NOT_CONFIGURED_OR_LIVE_KEY_REQUIRED' : 'CONFIGURED_UNVERIFIED';
   return res.status(200).json({
     success: true,
