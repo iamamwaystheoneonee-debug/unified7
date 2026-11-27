@@ -1723,6 +1723,18 @@ function enforceTransactionMfa(req: any, res: any, next: any) {
   next();
 }
 
+function requireLiveMoneyMovement(req: any, res: any, next: any) {
+  if (process.env.UNIFIED7_LIVE_PAYOUTS_ENABLED !== 'true') {
+    return res.status(503).json({
+      success: false,
+      status: 'SAFE_STANDBY',
+      error: 'LIVE_MONEY_MOVEMENT_DISABLED',
+      message: 'Live money movement is disabled until provider accounts, asset ownership, destination and settlement verification pass.'
+    });
+  }
+  return next();
+}
+
 app.use(compression());
 app.use(express.json({ 
   limit: '1mb',
@@ -2262,7 +2274,7 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
   try {
     const { side, asset, amount } = req.body;
     // Simulate high-liquidity OTC desk trade for Principal
@@ -2302,7 +2314,7 @@ app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
   res.json({ success: true, banks: INTERAC_BANKS });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
   try {
     const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
     const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
@@ -3533,7 +3545,7 @@ app.post('/api/exchanges/secrets', (req, res) => {
  * Signs and broadcasts an ETH/ERC-20 transfer using the server-configured Marshall Private Key.
  * Securely signs the transaction using the user's on-chain keys.
  */
-app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
+app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), requireLiveMoneyMovement, validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute wallet transfers.' });
   }
@@ -3686,7 +3698,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
 /**
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
  */
-app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute settlement broadcasts.' });
   }
@@ -4169,7 +4181,7 @@ app.post('/internal/exchanges/sync', requireAuth, requireMfa, async (req: any, r
  * Live Trade endpoint for Buy and Sell operations.
  * If credentials exist, executes live trades on Coinbase or Kraken.
  */
-app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), requireLiveMoneyMovement, validateRequest(ValidationSchemas.TradeSchema), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -4429,7 +4441,7 @@ app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requ
 /**
  * Swapping assets directly on exchange platforms.
  */
-app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), requireLiveMoneyMovement, validateRequest(ValidationSchemas.SwapSchema), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -5063,7 +5075,7 @@ app.get('/api/exchanges/etransfer/get/:id', requireAuth, requireMfa, (req: any, 
 });
 
 // Directly execute direct deposit / withdrawal from bank portal (Flow B)
-app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
   const { bankName, amount, accountName, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!bankName || !Number.isFinite(amountNum) || amountNum <= 0) {
@@ -5161,7 +5173,7 @@ app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, 
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
-app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
   const { id, bankName, bankAccount, securityAnswer, provider } = req.body || {};
   if (!id || !bankName || !bankAccount || !securityAnswer) {
     return res.status(400).json({ error: 'INVALID_CLAIM_REQUEST', message: 'id, bankName, bankAccount, and securityAnswer are required.' });
@@ -5270,7 +5282,7 @@ app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: 
 });
 
 // Create and initiate an e-transfer (Flow A - Outbound)
-app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.ETransferSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), requireLiveMoneyMovement, validateRequest(ValidationSchemas.ETransferSchema), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('settlement');
   } catch (error: any) {
@@ -5737,7 +5749,7 @@ app.post('/api/atm/connect', strictLimiter, requireAuth, requireMfa, requireKyc(
 /**
  * Process ATM cash withdrawal with real banking network integration
  */
-app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
+app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc(2), requireLiveMoneyMovement, async (req: any, res: any) => {
   try {
     if (!isAtmProviderReady()) {
       return res.status(503).json({ success: false, error: 'ATM_PROVIDER_NOT_CONFIGURED', message: 'Configure and explicitly enable a real ATM provider before creating withdrawal requests.' });
@@ -5824,7 +5836,7 @@ app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc
 /**
  * Process ATM cash deposit request (physical cash insertion flow)
  */
-app.post('/api/atm/deposit', strictLimiter, requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
+app.post('/api/atm/deposit', strictLimiter, requireAuth, requireMfa, requireKyc(2), requireLiveMoneyMovement, async (req: any, res: any) => {
   try {
     if (!isAtmProviderReady()) {
       return res.status(503).json({ success: false, error: 'ATM_PROVIDER_NOT_CONFIGURED', message: 'Configure and explicitly enable a real ATM provider before creating deposit requests.' });
@@ -6440,7 +6452,7 @@ app.get('/api/admin/ledger/entries', requireAuth, requireMfa, async (req: any, r
   }
 });
 
-app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req: any, res) => {
+app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
   }
@@ -11299,7 +11311,7 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
   }
 });
 
-app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res) => {
+app.post('/api/coinbase/deposit', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res) => {
   const { amount, method, bankName, speed, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -11708,7 +11720,7 @@ async function createKlaviyoProfile(email: string, first_name?: string, attribut
 // Sovereigns White-Label Interbank Gateway Endpoints
 
 // Sovereign FAPI Withdrawal Initiation
-app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
+app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, requireLiveMoneyMovement, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
   try {
     // Rate limiting for initiation requests
     const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
@@ -11844,7 +11856,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
+app.post('/api/withdraw/redirect', requireAuth, requireLiveMoneyMovement, async (req: any, res: any) => {
   try {
     const { amount, bankId, redirect_uri, fxRate, fxRateSource } = req.body || {};
     const amountNum = Number(amount);
@@ -12947,7 +12959,7 @@ app.get('/api/stripe/config', async (req, res) => {
 });
 
 // Stripe Payment Element Intent Creation (elements.create('payment', options))
-app.post('/api/stripe/create-payment-intent', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/create-payment-intent', requireAuth, requireLiveMoneyMovement, async (req: any, res) => {
   const { amount, currency = 'cad', fxRate, description } = req.body || {};
   const amountCad = parseFloat(amount);
   if (isNaN(amountCad) || amountCad <= 0) {
@@ -14237,7 +14249,7 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // Sovereign Trade: Buy or Sell any token directly against the ledger
-  app.post('/api/sovereign/trade', requireAuth, requireMfa, async (req: any, res: any) => {
+  app.post('/api/sovereign/trade', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
     try {
       const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
 
@@ -14295,7 +14307,7 @@ async function startServer() {
   });
 
   // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
-  app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
+  app.post('/api/sovereign/send', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
     try {
       const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
       if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
@@ -14364,7 +14376,7 @@ async function startServer() {
   });
 
   // Sovereign Withdraw: Cash out USD to bank
-  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
+  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
     try {
       const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
       if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
@@ -14463,7 +14475,7 @@ async function startServer() {
     }
   };
 
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, requireLiveMoneyMovement, handleLivePosCardPurchase);
 
   // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
   app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
@@ -14620,7 +14632,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/sovereign/convert', requireAuth, requireMfa, async (req: any, res: any) => {
+  app.post('/api/sovereign/convert', requireAuth, requireMfa, requireLiveMoneyMovement, async (req: any, res: any) => {
     try {
       const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
       if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
