@@ -18,6 +18,7 @@ assert.match(worker, /AP_NETWORK_MODE: STRICT/, 'Workflow code egress must use t
 assert.match(compose, /integration_data:[\s\S]*?name: unified7-integration-data/, 'A dedicated data network must exist.');
 assert.match(installer, /jwt\.sign\(/, 'The installer must generate the worker token using the app JWT secret.');
 assert.match(installer, /umask 077/, 'Installer-generated secrets and temporary files must be owner-only by default.');
+assert.match(installer, /docker run --rm --network none/, 'The one-shot worker-token generator must not have network access.');
 assert.match(installer, /AP_WORKER_TOKEN=/, 'The installer must store the generated token in the local env file.');
 assert.match(envExample, /^AP_WORKER_TOKEN=GENERATED_BY_INSTALL_SCRIPT$/m, 'The example env must declare the generated worker-token placeholder.');
 assert.doesNotMatch(compose, /\/var\/run\/docker\.sock/, 'No Docker socket may be mounted into automation services.');
