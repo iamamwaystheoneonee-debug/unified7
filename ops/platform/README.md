@@ -13,6 +13,7 @@ This stack is isolated from UNIFIED7 production and does not mount the app's led
 - Linux host or Windows with WSL2; Docker Engine and Docker Compose v2.17 or newer (for health-gated `up --wait`); OpenSSL; `git` checkout of this repository.
 - Activepieces documents a minimum of 2 vCPU and 4 GB RAM for self-hosting. More headroom is needed for concurrent flows. See https://www.activepieces.com/docs/install/options/docker-compose.
 - Stable internet connection for third-party connectors and webhook callbacks.
+- Upstream design references: [separate worker authentication](https://www.activepieces.com/docs/install/configure-operate/separate-workers), [worker isolation and network controls](https://www.activepieces.com/docs/install/architecture/workers), and [network security mode](https://www.activepieces.com/docs/about/changelog).
 
 ## Install
 
