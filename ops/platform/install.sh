@@ -26,7 +26,7 @@ else
 fi
 
 for key in AP_POSTGRES_PASSWORD AP_ENCRYPTION_KEY AP_JWT_SECRET; do
-  value=$(grep "^\${key}=" .env | cut -d= -f2- || true)
+  value=$(grep -F "${key}=" .env | cut -d= -f2- || true)
   [ -n "$value" ] && [ "$value" != GENERATED_BY_INSTALL_SCRIPT ] || {
     echo "Missing or placeholder value for $key in .env" >&2
     exit 1
