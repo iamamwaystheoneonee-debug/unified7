@@ -25,14 +25,16 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const wiseOwner = users.find((user) =>
-      (ownerUserId && String(user.id || '') === ownerUserId) ||
-      (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
+      Boolean((ownerUserId || ownerEmail) &&
+        (!ownerUserId || String(user.id || '') === ownerUserId) &&
+        (!ownerEmail || String(user.email || '').trim().toLowerCase() === ownerEmail))
     );
     const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const assetOwner = users.find((user) =>
-      (assetOwnerUserId && String(user.id || '') === assetOwnerUserId) ||
-      (assetOwnerEmail && String(user.email || '').trim().toLowerCase() === assetOwnerEmail)
+      Boolean((assetOwnerUserId || assetOwnerEmail) &&
+        (!assetOwnerUserId || String(user.id || '') === assetOwnerUserId) &&
+        (!assetOwnerEmail || String(user.email || '').trim().toLowerCase() === assetOwnerEmail))
     );
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (wiseOwner) {
