@@ -58,6 +58,11 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     }
     if (wiseOwner && !byUser.has(String(wiseOwner.id))) byUser.set(String(wiseOwner.id), []);
     if (assetOwner && !byUser.has(String(assetOwner.id))) byUser.set(String(assetOwner.id), []);
+    // Never replace a previously useful encrypted snapshot with an empty result.
+    // This can occur during a transient ledger/user lookup failure on a sleeping Free instance.
+    if (byUser.size === 0) {
+      throw new Error('UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS; previous snapshot retained');
+    }
     const snapshots: Record<string, unknown> = {};
     let observationCount = 0;
     for (const [userId, rows] of byUser) {
