@@ -48,3 +48,11 @@ Consequently, the existence of a transactional ledger implementation elsewhere i
 ## Verification status
 
 This is a source-level review only. No local test runner or production runtime was invoked in this inspection. The findings above are not a claim that the route is reachable in the current deployment, that a live payment was attempted, or that any external payment settled.
+
+## Review-branch mitigation status — 2026-11-27
+
+The review branch now removes the legacy ledger-writing POST handler from the Google Pay route section and retains one shared fail-closed handler for both URL aliases. The shared registration applies `requireAuth`. The client component no longer fabricates fallback tokens and only invokes its success callback when the server returns explicit `providerConfirmed: true`.
+
+Focused Vitest coverage was added for the server route boundary and client token/success behavior, and `test:google-pay-safety` was added to the main `npm test` chain. Static source checks confirm one sovereign processing route registration, authentication middleware on the shared route, the fail-closed 501 response, and no ledger writes in that handler.
+
+**Execution status:** the PR-triggered GitHub Actions run for the current branch head ended with `startup_failure` and returned no job records. The focused Vitest suite, TypeScript check, production build, and full test chain have therefore not been verified as passing. Do not merge or deploy on the basis of static source checks alone.
