@@ -33,8 +33,53 @@ for key in AP_POSTGRES_PASSWORD AP_ENCRYPTION_KEY AP_JWT_SECRET; do
   }
 done
 
-docker compose --env-file .env -f compose.yaml config --quiet
+chmod 600 .env
 docker compose --env-file .env -f compose.yaml pull
+
+worker_token=$(grep -F "AP_WORKER_TOKEN=" .env | cut -d= -f2- || true)
+if [ -z "$worker_token" ] || [ "$worker_token" = GENERATED_BY_INSTALL_SCRIPT ]; then
+  echo 'Generating a private Activepieces worker token...'
+  docker run --rm --env-file .env -v "$PWD:/out" --entrypoint node ghcr.io/activepieces/activepieces:0.94.0 -e '
+    const fs = require("fs");
+    const crypto = require("crypto");
+    const jwt = require("jsonwebtoken");
+    const secret = process.env.AP_JWT_SECRET;
+    if (!secret) throw new Error("AP_JWT_SECRET is missing");
+    const token = jwt.sign(
+      { id: crypto.randomUUID(), type: "WORKER" },
+      secret,
+      { expiresIn: "100y", keyid: "1", algorithm: "HS256", issuer: "activepieces" }
+    );
+    const envPath = "/out/.env";
+    const lines = fs.readFileSync(envPath, "utf8").split(/\\r?\\n/);
+    let found = false;
+    const updated = lines.map((line) => {
+      if (line.startsWith("AP_WORKER_TOKEN=")) {
+        found = true;
+        return "AP_WORKER_TOKEN=" + token;
+      }
+      return line;
+    });
+    if (!found) updated.push("AP_WORKER_TOKEN=" + token);
+    const tempPath = envPath + ".tmp";
+    fs.writeFileSync(tempPath, updated.join("\\n").replace(/\\n*$/, "\\n"), { mode: 0o600 });
+    const fd = fs.openSync(tempPath, "r");
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tempPath, envPath);
+  '
+fi
+unset worker_token
+chmod 600 .env
+
+for key in AP_POSTGRES_PASSWORD AP_ENCRYPTION_KEY AP_JWT_SECRET AP_WORKER_TOKEN; do
+  value=$(grep -F "${key}=" .env | cut -d= -f2- || true)
+  [ -n "$value" ] && [ "$value" != GENERATED_BY_INSTALL_SCRIPT ] || {
+    echo "Missing or placeholder value for $key in .env" >&2
+    exit 1
+  }
+done
+
+docker compose --env-file .env -f compose.yaml config --quiet
 docker compose --env-file .env -f compose.yaml up -d --wait --wait-timeout 240
 
 echo
