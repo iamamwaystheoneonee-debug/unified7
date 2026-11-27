@@ -59,4 +59,22 @@ describe('Google Pay processing route safety boundary', () => {
     expect(finalizer).toContain("UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?");
   });
 
+  it('rejects PaymentIntents with missing or invalid server-created amount metadata', () => {
+    const finalizerStart = serverSource.indexOf('async function finalizeStripePaymentIntent');
+    const finalizerEnd = serverSource.indexOf('const CANADIAN_BANK_PORTAL_URLS', finalizerStart);
+    const finalizer = serverSource.slice(finalizerStart, finalizerEnd);
+    expect(finalizer).toContain('Number(paymentIntentJson.metadata?.amountCad)');
+    expect(finalizer).toContain('Number(paymentIntentJson.metadata?.amountUsd)');
+    expect(finalizer).toContain('INVALID_METADATA_AMOUNT');
+    expect(finalizer).not.toContain('Math.max(1, (paymentIntentJson.amount || 100) / 100)');
+  });
+
+  it('updates existing USD wallet balances for paid Checkout Sessions', () => {
+    const finalizerStart = serverSource.indexOf('async function finalizeStripeCheckoutSession');
+    const finalizerEnd = serverSource.indexOf('async function finalizeStripePaymentIntent', finalizerStart);
+    const finalizer = serverSource.slice(finalizerStart, finalizerEnd);
+    expect(finalizer).toContain("UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?");
+    expect(finalizer).toContain("String(existingTx[0].user_id) !== userId");
+  });
+
 });
