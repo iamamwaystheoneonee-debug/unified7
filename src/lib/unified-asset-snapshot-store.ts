@@ -33,7 +33,7 @@ async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile)
   await rename(tempPath, path);
   await chmod(path, 0o600);
 }
-/** Encrypts the per-user snapshot map before writing to the persistent disk. */
+/** Encrypts the per-user snapshot map. The default /data path is persistent only when a disk is attached; Free fallback is ephemeral. */
 export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Promise<string> {
   const path = snapshotPath();
   const salt = randomBytes(16);
