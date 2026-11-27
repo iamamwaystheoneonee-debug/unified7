@@ -2,6 +2,7 @@ import express from 'express';
 import { authenticateSession } from './auth-session.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 import { coinbaseRequest, parseCoinbaseCredentials } from '../src/lib/coinbase-service.js';
+import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 
 export const integrationGatewayRouter = express.Router();
 integrationGatewayRouter.use(authenticateSession);
@@ -21,7 +22,7 @@ function requireAuthenticatedUser(req: any, res: any, next: any) {
  * Read-only integration control-plane surface.
  *
  * This intentionally exposes no provider credentials, arbitrary URL fetches,
- * raw provider payloads, or execution capability. Only the explicitly implemented Wise and Coinbase read-only adapters are registered.
+ * raw provider payloads, or execution capability. Only the explicitly implemented Wise, Coinbase, and Stripe read-only adapters are registered.
  * Additional provider operations require independent implementation,
  * review, registration, and permissioning.
  */
@@ -38,6 +39,10 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
   const coinbaseOwnerBound = Boolean((coinbaseOwnerId && String(req.user.id) === coinbaseOwnerId) || (coinbaseOwnerEmail && userEmail === coinbaseOwnerEmail));
   const coinbaseCreds = parseCoinbaseCredentials();
   const coinbaseStatus = !coinbaseOwnerBound ? 'OWNER_BINDING_REQUIRED' : !coinbaseCreds.isValid || coinbaseCreds.keyType !== 'cdp_ec' ? 'NOT_CONFIGURED_OR_UNSUPPORTED_KEY' : 'CONFIGURED_UNVERIFIED';
+  const stripeOwnerId = String(process.env.STRIPE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const stripeOwnerEmail = String(process.env.STRIPE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const stripeOwnerBound = Boolean((stripeOwnerId && String(req.user.id) === stripeOwnerId) || (stripeOwnerEmail && userEmail === stripeOwnerEmail));
+  const stripeStatus = !stripeOwnerBound ? 'OWNER_BINDING_REQUIRED' : !isUsableStripeKey(process.env.STRIPE_SECRET_KEY) || !String(process.env.STRIPE_SECRET_KEY).startsWith('sk_live_') ? 'NOT_CONFIGURED_OR_LIVE_KEY_REQUIRED' : 'CONFIGURED_UNVERIFIED';
   return res.status(200).json({
     success: true,
     scope: 'AUTHENTICATED_READ_ONLY_INTEGRATION_CONTROL_PLANE',
@@ -49,6 +54,14 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
       status: wiseStatus,
       operation: 'read-balances',
       endpoint: '/api/integrations/wise/balances',
+      moneyMovementEnabled: false
+    }, {
+      adapterId: 'stripe-readonly-platform-balance',
+      provider: 'Stripe',
+      permission: 'R1',
+      status: stripeStatus,
+      operation: 'read-platform-balance',
+      endpoint: '/api/integrations/stripe/balance',
       moneyMovementEnabled: false
     }, {
       adapterId: 'coinbase-readonly-accounts',
@@ -71,7 +84,7 @@ integrationGatewayRouter.get('/api/integrations/registry', requireAuthenticatedU
       secretsReturned: false,
       arbitraryProviderUrlsAccepted: false
     },
-    message: 'Only the Wise and Coinbase read-only adapters are registered; their statuses are configuration metadata, not proof of successful live provider requests.'
+    message: 'Only the Wise, Coinbase, and Stripe read-only adapters are registered; their statuses are configuration metadata, not proof of successful live provider requests.'
   });
 });
 
@@ -167,6 +180,60 @@ integrationGatewayRouter.get('/api/integrations/coinbase/accounts', requireAuthe
     });
   } catch {
     return res.status(503).json({ success: false, error: 'COINBASE_PROVIDER_UNAVAILABLE', accounts: [], externalAccountsVerified: false });
+  }
+});
+
+/**
+ * Owner-bound Stripe platform-balance observation. This deliberately queries
+ * only the platform /v1/balance endpoint (not connected-account balances),
+ * preserves currencies separately, and never invokes payout/transfer APIs.
+ */
+integrationGatewayRouter.get('/api/integrations/stripe/balance', requireAuthenticatedUser, async (req: any, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const ownerUserId = String(process.env.STRIPE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.STRIPE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const userEmail = String(req.user?.email || '').trim().toLowerCase();
+  const ownerBound = Boolean((ownerUserId && String(req.user.id) === ownerUserId) || (ownerEmail && userEmail === ownerEmail));
+  if (!ownerBound) {
+    return res.status(403).json({ success: false, error: 'STRIPE_OWNER_BINDING_REQUIRED', balances: [], externalBalanceVerified: false });
+  }
+
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!isUsableStripeKey(stripeKey) || !stripeKey.startsWith('sk_live_')) {
+    return res.status(503).json({ success: false, error: 'STRIPE_LIVE_SECRET_NOT_CONFIGURED', balances: [], externalBalanceVerified: false });
+  }
+
+  try {
+    const response = await fetch('https://api.stripe.com/v1/balance', {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${stripeKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) {
+      return res.status(503).json({ success: false, error: 'STRIPE_BALANCE_UNAVAILABLE', balances: [], externalBalanceVerified: false });
+    }
+    const payload = await response.json() as { available?: Array<{ amount?: number; currency?: string }>; pending?: Array<{ amount?: number; currency?: string }> };
+    const normalize = (items: Array<{ amount?: number; currency?: string }> | undefined) => (Array.isArray(items) ? items : []).map((item) => ({
+      currency: String(item.currency || '').trim().toUpperCase(),
+      amount: Number.isInteger(item.amount) ? Number(item.amount) / 100 : null
+    })).filter((item) => /^[A-Z]{3}$/.test(item.currency) && item.amount !== null);
+    const available = normalize(payload.available);
+    const pending = normalize(payload.pending);
+    if (!available.length && !pending.length) {
+      return res.status(503).json({ success: false, error: 'STRIPE_BALANCE_SCHEMA_UNAVAILABLE', balances: [], externalBalanceVerified: false });
+    }
+    return res.status(200).json({
+      success: true,
+      provider: 'Stripe',
+      scope: 'OWNER_BOUND_READ_ONLY_PLATFORM_BALANCE',
+      externalBalanceVerified: true,
+      moneyMovementEnabled: false,
+      observedAt: new Date().toISOString(),
+      available,
+      pending
+    });
+  } catch {
+    return res.status(503).json({ success: false, error: 'STRIPE_PROVIDER_UNAVAILABLE', balances: [], externalBalanceVerified: false });
   }
 });
 
