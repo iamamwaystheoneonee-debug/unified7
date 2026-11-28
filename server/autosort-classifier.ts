@@ -46,19 +46,22 @@ function extractWalletAddresses(text: string): AutoSortDetection['walletAddresse
 
 function redactPreview(text: string): { preview: string; redacted: boolean } {
   let preview = text.slice(0, 1600);
-  const patterns = [
-    /(private[_ -]?key|secret|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|mnemonic|seed phrase)\s*[:=]\s*[^\r\n,;]+/gi,
-    /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9_-]{12,}\b/g,
-    /\b0x[a-fA-F0-9]{64}\b/g
-  ];
   let redacted = false;
-  for (const pattern of patterns) {
-    preview = preview.replace(pattern, (match) => {
+  preview = preview.replace(
+    /(private[_ -]?key|secret|password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|mnemonic|seed phrase)\s*[:=]\s*[^\r\n,;]+/gi,
+    (_match, label: string) => {
       redacted = true;
-      const key = match.split(/[:=]/, 1)[0];
-      return key + ': [REDACTED]';
-    });
-  }
+      return label + ': [REDACTED]';
+    }
+  );
+  preview = preview.replace(/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9_-]{12,}\b/g, () => {
+    redacted = true;
+    return '[REDACTED_CREDENTIAL]';
+  });
+  preview = preview.replace(/\b0x[a-fA-F0-9]{64}\b/g, () => {
+    redacted = true;
+    return '[REDACTED_HEX_SECRET]';
+  });
   return { preview, redacted };
 }
 
@@ -112,7 +115,7 @@ export function detectAutoSortMetadata(input: {
   let category: AutoSortCategory = 'General Documents';
   for (const candidate of AUTOSORT_CATEGORIES) if (scores[candidate] > scores[category]) category = candidate;
   const confidence = Math.min(99, Math.max(40, scores[category] || 40));
-  const currencies = CURRENCIES.filter((currency) => new RegExp('\\\\b' + currency + '\\\\b', 'i').test(input.relativePath + ' ' + text));
+  const currencies = CURRENCIES.filter((currency) => new RegExp('\\b' + currency + '\\b', 'i').test(input.relativePath + ' ' + text));
   const csvLines = extension === '.csv' || extension === '.tsv' ? text.split(/\r?\n/).filter(Boolean) : [];
   const headers = csvLines.length > 1 ? csvLines[0].split(/[;,\t]/).slice(0, 20).map((v) => v.replace(/^["']|["']$/g, '').trim()) : [];
   const jsonKeys: string[] = [];
@@ -123,7 +126,9 @@ export function detectAutoSortMetadata(input: {
     } catch { /* metadata extraction is best-effort */ }
   }
   const secretLike = /\.(env|pem|key|p12|pfx|keystore)$/i.test(extension) ||
-    /(private[_ -]?key|mnemonic|seed phrase|password|api[_ -]?key|secret|access[_ -]?token)/i.test(text);
+    /(private[_ -]?key|mnemonic|seed phrase|password|api[_ -]?key|secret|access[_ -]?token)/i.test(text) ||
+    /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9_-]{12,}\b/.test(text) ||
+    /\b0x[a-fA-F0-9]{64}\b/.test(text);
   const safePreview = secretLike ? { preview: '[Preview withheld: potentially sensitive configuration or credential content]', redacted: true } : redactPreview(text);
   return {
     category,
