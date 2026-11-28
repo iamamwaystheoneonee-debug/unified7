@@ -29,6 +29,26 @@ const secrets = detectAutoSortMetadata({
 assert.equal(secrets.category, 'Infrastructure & Configuration');
 assert.equal(secrets.previewRedacted, true);
 assert.equal(secrets.preview.includes(secretValue), false);
+const looseCredential = 'rk_live_another_fake_secret_987654321';
+const looseSecret = detectAutoSortMetadata({
+  originalName: 'notes.txt',
+  relativePath: 'Documents/notes.txt',
+  mimeType: 'text/plain',
+  buffer: Buffer.from('Provider token: ' + looseCredential + '\\n')
+});
+assert.equal(looseSecret.previewRedacted, true);
+assert.equal(looseSecret.preview.includes(looseCredential), false);
+
+const privateHex = '0x' + 'a'.repeat(64);
+const loosePrivateKey = detectAutoSortMetadata({
+  originalName: 'wallet-notes.txt',
+  relativePath: 'Wallets/wallet-notes.txt',
+  mimeType: 'text/plain',
+  buffer: Buffer.from('Exported key: ' + privateHex + '\\n')
+});
+assert.equal(loosePrivateKey.previewRedacted, true);
+assert.equal(loosePrivateKey.preview.includes(privateHex), false);
+
 
 const backup = detectAutoSortMetadata({
   originalName: 'ledger-snapshot.sqlite',
