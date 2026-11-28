@@ -1137,15 +1137,26 @@ async function syncSecretsFromSovereignTerminal() {
   }
 }
 
+async function withStartupTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function initializeRuntimeSecrets() {
   // Resolve the project before the shared manager's first access so it can use
   // the Firebase project config as well as explicit GCP project environment vars.
   resolveSecretManagerProjectId();
   try {
-    await Promise.race([
-      secretsManager.initializeOnStartup(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Secret Manager initialization exceeded 8 seconds')), 8000))
-    ]);
+    await withStartupTimeout(secretsManager.initializeOnStartup(), 8000, 'Secret Manager initialization');
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Secrets manager enclave pre-warming notice', error: error?.message || 'unknown error' });
   }
@@ -1153,17 +1164,18 @@ async function initializeRuntimeSecrets() {
   normalizeCredentialEnvAliases();
 
   try {
-    await loadSecretsFromSecretManager();
+    await withStartupTimeout(loadSecretsFromSecretManager(), 10000, 'Runtime secret bootstrap');
   } catch (error: any) {
-    logSystemEvent('WARNING', { message: 'Runtime secret bootstrap failed', error: error?.message || 'unknown error' });
+    logSystemEvent('WARNING', { message: 'Runtime secret bootstrap failed or timed out', error: error?.message || 'unknown error' });
   }
 
   try {
-    await syncSecretsFromSovereignTerminal();
+    await withStartupTimeout(syncSecretsFromSovereignTerminal(), 6000, 'Sovereign terminal secret sync');
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Sovereign terminal secret sync skipped/failed', error: error?.message || 'unknown error' });
   }
 
+  normalizeCredentialEnvAliases();
   SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
   JWT_SECRET = requireStrongSecret('JWT_SECRET');
 
