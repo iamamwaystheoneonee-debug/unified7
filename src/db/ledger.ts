@@ -682,9 +682,9 @@ class RelationalLedgerDatabase {
     return { ...normalized };
   }
 
-  public listAutoSortFiles(userId: string): Array<Omit<DBAutoSortFile, 'storedName'>> {
+  public listAutoSortFiles(userId: string): Array<Omit<DBAutoSortFile, 'storedName' | 'userId'>> {
     const files = (this.getState().autoSortFiles || []).filter((file: DBAutoSortFile) => file.userId === userId);
-    return files.map(({ storedName, ...metadata }: DBAutoSortFile) => metadata);
+    return files.map(({ storedName, userId: _ownerId, ...metadata }: DBAutoSortFile) => metadata);
   }
 
   public getAutoSortFile(userId: string, fileId: string): DBAutoSortFile | undefined {
