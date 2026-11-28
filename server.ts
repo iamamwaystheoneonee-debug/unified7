@@ -11162,7 +11162,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       timestamp: Date.now(),
       details: txDetails,
       hash: generatedHash,
-      status: 'completed',
+      status: 'pending',
       ledgerDebit: normalizedSide === 'BUY' ? 'USD' : cleanSymbol,
       ledgerCredit: normalizedSide === 'BUY' ? cleanSymbol : normalizedSide === 'SELL' ? 'USD' : cleanTargetSymbol
     };
@@ -11192,7 +11192,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
     // 3. Record in ledger.json
     await recordLedgerEntry({
       type: normalizedSide === 'CONVERT' ? 'convert' : 'exchange_trade',
-      status: 'executed',
+      status: 'pending',
       payload: {
         action: normalizedSide.toLowerCase(),
         userId: req.user.id,
@@ -11211,21 +11211,24 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
         details: txDetails
       },
       result: {
-        success: true,
+        success: false,
         live: true,
+        state: 'awaiting_provider_fill_and_reconciliation',
         txHash: generatedHash
       }
     });
 
     const body = {
       success: true,
-      message: `${normalizedSide} trade for ${amountNum.toFixed(6)} ${cleanSymbol} submitted to Coinbase and recorded pending provider reconciliation.`,
+      status: 'PENDING_PROVIDER_CONFIRMATION',
+      message: `${normalizedSide} order ${generatedTxId} was submitted to Coinbase. Provider fill and cash/asset reconciliation are still pending; no completed trade or payout is asserted.`,
       orderId: generatedTxId,
+      execution: { status: 'ORDER_SUBMITTED', verified: false, orderId: generatedTxId, cashCreditVerified: false },
       transaction: txRecord
     };
 
     tradeIdempotencyCache.set(idempotencyKey, { statusCode: 200, body, expiresAt: Date.now() + 10 * 60 * 1000 });
-    return res.json(body);
+    return res.status(202).json(body);
   } catch (err: any) {
     const body = { error: 'COINBASE_API_ERROR', message: err?.message || 'Failed to execute Coinbase trade.' };
     tradeIdempotencyCache.set(idempotencyKey, { statusCode: 400, body, expiresAt: Date.now() + 60 * 1000 });
