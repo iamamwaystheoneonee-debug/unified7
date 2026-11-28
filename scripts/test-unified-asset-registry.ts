@@ -66,6 +66,21 @@ assert.equal(bitcoinWatchObservation.addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_A
 assert.equal(isOnChainObservationValuationEligible(bitcoinWatchObservation), false,
   'A public watch address must not enter owner-bound valuation.');
 
+const defaultBitcoinEvidenceSnapshot = buildUnifiedAssetSnapshot([], [], [{
+  walletRecordId: 'legacy-wallet-without-evidence',
+  audit: {
+    status: 'CHAIN_CONSISTENT', network: 'mainnet',
+    address: '1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ',
+    provider: 'mempool.space Esplora', checkedAt: '2026-11-26T00:00:00.000Z',
+    tipHeight: 900000, tipHash: 'a'.repeat(64),
+    confirmedUtxoCount: 1, unconfirmedUtxoCount: 0,
+    confirmedBalanceSats: 100, expectedLedgerSats: null, varianceSats: null,
+    chainStatsBalanceSats: 100, utxos: [], errors: []
+  }
+}]);
+assert.equal(defaultBitcoinEvidenceSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'Missing Bitcoin address evidence must fail closed.');
+
 const evidenceValuation = buildOnChainValuation([
   { source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '2', priceUsd: 10 },
   { source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY', amount: '1', priceUsd: 10 },
@@ -102,6 +117,12 @@ const duplicateBitcoinSnapshot = buildUnifiedAssetSnapshot([], [], [
 assert.equal(duplicateBitcoinSnapshot.observations.length, 1);
 assert.equal(duplicateBitcoinSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
   'A duplicate Bitcoin watch row must downgrade the shared address regardless of row order.');
+const duplicateBitcoinReverseSnapshot = buildUnifiedAssetSnapshot([], [], [
+  { walletRecordId: 'watch-user-btc-abcdef123456', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', audit: duplicateBitcoinAudit },
+  { walletRecordId: 'wallet-linked-btc', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', audit: duplicateBitcoinAudit }
+]);
+assert.equal(duplicateBitcoinReverseSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'Bitcoin evidence merging must be independent of row order.');
 
 const duplicateSolanaObservation = {
   network: 'Solana mainnet-beta', addressId: 'wallet-linked-sol', address: '11111111111111111111111111111111',
@@ -116,6 +137,12 @@ const duplicateSolanaSnapshot = buildUnifiedAssetSnapshot([], [], [], [
 assert.equal(duplicateSolanaSnapshot.observations.length, 1);
 assert.equal(duplicateSolanaSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
   'A duplicate Solana watch row must downgrade the shared address regardless of row order.');
+const duplicateSolanaReverseSnapshot = buildUnifiedAssetSnapshot([], [], [], [
+  { addressId: 'watch-user-sol-abcdef123456', address: duplicateSolanaObservation.address, status: 'SUCCESS', observations: [{ ...duplicateSolanaObservation, addressId: 'watch-user-sol-abcdef123456', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' }], slot: 500, errors: [] },
+  { addressId: 'wallet-linked-sol', address: duplicateSolanaObservation.address, status: 'SUCCESS', observations: [duplicateSolanaObservation], slot: 500, errors: [] }
+]);
+assert.equal(duplicateSolanaReverseSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'Solana evidence merging must be independent of row order.');
 
 const discrepancySnapshot = buildUnifiedAssetSnapshot([], [], [{
   walletRecordId: 'wallet-linked-btc',
