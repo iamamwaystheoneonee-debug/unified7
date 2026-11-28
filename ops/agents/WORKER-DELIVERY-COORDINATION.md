@@ -47,9 +47,10 @@
 ## Financial-record guardian handler added on this branch
 
 - `src/lib/financial-record-guardian.ts` defines a read-only guardian handler over the existing ledger integrity-report interface. It maps integrity errors to CRITICAL, warnings to WARNING, and exceptions to ERROR.
-- `src/lib/financial-record-guardian.test.ts` covers healthy results, critical findings, source failures, alert-sink failures and confirms the handler has no ledger mutation API.
+- `src/lib/financial-record-guardian.test.ts` covers healthy results, false-green and contradictory integrity reports, malformed counts, timestamp provenance, message redaction, concurrency through alert delivery, source failures and alert-sink failures.
+- A review found and corrected a false-green path (`ok=false` with empty errors), contradictory source status, silent count coercion, raw ledger-message exposure, and an in-process overlap window during slow alert delivery. The alert sink receives a detached report copy.
 - The handler accepts an injected alert publisher intended for the isolated operations store. It does not append to financial audit logs or modify financial records.
-- This is a handler foundation, not yet an always-on deployed worker. It has not been wired to a persistent scheduler/alert store, and the tests have not yet been run in CI. Do not claim continuous protection until the runtime, durable alert sink, restart behavior and deployment are verified.
+- This remains a handler foundation, not an always-on deployed worker. Tests/build are not yet verified after these changes. It has not been wired to a persistent scheduler/alert store; do not claim continuous protection until runtime, durable alert sink, restart behavior and deployment are verified.
 
 ## Next execution package
 
