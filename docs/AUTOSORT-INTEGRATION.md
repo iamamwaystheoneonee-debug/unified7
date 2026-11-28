@@ -16,7 +16,7 @@ The active `main` branch is a different application architecture: it uses the ex
 - Metadata classification for banking statements, wallet/address references, trading receipts, tax/cost-basis records, audit evidence, infrastructure/configuration, backups and general documents.
 - SHA-256 content fingerprints and duplicate detection per authenticated user.
 - Encrypted file blobs using AES-256-GCM, with the encryption key resolved through the existing Secrets Manager.
-- Owner-scoped metadata records added compatibly to the existing encrypted ledger state; no separate finance database is created.
+- Owner-scoped metadata and bounded audit events stored in a separate AES-256-GCM encrypted AutoSort index sidecar. The financial ledger state and schema are not modified.
 - Authenticated API for status, upload, listing, category correction, download, manifest export, explicit delete, and explicit import of detected public addresses as watch-only.
 - Preview suppression for credential-like files and common secret patterns.
 - Bounded upload limits: 5 MiB per file, 12 MiB per batch, 10 files per batch.
@@ -27,10 +27,10 @@ The active `main` branch is a different application architecture: it uses the ex
 - Google Drive folder listing is now read-only and requires an authenticated session plus a real OAuth bearer token. The former mock fallback has been removed.
 - Importing selected Drive files directly into AutoSort is deliberately not enabled yet. The old `/api/drive/sync` endpoint now returns `501 GOOGLE_DRIVE_IMPORT_NOT_CONNECTED` instead of claiming success.
 - The server reports persistent storage only when `/data` is an actual mount in `/proc/mounts` and the configured AutoSort path is under it. Otherwise it warns that local storage is unverified and may be ephemeral.
-- If no strong existing encryption secret can be resolved, upload and download fail closed. No secret value is returned to the client.
+- If no strong existing encryption secret can be resolved, upload and download fail closed. No secret value is returned to the client. Keep the encryption key stable; key rotation requires a separately tested re-encryption plan.
 - The first UI/API pass uses small bounded base64 JSON uploads. Larger uploads should move to streaming multipart ingestion after the production storage boundary is confirmed.
 - Public wallet addresses found in files are only imported after an explicit user action and are registered as watch-only. No ownership, signing authority, balances or spendability are inferred.
-- No AutoSort job worker is started yet. Classification and storage happen synchronously in a bounded request. A durable queue should be added only after the real persistent storage mount and restart behavior are verified.
+- No AutoSort job worker is started yet. Classification and storage happen synchronously in a bounded request. A durable queue and backup/restore integration should be added only after the real persistent storage mount and restart behavior are verified.
 
 ## Financial and production safeguards
 
