@@ -1,4 +1,5 @@
 import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import os from 'os';
 import { spawn } from 'child_process';
@@ -71,11 +72,56 @@ async function main() {
   try {
     const testPort = await getAvailablePort();
 
-    fs.writeFileSync(
-      dbPath,
-      JSON.stringify({ users: [], wallets: [], transactions: [], auditLogs: [] }, null, 2),
-      'utf-8'
-    );
+    const otherPassword = 'OtherUserPass!2026';
+    const otherSalt = 'isolated-other-user-salt';
+    const otherPasswordHash = crypto.pbkdf2Sync(otherPassword, otherSalt, 100000, 64, 'sha512').toString('hex');
+    const lockTimestamp = '2026-01-01T00:00:00.000Z';
+    const initialState = {
+      users: [
+        {
+          id: 'admin-fixture', name: 'Secure Admin', email: 'admin@secure.local',
+          passwordHash: 'bootstrap-replaced', salt: 'bootstrap-replaced',
+          twoFactorSecret: '', twoFactorEnabled: false, kycLevel: 2, citizenship: 'US',
+          identityLocked: true, productionMode: 'live', blockchainLinked: false,
+          lockedToEmail: 'admin@secure.local', lockedAt: lockTimestamp
+        },
+        {
+          id: 'other-user', name: 'Other User', email: 'other@secure.local',
+          passwordHash: otherPasswordHash, salt: otherSalt,
+          twoFactorSecret: '', twoFactorEnabled: false, kycLevel: 1, citizenship: 'CA',
+          identityLocked: true, productionMode: 'live', blockchainLinked: false,
+          lockedToEmail: 'other@secure.local', lockedAt: lockTimestamp
+        }
+      ],
+      wallets: [
+        {
+          id: 'admin-wallet-cad', userId: 'admin-fixture', assetSymbol: 'CAD', balance: 100,
+          publicAddressEthereum: '', publicAddressBitcoin: '', identityLocked: true,
+          productionMode: 'live', blockchainLinked: false, lockedToEmail: 'admin@secure.local', lockedAt: lockTimestamp
+        },
+        {
+          id: 'other-wallet-usd', userId: 'other-user', assetSymbol: 'USD', balance: 900,
+          publicAddressEthereum: '', publicAddressBitcoin: '', identityLocked: true,
+          productionMode: 'live', blockchainLinked: false, lockedToEmail: 'other@secure.local', lockedAt: lockTimestamp
+        }
+      ],
+      transactions: [
+        {
+          id: 'admin-tx', userId: 'admin-fixture', type: 'SEND', assetSymbol: 'CAD',
+          amount: 10, fiatAmount: 10, timestamp: 1767225600000, details: 'admin fixture transaction',
+          hash: 'admin-hash', status: 'pending', ledgerDebit: 'admin-cash', ledgerCredit: 'admin-transfer'
+        },
+        {
+          id: 'other-tx', userId: 'other-user', type: 'SEND', assetSymbol: 'USD',
+          amount: 20, fiatAmount: 20, timestamp: 1767225601000, details: 'other fixture transaction',
+          hash: 'other-hash', status: 'pending', ledgerDebit: 'other-cash', ledgerCredit: 'other-transfer'
+        }
+      ],
+      auditLogs: [],
+      bankAccounts: [],
+      yieldDestinations: []
+    };
+    fs.writeFileSync(dbPath, JSON.stringify(initialState, null, 2), 'utf-8');
     if (fs.existsSync(lockPath)) {
       fs.unlinkSync(lockPath);
     }
@@ -146,6 +192,52 @@ async function main() {
     });
     const cookie2 = parseCookie(loginAgainRes.headers.get('set-cookie'));
     assert(loginAgainRes.status === 200 && Boolean(cookie2), 'Expected second login success with cookie.');
+
+    const otherLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'other@secure.local', password: otherPassword })
+    });
+    const otherLoginBody = await otherLoginRes.json();
+    const otherCookie = parseCookie(otherLoginRes.headers.get('set-cookie'));
+    assert(otherLoginRes.status === 200 && Boolean(otherCookie), `Expected second user login success, got ${otherLoginRes.status}: ${JSON.stringify(otherLoginBody)}`);
+
+    const adminBalanceRes = await fetch(`${base}/api/withdrawal/ledger/balance`, { headers: { cookie: cookie2 } });
+    const adminBalance = await adminBalanceRes.json();
+    assert(adminBalanceRes.status === 200, `Expected admin ledger balance 200, got ${adminBalanceRes.status}`);
+    assert(adminBalance.balances?.CAD === 100 && adminBalance.balances?.USD === undefined,
+      'The first user's wallet balance must exclude the second user's USD wallet.');
+
+    const otherBalanceRes = await fetch(`${base}/api/withdrawal/ledger/balance`, { headers: { cookie: otherCookie } });
+    const otherBalance = await otherBalanceRes.json();
+    assert(otherBalanceRes.status === 200, `Expected second user's ledger balance 200, got ${otherBalanceRes.status}`);
+    assert(otherBalance.balances?.USD === 900 && otherBalance.balances?.CAD === undefined,
+      'The second user's wallet balance must exclude the first user's CAD wallet.');
+
+    const crossUserStatusRes = await fetch(`${base}/api/transactions/status?id=other-tx`, { headers: { cookie: cookie2 } });
+    const crossUserStatus = await crossUserStatusRes.json();
+    assert(crossUserStatusRes.status === 200 && Array.isArray(crossUserStatus.transactions), 'Expected owner-scoped transaction status response.');
+    assert(crossUserStatus.transactions.length === 0, 'A caller-supplied transaction ID must not reveal another user's ledger record.');
+
+    const ownStatusRes = await fetch(`${base}/api/transactions/status?id=admin-tx`, { headers: { cookie: cookie2 } });
+    const ownStatus = await ownStatusRes.json();
+    assert(ownStatusRes.status === 200 && ownStatus.transactions?.length === 1 && ownStatus.transactions[0].id === 'admin-tx',
+      'The authenticated user should be able to read their own transaction status.');
+
+    const crossUserTransactionRes = await fetch(`${base}/api/withdrawal/ledger/transaction/other-tx`, { headers: { cookie: cookie2 } });
+    assert(crossUserTransactionRes.status === 404, `Expected cross-user transaction lookup 404, got ${crossUserTransactionRes.status}`);
+
+    const ownTransactionRes = await fetch(`${base}/api/withdrawal/ledger/transaction/admin-tx`, { headers: { cookie: cookie2 } });
+    const ownTransaction = await ownTransactionRes.json();
+    assert(ownTransactionRes.status === 200 && ownTransaction.transaction?.id === 'admin-tx',
+      'The authenticated user should be able to read their own transaction details.');
+
+    const adminSettlementsRes = await fetch(`${base}/api/withdrawal/settlements/poll`, { headers: { cookie: cookie2 } });
+    const adminSettlements = await adminSettlementsRes.json();
+    assert(adminSettlementsRes.status === 200 && adminSettlements.settlements?.length === 1,
+      'Settlement polling must return only the authenticated user’s ledger rows.');
+    assert(adminSettlements.settlements[0].id === 'admin-tx',
+      'Settlement polling must not expose another user’s transaction.');
 
     const idempotencyKey = `idem-${Date.now()}-security-test`;
     const tradePayload = {
