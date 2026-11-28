@@ -1,19 +1,29 @@
-const fs = require('fs');
-const { execSync } = require('child_process');
-const path = require('path');
+'use strict';
 
-const serverCjsPath = path.join(__dirname, 'dist', 'server.cjs');
-const indexHtmlPath = path.join(__dirname, 'dist', 'index.html');
+const fs = require('node:fs');
+const path = require('node:path');
 
-if (!fs.existsSync(serverCjsPath) || !fs.existsSync(indexHtmlPath)) {
-  console.log('[Deploy Engine] Production build missing. Executing automated build step...');
-  try {
-    execSync('npm run build', { stdio: 'inherit' });
-  } catch (err) {
-    console.error('[Deploy Engine] Build execution error:', err);
-    process.exit(1);
-  }
+const serverBundle = path.resolve(__dirname, 'dist', 'server.cjs');
+const clientBundle = path.resolve(__dirname, 'dist', 'index.html');
+
+function fail(message, error) {
+  console.error('[Startup] FATAL:', message);
+  if (error) console.error(error && error.stack ? error.stack : error);
+  process.exitCode = 1;
 }
 
-console.log('[Deploy Engine] Production build verified. Launching dist/server.cjs...');
-require(serverCjsPath);
+if (Number(process.versions.node.split('.')[0]) < 22) {
+  fail(`Node.js 22 or newer is required; received ${process.versions.node}.`);
+} else if (!fs.existsSync(serverBundle) || !fs.statSync(serverBundle).isFile()) {
+  fail(`Production server bundle is missing: ${serverBundle}. Run the Render build command before starting the service.`);
+} else if (!fs.existsSync(clientBundle) || !fs.statSync(clientBundle).isFile()) {
+  fail(`Production client bundle is missing: ${clientBundle}. Run the Render build command before starting the service.`);
+} else {
+  console.log('[Startup] Production artifacts verified.');
+  console.log(`[Startup] Node.js ${process.versions.node}; NODE_ENV=${process.env.NODE_ENV || 'unset'}; PORT=${process.env.PORT || 'unset'}`);
+  try {
+    require(serverBundle);
+  } catch (error) {
+    fail('The production server bundle could not be loaded.', error);
+  }
+}
