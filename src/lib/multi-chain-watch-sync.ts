@@ -9,6 +9,7 @@
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
+import { getWalletAddressEvidence } from './wallet-address-evidence';
 
 export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
 
@@ -17,7 +18,7 @@ export interface EvmWatchTarget {
   address: string;
   label: string;
   network: string;
-  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY';
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' | 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY' | 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY';
 }
 
 export interface EvmWatchToken {
@@ -165,19 +166,44 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
-export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
+export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{
+  id?: string;
+  publicAddressEthereum?: string;
+  public_address_ethereum?: string;
+  blockchainLinked?: boolean | number | string;
+  blockchain_linked?: boolean | number | string;
+  addressEvidence?: string;
+}>): Record<EvmChainId, EvmWatchTarget[]> {
   const unique = new Map<string, EvmWatchTarget>();
   for (const wallet of wallets) {
     const address = String(wallet?.publicAddressEthereum || wallet?.public_address_ethereum || '').trim();
     if (!isAddress(address)) continue;
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
-    unique.set(address.toLowerCase(), {
+    const addressEvidence = getWalletAddressEvidence(wallet);
+    const candidate: EvmWatchTarget = {
       addressId,
       address,
-      label: 'Authenticated user wallet record',
+      label: addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS'
+        ? 'Unverified public watch address'
+        : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence,
+    };
+    const key = address.toLowerCase();
+    const previous = unique.get(key);
+    if (!previous) {
+      unique.set(key, candidate);
+      continue;
+    }
+    // If duplicate user rows disagree, retain the less-trusted classification.
+    const unverified = previous.addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' ||
+      candidate.addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS';
+    unique.set(key, {
+      ...previous,
+      addressId: candidate.addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' ? candidate.addressId : previous.addressId,
+      label: previous.label === candidate.label ? previous.label : 'Multiple user wallet records',
+      addressEvidence: unverified ? 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' : 'AUTHENTICATED_USER_WALLET_RECORD'
     });
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
@@ -203,14 +229,24 @@ export function mergeEvmWatchTargets(
       const previous = byAddress.get(key);
       if (!previous) {
         byAddress.set(key, { ...target });
-      } else if (previous.addressEvidence !== target.addressEvidence) {
-        byAddress.set(key, {
-          ...previous,
-          addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
-          label: [previous.label, target.label].join(' + '),
-          addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
-        });
+        continue;
       }
+      const previousIsImported = previous.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED';
+      const targetIsImported = target.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED';
+      const userTarget = targetIsImported ? (previousIsImported ? null : previous) : target;
+      const unverifiedWatch = [previous.addressEvidence, target.addressEvidence].some((evidence) =>
+        evidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' || evidence === 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY'
+      );
+      byAddress.set(key, {
+        ...previous,
+        addressId: userTarget?.addressId || previous.addressId,
+        label: [previous.label, target.label].filter((label, index, all) => all.indexOf(label) === index).join(' + '),
+        addressEvidence: !userTarget
+          ? 'IMPORTED_REGISTRY_UNVERIFIED'
+          : unverifiedWatch
+            ? 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY'
+            : 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY'
+      });
     }
     merged[chainId] = [...byAddress.values()];
   }
