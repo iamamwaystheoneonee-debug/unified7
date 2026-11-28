@@ -2635,9 +2635,9 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
+      <div className="u7-auth-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
-        <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
+        <header className="u7-auth-header border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
           <div className="flex items-center gap-2.5">
             <img src="/icon.svg" alt="" aria-hidden="true" className="h-9 w-9" />
             <span className="flex flex-col leading-none">
