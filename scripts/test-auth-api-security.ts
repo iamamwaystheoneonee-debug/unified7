@@ -137,6 +137,7 @@ async function main() {
         SOVEREIGN_DB_FILE_PATH: dbPath,
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_OWNER_USER_ID: 'admin-fixture',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
         BOOTSTRAP_ADMIN_PASSWORD: 'CorrectHorseBatteryStaple!42',
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
@@ -213,6 +214,16 @@ async function main() {
     assert(otherBalanceRes.status === 200, `Expected second user's ledger balance 200, got ${otherBalanceRes.status}`);
     assert(otherBalance.balances?.USD === 900 && otherBalance.balances?.CAD === undefined,
       'The second user's wallet balance must exclude the first user's CAD wallet.');
+
+    const adminIntegrityRes = await fetch(`${base}/api/withdrawal/ledger/integrity`, { headers: { cookie: cookie2 } });
+    assert(adminIntegrityRes.status === 200, `Configured sovereign owner should read integrity report, got ${adminIntegrityRes.status}`);
+    const otherIntegrityRes = await fetch(`${base}/api/withdrawal/ledger/integrity`, { headers: { cookie: otherCookie } });
+    assert(otherIntegrityRes.status === 403, `Non-owner must not read system-wide integrity details, got ${otherIntegrityRes.status}`);
+
+    const adminIntegrityStatusRes = await fetch(`${base}/api/withdrawal/ledger/integrity/status`, { headers: { cookie: cookie2 } });
+    assert(adminIntegrityStatusRes.status === 200, `Configured sovereign owner should read integrity monitor status, got ${adminIntegrityStatusRes.status}`);
+    const otherIntegrityStatusRes = await fetch(`${base}/api/withdrawal/ledger/integrity/status`, { headers: { cookie: otherCookie } });
+    assert(otherIntegrityStatusRes.status === 403, `Non-owner must not read integrity monitor details, got ${otherIntegrityStatusRes.status}`);
 
     const crossUserStatusRes = await fetch(`${base}/api/transactions/status?id=other-tx`, { headers: { cookie: cookie2 } });
     const crossUserStatus = await crossUserStatusRes.json();
