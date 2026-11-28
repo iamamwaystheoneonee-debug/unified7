@@ -116,4 +116,4 @@ button, a {
 .u7-inventory-panel .bg-slate-50,.u7-inventory-panel .bg-slate-100,.u7-account-panel .bg-gray-50{background:rgba(255,255,255,.055)!important}
 .u7-inventory-panel .border-slate-200,.u7-account-panel .border-gray-100{border-color:rgba(214,173,85,.18)!important}
 .u7-inventory-panel .divide-slate-100>*+*,.u7-account-panel .border-gray-50{border-color:rgba(214,173,85,.14)!important}
-.u7-account-panel .hover\\:bg-gray-50\\/50:hover{background:rgba(255,255,255,.06)!important}
+.u7-account-panel [class~="hover:bg-gray-50/50"]:hover{background:rgba(255,255,255,.06)!important}
