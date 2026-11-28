@@ -70,7 +70,7 @@ assert.match(route, /evaluateSovereignOwnerBinding\(req\.user/,
   'Secrets inventory must use the strict principal owner binding helper.');
 assert.doesNotMatch(route, /SOVEREIGN_ADMIN_EMAILS/,
   'A broad admin allowlist must not grant access to principal secret metadata.');
-assert.ok(route.indexOf('evaluateSovereignOwnerBinding') < route.indexOf('getSecretsInventory'),
+assert.ok(route.indexOf('const ownerBinding = evaluateSovereignOwnerBinding') < route.indexOf('getSecretsInventory'),
   'The owner binding must be verified before the secret inventory is loaded.');
 assert.doesNotMatch(route, /initializeOnStartup\(\)/,
   'A non-owner request must not trigger secrets initialization through the inventory endpoint.');
