@@ -97,7 +97,11 @@ button, a {
 .u7-dashboard .border-gray-100,.u7-dashboard .border-gray-200{border-color:rgba(214,173,85,.18)!important}
 .u7-dashboard .bg-gray-50,.u7-dashboard .bg-gray-50\/50,.u7-dashboard .bg-slate-50{background:rgba(255,255,255,.045)!important}
 .u7-dashboard .bg-gray-100{background:rgba(255,255,255,.08)!important}
-.u7-dashboard .hover\\:bg-gray-50:hover{background:rgba(255,255,255,.07)!important}
-.u7-dashboard .text-\\[\\#0052FF\\]{color:#D6AD55!important}
-.u7-dashboard .bg-\\[\\#0052FF\\]{background:#A77B32!important}
+.u7-dashboard [class~="hover:bg-gray-50"]:hover{background:rgba(255,255,255,.07)!important}
+.u7-dashboard [class~="text-[#0052FF]"]{color:#D6AD55!important}
+.u7-dashboard [class~="bg-[#0052FF]"]{background:#A77B32!important}
 .u7-dashboard .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
+
+.u7-auth-shell{background:#080D14!important;color:#E8EDF3!important}
+.u7-auth-header{background:linear-gradient(105deg,#080D14,#101B2A)!important;border-color:rgba(214,173,85,.25)!important}
+.u7-auth-shell main{color:#E8EDF3}
