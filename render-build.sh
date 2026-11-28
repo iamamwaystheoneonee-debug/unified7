@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
-# exit on error
-set -o errexit
+set -Eeuo pipefail
 
-echo "🚀 Starting Bulletproof Sovereignty Build..."
+echo "[Render Build] Node: $(node --version)"
+echo "[Render Build] npm: $(npm --version)"
 
-# Force Node Version (if not already set by Render)
-# Current Gold Master Requirement: Node 22+
-node --version
+# Install exactly the dependency graph recorded in package-lock.json.
+# Keep lifecycle scripts enabled so native dependencies (including sqlite3)
+# can install their required binaries.
+npm ci --no-audit --no-fund
 
-# Absolute Truth: We use NPM, not Yarn or Bun.
-# We remove any auto-generated yarn files if Render injected them.
-rm -rf yarn.lock
-rm -rf .bundle
-
-# Clean Install
-echo "📦 Installing dependencies via NPM..."
-npm_config_build_from_source=true npm install
-
-# Build Web Assets & Hardened Backend
-echo "🛠️ Compiling Production Gold Master..."
+# Build exactly once during the build phase; start.cjs never builds at runtime.
 npm run build
 
-echo "✅ Build Complete & Verified."
+test -s dist/server.cjs
+test -s dist/index.html
+
+echo "[Render Build] Verified dist/server.cjs and dist/index.html."
