@@ -5,6 +5,7 @@
 
 import express from 'express';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
+import { autosortRouter } from './api/autosort-api.js';
 import compression from 'compression';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -1725,6 +1726,8 @@ function enforceTransactionMfa(req: any, res: any, next: any) {
 }
 
 app.use(compression());
+// AutoSort accepts bounded base64 batches; keep the larger parser scoped to this route only.
+app.use('/api/autosort', express.json({ limit: '20mb' }));
 app.use(express.json({ 
   limit: '1mb',
   verify: (req: any, res, buf) => {
@@ -1861,6 +1864,7 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
 app.use(unifiedAssetsRouter);
+app.use('/api/autosort', autosortRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
