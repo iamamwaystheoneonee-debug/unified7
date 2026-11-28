@@ -7,6 +7,7 @@
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export interface CloudObjectManifest {
@@ -45,7 +46,7 @@ function assertPersistentDataMount(): void {
   try { entries = requireMountInfo(); } catch { throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED'); }
   const dataMount = entries.find(line => {
     const fields = line.split(' ');
-    return fields[4]?.replace(/\\\\040/g, ' ') === '/data';
+    return fields[4]?.replaceAll('\\\\040', ' ') === '/data';
   });
   if (!dataMount) throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
   const separator = dataMount.split(' - ');
@@ -55,11 +56,6 @@ function assertPersistentDataMount(): void {
   }
 }
 
-function requireMountInfo(): string[] {
-  // Lazy require keeps the module importable in non-Linux test environments.
-  const nodeFs = require('node:fs');
-  return String(nodeFs.readFileSync('/proc/self/mountinfo', 'utf8')).split('\\n');
-}
 
 function validateManifest(value: unknown, id: string): CloudObjectManifest {
   if (!value || typeof value !== 'object') throw new Error('CLOUD_MANIFEST_INVALID');
