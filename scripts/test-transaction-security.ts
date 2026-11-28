@@ -154,6 +154,19 @@ async function main() {
     });
     assert(unauthPlaidTest.status === 401, `Expected unauthenticated Plaid test 401, got ${unauthPlaidTest.status}`);
 
+    const unauthSshKeyRead = await fetch(`${base}/api/github/ssh-keys`);
+    assert(unauthSshKeyRead.status === 401, `Expected unauthenticated SSH key read 401, got ${unauthSshKeyRead.status}`);
+
+    const unauthSshKeyGenerate = await fetch(`${base}/api/github/ssh-keys/generate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'unauthorized' })
+    });
+    assert(unauthSshKeyGenerate.status === 401, `Expected unauthenticated SSH key generation 401, got ${unauthSshKeyGenerate.status}`);
+
+    const unauthGitHubConfig = await fetch(`${base}/api/github/config`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ owner: 'attacker', repo: 'repo' })
+    });
+    assert(unauthGitHubConfig.status === 401, `Expected unauthenticated GitHub config update 401, got ${unauthGitHubConfig.status}`);
+
     const resetAttempt = await fetch(`${base}/api/auth/reset-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
