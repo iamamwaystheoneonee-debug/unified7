@@ -61,7 +61,10 @@
     "test:integration-gateway-contract": "tsx scripts/test-integration-gateway-contract.ts",
     "test:integration-gateway-http": "tsx scripts/test-integration-gateway-http.ts",
     "test:platform-isolation": "node scripts/test-platform-isolation.mjs",
-    "test:integration-gateway-security": "node scripts/test-integration-gateway-security.mjs"
+    "test:integration-gateway-security": "node scripts/test-integration-gateway-security.mjs",
+    "db:status": "tsx scripts/postgres-status.ts",
+    "db:init": "tsx scripts/postgres-init.ts",
+    "test:postgres-config": "tsx scripts/test-postgres-config.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
