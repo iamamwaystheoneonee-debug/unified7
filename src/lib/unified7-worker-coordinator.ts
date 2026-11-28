@@ -54,13 +54,22 @@ export class Unified7WorkerCoordinator {
 
     const decision = decideWorkerTaskPolicy(worker.autonomy, job.risk as WorkerTaskRisk, false);
     if (!decision.allowed) {
+      await this.queue.awaitApproval(job.id, this.processId, randomUUID(), now);
       await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_BY_POLICY', now, job.id);
       return true;
     }
 
+    await this.queue.markRunning(job.id, this.processId, now);
     await this.queue.heartbeat(workerId, this.processId, 'EXECUTING', now, job.id);
-    await handler(job);
-    await this.queue.heartbeat(workerId, this.processId, 'IDLE', Date.now());
+    try {
+      await handler(job);
+      await this.queue.complete(job.id, this.processId, Date.now());
+      await this.queue.heartbeat(workerId, this.processId, 'IDLE', Date.now());
+    } catch {
+      await this.queue.fail(job.id, this.processId, 'HANDLER_EXECUTION_FAILED', Date.now());
+      await this.queue.heartbeat(workerId, this.processId, 'ERROR', Date.now());
+      throw new Error('WORKER_HANDLER_EXECUTION_FAILED');
+    }
     return true;
   }
 
