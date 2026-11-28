@@ -164,11 +164,10 @@ async function main() {
     } finally {
       (fs as any).renameSync = originalRenameSync;
     }
-    assert.equal(walletBalance(db, 'wallet-owner-usd'), 300,
-      'Failed commit keeps its staged snapshot isolated until explicit rollback.');
-    db.rollback();
     assert.equal(walletBalance(db, 'wallet-owner-usd'), 150,
-      'Rolling back a failed commit must restore the last persisted state.');
+      'A failed commit must immediately expose only the last persisted balance.');
+    assert.throws(() => db.rollback(), /No transaction in progress/,
+      'A failed commit must discard its staged transaction rather than leave it visible to later reads.');
 
     const originalRenameSync2 = fs.renameSync;
     (fs as any).renameSync = (source: any, destination: any, ...args: any[]) => {
