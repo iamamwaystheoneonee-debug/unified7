@@ -337,6 +337,16 @@ class RelationalLedgerDatabase {
           fs.closeSync(fd);
         }
         fs.renameSync(tempPath, DB_FILE_PATH);
+        try {
+          const directoryFd = fs.openSync(dir, 'r');
+          try {
+            fs.fsyncSync(directoryFd);
+          } finally {
+            fs.closeSync(directoryFd);
+          }
+        } catch {
+          // Some filesystems do not support directory fsync; file bytes are flushed.
+        }
       }
 
       this.lastPersistedState = this.cloneState(this.state);
