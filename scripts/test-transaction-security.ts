@@ -140,6 +140,7 @@ async function main() {
       fetch(`${base}/api/plaid/exchange-public-token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public_token: 'fake-public-token' }) }),
       fetch(`${base}/api/plaid/stripe-connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: 'fake-access-token' }) }),
       fetch(`${base}/api/plaid/stripe-status`),
+      fetch(`${base}/api/stripe/plaid-ach-payment`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 1 }) }),
       fetch(`${base}/api/integrations/initiate-auth`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appId: 'app-test', credentials: { apiKey: 'fake-key' } }) })
     ];
     const plaidProtectedResponses = await Promise.all(plaidProtectedRequests);
