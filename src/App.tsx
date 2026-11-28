@@ -74,6 +74,7 @@ import { InstitutionalProofOfBacking } from './components/InstitutionalProofOfBa
 import { NotificationCenter, AppNotification } from './components/NotificationCenter';
 import TransactionQrModal from './components/TransactionQrModal';
 import { VaultSecurityPanel } from './components/VaultSecurityPanel';
+import WalletCreationHub from './pages/WalletCreationHub';
 import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
 import CrossChainControlCenter from './components/CrossChainControlCenter';
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
@@ -377,6 +378,7 @@ export default function App() {
       if (hash.includes('/banking') || hash.includes('/cashout') || hash.includes('/interac')) setCurrentTab('interac-hub');
       else if (hash.includes('/yield') || hash.includes('/staking') || hash.includes('/earn')) setCurrentTab('yield');
       else if (hash.includes('/dealroom') || hash.includes('/vdr') || hash.includes('/termsheet')) setCurrentTab('deal-room');
+      else if (hash.includes('/wallet-creation') || hash.includes('/wallet-create')) setCurrentTab('wallet-creation');
       else if (hash.includes('/secrets')) setCurrentTab('secrets-manager');
       else if (hash.includes('/email')) setCurrentTab('email-hub');
       else if (hash.includes('/pipeline') || hash.includes('/buyer')) setCurrentTab('buyer-pipeline');
@@ -3492,6 +3494,13 @@ export default function App() {
               />
             </ErrorBoundary>
           </div>
+        )}
+
+        {/* --- Dedicated Wallet Creation & Recovery Workspace --- */}
+        {currentTab === 'wallet-creation' && (
+          <ErrorBoundary name="WalletCreationHub">
+            <WalletCreationHub />
+          </ErrorBoundary>
         )}
 
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
