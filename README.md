@@ -1,42 +1,71 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# UNIFIED7 — Sovereign Wealth & Unified Finance Hub
 
-# Run and deploy your Coinbase app
+UNIFIED7 is an actively developed financial operations platform. This repository contains the application, backend services, integrations, and operational tooling.
 
-This contains everything you need to run your app locally.
+> **Operational truth:** a feature shown in the interface is not proof that its provider is connected, a worker is running, or a transaction has settled. See the [engineering and autonomous operations rules](ops/agents/ENGINEERING-AND-AUTONOMOUS-OPERATIONS-RULES.md) and [project status](ops/agents/PROJECT-CONTINUITY.md) before making operational decisions.
 
-View your Coinbase app locally in the browser after starting the dev server.
+## Run locally
 
-## Run Locally
+**Prerequisites:** Node.js 22 or later and npm.
 
-**Prerequisites:**  Node.js
+1. Clone the repository and enter the project directory.
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Configure only the environment variables required by the feature you are testing. Use the repository's example/configuration documentation as a reference. Keep real credentials in an untracked local environment file or approved secret manager; never commit secrets, private keys, seed phrases, production database files, or personal financial data.
+4. Start the development server:
+   ```bash
+   npm run dev
+   ```
 
+## Verify before changing or releasing
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Configure security secrets in `.env.local`:
-   - `JWT_SECRET`
-   - `SOVEREIGN_ENCRYPTION_KEY`
-   - Initial admin bootstrap vars: `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_ADMIN_TOTP_SECRET`
-   - After first successful bootstrap, a `src/db/bootstrap.lock` file is created. Keep it committed only in local/dev contexts and do not remove it except through approved recovery procedures.
-4. Run the app:
-   `npm run dev`
+Run the checks relevant to your change:
 
-## Security Verification
+```bash
+npm test
+npm run lint
+npm run build
+```
 
-- Run full security checks (verification + auth + bootstrap + auth API integration):
-   `npm test`
-- Validate the production environment contract:
-   `npm run verify:prod-env`
-- Run production build:
-   `npm run build`
-- Run the health check:
-   `powershell -ExecutionPolicy Bypass -File .\scripts\health-check.ps1`
+For the production environment contract:
 
-## Production Deployment
+```bash
+npm run verify:prod-env
+```
 
-- Copy [.env.production.example](.env.production.example) to `.env.production` and fill in production secrets.
-- Build a container image with `docker build -t coinbase-app .`
-- Start the container with `docker run -p 3000:3000 --env-file .env.production coinbase-app`
+A command is considered passed only when it actually completes successfully. Record failures and skipped checks; do not bypass required checks to obtain a green status.
+
+## Build and run the production application locally
+
+```bash
+npm run build
+npm start
+```
+
+The start command expects the production build to exist. Configure required runtime environment variables through your local environment or approved secret manager before starting.
+
+## Deploy to Render
+
+The production service and its environment are managed in the Render dashboard. Before any release:
+
+1. Confirm the target service, deployment branch, build command, start command, environment, and persistent disk/mount against the live Render configuration. Do not assume repository examples are the live configuration.
+2. Inspect the exact pull request and diff. Required CI checks must have executed and passed, and required independent reviews must be complete.
+3. Merge only through the approved pull request after all release gates pass.
+4. Deploy the intended commit to the intended service. Do not treat a push or merge as proof of deployment.
+5. Verify the deployment result, deployed commit SHA, startup logs, health endpoint, critical read-only paths, persistent storage, and worker heartbeats as applicable.
+6. Record the deployment ID, verification evidence, and any remaining risks in the project status/continuity record.
+
+**Never reset or recreate production databases, overwrite ledger or wallet data, rotate/replace credentials, or move funds as part of routine deployment.** Stop and escalate if the release could alter existing financial, identity, wallet, or encrypted state.
+
+## Project operating rules and status
+
+- [Engineering and Autonomous Operations Rules](ops/agents/ENGINEERING-AND-AUTONOMOUS-OPERATIONS-RULES.md)
+- [Project Continuity Record](ops/agents/PROJECT-CONTINUITY.md)
+- [GitHub pull requests](https://github.com/whenwerisee-spec/unified7/pulls)
+- [Render dashboard](https://dashboard.render.com/)
+
+## Important
+
+This README is the repository's front-page run/release guide, not a claim that every integration or autonomous worker is operational. Check current code, CI, PR, and live service evidence before relying on any capability.
