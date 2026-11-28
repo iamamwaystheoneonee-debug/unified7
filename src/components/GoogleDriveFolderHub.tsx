@@ -354,7 +354,7 @@ export default function GoogleDriveFolderHub(_props: Props) {
                     <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
                       <span>{formatBytes(file.sizeBytes)}</span>
                       <span>· SHA-256 {file.sha256.slice(0, 16)}…</span>
-                      <span>· {file.confidence}% classification confidence</span>
+                      <span>· {file.confidence}% heuristic classification score</span>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {file.reasons.map((reason, i) => <span key={i} className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{reason}</span>)}
