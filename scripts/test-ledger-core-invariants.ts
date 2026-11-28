@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { spawnSync } from 'node:child_process';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 function rememberEnv(keys: string[]): Record<string, string | undefined> {
@@ -44,6 +45,26 @@ async function main() {
     for (const key of ['BOOTSTRAP_ADMIN_EMAIL', 'BOOTSTRAP_ADMIN_PASSWORD', 'BOOTSTRAP_ADMIN_TOTP_SECRET', 'OWNER_EMAIL', 'OWNER_OPEN_ID']) {
       delete process.env[key];
     }
+
+    // A missing production ledger must fail closed without creating a new file.
+    const missingProductionPath = path.join(tempRoot, 'missing-production', 'database.json');
+    const childCode = `import('./src/db/ledger.js').then(() => process.exit(3)).catch((error) => { if (error?.message === 'JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED') process.exit(0); console.error(error); process.exit(2); });`;
+    const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        SOVEREIGN_DB_FILE_PATH: missingProductionPath,
+        BOOTSTRAP_ADMIN_EMAIL: '',
+        BOOTSTRAP_ADMIN_PASSWORD: '',
+        BOOTSTRAP_ADMIN_TOTP_SECRET: '',
+        OWNER_EMAIL: '',
+        OWNER_OPEN_ID: ''
+      }
+    });
+    assert.equal(child.status, 0, `Missing production ledger should fail closed. stderr: ${child.stderr}`);
+    assert.equal(fs.existsSync(missingProductionPath), false, 'Production startup must not create a replacement ledger file.');
 
     const fixture = {
       users: [{
