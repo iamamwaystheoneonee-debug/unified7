@@ -148,7 +148,7 @@ export default function Header({
     { id: 'profile', label: 'My Profile & Security', icon: User, desc: 'KYC, Security, Google Drive' },
     { id: 'onboarding', label: 'KYC & Limits', icon: ShieldCheck, desc: 'Verification tier & limits' },
     { id: 'learn', label: 'Learning Rewards', badge: 'Earn $12', icon: Award, desc: 'Earn crypto quizzes' },
-    { id: 'card', label: 'Coinbase Card', icon: CreditCard, desc: 'Physical debit card' },
+    { id: 'card', label: 'UNIFIED7 Card', icon: CreditCard, desc: 'Physical debit card' },
     { id: 'history', label: 'Transactions', icon: Clock, desc: 'Audit log & transaction history' },
     { id: 'address', label: 'Address Hub', icon: Wallet, desc: 'Deposit & vault addresses' },
     { id: 'api', label: 'Developer Hub', icon: Layers, desc: 'CDP API keys & Webhooks' },
@@ -232,7 +232,7 @@ export default function Header({
         {/* Center: Search Bar */}
         <div className="flex-1 max-w-sm relative hidden md:block">
           <div className="relative w-full">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
               type="text"
               placeholder="Search assets..."
@@ -242,7 +242,7 @@ export default function Header({
                 setShowSearchResults(true);
               }}
               onFocus={() => setShowSearchResults(true)}
-              className="w-full bg-gray-50 hover:bg-gray-100/70 focus:bg-white text-gray-800 text-xs sm:text-sm pl-9 pr-8 py-1.5 rounded-xl border border-gray-200 focus:border-[#0052FF] focus:outline-none focus:ring-2 focus:ring-[#0052FF]/15 transition-all"
+              className="w-full bg-[#101B2A] hover:bg-white/10 focus:bg-[#101B2A] text-slate-100 placeholder:text-slate-500 text-xs sm:text-sm pl-9 pr-8 py-1.5 rounded-xl border border-white/10 focus:border-[#D6AD55] focus:outline-none focus:ring-2 focus:ring-[#D6AD55]/20 transition-all"
             />
             {searchQuery && (
               <button
@@ -354,11 +354,11 @@ export default function Header({
             {onOpenQrPay && (
               <button
                 onClick={onOpenQrPay}
-                className="px-2.5 py-1.5 text-xs font-bold text-[#0052FF] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
+                className="px-2.5 py-1.5 text-xs font-bold text-[#D6AD55] bg-[#D6AD55]/10 hover:bg-[#D6AD55]/20 border border-[#D6AD55]/30 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
                 id="header-qr-pay-btn"
                 title="Open QR Pay & Instant Terminal"
               >
-                <QrCode className="h-3.5 w-3.5 text-[#0052FF]" />
+                <QrCode className="h-3.5 w-3.5 text-[#D6AD55]" />
                 <span>QR Pay</span>
               </button>
             )}
@@ -705,8 +705,8 @@ export default function Header({
           <div className="relative ml-auto w-full max-w-xs bg-[#080D14] text-slate-100 h-full shadow-2xl flex flex-col z-20 overflow-y-auto">
             <div className="p-4 border-b border-[#D6AD55]/25 flex items-center justify-between bg-[#101B2A] text-white">
               <div className="flex items-center space-x-2">
-                <div className="w-7 h-7 rounded-full bg-[#0052FF] flex items-center justify-center font-bold text-xs">
-                  CB
+                <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[#F4D98B] to-[#9B702A] text-[#080D14] flex items-center justify-center font-black text-xs">
+                  U7
                 </div>
                 <span className="font-black text-sm">UNIFIED7 Navigation</span>
               </div>
