@@ -287,7 +287,7 @@ export default function Header({
                           {coin.symbol.slice(0, 2)}
                         </div>
                         <div>
-                          <div className="text-xs font-bold text-gray-900">
+                          <div className="text-xs font-bold text-slate-100">
                             {coin.name}
                           </div>
                           <div className="text-[10px] text-gray-400 font-mono">
@@ -296,7 +296,7 @@ export default function Header({
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs font-bold text-gray-900 font-mono">
+                        <div className="text-xs font-bold text-slate-100 font-mono">
                           ${coin.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                         <div
@@ -326,7 +326,7 @@ export default function Header({
           <div className="hidden lg:flex items-center space-x-1.5">
             <button
               onClick={() => onOpenSendReceive('send')}
-              className="px-2.5 py-1.5 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-bold text-slate-100 bg-[#101B2A] hover:bg-white/10 border border-white/10 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
               id="header-send-btn"
             >
               <ArrowUpRight className="h-3.5 w-3.5 text-gray-600" />
@@ -334,7 +334,7 @@ export default function Header({
             </button>
             <button
               onClick={() => onOpenSendReceive('receive')}
-              className="px-2.5 py-1.5 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-bold text-slate-100 bg-[#101B2A] hover:bg-white/10 border border-white/10 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
               id="header-receive-btn"
             >
               <ArrowDownLeft className="h-3.5 w-3.5 text-gray-600" />
@@ -343,7 +343,7 @@ export default function Header({
             {onOpenQrScanner && (
               <button
                 onClick={onOpenQrScanner}
-                className="px-2.5 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
+                className="px-2.5 py-1.5 text-xs font-bold text-emerald-300 bg-emerald-900/30 hover:bg-emerald-900/50 border border-emerald-500/30 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
                 id="header-scan-qr-btn"
                 title="Scan Localcoin ATM, Interac e-Transfer or Crypto QR Code"
               >
@@ -400,9 +400,9 @@ export default function Header({
           </div>
 
           {/* Quick Balance Indicator */}
-          <div className="hidden xl:flex flex-col items-end px-3 py-1 bg-gray-50 rounded-xl border border-gray-200/60 select-none">
-            <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">NET WORTH</span>
-            <span className="text-xs font-black text-gray-900 font-mono">
+          <div className="hidden xl:flex flex-col items-end px-3 py-1 bg-[#101B2A] rounded-xl border border-white/10 select-none">
+            <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">NET WORTH</span>
+            <span className="text-xs font-black text-slate-100 font-mono">
               {citizenship === 'Canada' || citizenship === 'CA'
                 ? `CA$${(portfolioValue * 1.36).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
                 : `$${portfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
@@ -424,7 +424,7 @@ export default function Header({
                 setShowNotifications(false);
                 setShowMoreHubs(false);
               }}
-              className="flex items-center space-x-1.5 p-1 rounded-full hover:bg-gray-100 transition-colors cursor-pointer focus:outline-none"
+              className="flex items-center space-x-1.5 p-1 rounded-full hover:bg-white/10 transition-colors cursor-pointer focus:outline-none"
               id="profile-menu-btn"
             >
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#F4D98B] to-[#9B702A] flex items-center justify-center text-white font-bold text-xs shadow-xs select-none uppercase">
@@ -440,19 +440,19 @@ export default function Header({
                   onClick={() => setShowProfileMenu(false)}
                 />
                 <div className="absolute right-0 mt-2 w-72 bg-[#101B2A] border border-[#D6AD55]/25 rounded-2xl shadow-xl z-20 text-slate-100 py-2">
-                  <div className="px-4 py-3 border-b border-gray-100">
-                    <p className="text-sm font-black text-gray-900 truncate">
+                  <div className="px-4 py-3 border-b border-white/10">
+                    <p className="text-sm font-black text-slate-100 truncate">
                       {userName || 'Jane Doe'}
                     </p>
-                    <p className="text-xs text-gray-500 font-mono truncate">
+                    <p className="text-xs text-slate-400 font-mono truncate">
                       {userEmail || 'account@secure.local'}
                     </p>
                     
                     <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-                      <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded border border-blue-100">
+                      <span className="text-[10px] bg-blue-900/30 text-blue-300 font-bold px-2 py-0.5 rounded border border-blue-500/30">
                         <span>{citizenship === 'Canada' || citizenship === 'CA' ? '🇨🇦 CAD' : '🇺🇸 USD'}</span>
                       </span>
-                      <span className="text-[10px] bg-emerald-50 text-emerald-800 font-extrabold px-2 py-0.5 rounded border border-emerald-200 flex items-center space-x-1">
+                      <span className="text-[10px] bg-emerald-900/30 text-emerald-300 font-extrabold px-2 py-0.5 rounded border border-emerald-500/30 flex items-center space-x-1">
                         <ShieldCheck className="h-3 w-3 text-emerald-600" />
                         <span>KYC Live (Tier {kycLevel || 3})</span>
                       </span>
@@ -465,7 +465,7 @@ export default function Header({
                         setCurrentTab('profile');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
                     >
                       <User className="h-4 w-4 text-[#0052FF]" />
                       <span>My Profile Hub</span>
@@ -476,7 +476,7 @@ export default function Header({
                         onOpenKeystore?.();
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
                     >
                       <HardDrive className="h-4 w-4 text-emerald-600" />
                       <span>Vault Keystore & Audit</span>
@@ -486,7 +486,7 @@ export default function Header({
                         setCurrentTab('onboarding');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <ShieldCheck className="h-4 w-4 text-gray-400" />
                       <span>KYC Verification & Limits</span>
@@ -496,17 +496,17 @@ export default function Header({
                         setCurrentTab('sovereign');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <ShieldCheck className="h-4 w-4 text-amber-500" />
-                      <span className="font-bold text-gray-900">Sovereign Banking Hub</span>
+                      <span className="font-bold text-slate-100">Sovereign Banking Hub</span>
                     </button>
                     <button
                       onClick={() => {
                         setCurrentTab('stripe');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <CreditCard className="h-4 w-4 text-[#635BFF]" />
                       <span>Stripe Hub & Payouts</span>
@@ -516,7 +516,7 @@ export default function Header({
                         setCurrentTab('copilot');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-purple-700 hover:bg-purple-50 flex items-center space-x-2.5 cursor-pointer text-left font-black"
+                      className="w-full px-4 py-2 text-xs text-purple-300 hover:bg-purple-900/30 flex items-center space-x-2.5 cursor-pointer text-left font-black"
                     >
                       <Bot className="h-4 w-4 text-purple-600" />
                       <span>Copilot AI Agent & GitHub</span>
@@ -526,7 +526,7 @@ export default function Header({
                         setCurrentTab('api');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-slate-300 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <Compass className="h-4 w-4 text-emerald-500" />
                       <span>Developer CDP Hub</span>
@@ -553,7 +553,7 @@ export default function Header({
           {/* Mobile Drawer Hamburger Button */}
           <button
             onClick={() => setShowMobileDrawer(true)}
-            className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-xl lg:hidden cursor-pointer"
+            className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl lg:hidden cursor-pointer"
             title="Open Mobile Navigation Menu"
           >
             <Menu className="h-5 w-5" />
