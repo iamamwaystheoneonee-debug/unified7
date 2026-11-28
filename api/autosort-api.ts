@@ -5,6 +5,7 @@ import path from 'node:path';
 import { db, type DBAutoSortFile } from '../src/db/ledger.js';
 import { authenticateSession } from './auth-session.js';
 import { AUTOSORT_CATEGORIES, detectAutoSortMetadata } from '../server/autosort-classifier.js';
+import { secretsManager } from '../src/lib/secrets-manager.js';
 
 export const autosortRouter = express.Router();
 autosortRouter.use(authenticateSession);
@@ -19,8 +20,11 @@ function requireOwner(req: any, res: any, next: any) {
 }
 autosortRouter.use(requireOwner);
 
-function encryptionKey(): Buffer | null {
-  const secret = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
+async function encryptionKey(): Promise<Buffer | null> {
+  const secret = String(
+    await secretsManager.getSecret('SOVEREIGN_DB_ENCRYPTION_KEY') ||
+    await secretsManager.getSecret('SOVEREIGN_ENCRYPTION_KEY') || ''
+  ).trim();
   if (secret.length < 32) return null;
   return crypto.scryptSync(secret, 'UNIFIED7-AUTOSORT-FILE-V1', 32);
 }
@@ -89,7 +93,7 @@ function publicRecord(record: DBAutoSortFile) {
   return safe;
 }
 
-autosortRouter.get('/status', (_req: any, res: any) => {
+autosortRouter.get('/status', async (_req: any, res: any) => {
   const root = storageRoot();
   const underData = root === '/data' || root.startsWith('/data' + path.sep);
   let persistentMountAvailable = false;
@@ -100,7 +104,7 @@ autosortRouter.get('/status', (_req: any, res: any) => {
   res.setHeader('Cache-Control', 'private, no-store');
   res.json({
     success: true,
-    encryptionConfigured: Boolean(encryptionKey()),
+    encryptionConfigured: Boolean(await encryptionKey()),
     storageMode: underData && persistentMountAvailable ? 'configured_data_mount' : 'local_or_unverified_storage',
     persistentMountAvailable,
     maxFileBytes: MAX_FILE_BYTES,
@@ -115,8 +119,8 @@ autosortRouter.get('/files', (req: any, res: any) => {
   res.json({ success: true, categories: AUTOSORT_CATEGORIES, files: db.listAutoSortFiles(String(req.user.id)) });
 });
 
-autosortRouter.post('/upload', (req: any, res: any) => {
-  const key = encryptionKey();
+autosortRouter.post('/upload', async (req: any, res: any) => {
+  const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE', message: 'Configure a strong database encryption key before storing uploaded files.' });
   const files = req.body?.files;
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_BATCH_FILES) {
@@ -222,8 +226,8 @@ autosortRouter.post('/files/:id/import-addresses', (req: any, res: any) => {
   res.json({ success: true, imported, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESSES', balancesChanged: false });
 });
 
-autosortRouter.get('/files/:id/download', (req: any, res: any) => {
-  const key = encryptionKey();
+autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
+  const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
   const userId = String(req.user.id);
   const file = db.getAutoSortFile(userId, String(req.params.id));
