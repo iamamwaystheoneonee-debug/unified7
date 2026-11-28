@@ -16484,13 +16484,23 @@ async function startServer() {
   }
 
   function startStripeAggregationWorker(intervalMs = 5 * 60 * 1000) {
-    syncAllStripeBalances();
-    setInterval(syncAllStripeBalances, intervalMs);
+    const runCycle = () => {
+      void syncAllStripeBalances().catch((error: unknown) => {
+        console.warn('[STRIPE AGGREGATION] Background sync failed; listener remains available:', getErrorMessage(error));
+      });
+    };
+    runCycle();
+    setInterval(runCycle, intervalMs);
   }
 
   function startReconciliationEngine(intervalMs = 24 * 60 * 60 * 1000) {
-    setTimeout(runAsymmetricForensicAudit, 10000);
-    setInterval(runAsymmetricForensicAudit, intervalMs);
+    const runCycle = () => {
+      void runAsymmetricForensicAudit().catch((error: unknown) => {
+        console.warn('[RECONCILIATION] Background audit failed; listener remains available:', getErrorMessage(error));
+      });
+    };
+    setTimeout(runCycle, 10000);
+    setInterval(runCycle, intervalMs);
   }
 
   function startManualPayoutQueueWorker(intervalMs = 60 * 1000) {
