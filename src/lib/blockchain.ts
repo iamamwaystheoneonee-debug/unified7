@@ -251,8 +251,8 @@ export function validateAddress(chain: ChainType, address: string): boolean {
       return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
       
     case 'Bitcoin':
-      // Legacy (1), P2SH (3), Segwit (bc1)
-      return /^(1[a-km-zA-HJ-NP-Z1-9]{25,34}|3[a-km-zA-HJ-NP-Z1-9]{25,34}|bc1[a-zA-HJ-NP-Z0-9]{25,62})$/.test(address);
+      // Require checksum validation for legacy/P2SH and SegWit v0/v1+ addresses.
+      return validBitcoinBase58Check(address) || validBitcoinSegwit(address);
       
     default:
       return false;
