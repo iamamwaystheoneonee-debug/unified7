@@ -1726,8 +1726,17 @@ function enforceTransactionMfa(req: any, res: any, next: any) {
 }
 
 app.use(compression());
-// AutoSort accepts bounded base64 batches; keep the larger parser scoped to this route only.
-app.use('/api/autosort', express.json({ limit: '20mb' }));
+// AutoSort's larger JSON parser must run only after authentication and a dedicated
+// request limiter; keep it before the global 1 MiB parser so valid batches are not truncated.
+const autosortRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: false,
+  message: { error: 'Too many AutoSort requests. Please try again later.' }
+});
+app.use('/api/autosort', autosortRequestLimiter, requireAuth, express.json({ limit: '20mb' }));
 app.use(express.json({ 
   limit: '1mb',
   verify: (req: any, res, buf) => {
@@ -16369,7 +16378,7 @@ async function startServer() {
     if (!folderId || folderId.length > 200 || !/^[A-Za-z0-9_-]+$/.test(folderId)) {
       return res.status(400).json({ success: false, error: 'INVALID_GOOGLE_DRIVE_FOLDER_ID' });
     }
-    const bearerToken = String(req.headers.authorization || '').replace(/^Bearer\\s+/i, '').trim();
+    const bearerToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (!bearerToken) {
       return res.status(401).json({ success: false, error: 'GOOGLE_DRIVE_OAUTH_REQUIRED', message: 'Connect Google Drive with an authorized read-only OAuth session first.' });
     }
