@@ -31,7 +31,7 @@ export function classifySnapshotStorageDurability(filePath: string, mountInfo: s
     const mountPoint = String(line.split(' ')[4] || '').replace(/\\040/g, ' ');
     return Boolean(mountPoint && isWithinPath(resolvedPath, mountPoint) && isWithinPath(mountPoint, '/data'));
   });
-  return hasDataMount ? 'PERSISTENT_MOUNT_VERIFIED' : 'DATA_PATH_NOT_MOUNT_VERIFIED';
+  return hasDataMount ? 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED' : 'DATA_PATH_NOT_MOUNTED';
 }
 
 export function getSnapshotStorageDurability(filePath: string): SnapshotStorageDurability {
