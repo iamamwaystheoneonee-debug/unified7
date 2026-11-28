@@ -49,7 +49,15 @@ for (const step of tasks[task]) {
       cwd: root,
       stdio: 'inherit',
       shell: false,
-      env: { ...process.env, CI: '1' }
+      // Do not leak the caller's complete environment (which may contain API keys,
+      // signing material, or production credentials) into npm lifecycle scripts.
+      // Only pass the minimum OS variables needed to locate Node/npm and temp/home dirs.
+      env: Object.fromEntries(
+        ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP']
+          .filter((key) => process.env[key])
+          .map((key) => [key, process.env[key]])
+          .concat([['CI', '1']])
+      )
     });
     child.once('error', (error) => resolveResult({ code: 1, error: error.message }));
     child.once('close', (code, signal) => resolveResult({ code: code ?? 1, signal }));
