@@ -175,7 +175,7 @@ export default function Header({
       }`}
     >
       {/* Upper Bar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div className="u7-header-inner max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         
         {/* Left: Brand Logo & Status Indicators */}
         <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
@@ -577,12 +577,12 @@ export default function Header({
                   onClick={() => setCurrentTab(item.id)}
                   className={`px-3.5 py-1.5 text-xs font-bold rounded-xl cursor-pointer transition-all flex items-center space-x-1.5 relative ${
                     isActive
-                      ? 'text-[#0052FF] bg-white shadow-xs border border-gray-200/80'
-                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'
+                      ? 'text-[#D6AD55] bg-white/10 shadow-xs border border-[#D6AD55]/40'
+                      : 'text-slate-200 hover:text-white hover:bg-white/10'
                   }`}
                   id={`nav-${item.id}`}
                 >
-                  <IconComp className={`h-3.5 w-3.5 ${isActive ? 'text-[#0052FF]' : 'text-gray-500'}`} />
+                  <IconComp className={`h-3.5 w-3.5 ${isActive ? 'text-[#D6AD55]' : 'text-slate-400'}`} />
                   <span>{item.label}</span>
                   {item.badge && (
                     <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 text-[9px] font-extrabold rounded-full border border-emerald-200">
@@ -635,7 +635,7 @@ export default function Header({
                             }`}
                           >
                             <div className="flex items-center space-x-2.5">
-                              <IconComponent className={`h-4 w-4 ${isActive ? 'text-[#0052FF]' : 'text-gray-400'}`} />
+                              <IconComponent className={`h-4 w-4 ${isActive ? 'text-[#D6AD55]' : 'text-gray-400'}`} />
                               <div>
                                 <div className="text-xs font-bold leading-tight">{item.label}</div>
                                 <div className="text-[10px] text-gray-400 font-normal">{item.desc}</div>
