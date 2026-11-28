@@ -3499,7 +3499,16 @@ export default function App() {
         {/* --- Dedicated Wallet Creation & Recovery Workspace --- */}
         {currentTab === 'wallet-creation' && (
           <ErrorBoundary name="WalletCreationHub">
-            <WalletCreationHub />
+            <WalletCreationHub
+              coins={coins}
+              holdings={holdings}
+              usdBalance={liveCashBalance}
+              selectedAssetSymbol={selectedAssetSymbol}
+              citizenship={citizenship}
+              unifiedAssetSnapshot={unifiedAssetSnapshot}
+              onExecuteTrade={handleExecuteTrade}
+              onExecuteOtcTrade={handleExecuteOtcTrade}
+            />
           </ErrorBoundary>
         )}
 
