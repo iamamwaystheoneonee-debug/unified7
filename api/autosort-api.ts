@@ -27,7 +27,13 @@ function encryptionKey(): Buffer | null {
 
 function storageRoot(): string {
   const configured = String(process.env.SOVEREIGN_AUTOSORT_DIR || '').trim();
-  return path.resolve(configured || path.join(process.cwd(), 'data', 'autosort-files'));
+  if (configured) return path.resolve(configured);
+  const configuredDb = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+  if (configuredDb) {
+    const dbPath = path.resolve(process.cwd(), configuredDb);
+    if (dbPath.startsWith('/data' + path.sep)) return path.join(path.dirname(dbPath), 'autosort-files');
+  }
+  return path.join(process.cwd(), 'data', 'autosort-files');
 }
 
 function ownerDirectory(userId: string): string {
@@ -86,14 +92,17 @@ function publicRecord(record: DBAutoSortFile) {
 autosortRouter.get('/status', (_req: any, res: any) => {
   const root = storageRoot();
   const underData = root === '/data' || root.startsWith('/data' + path.sep);
-  let dataDirectoryPresent = false;
-  try { dataDirectoryPresent = fs.existsSync('/data') && fs.statSync('/data').isDirectory(); } catch { /* diagnostic only */ }
+  let persistentMountAvailable = false;
+  try {
+    const mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\\n');
+    persistentMountAvailable = mounts.some((line) => line.split(' ')[1] === '/data');
+  } catch { /* a missing mount table means persistence is unverified */ }
   res.setHeader('Cache-Control', 'private, no-store');
   res.json({
     success: true,
     encryptionConfigured: Boolean(encryptionKey()),
-    storageMode: underData && dataDirectoryPresent ? 'configured_data_mount' : 'local_or_unverified_storage',
-    persistentMountAvailable: dataDirectoryPresent,
+    storageMode: underData && persistentMountAvailable ? 'configured_data_mount' : 'local_or_unverified_storage',
+    persistentMountAvailable,
     maxFileBytes: MAX_FILE_BYTES,
     maxBatchBytes: MAX_BATCH_BYTES,
     maxBatchFiles: MAX_BATCH_FILES,
