@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { EncryptedDiskCloudObjectStore } from './unified7-cloud-object-store';
+import { EncryptedDiskCloudObjectStore, validateCloudObjectOwnerNamespace } from './unified7-cloud-object-store';
 
 const originalKey = process.env.UNIFIED7_CLOUD_ENCRYPTION_KEY;
 const tempRoot = path.join(os.tmpdir(), 'unified7-cloud-object-store-test');
@@ -23,12 +23,14 @@ describe('UNIFIED7 encrypted cloud object store', () => {
     await expect(EncryptedDiskCloudObjectStore.open()).rejects.toThrow('CLOUD_ENCRYPTION_KEY_MISSING_OR_INVALID');
   });
 
-  it('validates owner and namespace path segments', async () => {
+  it('validates owner and namespace path segments before storage access', () => {
+    expect(() => validateCloudObjectOwnerNamespace('../ledger', 'reports')).toThrow('CLOUD_OWNER_ID_INVALID');
+    expect(() => validateCloudObjectOwnerNamespace('principal-1', '../ledger')).toThrow('CLOUD_NAMESPACE_INVALID');
+    expect(validateCloudObjectOwnerNamespace('principal-1', 'reports')).toEqual({ ownerId: 'principal-1', namespace: 'reports' });
+  });
+
+  it('refuses storage initialization when a persistent /data mount cannot be verified', async () => {
     process.env.UNIFIED7_CLOUD_ENCRYPTION_KEY = 'a'.repeat(64);
-    const store = await EncryptedDiskCloudObjectStore.open();
-    await expect(store.put({
-      ownerId: '../ledger', namespace: 'reports', contentType: 'text/plain',
-      bytes: Buffer.from('synthetic test'),
-    })).rejects.toThrow('CLOUD_OWNER_ID_INVALID');
+    await expect(EncryptedDiskCloudObjectStore.open()).rejects.toThrow('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
   });
 });
