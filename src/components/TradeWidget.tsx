@@ -22,7 +22,7 @@ interface TradeWidgetProps {
       fiatAmount: number;
       targetSymbol?: string;
     }
-  ) => void;
+  ) => Promise<any> | any;
   selectedAssetSymbol?: string;
   citizenship?: string;
   onExecuteOtcTrade?: (side: 'BUY' | 'SELL', asset: string, amount: number) => Promise<any>;
@@ -201,7 +201,12 @@ export default function TradeWidget({
         setLoading(true);
         try {
           const res = await onExecuteOtcTrade('BUY', selectedCoin.symbol, crypto);
-          setSuccessMessage(`🦅 OTC ORDER FILLED: ${res.message}`);
+          const execution = res?.execution;
+          if (res?.success !== true || execution?.verified !== true ||
+              !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+            throw new Error(res?.message || 'OTC request returned without verified execution evidence.');
+          }
+          setSuccessMessage(`OTC buy verified: ${execution.status}. ${res.message || ''}`);
           return;
         } catch (err: any) {
           setErrorMessage(`OTC Desk rejected order: ${err.message}`);
@@ -218,12 +223,16 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('BUY', {
+        const result = await onExecuteTrade('BUY', {
           symbol: selectedCoin.symbol,
           amount: crypto,
           fiatAmount: fiat / rate
         });
-        setSuccessMessage(`⚡ Successfully purchased ${crypto.toFixed(6)} ${selectedCoin.symbol} for ${currencySymbol}${totalCost.toFixed(2)}.`);
+        const execution = result?.execution;
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified exchange fill or settlement was returned.');
+        }
+        setSuccessMessage(`Buy execution verified: ${execution.status} for ${crypto.toFixed(6)} ${selectedCoin.symbol}.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute buy order.');
       } finally {
@@ -248,7 +257,12 @@ export default function TradeWidget({
         setLoading(true);
         try {
           const res = await onExecuteOtcTrade('SELL', selectedCoin.symbol, cryptoAmount);
-          setSuccessMessage(`🦅 OTC LIQUIDATION FILLED: ${res.message}`);
+          const execution = res?.execution;
+          if (res?.success !== true || execution?.verified !== true ||
+              !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+            throw new Error(res?.message || 'OTC liquidation request returned without verified execution evidence.');
+          }
+          setSuccessMessage(`OTC sale verified: ${execution.status}. Cash payout remains subject to confirmed bank settlement.`);
           return;
         } catch (err: any) {
           setErrorMessage(`OTC Desk rejected liquidation: ${err.message}`);
@@ -260,19 +274,19 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('SELL', {
+        const result = await onExecuteTrade('SELL', {
           symbol: selectedCoin.symbol,
           amount: cryptoAmount,
           fiatAmount: derivedFiatVal / rate
         });
-
-        const payoutDestLabel = 
-          sellPayoutMethod === 'bank' ? (isCAD ? 'RBC Checking (*4920) via Interac Direct Offramp' : 'Chase Checking (*4920) via Direct ACH Offramp')
-          : sellPayoutMethod === 'stripe' ? 'Visa Card (*8294) via Stripe Instant Push Offramp'
-          : sellPayoutMethod === 'wise' ? 'Wise Multi-Currency International Bank Account'
-          : `${isCAD ? 'CAD' : 'USD'} Cash Balance`;
-
-        setSuccessMessage(`⚡ Successfully sold ${cryptoAmount.toFixed(6)} ${selectedCoin.symbol} for ${currencySymbol}${totalCost.toFixed(2)}. Payout dispatched to ${payoutDestLabel}.`);
+        const execution = result?.execution;
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified exchange sale was returned; no payout is reported as dispatched.');
+        }
+        const cashCredited = execution.cashCreditVerified === true;
+        setSuccessMessage(cashCredited
+          ? `Sale verified and cash-account credit confirmed for ${cryptoAmount.toFixed(6)} ${selectedCoin.symbol}.`
+          : `Asset sale verified: ${execution.status}. Bank payout / cash-account credit is not yet confirmed.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute sell order.');
       } finally {
@@ -299,13 +313,17 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('CONVERT', {
+        const result = await onExecuteTrade('CONVERT', {
           symbol: fromCoin.symbol,
           amount: fromAmount,
           fiatAmount: swapUSDValue,
           targetSymbol: toCoin.symbol
         });
-        setSuccessMessage(`⚡ Successfully swapped ${fromAmount} ${fromCoin.symbol} for ${targetCryptoAmount.toFixed(6)} ${toCoin.symbol}.`);
+        const execution = result?.execution;
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified swap execution was returned.');
+        }
+        setSuccessMessage(`Swap execution verified: ${execution.status}. Check the reconciled asset inventory for final amounts.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute swap order.');
       } finally {
