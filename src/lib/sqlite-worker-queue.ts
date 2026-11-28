@@ -181,7 +181,7 @@ export class SqliteWorkerQueue {
 
   async markRunning(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
     const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_expires_at > ?",
+      "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
       [now, jobId, ownerId, leaseToken, now],
     );
     if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
