@@ -58,7 +58,7 @@ export class TransactionalLedgerEngine {
 
       const SQL = await initSqlJs();
       const fileExists = fs.existsSync(dbPath);
-      if (!fileExists && process.env.NODE_ENV === 'production' && process.env.ALLOW_EMPTY_LEDGER_BOOTSTRAP !== 'true') {
+      if (!fileExists && process.env.NODE_ENV === 'production') {
         throw new Error('TRANSACTIONAL_LEDGER_MISSING_FILE_BOOTSTRAP_NOT_AUTHORIZED');
       }
       let fileBuffer: Buffer | null = null;
