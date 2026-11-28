@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry';
+import { buildOnChainValuation, buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible, sanitizeCachedAssetSnapshot } from '../src/lib/unified-asset-registry';
 
 const snapshot = buildUnifiedAssetSnapshot(
   [
@@ -48,4 +48,50 @@ assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERI
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
-console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
+const bitcoinWatchSnapshot = buildUnifiedAssetSnapshot([], [], [{
+  walletRecordId: 'watch-user-btc-abcdef123456',
+  addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  audit: {
+    status: 'CHAIN_CONSISTENT', network: 'mainnet',
+    address: '1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ',
+    provider: 'mempool.space Esplora', checkedAt: '2026-11-26T00:00:00.000Z',
+    tipHeight: 900000, tipHash: '0x' + 'a'.repeat(64),
+    confirmedUtxoCount: 1, unconfirmedUtxoCount: 0,
+    confirmedBalanceSats: 100, expectedLedgerSats: null, varianceSats: null,
+    chainStatsBalanceSats: 100, utxos: [], errors: []
+  }
+}]);
+const bitcoinWatchObservation = bitcoinWatchSnapshot.observations[0];
+assert.equal(bitcoinWatchObservation.addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS');
+assert.equal(isOnChainObservationValuationEligible(bitcoinWatchObservation), false,
+  'A public watch address must not enter owner-bound valuation.');
+
+const evidenceValuation = buildOnChainValuation([
+  { source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '2', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY', amount: '1', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', amount: '5', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY', amount: '6', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED', amount: '7', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY', amount: '8', priceUsd: 10 },
+  { source: 'INTERNAL_LEDGER', addressEvidence: 'NOT_APPLICABLE', amount: '1000', priceUsd: 10 }
+]);
+assert.equal(evidenceValuation.status, 'LIVE');
+assert.equal(evidenceValuation.total, 30);
+assert.equal(evidenceValuation.pricedAssetsCount, 2);
+assert.equal(evidenceValuation.unpricedAssetsCount, 0);
+
+const safeLegacyCache = sanitizeCachedAssetSnapshot({
+  addressEvidenceSchemaVersion: 1,
+  observations: [
+    { source: 'ONCHAIN_RPC', walletRecordId: 'watch-user-1-abc', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '5', priceUsd: 10 },
+    { source: 'ONCHAIN_RPC', walletRecordId: 'legacy-user-wallet', addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY', amount: '3', priceUsd: 10 },
+    { source: 'ONCHAIN_RPC', walletRecordId: 'linked-user-wallet', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '2', priceUsd: 10 },
+    { source: 'ONCHAIN_RPC', walletRecordId: 'imported-only', addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED', amount: '4', priceUsd: 10 }
+  ]
+});
+assert.equal(safeLegacyCache.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS');
+assert.equal(safeLegacyCache.observations[1].addressEvidence, 'LEGACY_UNVERIFIED');
+assert.equal(safeLegacyCache.valuation.total, 20,
+  'Legacy ambiguous/watch-only observations must be excluded while linked-record observations remain eligible.');
+
+console.log('PASS: unified asset registry preserves source provenance and excludes unverified watch/imported addresses from on-chain valuation.');
