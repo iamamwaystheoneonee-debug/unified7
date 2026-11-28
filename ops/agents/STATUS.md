@@ -1,17 +1,20 @@
 # UNIFIED7 Shared Engineering Status
 
-**Last updated:** 2026-11-28 20:05 UTC  
+**Last updated:** 2026-11-28 20:09 UTC  
 **Repository:** `whenwerisee-spec/unified7`  
-**Continuity record:** [PROJECT-CONTINUITY.md](PROJECT-CONTINUITY.md)
+**Continuity record:** [PROJECT-CONTINUITY.md](PROJECT-CONTINUITY.md)  
+**Mandatory operating rules:** [ENGINEERING-AND-AUTONOMOUS-OPERATIONS-RULES.md](ENGINEERING-AND-AUTONOMOUS-OPERATIONS-RULES.md)
 
 ## Current verified snapshot
 
 - 100 specialist roles are documented; they are not 100 running worker processes.
 - Three enabled scheduled ChatGPT automations exist: Lead Integrator, Core Security, Wallet Agent. Immediate run-now requests returned inline task prompts for execution in this conversation; they do not prove independent persistent processes.
+- A request to create ten more scheduled tasks was rejected because the current plan's active-task limit is three and all three slots are occupied.
 - The existing `src/lib/persistent-queue-worker.ts` is an in-memory placeholder and must not be used for production jobs.
 - Financial-record guardian is a read-only handler foundation, not scheduled/supervised/durably alerting/deployed.
 - AutoSort is on open PR #138, not merged/deployed.
 - CI has repeatedly failed before runner steps execute; no test/build pass is established.
+- Strict engineering and autonomous-operations rules have been added on this branch in commit `3650ab9847c17d24800241093beeacbd9d22955a`.
 
 ## Workstream board
 
