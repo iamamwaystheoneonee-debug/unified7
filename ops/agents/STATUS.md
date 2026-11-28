@@ -1,6 +1,6 @@
 # UNIFIED7 Agent Status Board
 
-Last verified update: 2026-11-28 16:00 UTC — Core Banking & Security review of live Render storage/secrets diagnostics, authz, ledger invariants, SQL.js startup behavior, backups and CI evidence.
+Last verified update: 2026-11-28 16:20 UTC — Wallet & Digital Assets review of PR #129, live Render asset-sync evidence, CI startup failure and snapshot durability-label correction.
 
 | Workstream | State | Branch / PR | Evidence | Blocker / next action |
 |---|---|---|---|---|
