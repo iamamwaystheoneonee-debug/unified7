@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readEncryptedUnifiedAssetSnapshot, saveEncryptedUnifiedAssetSnapshots } from '../src/lib/unified-asset-snapshot-store';
+import { classifySnapshotStorageDurability, readEncryptedUnifiedAssetSnapshot, saveEncryptedUnifiedAssetSnapshots } from '../src/lib/unified-asset-snapshot-store';
+
+const mountedDataInfo = '42 25 0:37 / /data rw,relatime - ext4 /dev/vdb rw';
+const rootOnlyInfo = '25 1 0:25 / / rw,relatime - overlay overlay rw';
+assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', mountedDataInfo), 'PERSISTENT_MOUNT_VERIFIED');
+assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', rootOnlyInfo), 'DATA_PATH_NOT_MOUNT_VERIFIED');
+assert.equal(classifySnapshotStorageDurability('/tmp/unified7-asset-snapshots.enc', mountedDataInfo), 'EPHEMERAL_INSTANCE');
 
 async function main() {
   const directory = await mkdtemp(join(tmpdir(), 'unified7-asset-cache-'));
@@ -18,6 +24,7 @@ async function main() {
     const userA = await readEncryptedUnifiedAssetSnapshot('userA');
     assert.equal(userA?.snapshot.success, true);
     assert.equal(userA?.snapshot.observations[0].amount, '1.25');
+    assert.equal(userA?.storageDurability, 'EPHEMERAL_INSTANCE', 'A temporary test path must never be labelled persistent.');
     assert.equal(await readEncryptedUnifiedAssetSnapshot('userB'), null, 'A user must not read another user snapshot.');
     console.log('PASS: unified asset snapshots are encrypted at rest and isolated by user ID.');
   } finally {
