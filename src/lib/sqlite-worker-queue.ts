@@ -57,6 +57,8 @@ function all<T>(db: SqliteDatabase, sql: string, params: unknown[] = []): Promis
   return new Promise((resolve, reject) => db.all<T>(sql, params, (error, rows) => error ? reject(error) : resolve(rows)));
 }
 
+const ALLOWED_RISKS = new Set(['RESEARCH', 'NON_PRODUCTION_BUILD', 'PRODUCTION_CHANGE', 'FINANCIAL_WRITE', 'WALLET_SIGNING', 'SECRET_CHANGE', 'IDENTITY_OR_KYC_CHANGE', 'DESTRUCTIVE_DATA_CHANGE', 'PAID_INFRASTRUCTURE']);
+
 export class SqliteWorkerQueue {
   private constructor(private readonly db: SqliteDatabase, readonly databasePath: string) {}
 
@@ -132,10 +134,13 @@ export class SqliteWorkerQueue {
     if (!input.id || !input.workerId || !input.queue || !input.title || !input.objective) {
       throw new Error('WORKER_JOB_REQUIRED_FIELDS_MISSING');
     }
+    if (!ALLOWED_RISKS.has(input.risk)) throw new Error('WORKER_JOB_RISK_INVALID');
+    const maxAttempts = input.maxAttempts ?? 3;
+    if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw new Error('WORKER_JOB_MAX_ATTEMPTS_INVALID');
     await run(this.db, `INSERT INTO worker_jobs
       (id, worker_id, queue_name, title, objective, risk, state, attempts, max_attempts, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?)`,
-    [input.id, input.workerId, input.queue, input.title, input.objective, input.risk, input.maxAttempts ?? 3, now, now]);
+    [input.id, input.workerId, input.queue, input.title, input.objective, input.risk, maxAttempts, now, now]);
     await this.audit('JOB_ENQUEUED', input.workerId, input.id, now, 'QUEUED');
   }
 
@@ -143,6 +148,8 @@ export class SqliteWorkerQueue {
     if (!queueName || !ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_WORKER_CLAIM');
     await run(this.db, 'BEGIN IMMEDIATE');
     try {
+      await run(this.db, `UPDATE worker_jobs SET state = 'DEAD_LETTER', lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, updated_at = ?
+        WHERE queue_name = ? AND attempts >= max_attempts AND (state = 'FAILED' OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`, [now, queueName, now]);
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
         WHERE queue_name = ? AND attempts < max_attempts AND (
           state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
