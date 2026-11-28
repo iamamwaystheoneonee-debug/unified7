@@ -71,6 +71,13 @@ function validateManifest(value: unknown, id: string): CloudObjectManifest {
   return m as unknown as CloudObjectManifest;
 }
 
+export function validateCloudObjectOwnerNamespace(ownerValue: string, namespaceValue: string): { ownerId: string; namespace: string } {
+  return {
+    ownerId: safeSegment(ownerValue, 'CLOUD_OWNER_ID_INVALID'),
+    namespace: safeSegment(namespaceValue, 'CLOUD_NAMESPACE_INVALID'),
+  };
+}
+
 function safeSegment(value: string, code: string): string {
   const normalized = String(value || '').trim();
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(normalized) || normalized === '.' || normalized === '..') {
@@ -117,8 +124,7 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
   }
 
   async put(input: PutCloudObject): Promise<CloudObjectManifest> {
-    const ownerId = safeSegment(input.ownerId, 'CLOUD_OWNER_ID_INVALID');
-    const namespace = safeSegment(input.namespace, 'CLOUD_NAMESPACE_INVALID');
+    const { ownerId, namespace } = validateCloudObjectOwnerNamespace(input.ownerId, input.namespace);
     const contentType = String(input.contentType || '').trim();
     if (!contentType || contentType.length > 160 || /[\r\n]/.test(contentType)) {
       throw new Error('CLOUD_CONTENT_TYPE_INVALID');
