@@ -28,7 +28,8 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
   messageId?: string;
   error?: string;
 }> {
-  const recipient = options.recipientEmail || (await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL'));\n  if (!recipient) return { success: false, channel: 'unconfigured', error: 'ALERT_RECIPIENT_EMAIL is not configured; refusing to send to a hard-coded recipient.' };
+  const recipient = options.recipientEmail || (await secretsManager.getSecret('ALERT_RECIPIENT_EMAIL'));
+  if (!recipient) return { success: false, channel: 'unconfigured', error: 'ALERT_RECIPIENT_EMAIL is not configured; refusing to send to a hard-coded recipient.' };
   const senderEmail = (await secretsManager.getSecret('SMTP_FROM', 'alerts@paydirect.sovereign'));
   const senderName = (await secretsManager.getSecret('SMTP_FROM_NAME', 'Aegis Sovereign Protocol'));
   const mailerSendKey = await secretsManager.getSecret('MAILERSEND_API_KEY');
