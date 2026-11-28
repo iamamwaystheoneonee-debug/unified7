@@ -494,6 +494,20 @@ export default function BlockchainWalletComponent({
         setIsBrowserWalletConnected(true);
         setWalletAddress(primaryAcc);
         if (onAddressChange) onAddressChange(primaryAcc);
+        // Persist the connected public address as an authenticated watch target; never send private keys.
+        try {
+          const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+          const registration = await fetch('/api/assets/wallet-addresses', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
+            credentials: 'include',
+            cache: 'no-store',
+            body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: primaryAcc }] })
+          });
+          if (!registration.ok) console.warn('Connected wallet address was not registered for server-side observation:', registration.status);
+        } catch (registrationError) {
+          console.warn('Connected wallet address could not be registered for server-side observation.', registrationError);
+        }
       }
     } catch (err: any) {
       console.warn('Browser wallet connection error:', err);
