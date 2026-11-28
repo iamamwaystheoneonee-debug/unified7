@@ -2236,7 +2236,12 @@ export default function App() {
             .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
             .filter((h) => h.amount > 0)
         );
-        setUsdBalance((prev) => prev + params.fiatAmount);
+        // A filled asset sale is not automatically a bank payout or cash credit.
+        // Credit the in-app cash balance only when the settlement adapter explicitly
+        // confirms that the proceeds reached this user's cash account.
+        if (execution.cashCreditVerified === true) {
+          setUsdBalance((prev) => prev + params.fiatAmount);
+        }
       } else if (type === 'CONVERT') {
         setHoldings((prev) => {
           const updated = prev
