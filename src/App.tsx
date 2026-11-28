@@ -2164,6 +2164,9 @@ export default function App() {
   };
 
   // --- Trade Executions handler ---
+  // Fail closed: local balances are changed only after the server returns a
+  // provider-verified FILLED or SETTLED execution. HTTP success alone is not
+  // proof that an exchange order or bank payout occurred.
   const handleExecuteTrade = async (
     type: 'BUY' | 'SELL' | 'CONVERT',
     params: {
@@ -2174,21 +2177,22 @@ export default function App() {
     }
   ) => {
     const coin = coins.find((c) => c && c.symbol === params.symbol);
-    if (!coin) return;
+    if (!coin) throw new Error(`Unsupported asset: ${params.symbol}`);
 
-    let backendSuccess = false;
     try {
-      showToast(`Initiating secure ${type} execution...`, 'info');
+      showToast(`Submitting secure ${type} execution request...`, 'info');
 
       const targetSym = params.targetSymbol || 'ETH';
       const targetCoin = coins.find((c) => c && c.symbol === targetSym);
-      const computedTargetAmount = targetCoin && targetCoin.price > 0 ? params.fiatAmount / targetCoin.price : params.amount;
+      const computedTargetAmount = targetCoin && targetCoin.price > 0
+        ? params.fiatAmount / targetCoin.price
+        : params.amount;
 
       const response = await fetch(buildApiUrl('/api/coinbase/trade'), {
         method: 'POST',
         headers: buildAuthHeaders({
           'Content-Type': 'application/json',
-          'x-idempotency-key': `trade-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+          'x-idempotency-key': `trade-${crypto.randomUUID()}`
         }),
         credentials: 'include',
         body: JSON.stringify({
@@ -2201,64 +2205,65 @@ export default function App() {
         })
       });
 
-      const data = await response.json();
-      if (response.ok && data.success) {
-        backendSuccess = true;
-        
-        // Optimistically apply state changes immediately
-        if (type === 'BUY') {
-          setUsdBalance((prev) => Math.max(0, prev - params.fiatAmount));
-          setHoldings((prev) => {
-            const exists = prev.find((h) => h.symbol === params.symbol);
-            if (exists) {
-              return prev.map((h) =>
-                h.symbol === params.symbol ? { ...h, amount: h.amount + params.amount } : h
-              );
-            } else {
-              return [...prev, { symbol: params.symbol, amount: params.amount, avgBuyPrice: coin.price || 0 }];
-            }
-          });
-        } else if (type === 'SELL') {
-          setHoldings((prev) =>
-            prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0)
-          );
-          setUsdBalance((prev) => prev + params.fiatAmount);
-        } else if (type === 'CONVERT') {
-          setHoldings((prev) => {
-            let updated = prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0);
+      const data = await response.json().catch(() => ({}));
+      const execution = data?.execution;
+      const confirmed = response.ok &&
+        data?.success === true &&
+        execution?.verified === true &&
+        ['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase());
 
-            const targetExists = updated.find((h) => h.symbol === targetSym);
-            if (targetExists) {
-              return updated.map((h) => (h.symbol === targetSym ? { ...h, amount: h.amount + computedTargetAmount } : h));
-            } else {
-              return [...updated, { symbol: targetSym, amount: computedTargetAmount, avgBuyPrice: targetCoin?.price || 0 }];
-            }
-          });
-        }
-
-        if (data.transaction) {
-          recordNewTransaction(data.transaction);
-        } else {
-          console.warn('[Trade] Backend returned success but no transaction record.');
-        }
-
-        showToast(data.message || `Successfully executed ${type} trade!`, 'success');
-        syncCoinbaseBalances();
-        return;
+      if (!confirmed) {
+        const message = data?.message || data?.error ||
+          'The exchange has not returned verified fill or settlement evidence. No local balance was changed.';
+        throw new Error(message);
       }
-    } catch (e: any) {
-      // Fallthrough to local trade state execution
-    }
 
-    if (!backendSuccess) {
-      showToast(`Failed to execute ${type} trade. Please check your connectivity and exchange configuration.`, 'error');
+      // Only reconcile local presentation after verified provider execution.
+      if (type === 'BUY') {
+        setUsdBalance((prev) => Math.max(0, prev - params.fiatAmount));
+        setHoldings((prev) => {
+          const exists = prev.find((h) => h.symbol === params.symbol);
+          if (exists) {
+            return prev.map((h) =>
+              h.symbol === params.symbol ? { ...h, amount: h.amount + params.amount } : h
+            );
+          }
+          return [...prev, { symbol: params.symbol, amount: params.amount, avgBuyPrice: coin.price || 0 }];
+        });
+      } else if (type === 'SELL') {
+        setHoldings((prev) =>
+          prev
+            .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
+            .filter((h) => h.amount > 0)
+        );
+        setUsdBalance((prev) => prev + params.fiatAmount);
+      } else if (type === 'CONVERT') {
+        setHoldings((prev) => {
+          const updated = prev
+            .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
+            .filter((h) => h.amount > 0);
+          const targetExists = updated.find((h) => h.symbol === targetSym);
+          if (targetExists) {
+            return updated.map((h) => h.symbol === targetSym
+              ? { ...h, amount: h.amount + computedTargetAmount } : h);
+          }
+          return [...updated, {
+            symbol: targetSym,
+            amount: computedTargetAmount,
+            avgBuyPrice: targetCoin?.price || 0
+          }];
+        });
+      }
+
+      if (data.transaction) recordNewTransaction(data.transaction);
+      syncCoinbaseBalances();
+      showToast(`${type} execution verified: ${execution.status}.`, 'success');
+      return { ...data, execution };
+    } catch (error: any) {
+      showToast(error?.message || `Failed to verify ${type} execution.`, 'error');
+      throw error;
     }
   };
-
   // --- Send Receive transactions handler ---
   const handleExecuteSendReceive = async (
     type: 'SEND' | 'RECEIVE',
