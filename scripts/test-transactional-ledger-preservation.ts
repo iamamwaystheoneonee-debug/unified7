@@ -35,6 +35,10 @@ try {
   assert.equal(readFileSync(emptyPath).length, 0,
     'An existing empty ledger file must not be replaced with a new database.');
 
+  const engineSource = readFileSync(new URL('../src/lib/transactional-ledger.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(engineSource, /ALLOW_EMPTY_LEDGER_BOOTSTRAP/,
+    'Production must never expose an environment override that recreates a missing authoritative ledger.');
+
   const SQL = await initSqlJs();
   const incompletePath = join(root, 'schema-incomplete.sqlite');
   const incompleteDb = new SQL.Database();
