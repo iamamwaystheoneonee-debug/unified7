@@ -78,3 +78,10 @@ button, a {
   -webkit-tap-highlight-color: transparent;
 }
 
+
+/* UNIFIED7 master brand layer — visual only; no financial or storage behavior changes. */
+:root{--u7-obsidian:#080D14;--u7-midnight:#101B2A;--u7-gold:#D6AD55;--u7-platinum:#E8EDF3;--u7-muted:#9BA8B8}
+.u7-header{color:var(--u7-platinum);background:linear-gradient(105deg,#080D14 0%,#101B2A 58%,#0B1420 100%);border-color:rgba(214,173,85,.28)}
+.u7-header #unified7-brand-home{gap:.55rem;border-radius:.75rem;padding:.2rem .35rem}
+.u7-header #unified7-brand-home:focus-visible{outline:2px solid var(--u7-gold);outline-offset:3px}
+.u7-header-inner{min-height:4rem}
