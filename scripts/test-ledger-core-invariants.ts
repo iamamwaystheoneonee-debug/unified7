@@ -194,6 +194,29 @@ async function main() {
         'Encrypted ledger file must not be group/world accessible.');
     }
 
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousDbEncryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+    const previousEncryptionKey = process.env.SOVEREIGN_ENCRYPTION_KEY;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+      delete process.env.SOVEREIGN_ENCRYPTION_KEY;
+      assert.throws(
+        () => db.execute('UPDATE wallets SET balance = ? WHERE id = ?', [500, 'wallet-owner-usd']),
+        /LEDGER_ENCRYPTION_KEY_REQUIRED/,
+        'Production writes must fail closed instead of silently writing plaintext when no encryption key is configured.'
+      );
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
+      if (previousDbEncryptionKey === undefined) delete process.env.SOVEREIGN_DB_ENCRYPTION_KEY; else process.env.SOVEREIGN_DB_ENCRYPTION_KEY = previousDbEncryptionKey;
+      if (previousEncryptionKey === undefined) delete process.env.SOVEREIGN_ENCRYPTION_KEY; else process.env.SOVEREIGN_ENCRYPTION_KEY = previousEncryptionKey;
+    }
+    assert.equal(walletBalance(db, 'wallet-owner-usd'), 150,
+      'A blocked plaintext fallback must leave the last persisted balance intact.');
+    const afterEncryptionGuard = EncryptedStorage.readEncryptedFile(dbPath, encryptionKey);
+    assert.equal(JSON.parse(afterEncryptionGuard!).wallets.find((wallet: any) => wallet.id === 'wallet-owner-usd').balance, 150,
+      'A blocked production write must leave the existing encrypted ledger bytes readable and unchanged.');
+
     console.log('PASS: ledger commit/rollback, persistence failure rollback, orphan identity preservation, KYC lock preservation, and encrypted file permissions.');
   } finally {
     restoreEnv(originalEnv);
