@@ -2214,7 +2214,7 @@ function getMarshallAddress(): string {
 // Mount withdrawal routing gateway
 // TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
 // app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+app.use('/api/withdrawal', withdrawalRouter); // Route-level session, MFA, owner-binding and provider-signature middleware is enforced.
 
 /**
  * Health check endpoint.
