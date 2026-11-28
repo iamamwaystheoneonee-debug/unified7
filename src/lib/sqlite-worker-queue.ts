@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
 
-const require = createRequire(import.meta.url);
+const require = createRequire(path.join(process.cwd(), 'package.json'));
 type SqliteDatabase = {
   run(sql: string, params: unknown[], callback: (this: { changes: number; lastID: number }, error?: Error | null) => void): void;
   get<T>(sql: string, params: unknown[], callback: (error: Error | null, row: T | undefined) => void): void;
@@ -62,7 +62,11 @@ export class SqliteWorkerQueue {
     if (!databasePath || !path.isAbsolute(databasePath)) throw new Error('WORKER_QUEUE_ABSOLUTE_PATH_REQUIRED');
     const resolved = path.resolve(databasePath);
     if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
-    if (resolved === '/data/ledger.sqlite' || resolved.endsWith('/database.json')) {
+    const configuredLedgerPath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
+    const resolvedLedgerPath = configuredLedgerPath
+      ? path.resolve(process.cwd(), configuredLedgerPath)
+      : path.resolve(process.cwd(), 'src', 'db', 'database.json');
+    if (resolved === resolvedLedgerPath || resolved === '/data/ledger.sqlite' || resolved.endsWith('/database.json')) {
       throw new Error('WORKER_QUEUE_MUST_NOT_USE_LEDGER_PATH');
     }
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -133,7 +137,7 @@ export class SqliteWorkerQueue {
     try {
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
         WHERE queue_name = ? AND (
-          state = 'QUEUED' OR (state = 'LEASED' AND lease_expires_at <= ?)
+          state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
         ) ORDER BY created_at ASC LIMIT 1`, [queueName, now]);
       if (!candidate) {
         await run(this.db, 'COMMIT');
@@ -141,7 +145,7 @@ export class SqliteWorkerQueue {
       }
       await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?,
         lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
-        WHERE id = ? AND (state = 'QUEUED' OR (state = 'LEASED' AND lease_expires_at <= ?))`,
+        WHERE id = ? AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
       [ownerId, now + leaseMs, now, candidate.id, now]);
       const claimed = await get<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
         title, objective, risk, state, attempts, max_attempts AS maxAttempts,
