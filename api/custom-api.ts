@@ -20,10 +20,9 @@ import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snap
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 
-export { activeSessions, authenticateSession } from './auth-session.js';
-import { activeSessions, authenticateSession } from './auth-session.js';
+import { activeSessions, authenticateSession, revokedSessions } from './auth-session.js';
+export { activeSessions, authenticateSession, revokedSessions };
 
 function requireAuth(req: any, res: any, next: any) {
   if (!req.user) {
@@ -125,22 +124,27 @@ customRouter.post('/api/auth/login', (req, res) => {
       }
     }
 
-    if (JWT_SECRET.length < 32) {
+    const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+    if (jwtSecret.length < 32) {
       return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
     }
-
-    // Generate session
-    const sid = generateSessionId();
-    activeSessions.add(sid);
 
     // Password-only sessions are not authorized for money movement.
     // Users must enroll and pass a real second factor before transaction execution.
     const hasPassedMfa = Boolean(user.twoFactorEnabled && mfaCode);
+    const sid = generateSessionId();
+    const sessionTtlSeconds = 900;
+    activeSessions.set(sid, {
+      userId: user.id,
+      email: user.email,
+      mfa: hasPassedMfa,
+      expiresAt: Date.now() + sessionTtlSeconds * 1000
+    });
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
-      JWT_SECRET,
-      900
+      jwtSecret,
+      sessionTtlSeconds
     );
 
     res.setHeader('Set-Cookie', `cb_session=${token}; Path=/; HttpOnly`);
@@ -169,8 +173,10 @@ customRouter.post('/api/auth/logout', (req: any, res) => {
     const token = cookies['cb_session'];
     if (token) {
       try {
-        const claims = verifySessionToken(token, JWT_SECRET);
+        const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+        const claims = jwtSecret.length >= 32 ? verifySessionToken(token, jwtSecret) : null;
         if (claims && claims.sid) {
+          revokedSessions.add(claims.sid);
           activeSessions.delete(claims.sid);
         }
       } catch (err) {
