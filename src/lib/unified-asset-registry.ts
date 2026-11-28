@@ -163,6 +163,7 @@ export function buildUnifiedAssetSnapshot(
     const discrepancy = existing.evidence.endsWith(':DISCREPANCY') || observation.evidence.endsWith(':DISCREPANCY');
     observations[existingIndex] = {
       ...existing,
+      source: existing.source === 'ONCHAIN_RPC' || observation.source === 'ONCHAIN_RPC' ? 'ONCHAIN_RPC' : existing.source,
       walletRecordId,
       addressEvidence,
       evidence: discrepancy ? 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:DISCREPANCY' : existing.evidence
