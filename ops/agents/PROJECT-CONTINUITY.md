@@ -120,3 +120,10 @@ For every work item record: stable ID, owner/role, branch and commit, scope/excl
 - Four workflows were retriggered on that exact head and again failed before exposing any job steps: runs `46186213984`, `46186213924`, `46186214007`, `46186213999`. This is consistent with the previously documented runner-startup blocker, but current root cause remains UNKNOWN because job details/logs are unavailable.
 - PR #137 is open/draft and proposes Node 22 validation-only CI while removing a duplicate Render deploy-hook path; its own description says runner allocation is still unresolved. Review separately; do not merge as a presumed fix for hosted-runner availability.
 - No Render settings, service configuration, persistent disk, environment variables, secrets, financial state, or wallet state were changed during this inspection.
+
+
+### CI retry result — 2026-11-28 20:26 UTC
+- Requested a retry of PR #137's Production Validation Pipeline run `46179080104`; GitHub accepted the retry request.
+- The retry subsequently completed **FAILURE**. Its job still has no exposed step summaries or downloadable job log. No validation command is proven to have executed.
+- This rules out treating a simple one-off retry as a fix. The actual cause remains unverified; do not merge PR #136 or #137 on the basis of this retry.
+- Status board updated in commit `ee5239a5b1b7e1c5cb8f92d3b344c842c589aced`.
