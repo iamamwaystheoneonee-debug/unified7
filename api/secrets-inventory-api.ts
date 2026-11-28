@@ -24,8 +24,6 @@ function requireAuthenticatedOwner(req: any, res: any, next: any) {
 secretsInventoryRouter.get('/api/secrets/inventory', requireAuthenticatedOwner, async (req: any, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    await secretsManager.initializeOnStartup();
-
     const ownerBinding = evaluateSovereignOwnerBinding(req.user || {});
     if (ownerBinding === 'unconfigured') {
       return res.status(503).json({
