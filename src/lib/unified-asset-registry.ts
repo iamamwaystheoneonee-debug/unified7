@@ -8,6 +8,7 @@
 import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 import type { SolanaWalletScan } from './solana-wallet-scan';
+import type { UserWalletAddressEvidence } from './wallet-address-evidence';
 
 export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'IMPORTED_REGISTRY' | 'PROVIDER_API';
 export type AssetSpendability = 'NOT_ASSERTED';
@@ -45,11 +46,71 @@ function stableId(parts: Array<string | number | null>): string {
   return parts.map((part) => String(part ?? '')).join(':').toLowerCase();
 }
 
+export interface OnChainValuationSummary {
+  status: 'LIVE' | 'PARTIAL' | 'UNAVAILABLE';
+  currency: 'USD';
+  total: number | null;
+  scope: 'ONCHAIN_RPC_ONLY';
+  pricedAssetsCount: number;
+  unpricedAssetsCount: number;
+  excludesInternalLedger: true;
+}
+
+/** Only user-associated wallet records can enter on-chain valuation. Public watch and imported candidates remain display-only. */
+export function isOnChainObservationValuationEligible(
+  item: Pick<UnifiedAssetObservation, 'source' | 'addressEvidence'>
+): boolean {
+  return item.source === 'ONCHAIN_RPC' && (
+    item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+    item.addressEvidence === 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY'
+  );
+}
+
+export function buildOnChainValuation(observations: Array<Record<string, any>>): OnChainValuationSummary {
+  const eligible = observations.filter((item) => isOnChainObservationValuationEligible(item));
+  const priced = eligible.filter((item) =>
+    item.priceUsd !== null && item.priceUsd !== undefined &&
+    Number.isFinite(Number(item.priceUsd)) && Number.isFinite(Number(item.amount))
+  );
+  const complete = eligible.length > 0 && priced.length === eligible.length;
+  return {
+    status: complete ? 'LIVE' : eligible.length ? 'PARTIAL' : 'UNAVAILABLE',
+    currency: 'USD',
+    total: complete ? eligible.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null,
+    scope: 'ONCHAIN_RPC_ONLY',
+    pricedAssetsCount: priced.length,
+    unpricedAssetsCount: eligible.length - priced.length,
+    excludesInternalLedger: true
+  };
+}
+
+/**
+ * Older snapshots were written before watch-only evidence was preserved. Fail
+ * closed for watch-record IDs and the ambiguous legacy merged-evidence label;
+ * a fresh evidence-versioned scan restores eligible valuation when appropriate.
+ */
+export function sanitizeCachedAssetSnapshot(snapshot: Record<string, any>): Record<string, any> {
+  const evidenceVersion = Number(snapshot?.addressEvidenceSchemaVersion || 0);
+  const observations = Array.isArray(snapshot?.observations)
+    ? snapshot.observations.map((item: Record<string, any>) => {
+        const walletRecordId = String(item?.walletRecordId || '');
+        if (walletRecordId.startsWith('watch-')) {
+          return { ...item, addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' };
+        }
+        if (evidenceVersion !== 2 && item?.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY') {
+          return { ...item, addressEvidence: 'LEGACY_UNVERIFIED' };
+        }
+        return item;
+      })
+    : [];
+  return { ...snapshot, observations, valuation: buildOnChainValuation(observations) };
+}
+
 /** Build a unified inventory without conflating internal ledger entries with chain balances. */
 export function buildUnifiedAssetSnapshot(
   ledgerWallets: Array<Record<string, unknown>>,
   scans: EvmChainScanResult[],
-  bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
+  bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult; addressEvidence?: UserWalletAddressEvidence }> = [],
   solanaScans: SolanaWalletScan[] = [],
   providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
   generatedAt = new Date().toISOString()
@@ -91,7 +152,7 @@ export function buildUnifiedAssetSnapshot(
     }
   }
 
-  for (const { walletRecordId, audit } of bitcoinAudits) {
+  for (const { walletRecordId, audit, addressEvidence } of bitcoinAudits) {
     if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
     const id = stableId(['bitcoin', audit.network, audit.address.toLowerCase()]);
     if (seen.has(id)) continue;
@@ -102,7 +163,7 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', spendability: 'NOT_ASSERTED'
+      addressEvidence: addressEvidence || 'AUTHENTICATED_USER_WALLET_RECORD', spendability: 'NOT_ASSERTED'
     });
   }
 
