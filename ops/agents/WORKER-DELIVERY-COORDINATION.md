@@ -44,6 +44,13 @@
 - mainline system-health.ts reports storage mounted if /data merely exists; this is insufficient proof of durable storage.
 - mainline render.yaml repeats the disk key three times. Do not deploy that manifest as-is.
 
+## Financial-record guardian handler added on this branch
+
+- `src/lib/financial-record-guardian.ts` defines a read-only guardian handler over the existing ledger integrity-report interface. It maps integrity errors to CRITICAL, warnings to WARNING, and exceptions to ERROR.
+- `src/lib/financial-record-guardian.test.ts` covers healthy results, critical findings, source failures, alert-sink failures and confirms the handler has no ledger mutation API.
+- The handler accepts an injected alert publisher intended for the isolated operations store. It does not append to financial audit logs or modify financial records.
+- This is a handler foundation, not yet an always-on deployed worker. It has not been wired to a persistent scheduler/alert store, and the tests have not yet been run in CI. Do not claim continuous protection until the runtime, durable alert sink, restart behavior and deployment are verified.
+
 ## Next execution package
 
 Create one implementation PR after coordination with #58/#132/#137 owners: isolated operations-store schema and migrations, queue contract and idempotent claim API, worker supervisor contract, heartbeat and incident event schema, and tests using a disposable operations database. No production DB connection, production deploy or paid service creation in that PR.
