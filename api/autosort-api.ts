@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { db } from '../src/db/ledger.js';
 import { AUTOSORT_CATEGORIES, detectAutoSortMetadata } from '../server/autosort-classifier.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
@@ -12,6 +13,7 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_BATCH_BYTES = 12 * 1024 * 1024;
 const MAX_BATCH_FILES = 10;
 const INDEX_FILE = 'autosort-index.u7enc';
+const MUTATION_LOCK_FILE = 'autosort-index.mutation.lock';
 
 interface AutoSortFileRecord {
   id: string;
@@ -85,6 +87,68 @@ function ownerDirectory(userId: string): string {
 function indexPath(): string {
   return path.join(storageRoot(), INDEX_FILE);
 }
+
+/**
+ * Cross-process serialization for every index mutation. The lock is created
+ * with O_EXCL so competing processes sharing the same storage root cannot
+ * both enter a read-modify-write section. A lock is never stolen based only
+ * on age: after a crash it intentionally fails closed until an operator has
+ * verified that the owning process is gone and removes the stale lock.
+ */
+function acquireMutationLock(): () => void {
+  const root = storageRoot();
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const lockPath = path.join(root, MUTATION_LOCK_FILE);
+  const token = crypto.randomUUID();
+  let fd: number;
+  try {
+    fd = fs.openSync(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error('AUTOSORT_INDEX_BUSY');
+    }
+    throw error;
+  }
+  try {
+    fs.writeFileSync(fd, JSON.stringify({ token, pid: process.pid, host: os.hostname(), acquiredAt: new Date().toISOString() }));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    try {
+      const current = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+      if (current?.token === token) fs.unlinkSync(lockPath);
+    } catch { /* retain uncertain lock state; never remove another owner's lock */ }
+  };
+}
+
+// Serialize all mutating endpoints, including watch-only address registration.
+autosortRouter.use((req: any, res: any, next: any) => {
+  if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(String(req.method).toUpperCase())) return next();
+  let release: (() => void) | undefined;
+  try {
+    release = acquireMutationLock();
+  } catch (error) {
+    if (error instanceof Error && error.message === 'AUTOSORT_INDEX_BUSY') {
+      res.setHeader('Retry-After', '2');
+      return res.status(423).json({ success: false, error: 'AUTOSORT_INDEX_BUSY', retryable: true });
+    }
+    return res.status(503).json({ success: false, error: 'AUTOSORT_LOCK_UNAVAILABLE' });
+  }
+  let done = false;
+  const unlock = () => {
+    if (done) return;
+    done = true;
+    release?.();
+  };
+  res.once('finish', unlock);
+  res.once('close', unlock);
+  next();
+});
 
 function sanitizeName(value: unknown): string {
   const raw = path.win32.basename(String(value || 'untitled').replace(/\\/g, '/'));
@@ -177,6 +241,7 @@ autosortRouter.get('/status', async (_req: any, res: any) => {
     storageMode: underData && persistentMountAvailable ? 'configured_data_mount' : 'local_or_unverified_storage',
     persistentMountAvailable,
     indexPresent: fs.existsSync(indexPath()),
+    mutationLockPresent: fs.existsSync(path.join(root, MUTATION_LOCK_FILE)),
     maxFileBytes: MAX_FILE_BYTES,
     maxBatchBytes: MAX_BATCH_BYTES,
     maxBatchFiles: MAX_BATCH_FILES,
