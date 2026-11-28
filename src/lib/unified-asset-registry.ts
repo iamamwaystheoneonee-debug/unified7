@@ -190,7 +190,9 @@ export function buildUnifiedAssetSnapshot(
     for (const item of scan.observations) {
       const id = stableId(['chain', item.chainId, item.address.toLowerCase(), item.contractAddress || 'native']);
       addOnChainObservation({
-        id, source: 'ONCHAIN_RPC', network: item.chainName, chainId: item.chainId,
+        id,
+        source: item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED' ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
+        network: item.chainName, chainId: item.chainId,
         walletRecordId: item.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
