@@ -316,9 +316,17 @@ class RelationalLedgerDatabase {
   // in-memory snapshot and is surfaced to the caller; it is never acknowledged.
   private save() {
     const dir = path.dirname(DB_FILE_PATH);
-    const tempPath = `${DB_FILE_PATH}.tmp`;
+    const tempPath = `${DB_FILE_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
     const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
     const jsonState = JSON.stringify(this.state, null, 2);
+
+    // Production financial state must never silently fall back to plaintext.
+    // Existing data remains readable for recovery, but writes require an
+    // explicitly configured owner-controlled encryption key.
+    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+      this.state = this.cloneState(this.lastPersistedState);
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
+    }
 
     try {
       if (!fs.existsSync(dir)) {
@@ -328,7 +336,7 @@ class RelationalLedgerDatabase {
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
-        const fd = fs.openSync(tempPath, 'w', 0o600);
+        const fd = fs.openSync(tempPath, 'wx', 0o600);
         try {
           fs.fchmodSync(fd, 0o600);
           fs.writeFileSync(fd, jsonState, 'utf-8');
