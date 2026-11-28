@@ -632,6 +632,37 @@ function requireRouterAuth(req: any, res: any, next: any) {
   });
 }
 
+function requireSovereignOwner(req: any, res: any, next: any) {
+  const ownerUserId = String(process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const hasUserIdBinding = Boolean(ownerUserId);
+  const hasEmailBinding = Boolean(ownerEmail);
+  if (!hasUserIdBinding && !hasEmailBinding) {
+    return res.status(503).json({
+      success: false,
+      error: 'SOVEREIGN_OWNER_BINDING_NOT_CONFIGURED',
+      message: 'System-wide ledger integrity details require an explicit sovereign owner binding.'
+    });
+  }
+
+  const userIdMatches = hasUserIdBinding && String(req.user?.id || '') === ownerUserId;
+  const emailMatches = hasEmailBinding && String(req.user?.email || '').trim().toLowerCase() === ownerEmail;
+  const isOwner = hasUserIdBinding && hasEmailBinding
+    ? userIdMatches && emailMatches
+    : hasUserIdBinding
+      ? userIdMatches
+      : emailMatches;
+
+  if (!isOwner) {
+    return res.status(403).json({
+      success: false,
+      error: 'SOVEREIGN_OWNER_REQUIRED',
+      message: 'System-wide ledger integrity details are restricted to the configured sovereign owner.'
+    });
+  }
+  return next();
+}
+
 function requireWiseOwner(req: any, res: any, next: any) {
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
@@ -1441,7 +1472,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/integrity
  * Returns accounting/profile integrity checks so operators can validate consistency.
  */
-withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
+withdrawalRouter.get('/ledger/integrity', requireRouterAuth, requireSovereignOwner, (_req, res) => {
   try {
     const report = db.getIntegrityReport();
     return res.status(200).json({
@@ -1517,7 +1548,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/integrity/status
  * Returns integrity monitor status and latest report snapshot for operations.
  */
-withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, (_req, res) => {
+withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, requireSovereignOwner, (_req, res) => {
   const report = ensureFreshIntegrityReport();
   return res.status(200).json({
     success: true,
