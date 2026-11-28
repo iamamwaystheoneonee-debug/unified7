@@ -86,3 +86,27 @@ They are scheduled ChatGPT automations, not persistent Render workers or 100 ind
 ## Reporting contract
 
 For every work item record: stable ID, owner/role, branch and commit, scope/exclusions, status, exact tests and results, evidence URL, risks, rollback, production impact and next dependency. Keep status board and this continuity record synchronized. If uncertain, mark UNKNOWN/BLOCKED and state what evidence is missing.
+
+
+## Latest verified handoff — 2026-11-28 20:23 UTC
+
+### PR #136 latest head and front-page work
+- PR #136 is OPEN, DRAFT, base `main`, and latest inspected head is `70b314645339b82980ca643f4c7b12c1fc250032`.
+- The branch includes the front-page README rewrite, engineering/autonomous-operations rules, worker reward recognition/eligibility clause, 100-role charter, worker capacity plan, queue source audit and read-only financial-record guardian/tests.
+- The README now describes UNIFIED7, local run, verification, production build/run, Render release gates, preservation rules and links to operating docs. This is branch-only until merge.
+- Owner approved automatic distribution of rewards to workers who meet the published performance and safety criteria. Reward amount, denomination, funding source, per-worker/total cap, destination verification and distribution mechanism are not yet specified. No monetary/crypto/asset distribution is authorized until a bounded reward schedule is recorded; track verified eligibility and non-monetary recognition only meanwhile.
+
+### Latest CI evidence for PR #136 head
+- Workflow runs for exact head `70b314645339b82980ca643f4c7b12c1fc250032`:
+  - Withdrawal Redirect Check: run `46185823595`, failure.
+  - Runner CI: run `46185823618`, failure.
+  - Automated validation: run `46185823625`, failure.
+  - production-hardening-validation: run `46185823600`, failure.
+- Each run exposed one failed job with no step details. Downloading the four job logs returned GitHub `BlobNotFound`. Thus the root cause is UNKNOWN and no test/typecheck/build step is proven to have run or passed. Do not state that runner allocation is definitively the cause without logs.
+- No merge or Render deployment was performed; no production data/configuration was changed and no worker runtime was activated.
+- The current README and policy changes are committed on the PR branch, not yet on `main`.
+
+### Latest branch commits recorded
+- README front page: `70b314645339b82980ca643f4c7b12c1fc250032`.
+- Reward authorization clarification in engineering rules: `8e8bc471f0152ff0a2dee98b15bb90b786515b8a`.
+- Status board refresh: `2a78d1e5f67c277d2d14d34eb16208549b49fee8`.
