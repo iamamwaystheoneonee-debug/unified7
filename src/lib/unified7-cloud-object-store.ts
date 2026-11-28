@@ -116,8 +116,8 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
   static async open(root = ROOT): Promise<EncryptedDiskCloudObjectStore> {
     const resolved = path.resolve(root);
     if (resolved !== ROOT) throw new Error('CLOUD_STORE_ROOT_NOT_ALLOWED');
-    assertPersistentDataMount();
     const key = encryptionKey();
+    assertPersistentDataMount();
     await fs.mkdir(path.join(resolved, 'objects'), { recursive: true, mode: 0o700 });
     await fs.mkdir(path.join(resolved, 'manifests'), { recursive: true, mode: 0o700 });
     return new EncryptedDiskCloudObjectStore(resolved, key);
