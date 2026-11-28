@@ -1106,7 +1106,8 @@ async function syncSecretsFromSovereignTerminal() {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ pin })
+      body: JSON.stringify({ pin }),
+      signal: AbortSignal.timeout(5000)
     });
 
     if (!response.ok) {
@@ -1141,7 +1142,10 @@ async function initializeRuntimeSecrets() {
   // the Firebase project config as well as explicit GCP project environment vars.
   resolveSecretManagerProjectId();
   try {
-    await secretsManager.initializeOnStartup();
+    await Promise.race([
+      secretsManager.initializeOnStartup(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Secret Manager initialization exceeded 8 seconds')), 8000))
+    ]);
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Secrets manager enclave pre-warming notice', error: error?.message || 'unknown error' });
   }
@@ -1563,7 +1567,15 @@ const mailerSend = mailersendApiKey ? new MailerSend({ apiKey: mailersendApiKey 
 
 const app = express();
 app.set('trust proxy', 1);
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const PORT = (() => {
+  const rawPort = process.env.PORT;
+  if (rawPort === undefined || rawPort.trim() === '') return 3000;
+  const parsedPort = Number(rawPort);
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new Error(`Invalid PORT value "${rawPort}". Expected an integer from 1 to 65535.`);
+  }
+  return parsedPort;
+})();
 
 // Initialize centralized logging system
 const logger = initializeLogger();
@@ -16494,7 +16506,7 @@ async function startServer() {
     setInterval(runCycle, intervalMs);
   }
 
-  const startListener = (port: number, attemptedPorts = new Set<number>()) => {
+  const startListener = (port: number) => {
     const server = app.listen(port, '0.0.0.0', () => {
       console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
       // Secret Manager initialization is awaited in startServer() before listen().
@@ -16569,19 +16581,11 @@ async function startServer() {
     });
 
     server.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' && !attemptedPorts.has(port)) {
-        attemptedPorts.add(port);
-        const fallbackPort = port + 1;
-        logSystemEvent('WARNING', {
-          port,
-          fallbackPort,
-          message: `Port ${port} is busy; retrying on ${fallbackPort}`
-        });
-        startListener(fallbackPort, attemptedPorts);
-        return;
-      }
-
-      logSystemEvent('ERROR', { error: error.message, code: error.code });
+      const message = error.code === 'EADDRINUSE'
+        ? `Required port ${port} is already in use. Refusing to listen on a different port because the hosting platform routes traffic to PORT=${port}.`
+        : `HTTP listener failed on required port ${port}: ${error.message}`;
+      console.error('[Startup] FATAL:', message);
+      logSystemEvent('ERROR', { error: message, code: error.code, requiredPort: port });
       process.exit(1);
     });
   };
@@ -16589,4 +16593,13 @@ async function startServer() {
   startListener(PORT);
 }
 
-startServer();
+startServer().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('[Startup] FATAL: server initialization failed before the listener became ready:', message);
+  try {
+    logSystemEvent('ERROR', { message: 'Server initialization failed before listener readiness', error: message });
+  } catch {
+    // Startup logging must not hide the original failure.
+  }
+  process.exit(1);
+});
