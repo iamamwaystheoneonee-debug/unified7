@@ -21,7 +21,8 @@ function escapeHtml(value: unknown): string {
 }
 
 export async function sendSovereignAlert(options: AlertNotificationOptions): Promise<{ success: boolean; channel: string; error?: string }> {
-  const recipient = options.recipientEmail || process.env.ALERT_RECIPIENT_EMAIL || process.env.OWNER_EMAIL;\n  if (!recipient) return { success: false, channel: 'unconfigured', error: 'No alert recipient configured; refusing to send to hard-coded address.' };
+  const recipient = options.recipientEmail || process.env.ALERT_RECIPIENT_EMAIL || process.env.OWNER_EMAIL;
+  if (!recipient) return { success: false, channel: 'unconfigured', error: 'No alert recipient configured; refusing to send to hard-coded address.' };
   const senderEmail = process.env.SMTP_FROM || 'alerts@paydirect.sovereign';
   const severityTag = `[${options.severity || 'INFO'}]`;
   const fullSubject = `${severityTag} PayDirect Sovereign Gateway Alert: ${options.subject}`;
