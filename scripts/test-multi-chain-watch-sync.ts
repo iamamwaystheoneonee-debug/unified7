@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, fetchAllAlchemyTokenBalances, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -81,4 +81,40 @@ assert.deepEqual(
   { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
-console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
+const conflictingDuplicateReverse = buildEvmWatchTargetsFromUserWallets([
+  { id: 'watch-user-3-abcdef123456', publicAddressEthereum: targets[1][0].address, blockchainLinked: false },
+  { id: 'wallet-linked-record-reverse', publicAddressEthereum: targets[1][0].address, blockchainLinked: true },
+]);
+assert.equal(conflictingDuplicateReverse[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'Duplicate EVM evidence must remain unverified when row order is reversed.');
+
+const paginationRequests: Array<{ method: string; params: any[] }> = [];
+const paginated = await fetchAllAlchemyTokenBalances(async (method, params) => {
+  paginationRequests.push({ method, params });
+  if (paginationRequests.length === 1) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000001', tokenBalance: '0x1' }], pageKey: 'page-2' };
+  }
+  if (paginationRequests.length === 2) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000002', tokenBalance: '0x2' }], pageKey: 'page-3' };
+  }
+  return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000003', tokenBalance: '0x3' }] };
+}, '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+assert.equal(paginated.complete, true);
+assert.equal(paginated.pageCount, 3);
+assert.equal(paginated.tokenBalances.length, 3, 'All indexed ERC-20 pages must be collected.');
+assert.equal(paginationRequests[0].method, 'alchemy_getTokenBalances');
+assert.equal(paginationRequests[0].params[2].maxCount, 100);
+assert.equal(paginationRequests[1].params[2].pageKey, 'page-2');
+assert.equal(paginationRequests[2].params[2].pageKey, 'page-3');
+
+const partialPagination = await fetchAllAlchemyTokenBalances(async (_method, params) => {
+  if (!params[2].pageKey) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000004', tokenBalance: '0x4' }], pageKey: 'next' };
+  }
+  throw new Error('provider rate limit');
+}, '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+assert.equal(partialPagination.complete, false);
+assert.equal(partialPagination.errorCode, 'INDEXED_TOKEN_DISCOVERY_PARTIAL');
+assert.equal(partialPagination.tokenBalances.length, 1, 'Previously received pages must be retained after a later page failure.');
+
+console.log('PASS: EVM watchlist provenance is conservative and indexed ERC-20 discovery follows every page.');
