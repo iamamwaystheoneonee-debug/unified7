@@ -36,6 +36,45 @@ export interface CloudObjectStore {
 
 const ROOT = '/data/unified7-cloud';
 const KEY_ENV = 'UNIFIED7_CLOUD_ENCRYPTION_KEY';
+const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
+
+function assertPersistentDataMount(): void {
+  // Linux mountinfo uses escaped spaces (\\040); require a real mount at /data,
+  // and reject container overlay/tmpfs roots that would be ephemeral.
+  let entries: string[];
+  try { entries = requireMountInfo(); } catch { throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED'); }
+  const dataMount = entries.find(line => {
+    const fields = line.split(' ');
+    return fields[4]?.replace(/\\\\040/g, ' ') === '/data';
+  });
+  if (!dataMount) throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
+  const separator = dataMount.split(' - ');
+  const fsType = separator[1]?.split(' ')[0];
+  if (!fsType || ['overlay', 'tmpfs', 'ramfs'].includes(fsType)) {
+    throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
+  }
+}
+
+function requireMountInfo(): string[] {
+  // Lazy require keeps the module importable in non-Linux test environments.
+  const nodeFs = require('node:fs');
+  return String(nodeFs.readFileSync('/proc/self/mountinfo', 'utf8')).split('\\n');
+}
+
+function validateManifest(value: unknown, id: string): CloudObjectManifest {
+  if (!value || typeof value !== 'object') throw new Error('CLOUD_MANIFEST_INVALID');
+  const m = value as Record<string, unknown>;
+  if (m.id !== id || typeof m.ownerId !== 'string' || !/^[a-f0-9-]{36}$/i.test(m.id as string) ||
+      typeof m.namespace !== 'string' || typeof m.contentType !== 'string' ||
+      !Number.isSafeInteger(m.byteLength) || (m.byteLength as number) < 0 || (m.byteLength as number) > MAX_OBJECT_BYTES ||
+      typeof m.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(m.sha256) ||
+      typeof m.createdAt !== 'string' || m.encryption !== 'AES-256-GCM' || m.version !== 1) {
+    throw new Error('CLOUD_MANIFEST_INVALID');
+  }
+  safeSegment(m.ownerId, 'CLOUD_MANIFEST_INVALID');
+  safeSegment(m.namespace, 'CLOUD_MANIFEST_INVALID');
+  return m as unknown as CloudObjectManifest;
+}
 
 function safeSegment(value: string, code: string): string {
   const normalized = String(value || '').trim();
@@ -75,6 +114,7 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
   static async open(root = ROOT): Promise<EncryptedDiskCloudObjectStore> {
     const resolved = path.resolve(root);
     if (resolved !== ROOT) throw new Error('CLOUD_STORE_ROOT_NOT_ALLOWED');
+    assertPersistentDataMount();
     const key = encryptionKey();
     await fs.mkdir(path.join(resolved, 'objects'), { recursive: true, mode: 0o700 });
     await fs.mkdir(path.join(resolved, 'manifests'), { recursive: true, mode: 0o700 });
@@ -91,6 +131,7 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
     if (!(input.bytes instanceof Uint8Array)) throw new Error('CLOUD_OBJECT_BYTES_REQUIRED');
 
     const bytes = Buffer.from(input.bytes);
+    if (bytes.length > MAX_OBJECT_BYTES) throw new Error('CLOUD_OBJECT_TOO_LARGE');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const id = randomUUID();
     const manifest: CloudObjectManifest = {
@@ -105,10 +146,16 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
     const manifestTemp = manifestPath + '.' + randomUUID() + '.tmp';
 
     try {
-      await fs.writeFile(objectTemp, encrypted, { flag: 'wx', mode: 0o600 });
-      await fs.writeFile(manifestTemp, manifestBytes, { flag: 'wx', mode: 0o600 });
+      const objectHandle = await fs.open(objectTemp, 'wx', 0o600);
+      try { await objectHandle.writeFile(encrypted); await objectHandle.sync(); } finally { await objectHandle.close(); }
+      const manifestHandle = await fs.open(manifestTemp, 'wx', 0o600);
+      try { await manifestHandle.writeFile(manifestBytes); await manifestHandle.sync(); } finally { await manifestHandle.close(); }
       await fs.rename(objectTemp, objectPath);
       await fs.rename(manifestTemp, manifestPath);
+      const objectsDir = await fs.open(path.dirname(objectPath), 'r');
+      try { await objectsDir.sync(); } finally { await objectsDir.close(); }
+      const manifestsDir = await fs.open(path.dirname(manifestPath), 'r');
+      try { await manifestsDir.sync(); } finally { await manifestsDir.close(); }
       return manifest;
     } catch (error) {
       await Promise.all([fs.rm(objectTemp, { force: true }), fs.rm(manifestTemp, { force: true })]);
@@ -120,8 +167,10 @@ export class EncryptedDiskCloudObjectStore implements CloudObjectStore {
     const id = safeSegment(objectId, 'CLOUD_OBJECT_ID_INVALID');
     const owner = safeSegment(ownerId, 'CLOUD_OWNER_ID_INVALID');
     const raw = await fs.readFile(path.join(this.root, 'manifests', id + '.json'), 'utf8');
-    const manifest = JSON.parse(raw) as CloudObjectManifest;
-    if (manifest.id !== id || manifest.ownerId !== owner) throw new Error('CLOUD_OBJECT_NOT_FOUND');
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { throw new Error('CLOUD_MANIFEST_INVALID'); }
+    const manifest = validateManifest(parsed, id);
+    if (manifest.ownerId !== owner) throw new Error('CLOUD_OBJECT_NOT_FOUND');
     return manifest;
   }
 
