@@ -49,4 +49,19 @@ const traversal = inspectPersistentLedgerStorage({
 });
 assert.equal(traversal.jsonLedgerOnPersistentDisk, false);
 
+const symlinkEscape = inspectPersistentLedgerStorage({
+  mountInfo: mounted,
+  dataWritable: true,
+  jsonLedgerPath: '/data/database.json',
+  transactionalLedgerPath: '/data/ledger.sqlite',
+  jsonLedgerExists: true,
+  transactionalLedgerExists: true,
+  resolveRealPath: (candidatePath) => candidatePath === '/data/database.json'
+    ? '/tmp/unified7-ledger/database.json'
+    : candidatePath
+});
+assert.equal(symlinkEscape.jsonLedgerOnPersistentDisk, false,
+  'A ledger path that resolves through a symlink outside /data must not be marked persistent.');
+assert.equal(symlinkEscape.status, 'VOLUME_MISSING_OR_NON_PERSISTENT');
+
 console.log('PASS: storage health requires a real /data mount and both ledger files on that mount.');
