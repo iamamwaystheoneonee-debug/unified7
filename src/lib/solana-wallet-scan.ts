@@ -3,6 +3,8 @@
  * Uses the Solana JSON-RPC getTokenAccountsByOwner parsed response to enumerate
  * every SPL token account for each configured wallet address.
  */
+import type { UserWalletAddressEvidence } from './wallet-address-evidence';
+
 export interface SolanaAssetObservation {
   network: string;
   addressId: string;
@@ -15,7 +17,7 @@ export interface SolanaAssetObservation {
   slot: number;
   observedAt: string;
   evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT' | 'SOLANA_JSON_RPC_NATIVE_BALANCE';
-  addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD';
+  addressEvidence: UserWalletAddressEvidence;
 }
 export interface SolanaWalletScan {
   addressId: string;
@@ -56,9 +58,10 @@ async function rpc(url: string, method: string, params: unknown[], id: number): 
 /** Queries native SOL plus all parsed SPL token accounts; no signer or write methods. */
 export async function scanSolanaWallet(
   wallet: { id: string; address: string },
-  options: { rpcUrl?: string; network?: 'mainnet-beta' | 'devnet' } = {}
+  options: { rpcUrl?: string; network?: 'mainnet-beta' | 'devnet'; addressEvidence?: UserWalletAddressEvidence } = {}
 ): Promise<SolanaWalletScan> {
   const cluster = options.network || 'mainnet-beta';
+  const addressEvidence = options.addressEvidence || 'AUTHENTICATED_USER_WALLET_RECORD';
   const network = 'Solana ' + cluster;
   const result: SolanaWalletScan = {
     addressId: wallet.id, address: wallet.address, status: 'NOT_CONFIGURED',
@@ -106,7 +109,7 @@ export async function scanSolanaWallet(
         network, addressId: wallet.id, address: wallet.address, asset: 'SOL', mint: null,
         decimals: 9, rawAmount: nativeLamports.toString(), formattedAmount: formatUnits(nativeLamports, 9),
         slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
-        addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+        addressEvidence
       });
     }
 
@@ -131,7 +134,7 @@ export async function scanSolanaWallet(
         network, addressId: wallet.id, address: wallet.address, asset: 'SPL:' + mint,
         mint, decimals, rawAmount: amount, formattedAmount: formatUnits(BigInt(amount), decimals),
         slot: entry.slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
-        addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+        addressEvidence
       });
     }
     result.status = result.errors.length ? 'PARTIAL' : 'SUCCESS';
