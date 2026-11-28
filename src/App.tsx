@@ -3279,7 +3279,7 @@ export default function App() {
 
         {/* --- Tab 2: Trade marketplace --- */}
         {currentTab === 'trade' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="u7-themed-page u7-trade-page grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
             {/* Wide Marketplace Table */}
             <div className="lg:col-span-8 space-y-6">
@@ -3612,7 +3612,7 @@ export default function App() {
 
         {/* --- Tab 5: Transaction History list --- */}
         {currentTab === 'history' && (
-          <div className="space-y-4 max-w-4xl mx-auto">
+          <div className="u7-themed-page u7-history-page space-y-4 max-w-4xl mx-auto">
             {/* Local-First IndexedDB Offline Sync Status */}
             <OfflineSyncStatusBar 
               showToast={showToast}
@@ -4509,7 +4509,7 @@ export default function App() {
 
         {/* --- Tab: Dedicated Direct Interac Hub (Bank Withdrawals) --- */}
         {currentTab === 'interac-hub' && (
-          <div className="max-w-7xl mx-auto py-6">
+          <div className="u7-themed-page u7-banking-page max-w-7xl mx-auto py-6">
              <ErrorBoundary name="InteracHubTab">
                 <InteracSovereignHub
                 triggerNotification={triggerNotification}
