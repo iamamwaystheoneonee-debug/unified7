@@ -105,3 +105,15 @@ button, a {
 .u7-auth-shell{background:#080D14!important;color:#E8EDF3!important}
 .u7-auth-header{background:linear-gradient(105deg,#080D14,#101B2A)!important;border-color:rgba(214,173,85,.25)!important}
 .u7-auth-shell main{color:#E8EDF3}
+
+/* Shared UNIFIED7 asset and ledger panels. */
+.u7-inventory-panel,.u7-account-panel{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.24)!important;color:#E8EDF3}
+.u7-inventory-panel .text-slate-900,.u7-account-panel .text-gray-900{color:#F2F5F8!important}
+.u7-inventory-panel .text-slate-800,.u7-account-panel .text-gray-700{color:#D5DEE8!important}
+.u7-inventory-panel .text-slate-700,.u7-account-panel .text-gray-600{color:#BBC7D5!important}
+.u7-inventory-panel .text-slate-600,.u7-account-panel .text-gray-500{color:#A7B4C4!important}
+.u7-inventory-panel .text-slate-500,.u7-account-panel .text-gray-400{color:#8797AA!important}
+.u7-inventory-panel .bg-slate-50,.u7-inventory-panel .bg-slate-100,.u7-account-panel .bg-gray-50{background:rgba(255,255,255,.055)!important}
+.u7-inventory-panel .border-slate-200,.u7-account-panel .border-gray-100{border-color:rgba(214,173,85,.18)!important}
+.u7-inventory-panel .divide-slate-100>*+*,.u7-account-panel .border-gray-50{border-color:rgba(214,173,85,.14)!important}
+.u7-account-panel .hover\\:bg-gray-50\\/50:hover{background:rgba(255,255,255,.06)!important}
