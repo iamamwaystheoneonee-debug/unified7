@@ -85,3 +85,19 @@ button, a {
 .u7-header #unified7-brand-home{gap:.55rem;border-radius:.75rem;padding:.2rem .35rem}
 .u7-header #unified7-brand-home:focus-visible{outline:2px solid var(--u7-gold);outline-offset:3px}
 .u7-header-inner{min-height:4rem}
+
+/* UNIFIED7 application surfaces: dashboard, authentication and mobile navigation. */
+.u7-app-shell{background:#080D14;color:#E8EDF3}
+.u7-app-shell>main{background:transparent}
+.u7-dashboard .bg-white{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.22)!important;color:#E8EDF3}
+.u7-dashboard .text-gray-900{color:#F2F5F8!important}
+.u7-dashboard .text-gray-800,.u7-dashboard .text-gray-700{color:#D5DEE8!important}
+.u7-dashboard .text-gray-600,.u7-dashboard .text-gray-500{color:#A7B4C4!important}
+.u7-dashboard .text-gray-400{color:#8797AA!important}
+.u7-dashboard .border-gray-100,.u7-dashboard .border-gray-200{border-color:rgba(214,173,85,.18)!important}
+.u7-dashboard .bg-gray-50,.u7-dashboard .bg-gray-50\/50,.u7-dashboard .bg-slate-50{background:rgba(255,255,255,.045)!important}
+.u7-dashboard .bg-gray-100{background:rgba(255,255,255,.08)!important}
+.u7-dashboard .hover\\:bg-gray-50:hover{background:rgba(255,255,255,.07)!important}
+.u7-dashboard .text-\\[\\#0052FF\\]{color:#D6AD55!important}
+.u7-dashboard .bg-\\[\\#0052FF\\]{background:#A77B32!important}
+.u7-dashboard .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
