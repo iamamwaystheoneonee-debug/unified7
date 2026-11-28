@@ -1,12 +1,11 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { spawn } from 'child_process';
 import net from 'net';
 import { generateTotpCode } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
-const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
-const lockPath = path.join(repoRoot, 'src', 'db', 'bootstrap.lock');
 async function getAvailablePort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
     const server = net.createServer();
@@ -21,18 +20,6 @@ async function getAvailablePort(): Promise<number> {
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
-}
-
-function readFileIfExists(filePath: string): string | null {
-  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : null;
-}
-
-function writeFileOrDelete(filePath: string, content: string | null) {
-  if (content === null) {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    return;
-  }
-  fs.writeFileSync(filePath, content, 'utf-8');
 }
 
 function parseCookie(setCookieHeader: string | null): string {
@@ -75,9 +62,9 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
 
 async function main() {
   console.log('Running auth API security integration tests...');
-
-  const originalDb = readFileIfExists(dbPath);
-  const originalLock = readFileIfExists(lockPath);
+  const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
+  const dbPath = path.join(testRoot, 'database.json');
+  const lockPath = path.join(testRoot, 'bootstrap.lock');
 
   let serverProc: ReturnType<typeof spawn> | null = null;
 
@@ -101,6 +88,7 @@ async function main() {
         ...process.env,
         NODE_ENV: 'test',
         PORT: String(testPort),
+        SOVEREIGN_DB_FILE_PATH: dbPath,
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
@@ -195,12 +183,12 @@ async function main() {
 
     console.log('Auth API security integration tests passed.');
   } finally {
-    if (serverProc && !serverProc.killed) {
+    if (serverProc && serverProc.exitCode === null && serverProc.signalCode === null) {
+      const exited = new Promise<void>((resolve) => serverProc!.once('exit', () => resolve()));
       serverProc.kill();
+      await exited;
     }
-
-    writeFileOrDelete(dbPath, originalDb);
-    writeFileOrDelete(lockPath, originalLock);
+    fs.rmSync(testRoot, { recursive: true, force: true });
   }
 }
 
