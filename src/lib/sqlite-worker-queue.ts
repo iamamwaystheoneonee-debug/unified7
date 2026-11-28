@@ -157,6 +157,45 @@ export class SqliteWorkerQueue {
     }
   }
 
+  async markRunning(jobId: string, ownerId: string, now = Date.now()): Promise<void> {
+    const changes = await this.updateOwnedJob(
+      "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_expires_at > ?",
+      [now, jobId, ownerId, now],
+    );
+    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+    await this.audit('JOB_STARTED', null, jobId, now, 'RUNNING');
+  }
+
+  async complete(jobId: string, ownerId: string, now = Date.now()): Promise<void> {
+    const changes = await this.updateOwnedJob(
+      "UPDATE worker_jobs SET state = 'SUCCEEDED', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
+      [now, jobId, ownerId],
+    );
+    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+    await this.audit('JOB_SUCCEEDED', null, jobId, now, 'SUCCEEDED');
+  }
+
+  async fail(jobId: string, ownerId: string, errorCode: string, now = Date.now()): Promise<void> {
+    const current = await get<{ attempts: number; maxAttempts: number }>(this.db,
+      "SELECT attempts, max_attempts AS maxAttempts FROM worker_jobs WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
+      [jobId, ownerId]);
+    if (!current) throw new Error('WORKER_LEASE_NOT_OWNED');
+    const nextState = current.attempts >= current.maxAttempts ? 'DEAD_LETTER' : 'FAILED';
+    const changes = await this.updateOwnedJob(
+      "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
+      [nextState, now, errorCode.slice(0, 120), jobId, ownerId],
+    );
+    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+    await this.audit('JOB_FAILED', null, jobId, now, nextState);
+  }
+
+  private async updateOwnedJob(sql: string, params: unknown[]): Promise<number> {
+    return new Promise((resolve, reject) => this.db.run(sql, params, function (error) {
+      if (error) reject(error);
+      else resolve(this.changes);
+    }));
+  }
+
   async heartbeat(workerId: string, processId: string, status: string, now = Date.now(), currentJobId?: string): Promise<void> {
     if (!workerId || !processId || !status) throw new Error('INVALID_WORKER_HEARTBEAT');
     await run(this.db, `INSERT INTO worker_heartbeats(worker_id, process_id, status, last_seen_at, current_job_id)
