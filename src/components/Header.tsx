@@ -170,8 +170,8 @@ export default function Header({
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-200 bg-white ${
-        scrolled ? 'border-b border-gray-200/90 shadow-xs' : 'border-b border-gray-200/60'
+      className={`sticky top-0 z-50 w-full transition-all duration-200 u7-header ${
+        scrolled ? 'border-b border-[#D6AD55]/35 shadow-lg shadow-black/20' : 'border-b border-white/10'
       }`}
     >
       {/* Upper Bar */}
@@ -182,18 +182,13 @@ export default function Header({
           <button
             onClick={() => setCurrentTab('dashboard')}
             className="flex items-center space-x-2 cursor-pointer focus:outline-none"
-            id="coinbase-logo-btn"
+            id="unified7-brand-home"
+            aria-label="UNIFIED7 home"
           >
-            <svg
-              className="w-8 h-8 text-[#0052FF]"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <circle cx="12" cy="12" r="10" />
-            </svg>
-            <span className="text-xl font-bold text-[#0052FF] tracking-tight font-sans select-none hidden sm:inline-block">
-              coinbase
+            <img src="/icon.svg" alt="" aria-hidden="true" className="h-9 w-9 shrink-0" />
+            <span className="flex flex-col items-start leading-none">
+              <span className="text-lg sm:text-xl font-extrabold tracking-[0.12em] text-white font-sans select-none">UNIFIED<span className="text-[#D6AD55]">7</span></span>
+              <span className="mt-1 text-[8px] sm:text-[9px] font-semibold tracking-[0.19em] text-[#D6AD55] uppercase">Sovereign Finance Hub</span>
             </span>
           </button>
 
@@ -568,7 +563,7 @@ export default function Header({
       </div>
 
       {/* Navigation Sub-Bar (Desktop) */}
-      <div className="hidden lg:block border-t border-gray-100 bg-gray-50/60 py-1.5 px-4 sm:px-6 lg:px-8">
+      <div className="hidden lg:block border-t border-white/10 bg-[#101B2A] py-1.5 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           
           {/* Primary Nav Links */}
