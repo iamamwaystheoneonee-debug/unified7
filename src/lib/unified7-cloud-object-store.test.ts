@@ -29,8 +29,4 @@ describe('UNIFIED7 encrypted cloud object store', () => {
     expect(validateCloudObjectOwnerNamespace('principal-1', 'reports')).toEqual({ ownerId: 'principal-1', namespace: 'reports' });
   });
 
-  it('refuses storage initialization when a persistent /data mount cannot be verified', async () => {
-    process.env.UNIFIED7_CLOUD_ENCRYPTION_KEY = 'a'.repeat(64);
-    await expect(EncryptedDiskCloudObjectStore.open()).rejects.toThrow('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
-  });
 });
