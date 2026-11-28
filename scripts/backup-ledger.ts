@@ -191,13 +191,24 @@ export function createLedgerBackup(options: BackupOptions = {}): LedgerBackupRes
     }
   }
 
+  // Resolve symlinks before assigning persistence status. A path lexically
+  // under /data that points elsewhere is not a persistent /data backup.
+  let realBackupDir = '';
+  try {
+    realBackupDir = fs.realpathSync(backupDir);
+  } catch {
+    realBackupDir = '';
+  }
+
   return {
     backupPath,
     sizeBytes: storedData.length,
     sha256: storedHash,
     ...payload,
     copyVerification: 'BYTE_FOR_BYTE_MATCH',
-    durability: isWithinPersistentDataMount(backupDir, mountInfoText) ? 'PERSISTENT_DATA_MOUNT' : 'EPHEMERAL_OR_UNVERIFIED',
+    durability: realBackupDir && isWithinPersistentDataMount(realBackupDir, mountInfoText)
+      ? 'PERSISTENT_DATA_MOUNT'
+      : 'EPHEMERAL_OR_UNVERIFIED',
     directorySync: syncDirectoryBestEffort(backupDir),
     restoreVerification: 'NOT_PERFORMED'
   };
