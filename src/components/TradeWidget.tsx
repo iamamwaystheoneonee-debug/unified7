@@ -88,6 +88,7 @@ export default function TradeWidget({
   // Form Submitting and Success screens
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedAddress, setCopiedAddress] = useState(false);
 
@@ -187,6 +188,7 @@ export default function TradeWidget({
   const handleAction = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setPendingMessage(null);
 
     if (activeTab === 'buy') {
       const fiat = derivedFiatVal;
@@ -229,6 +231,10 @@ export default function TradeWidget({
           fiatAmount: fiat / rate
         });
         const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Order ${result?.orderId || ''} submitted to the exchange. Waiting for provider fill confirmation; no wallet balance has been changed.`);
+          return;
+        }
         if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
           throw new Error('No verified exchange fill or settlement was returned.');
         }
@@ -280,6 +286,10 @@ export default function TradeWidget({
           fiatAmount: derivedFiatVal / rate
         });
         const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Sale order ${result?.orderId || ''} submitted. Bank payout and CAD/USD cash credit have not been initiated or confirmed by this response.`);
+          return;
+        }
         if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
           throw new Error('No verified exchange sale was returned; no payout is reported as dispatched.');
         }
@@ -320,6 +330,10 @@ export default function TradeWidget({
           targetSymbol: toCoin.symbol
         });
         const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Swap order ${result?.orderId || ''} submitted. Waiting for provider fill and asset reconciliation.`);
+          return;
+        }
         if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
           throw new Error('No verified swap execution was returned.');
         }
@@ -411,12 +425,18 @@ export default function TradeWidget({
         )}
 
         {/* Inline Confirmed Notification (Non-blocking: Keeps trade form open and ready) */}
+        {pendingMessage && (
+          <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900">
+            <span className="block text-xs font-bold">Order submitted — confirmation pending</span>
+            <p className="mt-1 text-xs font-medium">{pendingMessage}</p>
+          </div>
+        )}
         {successMessage && (
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-3.5 flex items-start justify-between gap-2 animate-fade-in shadow-xs">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <span className="text-xs font-bold block text-emerald-950">Trade Confirmed</span>
+                <span className="text-xs font-bold block text-emerald-950">Execution Verified</span>
                 <p className="text-xs text-emerald-800 font-medium">{successMessage}</p>
               </div>
             </div>
