@@ -8,6 +8,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 
 const require = createRequire(path.join(process.cwd(), 'package.json'));
 type SqliteDatabase = {
@@ -31,6 +32,7 @@ export interface QueueJob {
   updatedAt: number;
   leaseOwner?: string | null;
   leaseExpiresAt?: number | null;
+  leaseToken?: string | null;
   approvalId?: string | null;
   lastErrorCode?: string | null;
 }
@@ -62,6 +64,11 @@ export class SqliteWorkerQueue {
     if (!databasePath || !path.isAbsolute(databasePath)) throw new Error('WORKER_QUEUE_ABSOLUTE_PATH_REQUIRED');
     const resolved = path.resolve(databasePath);
     if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
+    let mountInfo = '';
+    try { mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED'); }
+    const dataMount = mountInfo.split('\n').find(line => line.split(' ')[4]?.replaceAll('\\040', ' ') === '/data');
+    const fsType = dataMount?.split(' - ')[1]?.split(' ')[0];
+    if (!dataMount || !fsType || ['overlay', 'tmpfs', 'ramfs'].includes(fsType)) throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED');
     const configuredLedgerPath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
     const resolvedLedgerPath = configuredLedgerPath
       ? path.resolve(process.cwd(), configuredLedgerPath)
@@ -98,6 +105,7 @@ export class SqliteWorkerQueue {
       updated_at INTEGER NOT NULL,
       lease_owner TEXT,
       lease_expires_at INTEGER,
+      lease_token TEXT,
       approval_id TEXT,
       last_error_code TEXT
     )`);
@@ -136,22 +144,23 @@ export class SqliteWorkerQueue {
     await run(this.db, 'BEGIN IMMEDIATE');
     try {
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
-        WHERE queue_name = ? AND (
+        WHERE queue_name = ? AND attempts < max_attempts AND (
           state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
         ) ORDER BY created_at ASC LIMIT 1`, [queueName, now]);
       if (!candidate) {
         await run(this.db, 'COMMIT');
         return null;
       }
-      await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?,
+      const leaseToken = randomUUID();
+      await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?, lease_token = ?,
         lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
-        WHERE id = ? AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
-      [ownerId, now + leaseMs, now, candidate.id, now]);
+        WHERE id = ? AND attempts < max_attempts AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
+      [ownerId, leaseToken, now + leaseMs, now, candidate.id, now]);
       const claimed = await get<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
         title, objective, risk, state, attempts, max_attempts AS maxAttempts,
         created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
-        lease_expires_at AS leaseExpiresAt, approval_id AS approvalId, last_error_code AS lastErrorCode
-        FROM worker_jobs WHERE id = ? AND lease_owner = ? AND state = 'LEASED'`, [candidate.id, ownerId]);
+        lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
+        FROM worker_jobs WHERE id = ? AND lease_owner = ? AND lease_token = ? AND state = 'LEASED'`, [candidate.id, ownerId, leaseToken]);
       await run(this.db, 'COMMIT');
       if (claimed) await this.audit('JOB_LEASED', claimed.workerId, claimed.id, now, ownerId);
       return claimed ?? null;
@@ -161,42 +170,42 @@ export class SqliteWorkerQueue {
     }
   }
 
-  async awaitApproval(jobId: string, ownerId: string, approvalId: string, now = Date.now()): Promise<void> {
+  async awaitApproval(jobId: string, ownerId: string, leaseToken: string, approvalId: string, now = Date.now()): Promise<void> {
     const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'AWAITING_APPROVAL', approval_id = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ?",
-      [approvalId, now, jobId, ownerId],
+      "UPDATE worker_jobs SET state = 'AWAITING_APPROVAL', approval_id = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+      [approvalId, now, jobId, ownerId, leaseToken, now],
     );
     if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
     await this.audit('JOB_AWAITING_APPROVAL', null, jobId, now, approvalId);
   }
 
-  async markRunning(jobId: string, ownerId: string, now = Date.now()): Promise<void> {
+  async markRunning(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
     const changes = await this.updateOwnedJob(
       "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_expires_at > ?",
-      [now, jobId, ownerId, now],
+      [now, jobId, ownerId, leaseToken, now],
     );
     if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
     await this.audit('JOB_STARTED', null, jobId, now, 'RUNNING');
   }
 
-  async complete(jobId: string, ownerId: string, now = Date.now()): Promise<void> {
+  async complete(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
     const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'SUCCEEDED', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
-      [now, jobId, ownerId],
+      "UPDATE worker_jobs SET state = 'SUCCEEDED', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+      [now, jobId, ownerId, leaseToken, now],
     );
     if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
     await this.audit('JOB_SUCCEEDED', null, jobId, now, 'SUCCEEDED');
   }
 
-  async fail(jobId: string, ownerId: string, errorCode: string, now = Date.now()): Promise<void> {
+  async fail(jobId: string, ownerId: string, leaseToken: string, errorCode: string, now = Date.now()): Promise<void> {
     const current = await get<{ attempts: number; maxAttempts: number }>(this.db,
-      "SELECT attempts, max_attempts AS maxAttempts FROM worker_jobs WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
-      [jobId, ownerId]);
+      "SELECT attempts, max_attempts AS maxAttempts FROM worker_jobs WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+      [jobId, ownerId, leaseToken, now]);
     if (!current) throw new Error('WORKER_LEASE_NOT_OWNED');
     const nextState = current.attempts >= current.maxAttempts ? 'DEAD_LETTER' : 'FAILED';
     const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ?",
-      [nextState, now, errorCode.slice(0, 120), jobId, ownerId],
+      "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+      [nextState, now, errorCode.slice(0, 120), jobId, ownerId, leaseToken, now],
     );
     if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
     await this.audit('JOB_FAILED', null, jobId, now, nextState);
@@ -224,7 +233,7 @@ export class SqliteWorkerQueue {
     return all<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
       title, objective, risk, state, attempts, max_attempts AS maxAttempts,
       created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
-      lease_expires_at AS leaseExpiresAt, approval_id AS approvalId, last_error_code AS lastErrorCode
+      lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
       FROM worker_jobs ORDER BY created_at DESC LIMIT ?`, [bounded]);
   }
 
