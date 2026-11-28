@@ -6,8 +6,11 @@ import { classifySnapshotStorageDurability, readEncryptedUnifiedAssetSnapshot, s
 
 const mountedDataInfo = '42 25 0:37 / /data rw,relatime - ext4 /dev/vdb rw';
 const rootOnlyInfo = '25 1 0:25 / / rw,relatime - overlay overlay rw';
-assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', mountedDataInfo), 'PERSISTENT_MOUNT_VERIFIED');
-assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', rootOnlyInfo), 'DATA_PATH_NOT_MOUNT_VERIFIED');
+assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', mountedDataInfo), 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED');
+const tmpfsDataInfo = '42 25 0:37 / /data rw,relatime - tmpfs tmpfs rw';
+assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', tmpfsDataInfo), 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED',
+  'A mounted tmpfs is not evidence of durable storage.');
+assert.equal(classifySnapshotStorageDurability('/data/unified7-asset-snapshots.enc', rootOnlyInfo), 'DATA_PATH_NOT_MOUNTED');
 assert.equal(classifySnapshotStorageDurability('/tmp/unified7-asset-snapshots.enc', mountedDataInfo), 'EPHEMERAL_INSTANCE');
 
 async function main() {
