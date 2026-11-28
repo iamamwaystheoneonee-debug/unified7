@@ -3450,7 +3450,7 @@ export default function App() {
 
         {/* --- Tab 3: Learning Rewards Hub --- */}
         {currentTab === 'learn' && (
-          <div className="max-w-4xl mx-auto">
+          <div className="u7-themed-page u7-learning-page max-w-4xl mx-auto">
             <ErrorBoundary name="EarnRewardsTab">
               <EarnRewards quizzes={quizzes} onCompleteQuiz={handleCompleteQuiz} />
             </ErrorBoundary>
@@ -3486,7 +3486,7 @@ export default function App() {
 
         {/* --- Tab 4: Debit Card POS Authorization --- */}
         {currentTab === 'card' && (
-          <div className="max-w-5xl mx-auto">
+          <div className="u7-themed-page u7-card-page max-w-5xl mx-auto">
             <ErrorBoundary name="DebitCardTab">
               <CoinbaseCard
                 holdings={holdings}
@@ -3519,7 +3519,7 @@ export default function App() {
 
         {/* --- Tab: Address Hub --- */}
         {currentTab === 'address' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-address-page max-w-7xl mx-auto">
             <ErrorBoundary name="AddressHubTab">
               <AddressHub
                 coins={coins}
@@ -3535,7 +3535,7 @@ export default function App() {
 
         {/* --- Tab: Bitcoin ATM Hub --- */}
         {currentTab === 'bitcoin-atm' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-atm-page max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
                 btcBalance={PUBLISHED_BTC_BALANCE}
@@ -3561,7 +3561,7 @@ export default function App() {
 
         {/* --- Tab: Developer Hub --- */}
         {currentTab === 'api' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-api-page max-w-7xl mx-auto">
             <ErrorBoundary name="DeveloperHubTab">
               <DeveloperHub
                 coins={coins}
@@ -3576,7 +3576,7 @@ export default function App() {
 
         {/* --- Tab: Copilot AI Agent & GitHub Full In-App Control --- */}
         {currentTab === 'copilot' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-copilot-page max-w-7xl mx-auto">
             <ErrorBoundary name="CopilotHubTab">
               <CopilotHub
                 coins={coins}
@@ -3595,7 +3595,7 @@ export default function App() {
 
         {/* --- Tab: Integrations Hub (GitHub, Google Cloud, Copilot, Webhooks & Custom APIs) --- */}
         {currentTab === 'integrations' && (
-          <div className="max-w-7xl mx-auto">
+          <div className="u7-themed-page u7-integrations-page max-w-7xl mx-auto">
             <ErrorBoundary name="IntegrationsHubTab">
               <IntegrationsHub
                 coins={coins}
