@@ -1,13 +1,12 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { spawn } from 'child_process';
 import net from 'net';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 const repoRoot = process.cwd();
-const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
-const verificationPath = path.join(repoRoot, 'src', 'db', 'email_verifications.json');
 const nodeExecPath = process.execPath;
 const tsxCliPath = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 
@@ -25,18 +24,6 @@ async function getAvailablePort(): Promise<number> {
       server.close(() => resolve(port));
     });
   });
-}
-
-function readFileIfExists(filePath: string): string | null {
-  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : null;
-}
-
-function writeFileOrDelete(filePath: string, content: string | null) {
-  if (content === null) {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    return;
-  }
-  fs.writeFileSync(filePath, content, 'utf-8');
 }
 
 function parseCookie(setCookieHeader: string | null): string {
@@ -79,9 +66,10 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
 
 async function main() {
   console.log('Running transaction security integration tests...');
-
-  const originalDb = readFileIfExists(dbPath);
-  const originalVerification = readFileIfExists(verificationPath);
+  const testRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-transaction-security-'));
+  const dbPath = path.join(testRoot, 'database.json');
+  const verificationPath = path.join(testRoot, 'email_verifications.json');
+  const testEncryptionKey = 'abcdefghijklmnopqrstuvwxyzABCDEF';
 
   let serverProc: ReturnType<typeof spawn> | null = null;
 
@@ -103,8 +91,10 @@ async function main() {
         ...process.env,
         NODE_ENV: 'test',
         PORT: String(port),
+        SOVEREIGN_DB_FILE_PATH: dbPath,
+        SOVEREIGN_EMAIL_VERIFICATIONS_FILE: verificationPath,
         JWT_SECRET: '12345678901234567890123456789012',
-        SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_ENCRYPTION_KEY: testEncryptionKey,
         SOVEREIGN_ADMIN_EMAILS: 'tx@test.local'
       }
     });
@@ -149,9 +139,9 @@ async function main() {
       const rawFile = fs.readFileSync(dbPath, 'utf-8');
       dbData = JSON.parse(rawFile);
     } catch {
-      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      dbData = decrypted ? JSON.parse(decrypted) : db.getState();
+      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, testEncryptionKey);
+      assert(Boolean(decrypted), 'Could not decrypt the isolated test ledger; refusing to use a fallback state.');
+      dbData = JSON.parse(decrypted as string);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');
@@ -236,12 +226,12 @@ async function main() {
 
     console.log('Transaction security integration tests passed.');
   } finally {
-    if (serverProc && !serverProc.killed) {
+    if (serverProc && serverProc.exitCode === null && serverProc.signalCode === null) {
+      const exited = new Promise<void>((resolve) => serverProc!.once('exit', () => resolve()));
       serverProc.kill();
+      await exited;
     }
-
-    writeFileOrDelete(dbPath, originalDb);
-    writeFileOrDelete(verificationPath, originalVerification);
+    fs.rmSync(testRoot, { recursive: true, force: true });
   }
 }
 
