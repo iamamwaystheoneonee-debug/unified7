@@ -1,10 +1,8 @@
 import { db } from '../src/db/ledger.js';
 import { verifySessionToken } from '../src/lib/auth-security.js';
+import { getActiveSession } from '../src/lib/session-registry.js';
 
-const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
-
-// Shared in-memory session revocation registry, preserved across middleware imports.
-export const activeSessions = new Set<string>();
+export { activeSessions, revokedSessions } from '../src/lib/session-registry.js';
 
 export function authenticateSession(req: any, res: any, next: any) {
   let token = '';
@@ -22,17 +20,33 @@ export function authenticateSession(req: any, res: any, next: any) {
     if (authParts[0] === 'Bearer' && authParts[1]) token = authParts[1];
   }
   if (!token) return next();
-  if (JWT_SECRET.length < 32) {
+
+  // Resolve the secret at request time. Server startup loads Secret Manager
+  // values after static module imports have already been evaluated.
+  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
+  if (jwtSecret.length < 32) {
     return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
   }
+
   try {
-    const claims = verifySessionToken(token, JWT_SECRET);
+    const claims = verifySessionToken(token, jwtSecret);
     if (!claims) return next();
-    if (claims.sid && !activeSessions.has(claims.sid)) return next();
-    const users = db.execute('SELECT * FROM users WHERE id = ?', [claims.sub]);
-    if (!users || users.length === 0) return next();
+
+    const activeSession = getActiveSession(claims);
+    if (!activeSession) return next();
+
+    const users = db.execute('SELECT * FROM users WHERE id = ?', [claims.sub]) as any[];
+    if (!Array.isArray(users) || users.length === 0) return next();
     const user = users[0];
-    req.user = { id: user.id, email: user.email, name: user.name, mfa: claims.mfa };
+    if (String(user.id) !== claims.sub || activeSession.userId !== claims.sub) return next();
+
+    req.user = {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      sid: claims.sid,
+      mfa: Boolean(activeSession.mfa && claims.mfa)
+    };
   } catch {
     // Invalid tokens proceed as unauthenticated; protected handlers reject them.
   }
