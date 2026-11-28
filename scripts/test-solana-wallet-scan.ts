@@ -31,7 +31,7 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 try {
   const scan = await scanSolanaWallet(
     { id: 'wallet-sol-1', address: '11111111111111111111111111111111' },
-    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }
   );
   assert.equal(scan.status, 'SUCCESS');
   assert.equal(scan.observations.length, 3);
@@ -43,7 +43,7 @@ try {
 
   const watchOnly = await scanSolanaWallet(
     { id: 'watch-user-sol-1-abcdef123456', address: '11111111111111111111111111111111' },
-    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' }
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
   );
   assert.equal(watchOnly.status, 'SUCCESS');
   assert.ok(watchOnly.observations.every((item) => item.addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS'),
@@ -91,7 +91,7 @@ try {
   }) as typeof fetch;
   const partial = await scanSolanaWallet(
     { id: 'wallet-sol-partial', address: '11111111111111111111111111111111' },
-    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }
   );
   assert.equal(partial.status, 'PARTIAL');
   assert.equal(partial.observations.length, 2);
