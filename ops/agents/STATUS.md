@@ -54,3 +54,13 @@
 Preserve all financial records, ledger/database state, wallet addresses/balances/keys, credentials, secrets, KYC/profile locks and audit history. No destructive resets/migrations, secret rotation/exposure, signing, broadcasting, trading, payouts, money movement, paid infrastructure, production configuration changes, merge or deployment without the required explicit approval. No claims of success without evidence.
 
 For full owner requirements, known risks, exact PR links, Render baseline, worker design requirements and next-step checklist, read [PROJECT-CONTINUITY.md](PROJECT-CONTINUITY.md).
+
+
+## Latest verified update — 2026-11-28 20:23 UTC
+
+- PR #136 remains **OPEN / DRAFT / NOT MERGED**; latest head is `70b314645339b82980ca643f4c7b12c1fc250032`.
+- The branch now includes the UNIFIED7 front-page README, engineering rules, worker reward eligibility policy, 100-role charter and read-only guardian foundation.
+- Owner approved automatic distribution of earned rewards when criteria are met. Reward amount, currency/token, budget/cap, funding source and payout mechanism are not yet defined; therefore no funds/assets may be distributed yet. Eligibility and non-monetary recognition can be tracked.
+- Four PR workflow runs on this head completed with failure: Withdrawal Redirect Check (`46185823595`), Runner CI (`46185823618`), Automated validation (`46185823625`), and production-hardening-validation (`46185823600`). Each returned one failed job with no step details; attempts to retrieve job logs returned BlobNotFound. **No test, typecheck or build result is established.** Root cause remains UNKNOWN; do not label it definitively as runner allocation without logs.
+- No merge, Render deploy, production change or worker-runtime activation was performed.
+- README update is on this branch only; the `main` front page is unchanged until an approved merge.
