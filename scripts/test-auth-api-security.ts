@@ -239,6 +239,12 @@ async function main() {
     assert(adminSettlements.settlements[0].id === 'admin-tx',
       'Settlement polling must not expose another user’s transaction.');
 
+    const malformedCookieRes = await fetch(`${base}/api/transactions/status`, {
+      headers: { cookie: 'cb_session=%E0%A4%A' }
+    });
+    assert(malformedCookieRes.status === 401,
+      `Malformed session cookies must fail closed with 401, got ${malformedCookieRes.status}`);
+
     const idempotencyKey = `idem-${Date.now()}-security-test`;
     const tradePayload = {
       side: 'BUY',
