@@ -52,21 +52,27 @@ export class Unified7WorkerCoordinator {
     );
     if (!job) return false;
 
+    const knownRisks = new Set<WorkerTaskRisk>(['RESEARCH', 'NON_PRODUCTION_BUILD', 'PRODUCTION_CHANGE', 'FINANCIAL_WRITE', 'WALLET_SIGNING', 'SECRET_CHANGE', 'IDENTITY_OR_KYC_CHANGE', 'DESTRUCTIVE_DATA_CHANGE', 'PAID_INFRASTRUCTURE']);
+    if (!knownRisks.has(job.risk as WorkerTaskRisk)) {
+      await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
+      await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_UNKNOWN_RISK', now, job.id);
+      return true;
+    }
     const decision = decideWorkerTaskPolicy(worker.autonomy, job.risk as WorkerTaskRisk, false);
     if (!decision.allowed) {
-      await this.queue.awaitApproval(job.id, this.processId, randomUUID(), now);
+      await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
       await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_BY_POLICY', now, job.id);
       return true;
     }
 
-    await this.queue.markRunning(job.id, this.processId, now);
+    await this.queue.markRunning(job.id, this.processId, job.leaseToken ?? '', now);
     await this.queue.heartbeat(workerId, this.processId, 'EXECUTING', now, job.id);
     try {
       await handler(job);
-      await this.queue.complete(job.id, this.processId, Date.now());
+      await this.queue.complete(job.id, this.processId, job.leaseToken ?? '', Date.now());
       await this.queue.heartbeat(workerId, this.processId, 'IDLE', Date.now());
     } catch {
-      await this.queue.fail(job.id, this.processId, 'HANDLER_EXECUTION_FAILED', Date.now());
+      await this.queue.fail(job.id, this.processId, job.leaseToken ?? '', 'HANDLER_EXECUTION_FAILED', Date.now());
       await this.queue.heartbeat(workerId, this.processId, 'ERROR', Date.now());
       throw new Error('WORKER_HANDLER_EXECUTION_FAILED');
     }
