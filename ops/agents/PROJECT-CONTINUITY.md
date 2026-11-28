@@ -110,3 +110,13 @@ For every work item record: stable ID, owner/role, branch and commit, scope/excl
 - README front page: `70b314645339b82980ca643f4c7b12c1fc250032`.
 - Reward authorization clarification in engineering rules: `8e8bc471f0152ff0a2dee98b15bb90b786515b8a`.
 - Status board refresh: `2a78d1e5f67c277d2d14d34eb16208549b49fee8`.
+
+
+### Fresh Render and CI recheck — 2026-11-28 20:24 UTC
+- Render workspace `My Workspace`; service `unified7`, ID `srv-dandh86gekts738k9tpg`, remains **not suspended**, Free plan, one instance, Node runtime, auto-deploy enabled for `main` on commits.
+- Live Render commands are `bun install` and `bun run start`; do not overwrite them from `render.yaml`/README assumptions without a separate reconciliation.
+- Latest live deployment remains `dep-dc52m53bc2fs73afm540`, commit `0dc7a0d6737a78db896c176508512bd665440764`. No PR #136 changes have reached production.
+- PR #136 latest inspected head before this continuity update: `79008b229b934b0ab5ced5730caa22ac2cdaca48`; still open/draft/unmerged. No submitted review or inline review threads were returned.
+- Four workflows were retriggered on that exact head and again failed before exposing any job steps: runs `46186213984`, `46186213924`, `46186214007`, `46186213999`. This is consistent with the previously documented runner-startup blocker, but current root cause remains UNKNOWN because job details/logs are unavailable.
+- PR #137 is open/draft and proposes Node 22 validation-only CI while removing a duplicate Render deploy-hook path; its own description says runner allocation is still unresolved. Review separately; do not merge as a presumed fix for hosted-runner availability.
+- No Render settings, service configuration, persistent disk, environment variables, secrets, financial state, or wallet state were changed during this inspection.
