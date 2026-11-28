@@ -1,9 +1,9 @@
 /**
  * Persistent, read-only asset observation worker.
- * Writes a separate 0600 snapshot file on the existing Render /data disk.
+ * Writes a separate encrypted cache; durability depends on a verified persistent mount.
  * It never writes to the financial ledger, signs transactions, or broadcasts.
  */
-import { saveEncryptedUnifiedAssetSnapshots } from './unified-asset-snapshot-store';
+import { getSnapshotStorageDurability, saveEncryptedUnifiedAssetSnapshots } from './unified-asset-snapshot-store';
 import { db } from '../db/ledger';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
@@ -11,13 +11,13 @@ import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildOnChainValuation, buildUnifiedAssetSnapshot } from './unified-asset-registry';
-import { getWalletAddressEvidence } from './wallet-address-evidence';
+import { getWalletAddressEvidence, matchesWalletOwnerBinding } from './wallet-address-evidence';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string }> {
+export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string; outputPath: string; storageDurability: string }> {
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
@@ -25,16 +25,10 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const wiseOwner = users.find((user) =>
-      (ownerUserId && String(user.id || '') === ownerUserId) ||
-      (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
-    );
+    const wiseOwner = users.find((user) => matchesWalletOwnerBinding(user, ownerUserId, ownerEmail));
     const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const assetOwner = users.find((user) =>
-      (assetOwnerUserId && String(user.id || '') === assetOwnerUserId) ||
-      (assetOwnerEmail && String(user.email || '').trim().toLowerCase() === assetOwnerEmail)
-    );
+    const assetOwner = users.find((user) => matchesWalletOwnerBinding(user, assetOwnerUserId, assetOwnerEmail));
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (wiseOwner) {
       try {
@@ -127,7 +121,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       schemaVersion: 1, generatedAt: savedAt, source: 'READ_ONLY_ASSET_SYNC_WORKER',
       users: snapshots
     });
-    return { users: byUser.size, observations: observationCount, savedAt, outputPath };
+    const storageDurability = getSnapshotStorageDurability(outputPath);
+    return { users: byUser.size, observations: observationCount, savedAt, outputPath, storageDurability };
   } finally {
     running = false;
   }
@@ -140,7 +135,7 @@ export function startUnifiedAssetSyncWorker(intervalMs = Number(process.env.ASSE
   const run = async () => {
     try {
       const result = await runUnifiedAssetSyncOnce();
-      console.info('[UNIFIED-ASSET-SYNC] Snapshot persisted', result);
+      console.info('[UNIFIED-ASSET-SYNC] Snapshot written', result);
     } catch (error) {
       console.warn('[UNIFIED-ASSET-SYNC] Read-only cycle failed; previous snapshot retained', error instanceof Error ? error.message : 'unknown');
     }
