@@ -64,3 +64,11 @@ For full owner requirements, known risks, exact PR links, Render baseline, worke
 - Four PR workflow runs on this head completed with failure: Withdrawal Redirect Check (`46185823595`), Runner CI (`46185823618`), Automated validation (`46185823625`), and production-hardening-validation (`46185823600`). Each returned one failed job with no step details; attempts to retrieve job logs returned BlobNotFound. **No test, typecheck or build result is established.** Root cause remains UNKNOWN; do not label it definitively as runner allocation without logs.
 - No merge, Render deploy, production change or worker-runtime activation was performed.
 - README update is on this branch only; the `main` front page is unchanged until an approved merge.
+
+
+## CI retry — 2026-11-28 20:26 UTC
+
+- Inspected PR #137's proposed `.github/workflows/deploy.yml`: validation-only, Node 22, npm lockfile install, lint, security tests and build; removes the duplicate Render deploy-hook request. Render itself is independently confirmed to auto-deploy from `main`.
+- On PR #137 head `aac173363c9e9faaf2f9ea7da8e537618cdb84f0`, the previous Production Validation Pipeline run `46179080104` failed with an empty job-step list. A retry was requested; GitHub accepted it and the run is currently **QUEUED**. This is not a pass and does not yet establish runner recovery.
+- Other PR #137 workflow runs remain failed with empty step lists. Root cause is still unconfirmed.
+- Current PR #136 head at last inspection: `69a1bbb01b8215f638af375469df01f477b5d2e2`; PR remains open/draft/unmerged. Render remains on main commit `0dc7a0d6737a78db896c176508512bd665440764`.
