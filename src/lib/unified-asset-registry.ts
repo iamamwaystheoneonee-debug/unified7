@@ -66,7 +66,7 @@ export function isOnChainObservationValuationEligible(
   );
 }
 
-export function buildOnChainValuation(observations: Array<Record<string, any>>): OnChainValuationSummary {
+export function buildOnChainValuation(observations: Array<Pick<UnifiedAssetObservation, 'source' | 'addressEvidence' | 'amount'> & { priceUsd?: unknown }>): OnChainValuationSummary {
   const eligible = observations.filter((item) => isOnChainObservationValuationEligible(item));
   const priced = eligible.filter((item) =>
     item.priceUsd !== null && item.priceUsd !== undefined &&
