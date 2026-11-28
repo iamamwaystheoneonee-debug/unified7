@@ -98,6 +98,19 @@ async function main() {
     const missing = invoke();
     assert.equal(missing.req.user, undefined, 'Tokens without a live process session must fail closed after restart.');
     assert.equal(missing.res.statusCode, 0, 'Invalid sessions remain unauthenticated for protected handlers to reject.');
+    const malformedCookieReq: any = { headers: { cookie: 'cb_session=%E0%A4%A' } };
+    const malformedCookieRes: any = {
+      statusCode: 0,
+      body: null,
+      status(code: number) { this.statusCode = code; return this; },
+      json(body: any) { this.body = body; return this; }
+    };
+    let malformedCookieNextCalled = false;
+    auth.authenticateSession(malformedCookieReq, malformedCookieRes, () => { malformedCookieNextCalled = true; });
+    assert.equal(malformedCookieNextCalled, true, 'Malformed cookies must proceed as unauthenticated, not throw.');
+    assert.equal(malformedCookieReq.user, undefined, 'Malformed cookies must never authenticate.');
+    assert.equal(malformedCookieRes.statusCode, 0, 'The middleware leaves rejection to the protected route.');
+
     console.log('PASS: shared session registry, late-bound JWT secret, user binding, revocation, and restart fail-closed behavior.');
   } finally {
     if (originalExecute) {
