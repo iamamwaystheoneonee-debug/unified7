@@ -12,6 +12,7 @@ Preserve every original backup and ledger file. Work only from copies. Never see
 - The same startup reported that no owner identity was configured and explicitly said no user, wallet, bank account, balance, or address was seeded.
 - The asset-sync worker subsequently had no authenticated owner to scan. Do not weaken owner scoping or invent an owner mapping to bypass this.
 - The repository's tracked `src/db/database.json.recovered` is empty. The tracked `data_ledger.json` contains an empty entries array. Neither is a recovery source.
+- The tracked `sovereigns_interbank_vault.db` is a 20,480-byte SQLite-format file added in the 2026-10-11 repository commit. A read-only byte/schema-string inspection found only `node_bindings` and `settled_clearinghouse` tables, no users/wallets/transactions tables, and a clearinghouse sample row containing a fallback-auth marker. It is therefore not accepted as the authoritative principal ledger or as a restore source. Its full SQLite integrity has not been checked.
 - The tracked `src/db/database.json` is not available as a repository file. A production runtime path is not proof that its contents are version-controlled.
 - `scripts/create-unified-master-backup.ts` writes its output under local `backups/unified_master`; its implementation does not upload the archive off-instance.
 - The current `main` version of `scripts/backup-ledger.ts` prunes backup files older than 30 days. Do not run `npm run ledger:backup` during recovery triage; the script may delete historical backups.
