@@ -18,7 +18,6 @@ import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
-import { CREDENTIAL_INTEGRATION_MAP, inspectCredentialIntegration } from '../src/lib/credential-integration-map.js';
 
 const customRouter = express.Router();
 const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
@@ -505,44 +504,6 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       message: 'The read-only asset snapshot could not be assembled. No ledger or wallet state was changed.'
     });
   }
-});
-
-
-// Read-only credential configuration status. Values are never returned.
-customRouter.get('/api/integrations/credential-catalog', requireAuth, (req: any, res: any) => {
-  const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '')
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-  const callerEmail = String(req.user?.email || '').trim().toLowerCase();
-  if (!callerEmail || !adminEmails.includes(callerEmail)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Administrator access is required.' });
-  }
-
-  const integrations = CREDENTIAL_INTEGRATION_MAP.map((definition) => {
-    const status = inspectCredentialIntegration(definition, process.env);
-    return {
-      id: definition.id,
-      displayName: definition.displayName,
-      category: definition.category,
-      configured: status.configured,
-      presentKeys: status.presentKeys,
-      missingRequiredKeys: status.missingRequiredKeys,
-      notes: definition.notes,
-    };
-  });
-  return res.json({
-    success: true,
-    mode: 'PRESENCE_ONLY',
-    valuesExposed: false,
-    checkedAt: new Date().toISOString(),
-    integrations,
-    summary: {
-      total: integrations.length,
-      configured: integrations.filter((item) => item.configured).length,
-      incomplete: integrations.filter((item) => !item.configured).length,
-    },
-  });
 });
 
 export default customRouter;
