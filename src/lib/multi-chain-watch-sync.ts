@@ -162,6 +162,81 @@ function formatUnits(raw: bigint, decimals: number): string {
   return fraction ? whole.toString() + '.' + fraction : whole.toString();
 }
 
+export interface AlchemyTokenBalancePageResult {
+  tokenBalances: Array<Record<string, unknown>>;
+  pageCount: number;
+  complete: boolean;
+  errorCode?: string;
+}
+
+/** Read every indexed ERC-20 token page; retain partial rows if a later page fails. */
+export async function fetchAllAlchemyTokenBalances(
+  send: (method: string, params: any[]) => Promise<any>,
+  address: string,
+  maxPages = 100
+): Promise<AlchemyTokenBalancePageResult> {
+  const pageLimit = Number.isInteger(maxPages) && maxPages > 0 ? maxPages : 100;
+  const tokenBalances = new Map<string, Record<string, unknown>>();
+  const unkeyedRows: Array<Record<string, unknown>> = [];
+  const seenPageKeys = new Set<string>();
+  let pageKey: string | undefined;
+  let pageCount = 0;
+
+  for (let page = 0; page < pageLimit; page++) {
+    let response: any;
+    try {
+      const options: Record<string, string | number> = { maxCount: 100 };
+      if (pageKey) options.pageKey = pageKey;
+      response = await send('alchemy_getTokenBalances', [address, 'erc20', options]);
+    } catch {
+      return {
+        tokenBalances: [...tokenBalances.values(), ...unkeyedRows],
+        pageCount,
+        complete: false,
+        errorCode: pageCount === 0 ? 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE' : 'INDEXED_TOKEN_DISCOVERY_PARTIAL'
+      };
+    }
+
+    if (!Array.isArray(response?.tokenBalances)) {
+      return {
+        tokenBalances: [...tokenBalances.values(), ...unkeyedRows],
+        pageCount,
+        complete: false,
+        errorCode: 'INDEXED_TOKEN_DISCOVERY_INVALID_RESPONSE'
+      };
+    }
+
+    pageCount++;
+    for (const row of response.tokenBalances as Array<Record<string, unknown>>) {
+      const contractAddress = String(row?.contractAddress || '').trim().toLowerCase();
+      if (contractAddress) tokenBalances.set(contractAddress, row);
+      else unkeyedRows.push(row);
+    }
+
+    const nextPageKey = String(response?.pageKey || '').trim();
+    if (!nextPageKey) {
+      return { tokenBalances: [...tokenBalances.values(), ...unkeyedRows], pageCount, complete: true };
+    }
+    if (seenPageKeys.has(nextPageKey)) {
+      return {
+        tokenBalances: [...tokenBalances.values(), ...unkeyedRows],
+        pageCount,
+        complete: false,
+        errorCode: 'INDEXED_TOKEN_DISCOVERY_PAGINATION_LOOP'
+      };
+    }
+    seenPageKeys.add(nextPageKey);
+    pageKey = nextPageKey;
+  }
+
+  return {
+    tokenBalances: [...tokenBalances.values(), ...unkeyedRows],
+    pageCount,
+    complete: false,
+    errorCode: 'INDEXED_TOKEN_DISCOVERY_PAGE_LIMIT_REACHED'
+  };
+}
+
 /**
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
@@ -290,8 +365,21 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       // pinned block using standard ERC-20 methods.
       for (const target of chainTargets) {
         try {
-          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
-          const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
+          const indexed = await fetchAllAlchemyTokenBalances(
+            (method, params) => provider!.send(method, params),
+            target.address
+          );
+          const rows = indexed.tokenBalances;
+          if (!indexed.complete) {
+            const unavailable = indexed.errorCode === 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE';
+            errors.push({
+              addressId: target.addressId,
+              code: indexed.errorCode || 'INDEXED_TOKEN_DISCOVERY_PARTIAL',
+              message: unavailable
+                ? 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned'
+                : 'Indexed token discovery returned incomplete pages; received token rows were retained'
+            });
+          }
           const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
             const contractAddress = String(row?.contractAddress || '');
             const raw = String(row?.tokenBalance || '0x0');
