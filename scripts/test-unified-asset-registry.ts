@@ -73,12 +73,58 @@ const evidenceValuation = buildOnChainValuation([
   { source: 'ONCHAIN_RPC', addressEvidence: 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY', amount: '6', priceUsd: 10 },
   { source: 'ONCHAIN_RPC', addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED', amount: '7', priceUsd: 10 },
   { source: 'ONCHAIN_RPC', addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY', amount: '8', priceUsd: 10 },
+  { source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '100', priceUsd: 10, evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:DISCREPANCY' },
   { source: 'INTERNAL_LEDGER', addressEvidence: 'NOT_APPLICABLE', amount: '1000', priceUsd: 10 }
 ]);
 assert.equal(evidenceValuation.status, 'LIVE');
 assert.equal(evidenceValuation.total, 30);
 assert.equal(evidenceValuation.pricedAssetsCount, 2);
 assert.equal(evidenceValuation.unpricedAssetsCount, 0);
+assert.equal(isOnChainObservationValuationEligible({
+  source: 'ONCHAIN_RPC',
+  addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
+  evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:DISCREPANCY'
+}), false, 'Bitcoin audit discrepancies must never enter on-chain valuation.');
+
+const duplicateBitcoinAudit = {
+  status: 'CHAIN_CONSISTENT' as const, network: 'mainnet' as const,
+  address: '1P5ZEDWTKTFGxQjZphgWPQUpe554WKDfHQ',
+  provider: 'mempool.space Esplora' as const, checkedAt: '2026-11-26T00:00:00.000Z',
+  tipHeight: 900000, tipHash: '0x' + 'a'.repeat(64),
+  confirmedUtxoCount: 1, unconfirmedUtxoCount: 0,
+  confirmedBalanceSats: 100, expectedLedgerSats: null, varianceSats: null,
+  chainStatsBalanceSats: 100, utxos: [], errors: []
+};
+const duplicateBitcoinSnapshot = buildUnifiedAssetSnapshot([], [], [
+  { walletRecordId: 'wallet-linked-btc', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', audit: duplicateBitcoinAudit },
+  { walletRecordId: 'watch-user-btc-abcdef123456', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', audit: duplicateBitcoinAudit }
+]);
+assert.equal(duplicateBitcoinSnapshot.observations.length, 1);
+assert.equal(duplicateBitcoinSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'A duplicate Bitcoin watch row must downgrade the shared address regardless of row order.');
+
+const duplicateSolanaObservation = {
+  network: 'Solana mainnet-beta', addressId: 'wallet-linked-sol', address: '11111111111111111111111111111111',
+  asset: 'SOL', mint: null, decimals: 9, rawAmount: '1000000000', formattedAmount: '1',
+  slot: 500, observedAt: '2026-11-26T00:00:00.000Z',
+  evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE' as const, addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' as const
+};
+const duplicateSolanaSnapshot = buildUnifiedAssetSnapshot([], [], [], [
+  { addressId: 'wallet-linked-sol', address: duplicateSolanaObservation.address, status: 'SUCCESS', observations: [duplicateSolanaObservation], slot: 500, errors: [] },
+  { addressId: 'watch-user-sol-abcdef123456', address: duplicateSolanaObservation.address, status: 'SUCCESS', observations: [{ ...duplicateSolanaObservation, addressId: 'watch-user-sol-abcdef123456', addressEvidence: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' }], slot: 500, errors: [] }
+]);
+assert.equal(duplicateSolanaSnapshot.observations.length, 1);
+assert.equal(duplicateSolanaSnapshot.observations[0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'A duplicate Solana watch row must downgrade the shared address regardless of row order.');
+
+const discrepancySnapshot = buildUnifiedAssetSnapshot([], [], [{
+  walletRecordId: 'wallet-linked-btc',
+  addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
+  audit: { ...duplicateBitcoinAudit, status: 'DISCREPANCY' as const }
+}]);
+assert.equal(discrepancySnapshot.observations.length, 1);
+assert.match(discrepancySnapshot.observations[0].evidence, /:DISCREPANCY$/);
+assert.equal(isOnChainObservationValuationEligible(discrepancySnapshot.observations[0]), false);
 
 const safeLegacyCache = sanitizeCachedAssetSnapshot({
   addressEvidenceSchemaVersion: 1,
