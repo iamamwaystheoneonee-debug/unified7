@@ -13,8 +13,8 @@ interface EncryptedSnapshotFile {
   ciphertext: string;
 }
 export type SnapshotStorageDurability =
-  | 'PERSISTENT_MOUNT_VERIFIED'
-  | 'DATA_PATH_NOT_MOUNT_VERIFIED'
+  | 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED'
+  | 'DATA_PATH_NOT_MOUNTED'
   | 'EPHEMERAL_INSTANCE';
 
 function isWithinPath(candidatePath: string, rootPath: string): boolean {
