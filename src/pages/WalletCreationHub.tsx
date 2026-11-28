@@ -1,6 +1,7 @@
 import React from 'react';
 import { KeyRound, ShieldCheck, Network, Coins, LockKeyhole } from 'lucide-react';
 import { VaultSecurityPanel } from '../components/VaultSecurityPanel';
+import TokenDiscoveryDirectory from '../components/TokenDiscoveryDirectory';
 
 /**
  * Dedicated wallet creation and recovery workspace.
@@ -55,6 +56,7 @@ export default function WalletCreationHub() {
         phrase has been independently verified. This workspace does not move funds when creating a wallet.
       </section>
 
+      <TokenDiscoveryDirectory />
       <VaultSecurityPanel />
     </main>
   );
