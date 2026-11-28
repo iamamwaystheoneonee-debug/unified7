@@ -1247,6 +1247,27 @@ export default function IntegrationsHub({
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Admin credential configuration status: metadata only, never values.
+  const [credentialStatus, setCredentialStatus] = useState<any>(null);
+  const [credentialStatusError, setCredentialStatusError] = useState<string>('');
+  const [credentialStatusLoading, setCredentialStatusLoading] = useState<boolean>(false);
+  const refreshCredentialStatus = useCallback(async () => {
+    setCredentialStatusLoading(true);
+    setCredentialStatusError('');
+    try {
+      const response = await fetch('/api/admin/integrations/credential-catalog', { credentials: 'include' });
+      if (!response.ok) throw new Error(response.status === 403 ? 'Admin MFA access required.' : response.status === 401 ? 'Sign in required.' : `Status check failed (${response.status}).`);
+      const data = await response.json();
+      if (!data?.success || !Array.isArray(data.integrations)) throw new Error('Invalid status response.');
+      setCredentialStatus(data);
+    } catch (error: any) {
+      setCredentialStatus(null);
+      setCredentialStatusError(error?.message || 'Status check unavailable.');
+    } finally {
+      setCredentialStatusLoading(false);
+    }
+  }, []);
+
   // Dynamic Catalog State from backend API (/api/integrations/available)
   const [catalog, setCatalog] = useState<AppMarketplaceItem[]>(FALLBACK_CATALOG);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(true);
@@ -2373,6 +2394,43 @@ export default function IntegrationsHub({
           </div>
         </div>
       </div>
+
+      {/* Server-side credential configuration overview (presence metadata only) */}
+      <section className="rounded-2xl border border-slate-700 bg-slate-900 p-4 sm:p-5 text-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <h2 className="font-bold text-base">Credential Integration Configuration</h2>
+            <p className="text-xs text-slate-400 mt-1">Server-side variable presence only. No secret values displayed and no provider tests initiated.</p>
+          </div>
+          <button type="button" onClick={refreshCredentialStatus} disabled={credentialStatusLoading} className="px-3 py-2 rounded-lg border border-slate-600 text-xs font-semibold hover:bg-slate-800 disabled:opacity-50">
+            {credentialStatusLoading ? 'Checking…' : 'Refresh status'}
+          </button>
+        </div>
+        {credentialStatusError ? (
+          <div className="text-sm text-amber-300">{credentialStatusError}</div>
+        ) : credentialStatus ? (
+          <>
+            <div className="flex gap-3 flex-wrap text-xs mb-3">
+              <span className="px-2 py-1 rounded bg-slate-800">Total: {credentialStatus.summary.total}</span>
+              <span className="px-2 py-1 rounded bg-emerald-900/60 text-emerald-200">Required configured: {credentialStatus.summary.configured}</span>
+              <span className="px-2 py-1 rounded bg-amber-900/60 text-amber-200">Incomplete: {credentialStatus.summary.incomplete}</span>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {credentialStatus.integrations.map((integration: any) => (
+                <div key={integration.id} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold">{integration.displayName}</span>
+                    <span className={`text-[10px] font-bold ${integration.configured ? 'text-emerald-300' : 'text-amber-300'}`}>{integration.configured ? 'REQUIRED KEYS PRESENT' : 'INCOMPLETE'}</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 mt-1">{integration.category}</p>
+                  {integration.missingRequiredKeys.length > 0 && <p className="text-[10px] text-amber-200 mt-2">Missing: {integration.missingRequiredKeys.join(', ')}</p>}
+                </div>
+              ))}
+            </div>
+            <p className="text-[10px] text-slate-500 mt-3">Presence is not authentication, permission validation, provider connectivity, or proof of an active integration.</p>
+          </>
+        ) : null}
+      </section>
 
       {/* Category Navigation & Search Filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-200 pb-4">
