@@ -700,9 +700,10 @@ class RelationalLedgerDatabase {
     try {
       this.save();
     } catch (error) {
-      // save() restores this.state to the last persisted snapshot. Retain the
-      // staged transaction so the caller can explicitly retry or roll it back.
-      this.transactionSnapshot = stagedState;
+      // save() restores this.state to the last persisted snapshot. Discard the
+      // failed staged transaction so subsequent reads cannot observe an
+      // uncommitted balance or transaction after commit reports failure.
+      this.transactionSnapshot = null;
       throw error;
     }
     console.log('[LEDGER DATABASE] Transaction committed and persisted successfully.');
