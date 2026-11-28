@@ -125,6 +125,26 @@ export interface DBYieldDestination {
   lastClaimAt?: string;
 }
 
+export interface DBAutoSortFile {
+  id: string;
+  userId: string;
+  originalName: string;
+  relativePath: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  category: string;
+  confidence: number;
+  reasons: string[];
+  metadata: Record<string, unknown>;
+  currencies: string[];
+  walletAddresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>;
+  preview: string;
+  previewRedacted: boolean;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   users: DBUser[];
   wallets: DBWallet[];
@@ -132,6 +152,7 @@ export interface DatabaseState {
   auditLogs: DBAuditLog[];
   bankAccounts?: DBBankAccount[];
   yieldDestinations?: DBYieldDestination[];
+  autoSortFiles?: DBAutoSortFile[];
 }
 
 export interface LedgerIntegrityFinding {
@@ -188,7 +209,8 @@ class RelationalLedgerDatabase {
       wallets: [],
       transactions: [],
       auditLogs: [],
-      yieldDestinations: []
+      yieldDestinations: [],
+      autoSortFiles: []
     };
     this.load();
     const fileExists = fs.existsSync(DB_FILE_PATH);
@@ -443,7 +465,8 @@ class RelationalLedgerDatabase {
       bankAccounts: Array.isArray(parsed?.bankAccounts) ? parsed.bankAccounts : [],
       yieldDestinations: Array.isArray(parsed?.yieldDestinations)
         ? parsed.yieldDestinations.map((destination: any) => this.normalizeYieldDestination(destination))
-        : []
+        : [],
+      autoSortFiles: Array.isArray(parsed?.autoSortFiles) ? parsed.autoSortFiles : []
     };
   }
 
@@ -454,7 +477,8 @@ class RelationalLedgerDatabase {
       transactions: [],
       auditLogs: [],
       bankAccounts: [],
-      yieldDestinations: []
+      yieldDestinations: [],
+      autoSortFiles: []
     };
   }
 
@@ -656,6 +680,51 @@ class RelationalLedgerDatabase {
     targetState.yieldDestinations = destinations;
     if (!this.transactionSnapshot) this.save();
     return { ...normalized };
+  }
+
+  public listAutoSortFiles(userId: string): Array<Omit<DBAutoSortFile, 'storedName'>> {
+    const files = (this.getState().autoSortFiles || []).filter((file: DBAutoSortFile) => file.userId === userId);
+    return files.map(({ storedName, ...metadata }: DBAutoSortFile) => metadata);
+  }
+
+  public getAutoSortFile(userId: string, fileId: string): DBAutoSortFile | undefined {
+    return (this.getState().autoSortFiles || []).find((file: DBAutoSortFile) => file.userId === userId && file.id === fileId);
+  }
+
+  public addAutoSortFiles(userId: string, records: DBAutoSortFile[]): DBAutoSortFile[] {
+    const targetState = this.transactionSnapshot || this.state;
+    if (!targetState.users.some((user) => user.id === userId)) throw new Error('AUTOSORT_AUTHENTICATED_OWNER_NOT_FOUND');
+    if (!Array.isArray(targetState.autoSortFiles)) targetState.autoSortFiles = [];
+    const inserted: DBAutoSortFile[] = [];
+    for (const record of records) {
+      const duplicate = targetState.autoSortFiles.some((existing) => existing.userId === userId && existing.sha256 === record.sha256);
+      if (duplicate) continue;
+      targetState.autoSortFiles.push({ ...record, userId });
+      inserted.push(record);
+    }
+    if (inserted.length > 0 && !this.transactionSnapshot) this.save();
+    return inserted;
+  }
+
+  public updateAutoSortFileCategory(userId: string, fileId: string, category: string): boolean {
+    const targetState = this.transactionSnapshot || this.state;
+    const file = (targetState.autoSortFiles || []).find((item) => item.userId === userId && item.id === fileId);
+    if (!file) return false;
+    file.category = category;
+    file.confidence = 100;
+    file.reasons = ['Manually assigned by authenticated owner'];
+    if (!this.transactionSnapshot) this.save();
+    return true;
+  }
+
+  public deleteAutoSortFile(userId: string, fileId: string): DBAutoSortFile | undefined {
+    const targetState = this.transactionSnapshot || this.state;
+    const files = targetState.autoSortFiles || [];
+    const index = files.findIndex((item) => item.userId === userId && item.id === fileId);
+    if (index < 0) return undefined;
+    const [removed] = files.splice(index, 1);
+    if (!this.transactionSnapshot) this.save();
+    return removed;
   }
 
   public appendAuditLog(log: DBAuditLog): void {
