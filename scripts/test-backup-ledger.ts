@@ -53,6 +53,18 @@ async function main() {
     assert.equal(isWithinPersistentDataMount('/tmp/backups', fakeMountInfo), false);
     assert.equal(isWithinPersistentDataMount('/data/../tmp/backups', fakeMountInfo), false);
 
+    if (process.platform !== 'win32') {
+      const symlinkBackupDir = path.join(tempRoot, 'backups-symlink');
+      fs.symlinkSync(tempRoot, symlinkBackupDir, 'dir');
+      const symlinkBackup = createLedgerBackup({
+        ledgerPath: plainPath,
+        backupDir: symlinkBackupDir,
+        mountInfoText: fakeMountInfo
+      });
+      assert.equal(symlinkBackup.durability, 'EPHEMERAL_OR_UNVERIFIED',
+        'A symlink under a mount path must not be reported as persistent when its real path is elsewhere.');
+    }
+
     assert.throws(() => createLedgerBackup({
       ledgerPath: path.join(tempRoot, 'missing-ledger.json'),
       backupDir,
