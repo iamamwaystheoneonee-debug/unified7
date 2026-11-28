@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { getPostgresConfig } from '../src/db/postgres.js';
 
-const missing = getPostgresConfig({});
 assert.throws(() => getPostgresConfig({}), /PostgreSQL is not configured/);
 
 const config = getPostgresConfig({
