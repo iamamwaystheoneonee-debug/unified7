@@ -635,10 +635,15 @@ function requireRouterAuth(req: any, res: any, next: any) {
 function requireWiseOwner(req: any, res: any, next: any) {
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(
-    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
-    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
-  );
+  const hasUserIdBinding = Boolean(ownerUserId);
+  const hasEmailBinding = Boolean(ownerEmail);
+  const userIdMatches = hasUserIdBinding && String(req.user?.id || '') === ownerUserId;
+  const emailMatches = hasEmailBinding && String(req.user?.email || '').trim().toLowerCase() === ownerEmail;
+  const isOwner = hasUserIdBinding && hasEmailBinding
+    ? userIdMatches && emailMatches
+    : hasUserIdBinding
+      ? userIdMatches
+      : hasEmailBinding && emailMatches;
   if (!isOwner) {
     return res.status(403).json({
       success: false, status: 'OWNER_BINDING_REQUIRED',
@@ -936,13 +941,7 @@ withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any
   }
 });
 
-/**
- * POST /api/withdrawal/pacs004-payment-return/**
- * POST /api/withdrawal/pacs004-payment-return
- * ISO 20022 pacs.004 Payment Return & Automatic Reversal Handler
- * Receives bank return notifications, executes atomic double-entry re-credits,
- * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
- */
+/** PACS.004 payment-return endpoint remains disabled until provider signatures and replay protection are verified. */
 // PACS.004 returns are financial instructions. This legacy handler has no
 // provider signature verification or replay protection, so it must not mutate
 // transactions, balances, audit history, or send receipts.
@@ -953,11 +952,7 @@ withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
   });
 });
 
-/**
- * POST /api/withdrawal/initiate/**
- * POST /api/withdrawal/initiate
- * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
- */
+/** Bank authorization remains disabled until a verified provider handshake is configured. */
 withdrawalRouter.post('/initiate', requireRouterAuth, (_req: any, res: any) => {
   return res.status(501).json({
     success: false,
@@ -1271,10 +1266,9 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: any, res: any) => {
   const transferId = String(req.params.transferId || '').trim();
   try {
-    const ownedTransactions = (db.execute(
-      'SELECT * FROM transactions WHERE user_id = ?',
-      [String(req.user.id)]
-    ) as any[]) || [];
+    const ownedTransactions = db.getState().transactions.filter(
+      (tx: any) => String(tx.userId || '') === String(req.user.id)
+    );
     const matchingTransaction = ownedTransactions.find((tx: any) => String(tx.wiseTransferId || '').trim() === transferId);
     if (!matchingTransaction) {
       return res.status(404).json({ error: 'TRANSFER_NOT_FOUND', message: 'Transfer was not found for this account.' });
@@ -1305,7 +1299,6 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
 });
 
 /**
- * POST /api/withdrawal/crypto-payout/:txId/**
  * POST /api/withdrawal/crypto-payout/:txId
  * Stripe Crypto Payout (USDC on Polygon/Ethereum)
  *
