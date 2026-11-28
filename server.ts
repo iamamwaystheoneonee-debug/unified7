@@ -37,6 +37,7 @@ import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANC
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
 import { getWiseApiToken } from './src/lib/wise-env.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
+import { activeSessions, getActiveSession, revokedSessions } from './src/lib/session-registry.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
 import { createBitcoinInvoice, checkBitcoinInvoiceConfirmation, markPaid, getOrder } from './src/lib/bitcoin-invoice.js';
@@ -1232,15 +1233,7 @@ interface TrackingContext {
   userId?: string;
 }
 
-interface ActiveSession {
-  userId: string;
-  email: string;
-  mfa: boolean;
-  expiresAt: number;
-}
 const activeRequests = new Map<string, TrackingContext>();
-const activeSessions = new Map<string, ActiveSession>();
-const revokedSessions = new Set<string>();
 const tradeIdempotencyCache = new Map<string, { statusCode: number; body: any; expiresAt: number }>();
 
 /**
@@ -1663,8 +1656,8 @@ function verifyTeslaTSL3Presence(): boolean {
 }
 
 function enforceTransactionAuth(req: any, res: any, next: any) {
-  // Authenticate using the real session. Hardware proximity is not an auth factor
-  // until a cryptographic challenge-response adapter has been implemented and verified.
+  // A signed token is not enough: the session must still be present, unexpired,
+  // bound to the same user, and not revoked in the shared process registry.
   const token = getTokenFromRequest(req);
   if (!token) {
     return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Missing session token.' });
@@ -1675,43 +1668,26 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    // If token is cryptographically valid and not expired, recover session in memory
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  const activeSession = getActiveSession(decoded);
+  if (!activeSession) {
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
   }
 
-  // Hardening: Verify user still exists in the database
-  let users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
-  if (users.length === 0 && decoded.email) {
-    users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [String(decoded.email).trim().toLowerCase()]) as any[];
-  }
-  if (users.length === 0) {
-    // Never synthesize an identity from token claims. Account recovery and
-    // provisioning must be an explicit, audited workflow.
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+  const user = Array.isArray(users) ? users[0] : null;
+  if (!user || String(user.id) !== decoded.sub || activeSession.userId !== decoded.sub) {
     return res.status(401).json({
       error: 'USER_NOT_FOUND',
-      message: 'The authenticated account was not found. No account was created.'
+      message: 'The authenticated account or its active session binding could not be verified.'
     });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: user.id,
+    email: user.email,
+    name: user.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: Boolean(activeSession.mfa && decoded.mfa)
   };
   next();
 }
@@ -4638,7 +4614,7 @@ app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requi
  * Links to bank networks or Coinbase/Kraken deposit and withdrawal methods.
  */
 const ETRANSFERS_FILE = path.join(process.cwd(), 'etransfers.json');
-const EMAIL_VERIFICATIONS_FILE = path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const EMAIL_VERIFICATIONS_FILE = path.resolve(String(process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE || path.join(process.cwd(), 'src', 'db', 'email_verifications.json')));
 
 // Memory cache or file sync helper
 function readETransfers(): Record<string, any> {
@@ -6250,32 +6226,27 @@ function requireAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded || (decoded.sid && revokedSessions.has(decoded.sid))) {
+  if (!decoded) {
     return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid or expired.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  const activeSession = getActiveSession(decoded);
+  if (!activeSession) {
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
+  }
+
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+  const user = Array.isArray(users) ? users[0] : null;
+  if (!user || String(user.id) !== decoded.sub) {
+    return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account was not found.' });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: user.id,
+    email: user.email,
+    name: user.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: Boolean(activeSession.mfa && decoded.mfa)
   };
   next();
 }
