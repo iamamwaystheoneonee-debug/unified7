@@ -117,3 +117,16 @@ button, a {
 .u7-inventory-panel .border-slate-200,.u7-account-panel .border-gray-100{border-color:rgba(214,173,85,.18)!important}
 .u7-inventory-panel .divide-slate-100>*+*,.u7-account-panel .border-gray-50{border-color:rgba(214,173,85,.14)!important}
 .u7-account-panel [class~="hover:bg-gray-50/50"]:hover{background:rgba(255,255,255,.06)!important}
+
+/* UNIFIED7 page-level theme wrappers: trading, banking and transaction history. */
+.u7-themed-page .bg-white{background:linear-gradient(145deg,#142235 0%,#0E1928 100%)!important;border-color:rgba(214,173,85,.22)!important;color:#E8EDF3}
+.u7-themed-page .text-gray-900,.u7-themed-page .text-slate-900{color:#F2F5F8!important}
+.u7-themed-page .text-gray-800,.u7-themed-page .text-gray-700,.u7-themed-page .text-slate-800,.u7-themed-page .text-slate-700{color:#D5DEE8!important}
+.u7-themed-page .text-gray-600,.u7-themed-page .text-gray-500,.u7-themed-page .text-slate-600{color:#A7B4C4!important}
+.u7-themed-page .text-gray-400,.u7-themed-page .text-slate-500{color:#8797AA!important}
+.u7-themed-page .border-gray-100,.u7-themed-page .border-gray-200,.u7-themed-page .border-slate-200{border-color:rgba(214,173,85,.18)!important}
+.u7-themed-page .bg-gray-50,.u7-themed-page .bg-gray-50\/50,.u7-themed-page .bg-slate-50{background:rgba(255,255,255,.045)!important}
+.u7-themed-page .bg-gray-100,.u7-themed-page .bg-slate-100{background:rgba(255,255,255,.08)!important}
+.u7-themed-page [class~="text-[#0052FF]"]{color:#D6AD55!important}
+.u7-themed-page [class~="bg-[#0052FF]"]{background:#A77B32!important}
+.u7-themed-page .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
