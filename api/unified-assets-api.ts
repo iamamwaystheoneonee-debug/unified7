@@ -4,7 +4,7 @@ import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 import { buildOnChainValuation, buildUnifiedAssetSnapshot, sanitizeCachedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
-import { getWalletAddressEvidence } from '../src/lib/wallet-address-evidence.js';
+import { getWalletAddressEvidence, matchesWalletOwnerBinding } from '../src/lib/wallet-address-evidence.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
@@ -60,7 +60,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
           'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
         ],
         ...safeSnapshot,
-        cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
+        cache: { source: 'ENCRYPTED_SYNC_WORKER_CACHE', storageDurability: cached.storageDurability, ageMs: cached.ageMs, generatedAt: cached.generatedAt }
       });
     }
 
@@ -76,10 +76,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     })));
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const allowImportedRegistry = Boolean(
-      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
-      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
-    );
+    const allowImportedRegistry = matchesWalletOwnerBinding(req.user, importedOwnerUserId, importedOwnerEmail);
     const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
 
@@ -106,8 +103,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
 
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const isWiseOwner = Boolean((ownerUserId && String(req.user.id) === ownerUserId) ||
-      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail));
+    const isWiseOwner = matchesWalletOwnerBinding(req.user, ownerUserId, ownerEmail);
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (isWiseOwner) {
       try {
