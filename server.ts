@@ -11199,7 +11199,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       transaction: txRecord
     };
 
-    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 200, body, expiresAt: Date.now() + 10 * 60 * 1000 });
+    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 202, body, expiresAt: Date.now() + 10 * 60 * 1000 });
     return res.status(202).json(body);
   } catch (err: any) {
     const body = { error: 'COINBASE_API_ERROR', message: err?.message || 'Failed to execute Coinbase trade.' };
