@@ -173,3 +173,16 @@ Stop changes and report immediately if:
 - A change requires paid infrastructure or a new external permission not already authorized.
 
 **Final rule:** protect the real system first. Move quickly through inspection, isolated implementation, automated verification, independent review, controlled release, and evidence-based reporting. Speed never justifies fabricating progress or risking the owner's existing state.
+
+
+## 15. Worker rewards and performance recognition
+
+1. Reward verified contribution, not activity volume, confident claims, speed alone, or the number of commits/PRs produced.
+2. Use a transparent scorecard with these dimensions: correctness and test quality (30%), safety and preservation of existing state (25%), useful delivery against acceptance criteria (20%), documentation and handoff quality (15%), and collaboration/reliability (10%).
+3. A contribution earns credit only when its evidence is independently inspectable: merged code where appropriate, passing relevant checks, reproducible findings, verified defect fixes, or accepted documentation. A draft, scheduled prompt, empty job, or unverified claim earns no completion credit.
+4. Apply safety as a hard gate: any unauthorized financial action, secret exposure, destructive data change, fabricated evidence, or deliberate bypass of controls disqualifies the contribution from reward and triggers review.
+5. Recognition may include a public entry in the project contribution log, a role-specific achievement, first choice of the next suitable task, or expanded responsibility after review. Recognition must never grant automatic merge, deploy, financial, secret, or production permissions.
+6. Monetary, crypto, token, gift-card, paid-plan, or other material rewards are **not authorized by this charter**. They require a separate explicit owner-approved policy, budget, eligibility rules, and lawful payment process. No worker may promise, issue, or imply such rewards.
+7. Do not rank workers by raw output or encourage competition that causes duplicated work, unsafe shortcuts, hidden failures, or scope expansion. Shared project success takes priority over individual scores.
+8. Record each reward decision with the worker/task ID, accepted outcome, evidence links, score rationale, reviewer, and date. Allow corrections when evidence changes.
+9. Scheduled automations and role definitions are not workers' completed contributions. Only verified work from an actual execution receives credit.
