@@ -389,7 +389,7 @@ export default function Header({
               className={`px-2.5 py-1.5 text-xs font-black rounded-xl flex items-center space-x-1.5 transition-all cursor-pointer shadow-2xs ${
                 currentTab === 'copilot'
                   ? 'bg-purple-600 text-white shadow-purple-500/20'
-                  : 'text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200/80'
+                  : 'text-purple-300 bg-purple-900/30 hover:bg-purple-900/50 border border-purple-500/30'
               }`}
               id="header-copilot-agent-btn"
               title="Open GitHub Copilot In-App Agent & Autonomous Controls"
