@@ -264,8 +264,8 @@ export default function Header({
                 className="fixed inset-0 z-10"
                 onClick={() => setShowSearchResults(false)}
               />
-              <div className="absolute top-11 left-0 right-0 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 max-h-80 overflow-y-auto py-2">
-                <div className="px-3 py-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+              <div className="absolute top-11 left-0 right-0 bg-[#101B2A] border border-[#D6AD55]/25 rounded-2xl shadow-xl z-20 text-slate-100 max-h-80 overflow-y-auto py-2">
+                <div className="px-3 py-1 text-[10px] font-bold text-[#D6AD55] uppercase tracking-wider">
                   Assets Found
                 </div>
                 {filteredCoins.length > 0 ? (
@@ -277,7 +277,7 @@ export default function Header({
                         setSearchQuery('');
                         setShowSearchResults(false);
                       }}
-                      className="w-full px-4 py-2 flex items-center justify-between hover:bg-gray-50 cursor-pointer text-left"
+                      className="w-full px-4 py-2 flex items-center justify-between hover:bg-white/5 cursor-pointer text-left"
                     >
                       <div className="flex items-center space-x-2.5">
                         <div
@@ -427,7 +427,7 @@ export default function Header({
               className="flex items-center space-x-1.5 p-1 rounded-full hover:bg-gray-100 transition-colors cursor-pointer focus:outline-none"
               id="profile-menu-btn"
             >
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-xs select-none uppercase">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#F4D98B] to-[#9B702A] flex items-center justify-center text-white font-bold text-xs shadow-xs select-none uppercase">
                 {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
               </div>
               <ChevronDown className="h-3.5 w-3.5 text-gray-500 hidden sm:block" />
@@ -439,7 +439,7 @@ export default function Header({
                   className="fixed inset-0 z-10"
                   onClick={() => setShowProfileMenu(false)}
                 />
-                <div className="absolute right-0 mt-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 py-2">
+                <div className="absolute right-0 mt-2 w-72 bg-[#101B2A] border border-[#D6AD55]/25 rounded-2xl shadow-xl z-20 text-slate-100 py-2">
                   <div className="px-4 py-3 border-b border-gray-100">
                     <p className="text-sm font-black text-gray-900 truncate">
                       {userName || 'Jane Doe'}
@@ -465,7 +465,7 @@ export default function Header({
                         setCurrentTab('profile');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
                     >
                       <User className="h-4 w-4 text-[#0052FF]" />
                       <span>My Profile Hub</span>
@@ -476,7 +476,7 @@ export default function Header({
                         onOpenKeystore?.();
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-bold"
                     >
                       <HardDrive className="h-4 w-4 text-emerald-600" />
                       <span>Vault Keystore & Audit</span>
@@ -486,7 +486,7 @@ export default function Header({
                         setCurrentTab('onboarding');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <ShieldCheck className="h-4 w-4 text-gray-400" />
                       <span>KYC Verification & Limits</span>
@@ -496,7 +496,7 @@ export default function Header({
                         setCurrentTab('sovereign');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <ShieldCheck className="h-4 w-4 text-amber-500" />
                       <span className="font-bold text-gray-900">Sovereign Banking Hub</span>
@@ -506,7 +506,7 @@ export default function Header({
                         setCurrentTab('stripe');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <CreditCard className="h-4 w-4 text-[#635BFF]" />
                       <span>Stripe Hub & Payouts</span>
@@ -526,7 +526,7 @@ export default function Header({
                         setCurrentTab('api');
                         setShowProfileMenu(false);
                       }}
-                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-gray-50 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
+                      className="w-full px-4 py-2 text-xs text-gray-700 hover:bg-white/5 flex items-center space-x-2.5 cursor-pointer text-left font-medium"
                     >
                       <Compass className="h-4 w-4 text-emerald-500" />
                       <span>Developer CDP Hub</span>
@@ -599,8 +599,8 @@ export default function Header({
                 onClick={() => setShowMoreHubs(!showMoreHubs)}
                 className={`px-3.5 py-1.5 text-xs font-bold rounded-xl cursor-pointer transition-all flex items-center space-x-1.5 relative ${
                   isSecondaryActive
-                    ? 'text-[#0052FF] bg-white shadow-xs border border-gray-200/80'
-                    : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'
+                    ? 'text-[#D6AD55] bg-white/5 shadow-xs border border-[#D6AD55]/40'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10'
                 }`}
                 id="nav-more-hubs"
               >
@@ -615,8 +615,8 @@ export default function Header({
                     className="fixed inset-0 z-10"
                     onClick={() => setShowMoreHubs(false)}
                   />
-                  <div className="absolute left-0 mt-2 w-64 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 py-2 divide-y divide-gray-100">
-                    <div className="px-3 py-1.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                  <div className="absolute left-0 mt-2 w-64 bg-[#101B2A] border border-[#D6AD55]/25 rounded-2xl shadow-xl z-20 text-slate-100 py-2 divide-y divide-gray-100">
+                    <div className="px-3 py-1.5 text-[10px] font-bold text-[#D6AD55] uppercase tracking-wider">
                       Specialized Platform Hubs
                     </div>
                     <div className="py-1">
@@ -630,15 +630,15 @@ export default function Header({
                               setCurrentTab(item.id);
                               setShowMoreHubs(false);
                             }}
-                            className={`w-full px-3.5 py-2 flex items-center justify-between text-left hover:bg-gray-50 cursor-pointer transition-colors ${
-                              isActive ? 'bg-blue-50/60 text-[#0052FF] font-bold' : 'text-gray-700'
+                            className={`w-full px-3.5 py-2 flex items-center justify-between text-left hover:bg-white/5 cursor-pointer transition-colors ${
+                              isActive ? 'bg-[#D6AD55]/10 text-[#D6AD55] font-bold' : 'text-slate-200'
                             }`}
                           >
                             <div className="flex items-center space-x-2.5">
                               <IconComponent className={`h-4 w-4 ${isActive ? 'text-[#D6AD55]' : 'text-gray-400'}`} />
                               <div>
                                 <div className="text-xs font-bold leading-tight">{item.label}</div>
-                                <div className="text-[10px] text-gray-400 font-normal">{item.desc}</div>
+                                <div className="text-[10px] text-slate-400 font-normal">{item.desc}</div>
                               </div>
                             </div>
                             {item.badge && (
@@ -675,8 +675,8 @@ export default function Header({
               onClick={() => setCurrentTab(item.id)}
               className={`text-xs px-3 py-1.5 font-bold rounded-xl cursor-pointer transition-all shrink-0 relative flex items-center space-x-1.5 ${
                 isActive
-                  ? 'text-white bg-[#0052FF] shadow-xs'
-                  : 'text-gray-600 bg-white border border-gray-200/70 hover:bg-gray-100'
+                  ? 'text-[#080D14] bg-[#D6AD55] shadow-xs'
+                  : 'text-slate-300 bg-[#101B2A] border border-white/10 hover:bg-white/10'
               }`}
             >
               <span>{item.label}</span>
@@ -702,13 +702,13 @@ export default function Header({
           />
 
           {/* Drawer Panel */}
-          <div className="relative ml-auto w-full max-w-xs bg-white h-full shadow-2xl flex flex-col z-20 overflow-y-auto">
-            <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-slate-900 text-white">
+          <div className="relative ml-auto w-full max-w-xs bg-[#080D14] text-slate-100 h-full shadow-2xl flex flex-col z-20 overflow-y-auto">
+            <div className="p-4 border-b border-[#D6AD55]/25 flex items-center justify-between bg-[#101B2A] text-white">
               <div className="flex items-center space-x-2">
                 <div className="w-7 h-7 rounded-full bg-[#0052FF] flex items-center justify-center font-bold text-xs">
                   CB
                 </div>
-                <span className="font-black text-sm">Coinbase Navigation</span>
+                <span className="font-black text-sm">UNIFIED7 Navigation</span>
               </div>
               <button
                 onClick={() => setShowMobileDrawer(false)}
@@ -719,14 +719,14 @@ export default function Header({
             </div>
 
             {/* Mobile User Profile Header */}
-            <div className="p-4 bg-slate-50 border-b border-gray-100">
+            <div className="p-4 bg-[#101B2A] border-b border-white/10">
               <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">
+                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#F4D98B] to-[#9B702A] flex items-center justify-center text-white font-bold text-xs select-none">
                   {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'Jane Doe'}</p>
-                  <p className="text-[10px] text-gray-500 font-mono truncate">{userEmail}</p>
+                  <p className="text-xs font-bold text-slate-100 truncate">{userName || 'Jane Doe'}</p>
+                  <p className="text-[10px] text-slate-400 font-mono truncate">{userEmail}</p>
                 </div>
               </div>
             </div>
@@ -734,7 +734,7 @@ export default function Header({
             {/* Nav Groups */}
             <div className="p-3 space-y-4 flex-1">
               <div>
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block px-2 mb-2">
+                <span className="text-[10px] font-bold text-[#D6AD55] uppercase tracking-wider block px-2 mb-2">
                   Core App Hubs
                 </span>
                 <div className="space-y-1">
@@ -749,11 +749,11 @@ export default function Header({
                           setShowMobileDrawer(false);
                         }}
                         className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer transition-colors ${
-                          isActive ? 'bg-[#0052FF] text-white' : 'text-gray-700 hover:bg-gray-100'
+                          isActive ? 'bg-[#D6AD55] text-[#080D14]' : 'text-slate-300 hover:bg-white/5'
                         }`}
                       >
                         <div className="flex items-center space-x-2.5">
-                          <IconComp className={`h-4 w-4 ${isActive ? 'text-white' : 'text-gray-500'}`} />
+                          <IconComp className={`h-4 w-4 ${isActive ? 'text-[#080D14]' : 'text-slate-400'}`} />
                           <span>{item.label}</span>
                         </div>
                         {item.badge && (
@@ -770,7 +770,7 @@ export default function Header({
               </div>
 
               <div className="pt-2 border-t border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block px-2 mb-2">
+                <span className="text-[10px] font-bold text-[#D6AD55] uppercase tracking-wider block px-2 mb-2">
                   Specialized Services
                 </span>
                 <div className="space-y-1">
@@ -785,11 +785,11 @@ export default function Header({
                           setShowMobileDrawer(false);
                         }}
                         className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold text-left flex items-center justify-between cursor-pointer transition-colors ${
-                          isActive ? 'bg-[#0052FF] text-white' : 'text-gray-700 hover:bg-gray-100'
+                          isActive ? 'bg-[#D6AD55] text-[#080D14]' : 'text-slate-300 hover:bg-white/5'
                         }`}
                       >
                         <div className="flex items-center space-x-2.5">
-                          <IconComp className={`h-4 w-4 ${isActive ? 'text-white' : 'text-gray-500'}`} />
+                          <IconComp className={`h-4 w-4 ${isActive ? 'text-[#080D14]' : 'text-slate-400'}`} />
                           <span>{item.label}</span>
                         </div>
                         {item.badge && (
@@ -807,14 +807,14 @@ export default function Header({
             </div>
 
             {/* Mobile Footer Actions */}
-            <div className="p-4 border-t border-gray-100 bg-gray-50 space-y-2">
+            <div className="p-4 border-t border-white/10 bg-[#101B2A] space-y-2">
               {onOpenAppDownload && (
                 <button
                   onClick={() => {
                     onOpenAppDownload();
                     setShowMobileDrawer(false);
                   }}
-                  className="w-full py-2.5 bg-[#0052FF] hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center space-x-2 cursor-pointer transition-colors shadow-xs"
+                  className="w-full py-2.5 bg-[#D6AD55] hover:bg-[#F4D98B] text-[#080D14] rounded-xl text-xs font-bold flex items-center justify-center space-x-2 cursor-pointer transition-colors shadow-xs"
                 >
                   <Smartphone className="h-4 w-4 text-white" />
                   <span>Download Android APK / PWA</span>
