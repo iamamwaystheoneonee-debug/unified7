@@ -247,8 +247,12 @@ export function validateAddress(chain: ChainType, address: string): boolean {
       return ethers.isAddress(address);
       
     case 'Solana':
-      // Solana addresses are 32-44 base58 chars
-      return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
+      // Solana public keys are exactly 32 decoded bytes, not just Base58-shaped text.
+      try {
+        return /^[1-9A-HJ-NP-Za-km-z]+$/.test(address) && ethers.decodeBase58(address).length === 32;
+      } catch {
+        return false;
+      }
       
     case 'Bitcoin':
       // Require checksum validation for legacy/P2SH and SegWit v0/v1+ addresses.
