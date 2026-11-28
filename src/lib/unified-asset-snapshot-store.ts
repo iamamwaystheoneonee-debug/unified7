@@ -27,8 +27,8 @@ function isWithinPath(candidatePath: string, rootPath: string): boolean {
 export function classifySnapshotStorageDurability(filePath: string, mountInfo: string): SnapshotStorageDurability {
   const resolvedPath = resolve(filePath);
   if (!isWithinPath(resolvedPath, '/data')) return 'EPHEMERAL_INSTANCE';
-  const hasDataMount = mountInfo.split(/\\r?\\n/).some((line) => {
-    const mountPoint = String(line.split(' ')[4] || '').replace(/\\\\040/g, ' ');
+  const hasDataMount = mountInfo.split(/\r?\n/).some((line) => {
+    const mountPoint = String(line.split(' ')[4] || '').replace(/\\040/g, ' ');
     return Boolean(mountPoint && isWithinPath(resolvedPath, mountPoint) && isWithinPath(mountPoint, '/data'));
   });
   return hasDataMount ? 'PERSISTENT_MOUNT_VERIFIED' : 'DATA_PATH_NOT_MOUNT_VERIFIED';
