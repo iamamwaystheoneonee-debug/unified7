@@ -1,6 +1,6 @@
 /**
  * Read-only asset observation worker.
- * Writes a separate encrypted cache; durability depends on a verified persistent mount.
+ * Writes a separate encrypted cache; mount presence is reported but durability is not inferred.
  * It never writes to the financial ledger, signs transactions, or broadcasts.
  */
 import { getSnapshotStorageDurability, saveEncryptedUnifiedAssetSnapshots } from './unified-asset-snapshot-store';
