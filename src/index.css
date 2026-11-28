@@ -130,3 +130,23 @@ button, a {
 .u7-themed-page [class~="text-[#0052FF]"]{color:#D6AD55!important}
 .u7-themed-page [class~="bg-[#0052FF]"]{background:#A77B32!important}
 .u7-themed-page .shadow-xs{box-shadow:0 16px 40px rgba(0,0,0,.2)!important}
+
+/* UNIFIED7 form controls: maintain legibility on the dark sovereign surfaces. */
+.u7-themed-page input:not([type="checkbox"]):not([type="radio"]),
+.u7-themed-page select,
+.u7-themed-page textarea{
+  background-color:#0B1522!important;
+  color:#F2F5F8!important;
+  border-color:rgba(214,173,85,.28)!important;
+  color-scheme:dark;
+}
+.u7-themed-page input::placeholder,
+.u7-themed-page textarea::placeholder{color:#8797AA!important;opacity:1}
+.u7-themed-page input:focus,
+.u7-themed-page select:focus,
+.u7-themed-page textarea:focus{
+  outline-color:#D6AD55!important;
+  border-color:#D6AD55!important;
+  box-shadow:0 0 0 2px rgba(214,173,85,.16)!important;
+}
+.u7-themed-page option{background:#0E1928;color:#F2F5F8}
