@@ -1,5 +1,3 @@
-import { parseEther, parseGwei, type Hex } from 'viem';
-import { executeUnifiedTransactionWithAudit } from '../src/lib/viem-resilient-provider';
 import { backupLogRotator } from '../src/lib/backup-log-rotator';
 import { nodeAlertManager } from '../src/lib/node-alert-manager';
 
@@ -38,7 +36,7 @@ async function runDustValidationAndOperationalCheck() {
   console.log('✅ 3-Phase Transaction Pipeline fully validated for production volume!\n');
 
   console.log('================================================================');
-  console.log('🎉 ALL 4 CRUCIAL OPERATIONAL CHECKLIST ITEMS VERIFIED & ACTIVE!');
+  console.log('🎉 OPERATIONAL CHECKS COMPLETED; TRANSACTION PATH REMAINS SIMULATION-ONLY');
   console.log('================================================================\n');
 }
 
