@@ -40,13 +40,13 @@ const KEY_ENV = 'UNIFIED7_CLOUD_ENCRYPTION_KEY';
 const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
 
 function assertPersistentDataMount(): void {
-  // Linux mountinfo uses escaped spaces (\\040); require a real mount at /data,
-  // and reject container overlay/tmpfs roots that would be ephemeral.
+  // Require an actual Linux mount at /data, not a directory on the container layer.
   let entries: string[];
-  try { entries = requireMountInfo(); } catch { throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED'); }
+  try { entries = readFileSync('/proc/self/mountinfo', 'utf8').split('\n'); }
+  catch { throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED'); }
   const dataMount = entries.find(line => {
     const fields = line.split(' ');
-    return fields[4]?.replaceAll('\\\\040', ' ') === '/data';
+    return fields[4]?.replaceAll('\\040', ' ') === '/data';
   });
   if (!dataMount) throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
   const separator = dataMount.split(' - ');
@@ -55,7 +55,6 @@ function assertPersistentDataMount(): void {
     throw new Error('CLOUD_PERSISTENT_MOUNT_NOT_VERIFIED');
   }
 }
-
 
 function validateManifest(value: unknown, id: string): CloudObjectManifest {
   if (!value || typeof value !== 'object') throw new Error('CLOUD_MANIFEST_INVALID');
