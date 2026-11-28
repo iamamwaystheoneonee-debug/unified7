@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, fetchAllAlchemyTokenBalances, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { matchesWalletOwnerBinding } from '../src/lib/wallet-address-evidence';
+
+// Owner binding: all configured identity claims must match; one-field legacy bindings remain valid.
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'owner@example.com' }, 'owner-1', 'owner@example.com'), true);
+assert.equal(matchesWalletOwnerBinding({ id: 'other-user', email: 'owner@example.com' }, 'owner-1', 'owner@example.com'), false,
+  'A matching email must not override a configured user-ID mismatch.');
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'other@example.com' }, 'owner-1', 'owner@example.com'), false,
+  'A matching user ID must not override a configured email mismatch.');
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1' }, 'owner-1', ''), true);
+assert.equal(matchesWalletOwnerBinding({ email: 'owner@example.com' }, '', 'owner@example.com'), true);
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'owner@example.com' }, '', ''), false,
+  'No configured owner binding must never authorize imported assets or provider balances.');
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -18,8 +30,8 @@ assert.deepEqual(
   Object.fromEntries(Object.entries(targets).map(([chain, rows]) => [chain, rows.map((row) => row.addressId)])),
   {
     '1': ['addr-evm-marshall', 'addr-evm-permanent'],
-    '10': ['addr-evm-marshall'],
-    '42161': ['addr-evm-marshall'],
+    '10': ['addr-op-reserve'],
+    '42161': ['addr-arb-reserve'],
     '8453': ['addr-base-vault'],
     '137': [],
     '56': [],
