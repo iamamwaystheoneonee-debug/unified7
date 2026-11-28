@@ -3256,6 +3256,7 @@ export default function App() {
 
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
+          <div className="u7-themed-page u7-yield-page">
           <YieldOptimizationView
             coins={coins}
             holdings={holdings}
@@ -3275,6 +3276,7 @@ export default function App() {
               setCurrentTab('trade');
             }}
           />
+          </div>
         )}
 
         {/* --- Tab 2: Trade marketplace --- */}
@@ -3457,7 +3459,7 @@ export default function App() {
 
         {/* --- Tab: User Profile Hub (KYC, Security, Google Drive, Account Settings) --- */}
         {(currentTab === 'profile' || currentTab === 'onboarding') && (
-          <div className="max-w-6xl mx-auto">
+          <div className="u7-themed-page u7-profile-page max-w-6xl mx-auto">
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
@@ -3497,7 +3499,7 @@ export default function App() {
 
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
-          <div className="max-w-7xl mx-auto space-y-6">
+          <div className="u7-themed-page u7-wallet-page max-w-7xl mx-auto space-y-6">
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
@@ -4035,7 +4037,7 @@ export default function App() {
 
         {/* --- Tab 6: Stripe Synchronization Hub --- */}
         {currentTab === 'stripe' && (
-          <div className="max-w-4xl mx-auto space-y-8">
+          <div className="u7-themed-page u7-stripe-page max-w-4xl mx-auto space-y-8">
             {!isStripeConfigured && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex items-start space-x-3.5 shadow-xs">
                 <ShieldAlert className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
@@ -4449,7 +4451,7 @@ export default function App() {
 
         {/* --- Tab 8: Sovereign Intelligence & Vault Security Hub --- */}
         {(currentTab === 'sovereign' || currentTab === 'vault' || currentTab === 'proof') && (
-          <div className="max-w-7xl mx-auto space-y-8">
+          <div className="u7-themed-page u7-security-page max-w-7xl mx-auto space-y-8">
             <ErrorBoundary name="VaultSecurityPanel">
               <VaultSecurityPanel />
             </ErrorBoundary>
@@ -4552,6 +4554,7 @@ export default function App() {
 
         {/* --- Secrets Manager & Enclave --- */}
         {currentTab === 'secrets-manager' && (
+          <div className="u7-themed-page u7-secrets-page">
           <SecretsManagerView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4561,6 +4564,7 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- XCC: Read-only Cross-Chain Control Center --- */}
@@ -4588,11 +4592,13 @@ export default function App() {
 
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
+          <div className="u7-themed-page u7-email-page">
           <ServerlessEmailHub
             userEmail={userEmail || 'mlaframboisemm@gmail.com'}
             userName={userName || 'Marcel Laframboise'}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- M&A Deal Room & Due Diligence VDR --- */}
