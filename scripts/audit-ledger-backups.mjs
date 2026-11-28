@@ -72,6 +72,7 @@ function hashFile(filePath) {
 }
 
 const manifests = new Map();
+const manifestWarnings = [];
 for (const file of files) {
   if (!manifestNames.has(file.relativePath)) continue;
   try {
@@ -86,7 +87,7 @@ for (const file of files) {
     }
   } catch {
     // Report the malformed manifest by filename only; never print its contents.
-    manifests.set('__invalid__' + file.relativePath, { manifestPath: file.relativePath, invalid: true });
+    manifestWarnings.push({ path: file.relativePath, status: 'INVALID_MANIFEST' });
   }
 }
 
@@ -121,6 +122,7 @@ const report = {
   root: path.basename(root),
   filesScanned: results.length,
   truncated,
+  manifestWarnings,
   scope: 'metadata-and-sha256-only; no decryption, ledger parsing, restore, or mutation',
   candidates: results
 };
