@@ -55,9 +55,9 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
     networkHeight: number;
     avgBlockTimeSec: number;
   }>({
-    mempoolConnected: true,
-    networkHeight: 894215,
-    avgBlockTimeSec: 10
+    mempoolConnected: false,
+    networkHeight: 0,
+    avgBlockTimeSec: 0
   });
 
   // Identify active / pending transactions
@@ -118,7 +118,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         }
 
         if (manual && showToast) {
-          showToast(`Mempool & Ledger synchronized • Height #${data.activeSyncState?.networkHeight || 894215}`, 'info');
+          showToast('Local transaction status refreshed. External network confirmation is not verified by this service.', 'info');
         }
       }
     } catch {
@@ -155,10 +155,12 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         body: JSON.stringify({ id: txId })
       });
       if (res.ok) {
-        if (showToast) {
-          showToast('Priority fee boosted! Transaction accelerated to final confirmation.', 'success');
-        }
+        if (showToast) showToast('Provider accepted the fee acceleration request.', 'success');
         await pollTransactionStatus(false);
+      } else if (res.status === 409) {
+        if (showToast) showToast('Fee acceleration is not configured. Transaction status was not changed.', 'info');
+      } else {
+        if (showToast) showToast('Fee acceleration request failed. Transaction status was not changed.', 'error');
       }
     } catch {
       if (showToast) showToast('Failed to boost transaction fee.', 'error');
@@ -191,9 +193,9 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                 </span>
               </div>
               <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5 font-mono">
-                <span>Block Height: #{networkSyncState.networkHeight}</span>
+                <span>{networkSyncState.networkHeight > 0 ? `Block Height: #${networkSyncState.networkHeight}` : 'Block Height: unavailable'}</span>
                 <span>•</span>
-                <span>Socket: {pendingTransactions.length > 0 ? 'Real-Time Active (3s)' : 'Idle Sync (15s)'}</span>
+                <span>Network: {networkSyncState.mempoolConnected ? 'Provider connected' : 'External confirmation unavailable'}</span>
                 <span>•</span>
                 <span>Last Polled: {lastPollTime.toLocaleTimeString()}</span>
               </p>
