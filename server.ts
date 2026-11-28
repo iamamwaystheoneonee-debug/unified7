@@ -1864,7 +1864,7 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
 app.use(unifiedAssetsRouter);
-app.use('/api/autosort', autosortRouter);
+app.use('/api/autosort', requireAuth, autosortRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
 
