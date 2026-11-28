@@ -10,7 +10,14 @@ export function authenticateSession(req: any, res: any, next: any) {
   if (cookieHeader) {
     const cookies = cookieHeader.split(';').reduce((acc: Record<string, string>, c: string) => {
       const [name, ...valParts] = c.trim().split('=');
-      if (name) acc[name] = decodeURIComponent(valParts.join('='));
+      if (name) {
+        try {
+          acc[name] = decodeURIComponent(valParts.join('='));
+        } catch {
+          // A malformed cookie is treated as absent; protected routes still fail closed.
+          acc[name] = '';
+        }
+      }
       return acc;
     }, {});
     token = cookies['cb_session'] || '';
