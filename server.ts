@@ -6140,7 +6140,12 @@ function getCookieValue(req: any, cookieName: string): string | null {
   if (!header || typeof header !== 'string') return null;
   const match = header.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith(`${cookieName}=`));
   if (!match) return null;
-  return decodeURIComponent(match.substring(cookieName.length + 1));
+  try {
+    return decodeURIComponent(match.substring(cookieName.length + 1));
+  } catch {
+    // Malformed cookie values are unauthenticated input, not an exception path.
+    return null;
+  }
 }
 
 function getAppUrlOrigin(): string {
