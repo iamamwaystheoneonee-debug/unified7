@@ -157,6 +157,15 @@ export class SqliteWorkerQueue {
     }
   }
 
+  async awaitApproval(jobId: string, ownerId: string, approvalId: string, now = Date.now()): Promise<void> {
+    const changes = await this.updateOwnedJob(
+      "UPDATE worker_jobs SET state = 'AWAITING_APPROVAL', approval_id = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ?",
+      [approvalId, now, jobId, ownerId],
+    );
+    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+    await this.audit('JOB_AWAITING_APPROVAL', null, jobId, now, approvalId);
+  }
+
   async markRunning(jobId: string, ownerId: string, now = Date.now()): Promise<void> {
     const changes = await this.updateOwnedJob(
       "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_expires_at > ?",
