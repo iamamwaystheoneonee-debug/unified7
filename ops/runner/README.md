@@ -38,6 +38,7 @@ npm run runner:local -- validate --skip-install
 ## Safety and reporting
 
 - This runner uses a fixed command allowlist. It does not accept arbitrary shell commands.
+- Child commands receive a minimal OS environment rather than the caller's full environment, reducing accidental exposure of exported API keys and production credentials to npm lifecycle scripts.
 - It does not start the production server, call payment providers, sign or broadcast transactions, access wallet keys, or write to the financial ledger.
 - It does not deploy or merge code.
 - It writes a mode-restricted JSON report to `.unified7-runner/last-run.json`; that local report directory should remain untracked.
