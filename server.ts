@@ -7329,7 +7329,7 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', authLimiter, async (_req: any, res: any) => {
+app.post('/api/auth/reset-password', async (_req: any, res: any) => {
   return res.status(501).json({
     error: 'PASSWORD_RESET_NOT_CONFIGURED',
     message: 'Password recovery is unavailable until a verified, single-use recovery-token workflow is configured. No account password, identity lock, or verification state was changed.'
