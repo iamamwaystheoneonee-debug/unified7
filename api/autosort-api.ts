@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, type DBAutoSortFile } from '../src/db/ledger.js';
+import { db } from '../src/db/ledger.js';
 import { AUTOSORT_CATEGORIES, detectAutoSortMetadata } from '../server/autosort-classifier.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
 
@@ -11,6 +11,42 @@ export const autosortRouter = express.Router();
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_BATCH_BYTES = 12 * 1024 * 1024;
 const MAX_BATCH_FILES = 10;
+const INDEX_FILE = 'autosort-index.u7enc';
+
+interface AutoSortFileRecord {
+  id: string;
+  userId: string;
+  originalName: string;
+  relativePath: string;
+  storedName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  category: string;
+  confidence: number;
+  reasons: string[];
+  metadata: Record<string, unknown>;
+  currencies: string[];
+  walletAddresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>;
+  preview: string;
+  previewRedacted: boolean;
+  createdAt: string;
+}
+
+interface AutoSortAuditRecord {
+  id: string;
+  userId: string;
+  action: string;
+  timestamp: string;
+  ipAddress: string;
+  details: Record<string, unknown>;
+}
+
+interface AutoSortIndex {
+  version: 1;
+  files: AutoSortFileRecord[];
+  audit: AutoSortAuditRecord[];
+}
 
 function requireOwner(req: any, res: any, next: any) {
   if (!req.user?.id) return res.status(401).json({ success: false, error: 'AUTHENTICATION_REQUIRED' });
@@ -19,26 +55,15 @@ function requireOwner(req: any, res: any, next: any) {
 autosortRouter.use(requireOwner);
 
 async function encryptionKey(): Promise<Buffer | null> {
-  let secretName = process.env.SOVEREIGN_DB_ENCRYPTION_KEY
-    ? 'SOVEREIGN_DB_ENCRYPTION_KEY'
-    : process.env.SOVEREIGN_ENCRYPTION_KEY
-      ? 'SOVEREIGN_ENCRYPTION_KEY'
-      : 'SOVEREIGN_DB_ENCRYPTION_KEY';
-  let secret = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
-  if (!secret) {
-    secret = String(await secretsManager.getSecret(secretName) || '').trim();
-    if (!secret && secretName === 'SOVEREIGN_DB_ENCRYPTION_KEY') {
-      secretName = 'SOVEREIGN_ENCRYPTION_KEY';
-      secret = String(await secretsManager.getSecret(secretName) || '').trim();
-    }
+  const candidates = [
+    ['SOVEREIGN_DB_ENCRYPTION_KEY', process.env.SOVEREIGN_DB_ENCRYPTION_KEY],
+    ['SOVEREIGN_ENCRYPTION_KEY', process.env.SOVEREIGN_ENCRYPTION_KEY]
+  ] as const;
+  for (const [name, configured] of candidates) {
+    const secret = String(configured || await secretsManager.getSecret(name) || '').trim();
+    if (secret.length >= 32) return crypto.scryptSync(secret, 'UNIFIED7-AUTOSORT-FILE-V1', 32);
   }
-  if (secret.length < 32) return null;
-  // Keep a GCP-resolved key available to the existing ledger persistence layer too.
-  // The secret remains server-side and is never returned by this API.
-  if (!process.env.SOVEREIGN_DB_ENCRYPTION_KEY && !process.env.SOVEREIGN_ENCRYPTION_KEY) {
-    secretsManager.setSecretInMemory(secretName, secret);
-  }
-  return crypto.scryptSync(secret, 'UNIFIED7-AUTOSORT-FILE-V1', 32);
+  return null;
 }
 
 function storageRoot(): string {
@@ -55,6 +80,10 @@ function storageRoot(): string {
 function ownerDirectory(userId: string): string {
   const ownerKey = crypto.createHash('sha256').update(userId).digest('hex').slice(0, 24);
   return path.join(storageRoot(), ownerKey);
+}
+
+function indexPath(): string {
+  return path.join(storageRoot(), INDEX_FILE);
 }
 
 function sanitizeName(value: unknown): string {
@@ -88,21 +117,49 @@ function decryptBytes(envelope: Buffer, key: Buffer): Buffer {
   return Buffer.concat([decipher.update(envelope.subarray(33)), decipher.final()]);
 }
 
-function safeAudit(userId: string, action: string, details: Record<string, unknown>, req: any) {
-  db.appendAuditLog({
+function emptyIndex(): AutoSortIndex {
+  return { version: 1, files: [], audit: [] };
+}
+
+function loadIndex(key: Buffer): AutoSortIndex {
+  const target = indexPath();
+  if (!fs.existsSync(target)) return emptyIndex();
+  const plain = decryptBytes(fs.readFileSync(target), key);
+  const parsed = JSON.parse(plain.toString('utf8'));
+  if (parsed?.version !== 1 || !Array.isArray(parsed.files) || !Array.isArray(parsed.audit)) {
+    throw new Error('AUTOSORT_INDEX_FORMAT_INVALID');
+  }
+  return parsed as AutoSortIndex;
+}
+
+function saveIndex(index: AutoSortIndex, key: Buffer): void {
+  const root = storageRoot();
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const target = indexPath();
+  const temp = target + '.' + crypto.randomUUID() + '.tmp';
+  fs.writeFileSync(temp, encryptBytes(Buffer.from(JSON.stringify(index)), key), { flag: 'wx', mode: 0o600 });
+  fs.renameSync(temp, target);
+}
+
+function appendAudit(index: AutoSortIndex, userId: string, action: string, details: Record<string, unknown>, req: any) {
+  index.audit.push({
     id: 'autosort-audit-' + crypto.randomUUID(),
     userId,
     action,
-    timestamp: Date.now(),
+    timestamp: new Date().toISOString(),
     ipAddress: String(req.ip || '').slice(0, 80),
-    status: 'success',
-    details: JSON.stringify(details)
+    details
   });
+  if (index.audit.length > 5000) index.audit.splice(0, index.audit.length - 5000);
 }
 
-function publicRecord(record: DBAutoSortFile) {
+function publicRecord(record: AutoSortFileRecord) {
   const { storedName, userId, ...safe } = record;
   return safe;
+}
+
+function findOwnedFile(index: AutoSortIndex, userId: string, fileId: string) {
+  return index.files.find((file) => file.userId === userId && file.id === fileId);
 }
 
 autosortRouter.get('/status', async (_req: any, res: any) => {
@@ -110,7 +167,7 @@ autosortRouter.get('/status', async (_req: any, res: any) => {
   const underData = root === '/data' || root.startsWith('/data' + path.sep);
   let persistentMountAvailable = false;
   try {
-    const mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\\n');
+    const mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\n');
     persistentMountAvailable = mounts.some((line) => line.split(' ')[1] === '/data');
   } catch { /* a missing mount table means persistence is unverified */ }
   res.setHeader('Cache-Control', 'private, no-store');
@@ -119,6 +176,7 @@ autosortRouter.get('/status', async (_req: any, res: any) => {
     encryptionConfigured: Boolean(await encryptionKey()),
     storageMode: underData && persistentMountAvailable ? 'configured_data_mount' : 'local_or_unverified_storage',
     persistentMountAvailable,
+    indexPresent: fs.existsSync(indexPath()),
     maxFileBytes: MAX_FILE_BYTES,
     maxBatchBytes: MAX_BATCH_BYTES,
     maxBatchFiles: MAX_BATCH_FILES,
@@ -126,29 +184,37 @@ autosortRouter.get('/status', async (_req: any, res: any) => {
   });
 });
 
-autosortRouter.get('/files', (req: any, res: any) => {
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.json({ success: true, categories: AUTOSORT_CATEGORIES, files: db.listAutoSortFiles(String(req.user.id)) });
+autosortRouter.get('/files', async (req: any, res: any) => {
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
+  try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ success: true, categories: AUTOSORT_CATEGORIES, files: index.files.filter((file) => file.userId === userId).map(publicRecord) });
+  } catch {
+    res.status(503).json({ success: false, error: 'AUTOSORT_INDEX_UNAVAILABLE' });
+  }
 });
 
 autosortRouter.post('/upload', async (req: any, res: any) => {
   const key = await encryptionKey();
-  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE', message: 'Configure a strong database encryption key before storing uploaded files.' });
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE', message: 'A strong server-side encryption key is required before storing files.' });
   const files = req.body?.files;
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_BATCH_FILES) {
     return res.status(400).json({ success: false, error: 'INVALID_FILE_BATCH', message: `Upload between 1 and ${MAX_BATCH_FILES} files per batch.` });
   }
 
   const userId = String(req.user.id);
-  const knownHashes = new Set(db.listAutoSortFiles(userId).map((item: any) => item.sha256));
-  const batchId = 'autosort-' + crypto.randomUUID();
-  const records: DBAutoSortFile[] = [];
   const createdPaths: string[] = [];
   let totalBytes = 0;
-
   try {
+    const index = loadIndex(key);
+    const knownHashes = new Set(index.files.filter((file) => file.userId === userId).map((file) => file.sha256));
     const dir = ownerDirectory(userId);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const batchId = 'autosort-' + crypto.randomUUID();
+    const records: AutoSortFileRecord[] = [];
 
     for (const item of files) {
       const originalName = sanitizeName(item?.originalName);
@@ -188,63 +254,75 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
       });
     }
 
-    const inserted = db.addAutoSortFiles(userId, records);
-    const insertedIds = new Set(inserted.map((item) => item.id));
-    for (const record of records) {
-      if (!insertedIds.has(record.id)) {
-        const filePath = path.join(dir, record.storedName);
-        try { fs.unlinkSync(filePath); } catch { /* orphan cleanup is best-effort */ }
-      }
-    }
-    safeAudit(userId, 'AUTOSORT_FILES_INGESTED', { batchId, received: files.length, stored: inserted.length }, req);
+    index.files.push(...records);
+    appendAudit(index, userId, 'AUTOSORT_FILES_INGESTED', { batchId, received: files.length, stored: records.length }, req);
+    saveIndex(index, key);
     res.status(201).json({
-      success: true, batchId, received: files.length, stored: inserted.length,
-      duplicatesSkipped: files.length - inserted.length,
-      files: inserted.map(publicRecord)
+      success: true, batchId, received: files.length, stored: records.length,
+      duplicatesSkipped: files.length - records.length,
+      files: records.map(publicRecord)
     });
   } catch (error) {
     for (const filePath of createdPaths) {
       try { fs.unlinkSync(filePath); } catch { /* best-effort cleanup */ }
     }
     const message = error instanceof Error ? error.message : 'AUTOSORT_UPLOAD_FAILED';
-    const status = /ENCRYPTION_KEY/.test(message) ? 503 : 400;
-    res.status(status).json({ success: false, error: message });
+    res.status(400).json({ success: false, error: message });
   }
 });
 
-autosortRouter.patch('/files/:id/category', (req: any, res: any) => {
+autosortRouter.patch('/files/:id/category', async (req: any, res: any) => {
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
   const category = String(req.body?.category || '');
   if (!AUTOSORT_CATEGORIES.includes(category as any)) return res.status(400).json({ success: false, error: 'INVALID_AUTOSORT_CATEGORY' });
-  const userId = String(req.user.id);
-  const ok = db.updateAutoSortFileCategory(userId, String(req.params.id), category);
-  if (!ok) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
-  safeAudit(userId, 'AUTOSORT_FILE_RECATEGORIZED', { fileId: String(req.params.id), category }, req);
-  res.json({ success: true });
+  try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    const file = findOwnedFile(index, userId, String(req.params.id));
+    if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
+    file.category = category;
+    file.confidence = 100;
+    file.reasons = ['Manually assigned by authenticated owner'];
+    appendAudit(index, userId, 'AUTOSORT_FILE_RECATEGORIZED', { fileId: file.id, category }, req);
+    saveIndex(index, key);
+    res.json({ success: true });
+  } catch {
+    res.status(503).json({ success: false, error: 'AUTOSORT_INDEX_UNAVAILABLE' });
+  }
 });
 
-autosortRouter.post('/files/:id/import-addresses', (req: any, res: any) => {
-  const userId = String(req.user.id);
-  const file = db.getAutoSortFile(userId, String(req.params.id));
-  if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
-  const addresses = Array.isArray(file.walletAddresses) ? file.walletAddresses : [];
-  const valid = addresses.filter((item) =>
-    (item.chain === 'ethereum' && /^0x[a-fA-F0-9]{40}$/.test(item.address)) ||
-    (item.chain === 'bitcoin' && /^bc1[a-zA-HJ-NP-Z0-9]{25,59}$/.test(item.address)) ||
-    (item.chain === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(item.address))
-  );
-  if (!valid.length) return res.json({ success: true, imported: 0, message: 'No supported public addresses were detected.' });
-  const imported = db.registerWatchAddresses(userId, valid as any);
-  safeAudit(userId, 'AUTOSORT_PUBLIC_ADDRESSES_IMPORTED_AS_WATCH_ONLY', { fileId: file.id, imported }, req);
-  res.json({ success: true, imported, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESSES', balancesChanged: false });
+autosortRouter.post('/files/:id/import-addresses', async (req: any, res: any) => {
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
+  try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    const file = findOwnedFile(index, userId, String(req.params.id));
+    if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
+    const valid = (file.walletAddresses || []).filter((item) =>
+      (item.chain === 'ethereum' && /^0x[a-fA-F0-9]{40}$/.test(item.address)) ||
+      (item.chain === 'bitcoin' && /^bc1[a-zA-HJ-NP-Z0-9]{25,59}$/.test(item.address)) ||
+      (item.chain === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(item.address))
+    );
+    if (!valid.length) return res.json({ success: true, imported: 0, message: 'No supported public addresses were detected.' });
+    const imported = db.registerWatchAddresses(userId, valid);
+    appendAudit(index, userId, 'AUTOSORT_PUBLIC_ADDRESSES_IMPORTED_AS_WATCH_ONLY', { fileId: file.id, imported }, req);
+    saveIndex(index, key);
+    res.json({ success: true, imported, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESSES', balancesChanged: false });
+  } catch {
+    res.status(503).json({ success: false, error: 'AUTOSORT_ADDRESS_IMPORT_FAILED' });
+  }
 });
 
 autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
   const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
-  const userId = String(req.user.id);
-  const file = db.getAutoSortFile(userId, String(req.params.id));
-  if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
   try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    const file = findOwnedFile(index, userId, String(req.params.id));
+    if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
     const dir = ownerDirectory(userId);
     const resolved = path.resolve(dir, file.storedName);
     if (!resolved.startsWith(dir + path.sep)) return res.status(400).json({ success: false, error: 'INVALID_STORAGE_PATH' });
@@ -262,26 +340,41 @@ autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
   }
 });
 
-autosortRouter.delete('/files/:id', (req: any, res: any) => {
-  const userId = String(req.user.id);
-  const existing = db.getAutoSortFile(userId, String(req.params.id));
-  if (!existing) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
-  const removed = db.deleteAutoSortFile(userId, existing.id);
-  if (!removed) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
-  const filePath = path.resolve(ownerDirectory(userId), removed.storedName);
-  const dir = ownerDirectory(userId);
-  if (filePath.startsWith(dir + path.sep)) {
-    try { fs.unlinkSync(filePath); } catch { /* metadata removal remains audited; orphan can be cleaned separately */ }
+autosortRouter.delete('/files/:id', async (req: any, res: any) => {
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
+  try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    const file = findOwnedFile(index, userId, String(req.params.id));
+    if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
+    const removed = { ...file };
+    index.files = index.files.filter((item) => !(item.userId === userId && item.id === file.id));
+    appendAudit(index, userId, 'AUTOSORT_FILE_DELETED', { fileId: removed.id, sha256: removed.sha256 }, req);
+    saveIndex(index, key);
+    const dir = ownerDirectory(userId);
+    const filePath = path.resolve(dir, removed.storedName);
+    if (filePath.startsWith(dir + path.sep)) {
+      try { fs.unlinkSync(filePath); } catch { /* encrypted orphan can be cleaned separately */ }
+    }
+    res.json({ success: true });
+  } catch {
+    res.status(503).json({ success: false, error: 'AUTOSORT_DELETE_FAILED' });
   }
-  safeAudit(userId, 'AUTOSORT_FILE_DELETED', { fileId: removed.id, sha256: removed.sha256 }, req);
-  res.json({ success: true });
 });
 
-autosortRouter.get('/manifest', (req: any, res: any) => {
-  const files = db.listAutoSortFiles(String(req.user.id));
-  const categories: Record<string, unknown[]> = Object.fromEntries(AUTOSORT_CATEGORIES.map((category) => [category, []]));
-  for (const file of files) (categories[file.category] ||= []).push(file);
-  res.setHeader('Content-Disposition', 'attachment; filename="unified7-autosort-manifest.json"');
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.json({ generatedAt: new Date().toISOString(), system: 'UNIFIED7 AutoSort', totalFiles: files.length, categories });
+autosortRouter.get('/manifest', async (req: any, res: any) => {
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
+  try {
+    const index = loadIndex(key);
+    const files = index.files.filter((file) => file.userId === String(req.user.id)).map(publicRecord);
+    const categories: Record<string, unknown[]> = Object.fromEntries(AUTOSORT_CATEGORIES.map((category) => [category, []]));
+    for (const file of files) (categories[file.category] ||= []).push(file);
+    res.setHeader('Content-Disposition', 'attachment; filename="unified7-autosort-manifest.json"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ generatedAt: new Date().toISOString(), system: 'UNIFIED7 AutoSort', totalFiles: files.length, categories });
+  } catch {
+    res.status(503).json({ success: false, error: 'AUTOSORT_INDEX_UNAVAILABLE' });
+  }
 });
