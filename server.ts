@@ -2275,7 +2275,7 @@ app.get('/api/runtime-readiness', async (_req, res) => {
       isReady: readiness.isReady,
       missingConfig: readiness.missingConfig,
       checks: readiness.checks,
-      moneyMovingOperations: readiness.isReady ? 'subject_to_route_level_controls' : 'blocked_until_configured_and_verified',
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
       time: new Date().toISOString()
     });
   } catch (_error) {
@@ -2285,7 +2285,7 @@ app.get('/api/runtime-readiness', async (_req, res) => {
       isReady: false,
       missingConfig: ['READINESS_CHECK_UNAVAILABLE'],
       checks: [],
-      moneyMovingOperations: 'blocked',
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
       time: new Date().toISOString()
     });
   }
