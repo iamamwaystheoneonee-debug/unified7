@@ -19,11 +19,18 @@ function requireOwner(req: any, res: any, next: any) {
 autosortRouter.use(requireOwner);
 
 async function encryptionKey(): Promise<Buffer | null> {
-  const secret = String(
-    await secretsManager.getSecret('SOVEREIGN_DB_ENCRYPTION_KEY') ||
-    await secretsManager.getSecret('SOVEREIGN_ENCRYPTION_KEY') || ''
-  ).trim();
+  let secretName = 'SOVEREIGN_DB_ENCRYPTION_KEY';
+  let secret = String(await secretsManager.getSecret(secretName) || '').trim();
+  if (!secret) {
+    secretName = 'SOVEREIGN_ENCRYPTION_KEY';
+    secret = String(await secretsManager.getSecret(secretName) || '').trim();
+  }
   if (secret.length < 32) return null;
+  // Keep a GCP-resolved key available to the existing ledger persistence layer as well;
+  // the secret remains server-side and is never returned by this API.
+  if (!process.env.SOVEREIGN_DB_ENCRYPTION_KEY && !process.env.SOVEREIGN_ENCRYPTION_KEY) {
+    secretsManager.setSecretInMemory(secretName, secret);
+  }
   return crypto.scryptSync(secret, 'UNIFIED7-AUTOSORT-FILE-V1', 32);
 }
 
