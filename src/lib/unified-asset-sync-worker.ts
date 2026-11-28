@@ -10,7 +10,8 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
+import { buildOnChainValuation, buildUnifiedAssetSnapshot } from './unified-asset-registry';
+import { getWalletAddressEvidence } from './wallet-address-evidence';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
@@ -68,7 +69,9 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     for (const [userId, rows] of byUser) {
       const userEvmTargets = buildEvmWatchTargetsFromUserWallets(rows.map((wallet) => ({
         id: String(wallet.id || ''),
-        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+        blockchainLinked: wallet.blockchainLinked ?? wallet.blockchain_linked,
+        addressEvidence: String(wallet.addressEvidence || '')
       })));
       const evmTargets = assetOwner && userId === String(assetOwner.id)
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)
@@ -81,6 +84,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
           ? btcBalanceToSats(wallet.balance) : null;
         return {
           walletRecordId: String(wallet.id || ''),
+          addressEvidence: getWalletAddressEvidence(wallet),
           audit: await auditBitcoinAddressUtxos({
             address, expectedLedgerSats,
             network: process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet'
@@ -92,7 +96,11 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         if (!address) return null;
         return scanSolanaWallet(
           { id: String(wallet.id || ''), address },
-          { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
+          {
+            rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0],
+            network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta',
+            addressEvidence: getWalletAddressEvidence(wallet)
+          }
         );
       }));
       const snapshot = buildUnifiedAssetSnapshot(
@@ -102,23 +110,14 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-      const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-      const onChainUsdTotal = allOnChainPriced
-        ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
-        : null;
+      const valuation = buildOnChainValuation(pricing.observations);
       snapshots[userId] = {
+        addressEvidenceSchemaVersion: 2,
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         ...snapshot,
         observations: pricing.observations,
-        valuation: {
-          status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-          currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-          pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-          unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-          excludesInternalLedger: true
-        },
+        valuation,
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
       observationCount += snapshot.observations.length;
