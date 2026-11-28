@@ -17,6 +17,7 @@ The active `main` branch is a different application architecture: it uses the ex
 - SHA-256 content fingerprints and duplicate detection per authenticated user.
 - Encrypted file blobs using AES-256-GCM, with the encryption key resolved through the existing Secrets Manager.
 - Owner-scoped metadata and bounded audit events stored in a separate AES-256-GCM encrypted AutoSort index sidecar. The financial ledger state and schema are not modified.
+- All mutating API requests are serialized through an exclusive lock file in the AutoSort storage root, preventing concurrent read-modify-write requests from overwriting one another when processes share that root. A lock collision returns HTTP 423 with `Retry-After`; a lock is never reclaimed automatically based only on age. If a process crashes while holding it, the status endpoint exposes the lock and an operator must verify the owner is gone before removing it.
 - Authenticated API for status, upload, listing, category correction, download, manifest export, explicit delete, and explicit import of detected public addresses as watch-only.
 - Preview suppression for credential-like files and common secret patterns.
 - Bounded upload limits: 5 MiB per file, 12 MiB per batch, 10 files per batch.
@@ -42,5 +43,5 @@ No financial ledger balances, transactions, wallet keys, identity/KYC locks, pro
 
 - Archive CRC validation passed; duplicate uploads have identical SHA-256.
 - Classifier unit tests passed locally on Node 22 using built-in TypeScript stripping.
-- Full repository lint/build and end-to-end API tests are still required in CI. The previously observed GitHub Actions runner startup issue means a green build/test result must not be assumed.
+- Full repository lint/build and end-to-end API tests are still required in CI. The new cross-process mutation lock also needs concurrent-request and crash/stale-lock recovery tests before merge. The previously observed GitHub Actions runner startup issue means a green build/test result must not be assumed.
 - Before relying on AutoSort as an authoritative archive: confirm the encryption secret exists, confirm a persistent mount, test encrypted upload/download and restart recovery on a non-production test file, and verify file metadata remains owner-scoped.
