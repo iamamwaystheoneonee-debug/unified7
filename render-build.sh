@@ -4,14 +4,11 @@ set -Eeuo pipefail
 echo "[Render Build] Node: $(node --version)"
 echo "[Render Build] npm: $(npm --version)"
 
-# Install exactly the dependency graph recorded in package-lock.json.
-# Keep lifecycle scripts enabled so native dependencies (including sqlite3)
-# can install their required binaries.
+# Install the locked dependency graph. The package postinstall hook performs
+# the production build once, including when Render invokes "bun install".
 npm ci --no-audit --no-fund
 
-# Build exactly once during the build phase; start.cjs never builds at runtime.
-npm run build
-
+# Fail the build if the postinstall build did not produce both runtime artifacts.
 test -s dist/server.cjs
 test -s dist/index.html
 
