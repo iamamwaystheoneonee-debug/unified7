@@ -2206,6 +2206,14 @@ export default function App() {
       });
 
       const data = await response.json().catch(() => ({}));
+      // Coinbase order creation is not the same as a confirmed fill. Preserve the
+      // order reference and show it as pending without changing local balances.
+      if (response.status === 202 && data?.success === true &&
+          data?.status === 'PENDING_PROVIDER_CONFIRMATION' &&
+          data?.execution?.status === 'ORDER_SUBMITTED') {
+        showToast(`Order ${data.orderId || ''} submitted; awaiting provider fill and reconciliation. No wallet balance was changed.`, 'info');
+        return data;
+      }
       const execution = data?.execution;
       const confirmed = response.ok &&
         data?.success === true &&
