@@ -42,7 +42,7 @@ try {
   assert.ok(scan.observations.every((item) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD'));
 
   const watchOnly = await scanSolanaWallet(
-    { id: 'watch-user-sol-1-abcdef123456', address: '11111111111111111111111111111111' },
+    { id: 'public-address-import-1', address: '11111111111111111111111111111111' },
     { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
   );
   assert.equal(watchOnly.status, 'SUCCESS');
