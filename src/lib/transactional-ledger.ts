@@ -103,6 +103,46 @@ export class TransactionalLedgerEngine {
         `);
       };
 
+      const validateExistingSchema = (candidateDb: Database) => {
+        const requiredColumns: Record<string, string[]> = {
+          ledger_entries: [
+            'id', 'tx_id', 'reference_id', 'idempotency_key', 'account_id',
+            'type', 'amount', 'currency', 'status', 'entry_hash', 'payload', 'created_at'
+          ],
+          accounts: ['account_id', 'balance', 'currency', 'updated_at']
+        };
+
+        const uniqueColumns = new Set<string>();
+        const indexRows = candidateDb.exec('PRAGMA index_list(ledger_entries);')[0]?.values || [];
+        for (const indexRow of indexRows) {
+          if (Number(indexRow[2]) !== 1) continue;
+          const indexName = String(indexRow[1]).replace(/'/g, "''");
+          const indexInfo = candidateDb.exec(`PRAGMA index_info('${indexName}');`)[0]?.values || [];
+          if (indexInfo.length === 1) uniqueColumns.add(String(indexInfo[0][2]));
+        }
+
+        for (const [tableName, columns] of Object.entries(requiredColumns)) {
+          const tableInfo = candidateDb.exec(`PRAGMA table_info(${tableName});`)[0]?.values || [];
+          const existingColumns = new Set(tableInfo.map((row) => String(row[1])));
+          if (columns.some((column) => !existingColumns.has(column))) {
+            throw new Error('TRANSACTIONAL_LEDGER_SCHEMA_INCOMPLETE');
+          }
+
+          const primaryKeyColumn = tableName === 'ledger_entries' ? 'id' : 'account_id';
+          const hasPrimaryKey = tableInfo.some((row) =>
+            String(row[1]) === primaryKeyColumn && Number(row[5]) > 0
+          );
+          if (!hasPrimaryKey) throw new Error('TRANSACTIONAL_LEDGER_PRIMARY_KEY_MISSING');
+        }
+
+        for (const column of ['tx_id', 'reference_id', 'idempotency_key', 'entry_hash']) {
+          if (!uniqueColumns.has(column)) {
+            throw new Error('TRANSACTIONAL_LEDGER_UNIQUE_CONSTRAINT_MISSING');
+          }
+        }
+      };
+
+      let createdNewDatabase = false;
       if (fileBuffer) {
         let candidateDb: Database;
         try {
@@ -110,18 +150,30 @@ export class TransactionalLedgerEngine {
           const integrity = candidateDb.exec('PRAGMA integrity_check;');
           const integrityText = String(integrity?.[0]?.values?.[0]?.[0] || '');
           if (integrityText !== 'ok') throw new Error('SQLITE_INTEGRITY_CHECK_FAILED');
-          initSchema(candidateDb);
         } catch {
           throw new Error('TRANSACTIONAL_LEDGER_INVALID_FILE_PRESERVED');
+        }
+
+        try {
+          // Existing ledgers are validated read-only. Never CREATE tables/indexes
+          // or rewrite their bytes during startup; schema changes need a separate
+          // owner-approved migration with a verified restore and rollback plan.
+          validateExistingSchema(candidateDb);
+        } catch {
+          candidateDb.close();
+          throw new Error('TRANSACTIONAL_LEDGER_SCHEMA_INCOMPLETE_FILE_PRESERVED');
         }
         this.db = candidateDb;
       } else {
         this.db = new SQL.Database();
         initSchema(this.db);
+        createdNewDatabase = true;
       }
 
       try {
-        this.persistToDisk();
+        // Only a newly initialized, explicitly permitted database is written
+        // during startup. A validated existing file is left byte-for-byte alone.
+        if (createdNewDatabase) this.persistToDisk();
         this.initialized = true;
         return this.db;
       } catch (error) {
