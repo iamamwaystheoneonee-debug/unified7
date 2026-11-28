@@ -35,5 +35,12 @@ Run PostgreSQL on owner-controlled equipment at no hosting fee. If the selected 
 6. Migrate transactionally, verify invariants and balances, then cut over. Keep rollback copy immutable.
 7. Only after repeated restore and integrity tests may PostgreSQL become authoritative.
 
-## Schema draft
-`postgres-schema.sql` is a design-only schema. It is not applied to any database and must be reviewed against the current application interfaces before migration.
+## Implemented database tooling (opt-in)
+- `src/db/postgres.ts` exposes a lazy PostgreSQL pool and a connectivity check. Importing it does not connect.
+- `npm run db:status` checks connectivity when `UNIFIED7_DATABASE_URL` or `DATABASE_URL` is set; otherwise it reports that PostgreSQL is unconfigured.
+- `npm run db:init` applies `ops/database/postgres-schema.sql` only when `UNIFIED7_ALLOW_POSTGRES_SCHEMA_INIT=YES` is explicitly set. Point it only at a new, isolated target database after review.
+- `npm run test:postgres-config` validates configuration without opening a network connection.
+- The app does not automatically switch to PostgreSQL. The existing JSON ledger remains authoritative; no data is copied, migrated, or dual-written.
+
+## Schema status
+`postgres-schema.sql` is an initial target schema. It is not applied to any database. Review its identifiers and field mapping against the live application interfaces before using it for migration.
