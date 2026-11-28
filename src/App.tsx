@@ -4575,17 +4575,21 @@ export default function App() {
 
         {/* --- XCC: Read-only Cross-Chain Control Center --- */}
         {currentTab === 'xcc' && (
+          <div className="u7-themed-page u7-crosschain-page">
           <ErrorBoundary name="CrossChainControlCenter">
             <CrossChainControlCenter />
           </ErrorBoundary>
+          </div>
         )}
 
         {/* --- Master Categories Sitemap & Directory --- */}
         {currentTab === 'categories' && (
+          <div className="u7-themed-page u7-categories-page">
           <CategoriesDirectory
             onNavigateToTab={(tab) => setCurrentTab(tab)}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- Master PDF Documents & Certifications Vault --- */}
@@ -4611,6 +4615,7 @@ export default function App() {
 
         {/* --- M&A Deal Room & Due Diligence VDR --- */}
         {currentTab === 'deal-room' && (
+          <div className="u7-themed-page u7-deal-room-page">
           <DiligenceVdrView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4620,10 +4625,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- M&A Buyer Acquisition Pipeline --- */}
         {currentTab === 'buyer-pipeline' && (
+          <div className="u7-themed-page u7-buyer-pipeline-page">
           <BuyerPipelineView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4633,10 +4640,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Pro Forma Financial Model & Yield Forecasts --- */}
         {currentTab === 'financial-model' && (
+          <div className="u7-themed-page u7-financial-model-page">
           <FinancialModelView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4646,10 +4655,12 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Term Sheet & LOI Deal Generator --- */}
         {currentTab === 'term-sheet' && (
+          <div className="u7-themed-page u7-term-sheet-page">
           <TermSheetLoiView
             config={INITIAL_DEAL_CONFIG}
             onCopy={(txt, title) => {
@@ -4659,6 +4670,7 @@ export default function App() {
             onShowToast={(type, title, msg) => showToast(`${title}: ${msg || ''}`, type)}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Tab 7: Profile and Wealth Hub --- */}
