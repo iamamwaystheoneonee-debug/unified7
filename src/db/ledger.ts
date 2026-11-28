@@ -165,6 +165,11 @@ class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
   private lastLoadedAt = 0;
+  private lastPersistedState: DatabaseState;
+
+  private cloneState(state: DatabaseState): DatabaseState {
+    return JSON.parse(JSON.stringify(state)) as DatabaseState;
+  }
 
   private hasBootstrapEnvConfigured(): boolean {
     return Boolean(
@@ -190,6 +195,7 @@ class RelationalLedgerDatabase {
       auditLogs: [],
       yieldDestinations: []
     };
+    this.lastPersistedState = this.cloneState(this.state);
     this.load();
     const fileExists = fs.existsSync(DB_FILE_PATH);
     let fileBytes = 0;
@@ -237,14 +243,17 @@ class RelationalLedgerDatabase {
       }
 
       this.state = this.normalizeState(JSON.parse(fileContent));
+      this.lastPersistedState = this.cloneState(this.state);
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
       this.maybeBootstrapUserMlaframboise();
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
+      this.lastPersistedState = this.cloneState(this.state);
       return;
     }
 
     this.initializeEmptyState();
+    this.lastPersistedState = this.cloneState(this.state);
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
     this.save();
@@ -297,30 +306,46 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Persist atomically. A failed write restores the last successfully persisted
+  // in-memory snapshot and is surfaced to the caller; it is never acknowledged.
   private save() {
+    const dir = path.dirname(DB_FILE_PATH);
+    const tempPath = `${DB_FILE_PATH}.tmp`;
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    const jsonState = JSON.stringify(this.state, null, 2);
+
     try {
-      const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
-
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
+        const fd = fs.openSync(tempPath, 'w', 0o600);
+        try {
+          fs.fchmodSync(fd, 0o600);
+          fs.writeFileSync(fd, jsonState, 'utf-8');
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
         fs.renameSync(tempPath, DB_FILE_PATH);
       }
 
+      this.lastPersistedState = this.cloneState(this.state);
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
+    } catch {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // A leftover temporary file is not the authoritative ledger.
+      }
+      this.state = this.cloneState(this.lastPersistedState);
+      console.error('[LEDGER DATABASE] Persistence failed; in-memory state reverted to the last persisted snapshot.');
+      throw new Error('LEDGER_PERSISTENCE_FAILED');
     }
   }
 
@@ -407,34 +432,9 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Ensure all wallets / transactions have their corresponding user records to guarantee ledger integrity
-    const userIds = new Set(users.map((u: DBUser) => u.id));
-    for (const wallet of wallets) {
-      if (wallet.userId && !userIds.has(wallet.userId)) {
-        const userEmail = wallet.lockedToEmail || 'mlaframboisemm@gmail.com';
-        const recoveredUser: DBUser = {
-          id: wallet.userId,
-          name: 'Marcel Laframboise',
-          email: userEmail,
-          passwordHash: '',
-          salt: '',
-          twoFactorSecret: '',
-          twoFactorEnabled: false,
-          kycLevel: 3,
-          citizenship: 'CA',
-          identityLocked: true,
-          productionMode: wallet.productionMode || 'live',
-          blockchainLinked: wallet.blockchainLinked,
-          lockedToEmail: userEmail,
-          lockedAt: wallet.lockedAt || new Date().toISOString(),
-          kycFullName: 'Marcel Laframboise',
-          kycVerifiedAt: wallet.lockedAt || new Date().toISOString()
-        };
-        users.push(recoveredUser);
-        userIds.add(wallet.userId);
-      }
-    }
-
+    // Never synthesize an identity, KYC level, verification timestamp, or
+    // authentication profile from a wallet row. Keep every wallet untouched;
+    // getIntegrityReport() reports an orphan owner reference for explicit recovery.
     return {
       users,
       wallets,
@@ -678,18 +678,28 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+    const stagedState = this.transactionSnapshot;
+    this.state = stagedState;
     this.transactionSnapshot = null;
-    this.save();
-    console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    try {
+      this.save();
+    } catch (error) {
+      // save() restores this.state to the last persisted snapshot. Retain the
+      // staged transaction so the caller can explicitly retry or roll it back.
+      this.transactionSnapshot = stagedState;
+      throw error;
+    }
+    console.log('[LEDGER DATABASE] Transaction committed and persisted successfully.');
   }
 
   public rollback() {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    this.state = this.transactionSnapshot;
+    // Staged changes live only in transactionSnapshot until commit. Discard
+    // them; never copy uncommitted state into the authoritative ledger.
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. State safely reverted.');
+    console.log('[LEDGER DATABASE] Transaction rolled back. Persisted state unchanged.');
   }
 
   /**
@@ -1202,8 +1212,11 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+    const fileContent = decrypted || fs.readFileSync(DB_FILE_PATH, 'utf-8');
     this.state = this.normalizeState(JSON.parse(fileContent));
+    this.lastPersistedState = this.cloneState(this.state);
     this.lastLoadedAt = stats.mtimeMs;
   }
 
