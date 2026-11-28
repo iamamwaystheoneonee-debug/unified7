@@ -368,13 +368,13 @@ async function main() {
     const statusRouteSource = serverSource.slice(statusRouteStart, trackRouteStart);
     const trackRouteSource = serverSource.slice(trackRouteStart, speedRouteStart);
     const speedRouteSource = serverSource.slice(speedRouteStart, spendabilityRouteStart);
-    assert.match(statusRouteSource, /requireAuth/, 'Transaction status must require an authenticated session.');
-    assert.doesNotMatch(statusRouteSource, /UPDATE transactions SET status/, 'Status polling must never mutate financial records.');
-    assert.doesNotMatch(statusRouteSource, /mempoolConnected:\s*true|networkHeight:\s*\d/, 'Ledger status must not fabricate network health or block height.');
-    assert.match(trackRouteSource, /requireAuth/, 'Transaction tracking must require an authenticated session.');
-    assert.doesNotMatch(trackRouteSource, /usr-default/, 'Anonymous tracking must never create a default-owner record.');
-    assert.match(speedRouteSource, /requireAuth/, 'Transaction speed-up must require an authenticated session.');
-    assert.doesNotMatch(speedRouteSource, /UPDATE transactions SET status/, 'Unsupported speed-up must not mark a transaction completed.');
+    assert(/requireAuth/.test(statusRouteSource), 'Transaction status must require an authenticated session.');
+    assert(!/UPDATE transactions SET status/.test(statusRouteSource), 'Status polling must never mutate financial records.');
+    assert(!/mempoolConnected:\s*true|networkHeight:\s*\d/.test(statusRouteSource), 'Ledger status must not fabricate network health or block height.');
+    assert(/requireAuth/.test(trackRouteSource), 'Transaction tracking must require an authenticated session.');
+    assert(!/usr-default/.test(trackRouteSource), 'Anonymous tracking must never create a default-owner record.');
+    assert(/requireAuth/.test(speedRouteSource), 'Transaction speed-up must require an authenticated session.');
+    assert(!/UPDATE transactions SET status/.test(speedRouteSource), 'Unsupported speed-up must not mark a transaction completed.');
 
 
 
