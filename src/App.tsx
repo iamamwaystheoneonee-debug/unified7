@@ -2638,11 +2638,12 @@ export default function App() {
       <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
         <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
-          <div className="flex items-center space-x-2">
-            <svg className="w-8 h-8 text-[#0052FF]" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="10" />
-            </svg>
-            <span className="text-xl font-bold text-[#0052FF] tracking-tight">coinbase</span>
+          <div className="flex items-center gap-2.5">
+            <img src="/icon.svg" alt="" aria-hidden="true" className="h-9 w-9" />
+            <span className="flex flex-col leading-none">
+              <span className="text-xl font-extrabold tracking-[0.12em] text-white">UNIFIED<span className="text-[#D6AD55]">7</span></span>
+              <span className="mt-1 text-[9px] font-semibold tracking-[0.18em] text-[#D6AD55] uppercase">Sovereign Finance Hub</span>
+            </span>
           </div>
         </header>
 
@@ -2656,7 +2657,7 @@ export default function App() {
               setCitizenship(userData.region);
               setIsAuthenticated(true);
               setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : (userData.isNewUser ? 1 : 2));
-              showToast(`Welcome to Coinbase, ${userData.name}!`, 'success');
+              showToast(`Welcome to UNIFIED7, ${userData.name}!`, 'success');
             }}
             showToast={showToast}
             onTriggerEmail={(subject, sender, senderEmail, bodyHtml, actionType, actionPayload) => {
@@ -2745,7 +2746,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
+    <div className="u7-app-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
       {/* Dynamic Toast Notifications */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 transform transition-all duration-300 translate-y-0 scale-100 flex items-center space-x-2 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-white/5 max-w-sm">
@@ -2814,7 +2815,7 @@ export default function App() {
         {/* --- Tab 1: Dashboard (Assets overview) --- */}
           {currentTab === 'deployment-dashboard' && <DeploymentDashboard />}
           {currentTab === 'dashboard' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="u7-dashboard grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
