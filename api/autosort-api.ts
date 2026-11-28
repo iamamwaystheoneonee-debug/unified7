@@ -3,12 +3,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, type DBAutoSortFile } from '../src/db/ledger.js';
-import { authenticateSession } from './auth-session.js';
 import { AUTOSORT_CATEGORIES, detectAutoSortMetadata } from '../server/autosort-classifier.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
 
 export const autosortRouter = express.Router();
-autosortRouter.use(authenticateSession);
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_BATCH_BYTES = 12 * 1024 * 1024;
