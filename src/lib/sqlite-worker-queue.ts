@@ -1,0 +1,187 @@
+/**
+ * SQLite-backed worker queue adapter.
+ *
+ * Uses a dedicated database file and never imports or writes the financial ledger.
+ * Construction is opt-in and requires an explicit path under the configured
+ * persistent mount. Callers must not point this at the ledger database.
+ */
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import fs from 'node:fs';
+
+const require = createRequire(import.meta.url);
+type SqliteDatabase = {
+  run(sql: string, params: unknown[], callback: (this: { changes: number; lastID: number }, error?: Error | null) => void): void;
+  get<T>(sql: string, params: unknown[], callback: (error: Error | null, row: T | undefined) => void): void;
+  all<T>(sql: string, params: unknown[], callback: (error: Error | null, rows: T[]) => void): void;
+  close(callback: (error?: Error | null) => void): void;
+};
+
+export interface QueueJob {
+  id: string;
+  workerId: string;
+  queue: string;
+  title: string;
+  objective: string;
+  risk: string;
+  state: string;
+  attempts: number;
+  maxAttempts: number;
+  createdAt: number;
+  updatedAt: number;
+  leaseOwner?: string | null;
+  leaseExpiresAt?: number | null;
+  approvalId?: string | null;
+  lastErrorCode?: string | null;
+}
+
+export interface EnqueueJob {
+  id: string;
+  workerId: string;
+  queue: string;
+  title: string;
+  objective: string;
+  risk: string;
+  maxAttempts?: number;
+}
+
+function run(db: SqliteDatabase, sql: string, params: unknown[] = []): Promise<void> {
+  return new Promise((resolve, reject) => db.run(sql, params, error => error ? reject(error) : resolve()));
+}
+function get<T>(db: SqliteDatabase, sql: string, params: unknown[] = []): Promise<T | undefined> {
+  return new Promise((resolve, reject) => db.get<T>(sql, params, (error, row) => error ? reject(error) : resolve(row)));
+}
+function all<T>(db: SqliteDatabase, sql: string, params: unknown[] = []): Promise<T[]> {
+  return new Promise((resolve, reject) => db.all<T>(sql, params, (error, rows) => error ? reject(error) : resolve(rows)));
+}
+
+export class SqliteWorkerQueue {
+  private constructor(private readonly db: SqliteDatabase, readonly databasePath: string) {}
+
+  static async open(databasePath: string): Promise<SqliteWorkerQueue> {
+    if (!databasePath || !path.isAbsolute(databasePath)) throw new Error('WORKER_QUEUE_ABSOLUTE_PATH_REQUIRED');
+    const resolved = path.resolve(databasePath);
+    if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
+    if (resolved === '/data/ledger.sqlite' || resolved.endsWith('/database.json')) {
+      throw new Error('WORKER_QUEUE_MUST_NOT_USE_LEDGER_PATH');
+    }
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    const sqlite3 = require('sqlite3');
+    const Database = sqlite3.Database ?? sqlite3.default?.Database;
+    if (!Database) throw new Error('SQLITE3_DATABASE_CONSTRUCTOR_UNAVAILABLE');
+    const db = await new Promise<SqliteDatabase>((resolve, reject) => {
+      const instance = new Database(resolved, (error?: Error | null) => error ? reject(error) : resolve(instance));
+    });
+    const queue = new SqliteWorkerQueue(db, resolved);
+    await queue.initialize();
+    return queue;
+  }
+
+  private async initialize(): Promise<void> {
+    await run(this.db, 'PRAGMA journal_mode = WAL');
+    await run(this.db, 'PRAGMA busy_timeout = 5000');
+    await run(this.db, `CREATE TABLE IF NOT EXISTS worker_jobs (
+      id TEXT PRIMARY KEY,
+      worker_id TEXT NOT NULL,
+      queue_name TEXT NOT NULL,
+      title TEXT NOT NULL,
+      objective TEXT NOT NULL,
+      risk TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('QUEUED','LEASED','RUNNING','AWAITING_APPROVAL','SUCCEEDED','FAILED','CANCELLED','DEAD_LETTER')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      max_attempts INTEGER NOT NULL DEFAULT 3,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      lease_owner TEXT,
+      lease_expires_at INTEGER,
+      approval_id TEXT,
+      last_error_code TEXT
+    )`);
+    await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_queue_state ON worker_jobs(queue_name, state, created_at)');
+    await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_lease_expiry ON worker_jobs(state, lease_expires_at)');
+    await run(this.db, `CREATE TABLE IF NOT EXISTS worker_heartbeats (
+      worker_id TEXT PRIMARY KEY,
+      process_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      last_seen_at INTEGER NOT NULL,
+      current_job_id TEXT
+    )`);
+    await run(this.db, `CREATE TABLE IF NOT EXISTS worker_audit_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      event_type TEXT NOT NULL,
+      worker_id TEXT,
+      job_id TEXT,
+      occurred_at INTEGER NOT NULL,
+      detail_code TEXT NOT NULL
+    )`);
+  }
+
+  async enqueue(input: EnqueueJob, now = Date.now()): Promise<void> {
+    if (!input.id || !input.workerId || !input.queue || !input.title || !input.objective) {
+      throw new Error('WORKER_JOB_REQUIRED_FIELDS_MISSING');
+    }
+    await run(this.db, `INSERT INTO worker_jobs
+      (id, worker_id, queue_name, title, objective, risk, state, attempts, max_attempts, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?)`,
+    [input.id, input.workerId, input.queue, input.title, input.objective, input.risk, input.maxAttempts ?? 3, now, now]);
+    await this.audit('JOB_ENQUEUED', input.workerId, input.id, now, 'QUEUED');
+  }
+
+  async claim(queueName: string, ownerId: string, leaseMs: number, now = Date.now()): Promise<QueueJob | null> {
+    if (!queueName || !ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_WORKER_CLAIM');
+    await run(this.db, 'BEGIN IMMEDIATE');
+    try {
+      const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
+        WHERE queue_name = ? AND (
+          state = 'QUEUED' OR (state = 'LEASED' AND lease_expires_at <= ?)
+        ) ORDER BY created_at ASC LIMIT 1`, [queueName, now]);
+      if (!candidate) {
+        await run(this.db, 'COMMIT');
+        return null;
+      }
+      await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?,
+        lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
+        WHERE id = ? AND (state = 'QUEUED' OR (state = 'LEASED' AND lease_expires_at <= ?))`,
+      [ownerId, now + leaseMs, now, candidate.id, now]);
+      const claimed = await get<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
+        title, objective, risk, state, attempts, max_attempts AS maxAttempts,
+        created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
+        lease_expires_at AS leaseExpiresAt, approval_id AS approvalId, last_error_code AS lastErrorCode
+        FROM worker_jobs WHERE id = ? AND lease_owner = ? AND state = 'LEASED'`, [candidate.id, ownerId]);
+      await run(this.db, 'COMMIT');
+      if (claimed) await this.audit('JOB_LEASED', claimed.workerId, claimed.id, now, ownerId);
+      return claimed ?? null;
+    } catch (error) {
+      await run(this.db, 'ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async heartbeat(workerId: string, processId: string, status: string, now = Date.now(), currentJobId?: string): Promise<void> {
+    if (!workerId || !processId || !status) throw new Error('INVALID_WORKER_HEARTBEAT');
+    await run(this.db, `INSERT INTO worker_heartbeats(worker_id, process_id, status, last_seen_at, current_job_id)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(worker_id) DO UPDATE SET process_id=excluded.process_id,
+      status=excluded.status, last_seen_at=excluded.last_seen_at, current_job_id=excluded.current_job_id`,
+    [workerId, processId, status, now, currentJobId ?? null]);
+    await this.audit('WORKER_HEARTBEAT', workerId, currentJobId ?? null, now, status);
+  }
+
+  async listJobs(limit = 100): Promise<QueueJob[]> {
+    const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
+    return all<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
+      title, objective, risk, state, attempts, max_attempts AS maxAttempts,
+      created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
+      lease_expires_at AS leaseExpiresAt, approval_id AS approvalId, last_error_code AS lastErrorCode
+      FROM worker_jobs ORDER BY created_at DESC LIMIT ?`, [bounded]);
+  }
+
+  private async audit(type: string, workerId: string | null, jobId: string | null, now: number, detail: string): Promise<void> {
+    await run(this.db, 'INSERT INTO worker_audit_events(event_type, worker_id, job_id, occurred_at, detail_code) VALUES (?, ?, ?, ?, ?)',
+      [type, workerId, jobId, now, detail.slice(0, 120)]);
+  }
+
+  async close(): Promise<void> {
+    await new Promise<void>((resolve, reject) => this.db.close(error => error ? reject(error) : resolve()));
+  }
+}
