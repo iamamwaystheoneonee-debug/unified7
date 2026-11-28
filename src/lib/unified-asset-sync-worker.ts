@@ -1,5 +1,5 @@
 /**
- * Persistent, read-only asset observation worker.
+ * Read-only asset observation worker.
  * Writes a separate encrypted cache; durability depends on a verified persistent mount.
  * It never writes to the financial ledger, signs transactions, or broadcasts.
  */
