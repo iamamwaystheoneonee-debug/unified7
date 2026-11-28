@@ -47,9 +47,28 @@ assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECO
 
 const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
 assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
-assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
-assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged watch targets retain the authenticated wallet record ID.');
+assert.equal(mergedTargets[1][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY');
+assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged targets retain the authenticated wallet record ID.');
 assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
+
+const watchOnly = buildEvmWatchTargetsFromUserWallets([{
+  id: 'watch-user-1-abcdef123456',
+  publicAddressEthereum: targets[1][0].address,
+  blockchainLinked: false
+}]);
+assert.equal(watchOnly[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS');
+const mergedWatchOnly = mergeEvmWatchTargets(targets, watchOnly)[1]
+  .find((row) => row.address.toLowerCase() === targets[1][0].address.toLowerCase());
+assert.equal(mergedWatchOnly?.addressEvidence, 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY');
+assert.equal(mergedWatchOnly?.addressId, 'watch-user-1-abcdef123456',
+  'Merged imported/watch-only targets retain the watch record ID and never gain trusted evidence.');
+
+const conflictingDuplicate = buildEvmWatchTargetsFromUserWallets([
+  { id: 'wallet-linked-record', publicAddressEthereum: targets[1][0].address, blockchainLinked: true },
+  { id: 'watch-user-2-abcdef123456', publicAddressEthereum: targets[1][0].address, blockchainLinked: false }
+]);
+assert.equal(conflictingDuplicate[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'A duplicate unverified watch row must not be upgraded by a second row.');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
