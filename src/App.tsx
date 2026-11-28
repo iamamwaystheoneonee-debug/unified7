@@ -4523,6 +4523,7 @@ export default function App() {
 
       {/* --- Google Pay & Pass Hub --- */}
         {currentTab === 'google-pay' && (
+          <div className="u7-themed-page u7-payments-page">
           <GooglePayAndPassHub
             userName={userName || ''}
             userEmail={userEmail || ''}
@@ -4532,10 +4533,12 @@ export default function App() {
             onRefreshBalance={() => fetchStripeBalance(true)}
             showToast={showToast}
           />
+          </div>
         )}
 
         {/* --- Wise Card Dedicated Hub --- */}
         {currentTab === 'wise-card' && (
+          <div className="u7-themed-page u7-wise-page">
           <WiseCardDashboard
             userName={userName || ''}
             userEmail={userEmail || ''}
@@ -4543,13 +4546,16 @@ export default function App() {
             showToast={showToast}
             unifiedAssetSnapshot={unifiedAssetSnapshot}
           />
+          </div>
         )}
 
         {/* --- Google Drive Live Production Folder --- */}
         {currentTab === 'drive' && (
+          <div className="u7-themed-page u7-drive-page">
           <GoogleDriveFolderHub
             folderId="1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM"
           />
+          </div>
         )}
 
         {/* --- Secrets Manager & Enclave --- */}
@@ -4584,10 +4590,12 @@ export default function App() {
 
         {/* --- Master PDF Documents & Certifications Vault --- */}
         {currentTab === 'documents' && (
+          <div className="u7-themed-page u7-documents-page">
           <DocumentsView
             showToast={showToast}
             onNavigateToTab={setCurrentTab}
           />
+          </div>
         )}
 
         {/* --- Serverless Email Dispatch Hub --- */}
