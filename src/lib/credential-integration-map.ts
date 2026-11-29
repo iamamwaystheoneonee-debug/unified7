@@ -70,8 +70,8 @@ export const CREDENTIAL_INTEGRATION_MAP: readonly CredentialIntegrationDefinitio
   { id: 'vercel', displayName: 'Vercel Edge / Serverless', category: 'developer', envKeys: ['VERCEL_EDGE___SERVERLESS_API_KEY'], notes: 'Deployment and serverless platform access.' },
   { id: 'webflow', displayName: 'Webflow CMS', category: 'cloud', envKeys: ['WEBFLOW_VISUAL_CMS_API_KEY'], notes: 'CMS API access.' },
   { id: 'wise', displayName: 'Wise multi-currency', category: 'banking', envKeys: ['WISE_API_TOKEN', 'WISE_PROFILE_ID'], requiredKeys: ['WISE_API_TOKEN', 'WISE_PROFILE_ID'], notes: 'Profile ID is metadata; token authorization and profile ownership require verification.' },
-  { id: 'alerts-and-admin', displayName: 'Alert recipient / admin policy', category: 'security', envKeys: ['ALERT_RECIPIENT_EMAIL', 'SOVEREIGN_ADMIN_EMAILS'], notes: 'Email addresses are configuration metadata, not credentials.' },
-  { id: 'security-runtime', displayName: 'Runtime security settings', category: 'security', envKeys: ['JWT_SECRET', 'SOVEREIGN_ENCRYPTION_KEY', 'SOVEREIGN_DEV_SECRET_SEED'], notes: 'High-impact keys. Presence checks only; never rotate automatically or display.' },
+  { id: 'alerts-and-admin', displayName: 'Alert recipient / admin policy', category: 'security', envKeys: ['ALERT_RECIPIENT_EMAIL', 'SOVEREIGN_ADMIN_EMAILS'], requiredKeys: [], notes: 'Email addresses are configuration metadata, not credentials.' },
+  { id: 'security-runtime', displayName: 'Runtime security settings', category: 'security', envKeys: ['JWT_SECRET', 'SOVEREIGN_ENCRYPTION_KEY', 'SOVEREIGN_DEV_SECRET_SEED'], requiredKeys: [], notes: 'High-impact keys. Presence checks only; never rotate automatically or display.' },
   { id: 'email-smtp', displayName: 'SMTP sender configuration', category: 'messaging', envKeys: ['SMTP_FROM'], notes: 'Sender address must be verified by the email provider.' },
   { id: 'bitcoin-network-flags', displayName: 'Bitcoin network/broadcast settings', category: 'wallet', envKeys: ['BTC_NETWORK', 'BTC_ENABLE_BROADCAST'], notes: 'Broadcast setting is operationally sensitive; no action is triggered by this catalog.' },
   { id: 'transak', displayName: 'Transak on-ramp', category: 'payments', envKeys: ['TRANSAK_API_KEY', 'VITE_TRANSAK_API_KEY'], requiredKeys: ['TRANSAK_API_KEY'], notes: 'Server key is sensitive; browser key is public only when provider explicitly documents it.' },
@@ -83,9 +83,9 @@ export const CREDENTIAL_INTEGRATION_MAP: readonly CredentialIntegrationDefinitio
   { id: 'smtp', displayName: 'SMTP transport', category: 'messaging', envKeys: ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_SECURE', 'SMTP_FROM'], requiredKeys: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'], notes: 'Transport connectivity and sender authorization are not checked by presence.' },
   { id: 'bitcoin-rpc-signing-options', displayName: 'Bitcoin RPC and fee policy', category: 'wallet', envKeys: ['BTC_FEE_RATE_SAT_VB', 'BTC_RPC_USER', 'BTC_RPC_PASSWORD', 'BTC_SIGNING_WIF', 'BTC_SOURCE_ADDRESS'], requiredKeys: ['BTC_SOURCE_ADDRESS'], notes: 'RPC passwords and signing keys are server-only; broadcast remains disabled unless separately approved.' },
   { id: 'atm-provider', displayName: 'ATM provider adapter', category: 'payments', envKeys: ['ATM_PROVIDER_API_URL', 'ATM_PROVIDER_API_KEY', 'ATM_PROVIDER_MERCHANT_ID', 'ATM_PROVIDER_WEBHOOK_SECRET', 'ATM_ENABLE_LIVE_OPERATIONS'], requiredKeys: ['ATM_PROVIDER_API_URL', 'ATM_PROVIDER_API_KEY', 'ATM_PROVIDER_MERCHANT_ID'], notes: 'Live operations require explicit enablement and provider-side verification.' },
-  { id: 'chain-rpc', displayName: 'Multi-chain read-only RPC', category: 'wallet', envKeys: ['EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'EVM_RPC_URL_56', 'EVM_RPC_URL_137', 'EVM_RPC_URL_42161', 'EVM_RPC_URL_8453', 'SOLANA_RPC_URL'], notes: 'RPC URLs may contain embedded credentials; never return their values to the UI.' },
+  { id: 'chain-rpc', displayName: 'Multi-chain read-only RPC', category: 'wallet', envKeys: ['EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'EVM_RPC_URL_56', 'EVM_RPC_URL_137', 'EVM_RPC_URL_42161', 'EVM_RPC_URL_8453', 'SOLANA_RPC_URL'], requiredKeys: [], notes: 'RPC URLs may contain embedded credentials; never return their values to the UI.' },
   { id: 'price-oracle', displayName: 'CoinGecko price oracle', category: 'cloud', envKeys: ['COINGECKO_API_KEY'], notes: 'Optional API key; public rate-limited access may be available.' },
-  { id: 'alert-webhooks', displayName: 'Operations alert webhooks', category: 'messaging', envKeys: ['NODE_ALERT_WEBHOOK_URL', 'DISCORD_WEBHOOK_URL', 'TELEGRAM_WEBHOOK_URL'], notes: 'Webhook URLs are bearer credentials and must remain server-side.' },
+  { id: 'alert-webhooks', displayName: 'Operations alert webhooks', category: 'messaging', envKeys: ['NODE_ALERT_WEBHOOK_URL', 'DISCORD_WEBHOOK_URL', 'TELEGRAM_WEBHOOK_URL'], requiredKeys: [], notes: 'Webhook URLs are bearer credentials and must remain server-side.' },
   { id: 'wire-receipt-seal', displayName: 'Wire receipt integrity seal', category: 'security', envKeys: ['WIRE_RECEIPT_HMAC_SECRET'], requiredKeys: ['WIRE_RECEIPT_HMAC_SECRET'], notes: 'HMAC key is high-impact; presence is not proof of valid receipt signatures.' },
   { id: 'wise-mtls', displayName: 'Wise mutual TLS material', category: 'banking', envKeys: ['WISE_MTLS_CERT_PATH', 'WISE_MTLS_KEY_PATH'], requiredKeys: ['WISE_MTLS_CERT_PATH', 'WISE_MTLS_KEY_PATH'], notes: 'Filesystem paths only; file existence and certificate validity require separate checks.' },
   { id: 'wise-profile-metadata', displayName: 'Wise profile metadata', category: 'banking', envKeys: ['WISE_PROFILE_NAME'], notes: 'Display metadata only; does not establish profile ownership.' },
@@ -103,7 +103,9 @@ export function inspectCredentialIntegration(
     id: integration.id,
     presentKeys,
     missingRequiredKeys,
-    configured: missingRequiredKeys.length === 0,
+    // Empty requiredKeys means this is an optional provider family: at least one
+    // configured endpoint/setting is enough for presence status, not connectivity.
+    configured: missingRequiredKeys.length === 0 && presentKeys.length > 0,
   };
 }
 
