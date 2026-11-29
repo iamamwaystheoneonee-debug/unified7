@@ -229,14 +229,23 @@ function findOwnedFile(index: AutoSortIndex, userId: string, fileId: string) {
   return index.files.find((file) => file.userId === userId && file.id === fileId);
 }
 
-function persistentStorageVerified(root = storageRoot()): boolean {
-  const resolvedRoot = path.resolve(root);
-  if (!(resolvedRoot === '/data' || resolvedRoot.startsWith('/data' + path.sep))) return false;
+function dataMountAvailable(): boolean {
   try {
     return fs.readFileSync('/proc/mounts', 'utf8').split('\n').some((line) => {
       const mountPath = line.split(' ')[1]?.replace(/\\040/g, ' ');
       return mountPath === '/data';
     });
+  } catch { return false; }
+}
+
+function persistentStorageVerified(root = storageRoot()): boolean {
+  const resolvedRoot = path.resolve(root);
+  if (!(resolvedRoot === '/data' || resolvedRoot.startsWith('/data' + path.sep)) || !dataMountAvailable()) return false;
+  try {
+    let candidate = resolvedRoot;
+    while (!fs.existsSync(candidate)) candidate = path.dirname(candidate);
+    const realRoot = fs.realpathSync(candidate);
+    return realRoot === '/data' || realRoot.startsWith('/data' + path.sep);
   } catch { return false; }
 }
 
@@ -275,7 +284,9 @@ autosortRouter.get('/files', async (req: any, res: any) => {
 autosortRouter.post('/upload', async (req: any, res: any) => {
   const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE', message: 'A strong server-side encryption key is required before storing files.' });
-  if (!persistentStorageVerified()) return res.status(503).json({ success: false, error: 'AUTOSORT_DURABLE_STORAGE_UNVERIFIED', message: 'Uploads are disabled until a verified persistent /data mount is configured.' });
+  if (!dataMountAvailable()) return res.status(503).json({ success: false, error: 'AUTOSORT_DURABLE_STORAGE_UNVERIFIED', message: 'Uploads are disabled until a verified persistent /data mount is configured.' });
+  try { fs.mkdirSync(storageRoot(), { recursive: true, mode: 0o700 }); } catch { return res.status(503).json({ success: false, error: 'AUTOSORT_STORAGE_UNAVAILABLE' }); }
+  if (!persistentStorageVerified()) return res.status(503).json({ success: false, error: 'AUTOSORT_DURABLE_STORAGE_UNVERIFIED', message: 'AutoSort storage path could not be verified under /data.' });
   const files = req.body?.files;
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_BATCH_FILES) {
     return res.status(400).json({ success: false, error: 'INVALID_FILE_BATCH', message: `Upload between 1 and ${MAX_BATCH_FILES} files per batch.` });
