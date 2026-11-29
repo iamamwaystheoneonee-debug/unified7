@@ -6,12 +6,13 @@ import os from 'node:os';
 import { db } from '../src/db/ledger.js';
 import { AUTOSORT_CATEGORIES, detectAutoSortMetadata } from '../server/autosort-classifier.js';
 import { secretsManager } from '../src/lib/secrets-manager.js';
+import { validateAutoSortUpload, AUTOSORT_MAX_FILE_BYTES, AUTOSORT_MAX_BATCH_BYTES, AUTOSORT_MAX_BATCH_FILES } from '../server/autosort-upload-security.js';
 
 export const autosortRouter = express.Router();
 
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
-const MAX_BATCH_BYTES = 12 * 1024 * 1024;
-const MAX_BATCH_FILES = 10;
+const MAX_FILE_BYTES = AUTOSORT_MAX_FILE_BYTES;
+const MAX_BATCH_BYTES = AUTOSORT_MAX_BATCH_BYTES;
+const MAX_BATCH_FILES = AUTOSORT_MAX_BATCH_FILES;
 const INDEX_FILE = 'autosort-index.u7enc';
 const MUTATION_LOCK_FILE = 'autosort-index.mutation.lock';
 
@@ -32,6 +33,8 @@ interface AutoSortFileRecord {
   walletAddresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>;
   preview: string;
   previewRedacted: boolean;
+  quarantined: boolean;
+  releasedAt?: string;
   createdAt: string;
 }
 
@@ -219,7 +222,7 @@ function appendAudit(index: AutoSortIndex, userId: string, action: string, detai
 
 function publicRecord(record: AutoSortFileRecord) {
   const { storedName, userId, ...safe } = record;
-  return safe;
+  return { ...safe, preview: record.quarantined ? '[QUARANTINED — PREVIEW DISABLED]' : record.preview };
 }
 
 function findOwnedFile(index: AutoSortIndex, userId: string, fileId: string) {
@@ -284,19 +287,15 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
     for (const item of files) {
       const originalName = sanitizeName(item?.originalName);
       const relativePath = sanitizeRelativePath(item?.relativePath, originalName);
-      const encoded = String(item?.contentBase64 || '').replace(/\s/g, '');
-      if (!encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
-        throw new Error('INVALID_BASE64_FILE_CONTENT');
-      }
-      const buffer = Buffer.from(encoded, 'base64');
-      if (buffer.length === 0 || buffer.length > MAX_FILE_BYTES || buffer.toString('base64') !== encoded) {
-        throw new Error('FILE_SIZE_OR_ENCODING_INVALID');
-      }
+      const validated = validateAutoSortUpload({
+        contentBase64: item?.contentBase64,
+        sizeBytes: item?.sizeBytes,
+        mimeType: item?.mimeType
+      });
+      const buffer = validated.buffer;
       totalBytes += buffer.length;
       if (totalBytes > MAX_BATCH_BYTES) throw new Error('BATCH_SIZE_LIMIT_EXCEEDED');
-      if (Number(item?.sizeBytes) !== buffer.length) throw new Error('FILE_SIZE_MISMATCH');
-
-      const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      const sha256 = validated.sha256;
       if (knownHashes.has(sha256)) continue;
       knownHashes.add(sha256);
 
@@ -307,7 +306,7 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
       fs.writeFileSync(destination, encryptBytes(buffer, key), { flag: 'wx', mode: 0o600 });
       createdPaths.push(destination);
 
-      const mimeType = String(item?.mimeType || 'application/octet-stream').slice(0, 120);
+      const mimeType = validated.detectedMime;
       const detected = detectAutoSortMetadata({ originalName, relativePath, mimeType, buffer });
       records.push({
         id, userId, originalName, relativePath, storedName, mimeType,
@@ -315,7 +314,7 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
         confidence: detected.confidence, reasons: detected.reasons,
         metadata: detected.metadata, currencies: detected.currencies,
         walletAddresses: detected.walletAddresses, preview: detected.preview,
-        previewRedacted: detected.previewRedacted, createdAt: new Date().toISOString()
+        previewRedacted: detected.previewRedacted, quarantined: true, createdAt: new Date().toISOString()
       });
     }
 
@@ -370,6 +369,7 @@ autosortRouter.post('/files/:id/import-addresses', async (req: any, res: any) =>
       (item.chain === 'bitcoin' && /^bc1[a-zA-HJ-NP-Z0-9]{25,59}$/.test(item.address)) ||
       (item.chain === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(item.address))
     );
+    if (req.body?.ownerApproval !== true) return res.status(403).json({ success: false, error: 'EXPLICIT_OWNER_APPROVAL_REQUIRED' });
     if (!valid.length) return res.json({ success: true, imported: 0, message: 'No supported public addresses were detected.' });
     const imported = db.registerWatchAddresses(userId, valid);
     appendAudit(index, userId, 'AUTOSORT_PUBLIC_ADDRESSES_IMPORTED_AS_WATCH_ONLY', { fileId: file.id, imported }, req);
@@ -380,6 +380,26 @@ autosortRouter.post('/files/:id/import-addresses', async (req: any, res: any) =>
   }
 });
 
+autosortRouter.post('/files/:id/release', async (req: any, res: any) => {
+  if (req.body?.ownerApproval !== true) return res.status(403).json({ success: false, error: 'EXPLICIT_OWNER_APPROVAL_REQUIRED' });
+  const key = await encryptionKey();
+  if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
+  try {
+    const index = loadIndex(key);
+    const userId = String(req.user.id);
+    const file = findOwnedFile(index, userId, String(req.params.id));
+    if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
+    if (file.quarantined) {
+      file.quarantined = false;
+      file.releasedAt = new Date().toISOString();
+      appendAudit(index, userId, 'AUTOSORT_FILE_RELEASED_FROM_QUARANTINE', { fileId: file.id, sha256: file.sha256 }, req);
+      saveIndex(index, key);
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ success: true, quarantined: false });
+  } catch { res.status(503).json({ success: false, error: 'AUTOSORT_RELEASE_FAILED' }); }
+});
+
 autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
   const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
@@ -388,6 +408,7 @@ autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
     const userId = String(req.user.id);
     const file = findOwnedFile(index, userId, String(req.params.id));
     if (!file) return res.status(404).json({ success: false, error: 'AUTOSORT_FILE_NOT_FOUND' });
+    if (file.quarantined) return res.status(423).json({ success: false, error: 'AUTOSORT_FILE_QUARANTINED', releaseRequired: true });
     const dir = ownerDirectory(userId);
     const resolved = path.resolve(dir, file.storedName);
     if (!resolved.startsWith(dir + path.sep)) return res.status(400).json({ success: false, error: 'INVALID_STORAGE_PATH' });
@@ -406,6 +427,7 @@ autosortRouter.get('/files/:id/download', async (req: any, res: any) => {
 });
 
 autosortRouter.delete('/files/:id', async (req: any, res: any) => {
+  if (req.body?.ownerApproval !== true) return res.status(403).json({ success: false, error: 'EXPLICIT_OWNER_APPROVAL_REQUIRED' });
   const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE' });
   try {
