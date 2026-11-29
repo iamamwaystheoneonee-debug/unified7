@@ -44,6 +44,6 @@ No financial ledger balances, transactions, wallet keys, identity/KYC locks, pro
 ## Verification
 
 - Archive CRC validation passed; duplicate uploads have identical SHA-256.
-- Synthetic upload-security tests were added to `npm run test:autosort` for MIME allowlisting/signatures, active/executable rejection, canonical base64, size bounds and quarantine. Tests have not been executed in this environment.
+- Synthetic upload-security tests were added to `npm run test:autosort` for MIME allowlisting/signatures, active/executable rejection, canonical base64, size bounds and quarantine. A manual Node 22.16 run of a local mirrored synthetic validator test passed; the repository's committed script has not been executed from a checkout.
 - Full repository lint/build and end-to-end API tests are still required in CI. The API's owner-approval/quarantine routes, persistent-mount gate and concurrent mutation-lock behavior remain unverified by runtime tests. The new cross-process mutation lock also needs concurrent-request and crash/stale-lock recovery tests before merge. The previously observed GitHub Actions runner startup issue means a green build/test result must not be assumed.
 - Before relying on AutoSort as an authoritative archive: confirm the encryption secret exists, confirm a persistent mount, test encrypted upload/download and restart recovery on a non-production test file, and verify file metadata remains owner-scoped.
