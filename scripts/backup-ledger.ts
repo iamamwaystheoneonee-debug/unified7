@@ -11,7 +11,7 @@ export type LedgerBackupResult = {
   payloadClassification: 'PLAINTEXT_JSON' | 'AES_256_GCM_VERIFIED' | 'ENCRYPTION_UNVERIFIED' | 'UNKNOWN_BINARY_OR_ENCRYPTED';
   copyVerification: 'BYTE_FOR_BYTE_MATCH';
   payloadReadbackVerification: 'JSON_PARSE_OK' | 'AES_256_GCM_DECRYPT_AND_JSON_PARSE_OK' | 'OPAQUE_BYTES_ONLY';
-  durability: 'PERSISTENT_DATA_MOUNT' | 'EPHEMERAL_OR_UNVERIFIED';
+  durability: 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED' | 'EPHEMERAL_OR_UNVERIFIED';
   directorySync: 'SYNCED' | 'UNAVAILABLE';
   restoreVerification: 'NOT_PERFORMED';
 };
@@ -36,8 +36,8 @@ function decodeMountInfoField(value: string): string {
     .replace(/\\134/g, '\\');
 }
 
-/** True only when mountinfo reports a real /data mount containing the target path. */
-export function isWithinPersistentDataMount(targetPath: string, mountInfoText: string): boolean {
+/** True only when mountinfo reports a /data mount containing the resolved target path. */
+export function isWithinDataMount(targetPath: string, mountInfoText: string): boolean {
   const resolvedTarget = path.resolve(targetPath);
   if (resolvedTarget !== '/data' && !resolvedTarget.startsWith('/data/')) return false;
 
@@ -48,6 +48,13 @@ export function isWithinPersistentDataMount(targetPath: string, mountInfoText: s
     const mountPoint = decodeMountInfoField(leftFields[4] || '');
     return mountPoint === '/data';
   });
+}
+
+/** A mount is evidence of mount presence only, not backup durability or restoreability. */
+export function classifyBackupDurability(targetPath: string, mountInfoText: string): LedgerBackupResult['durability'] {
+  return isWithinDataMount(targetPath, mountInfoText)
+    ? 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED'
+    : 'EPHEMERAL_OR_UNVERIFIED';
 }
 
 function readStableSource(sourcePath: string): Buffer {
@@ -206,9 +213,7 @@ export function createLedgerBackup(options: BackupOptions = {}): LedgerBackupRes
     sha256: storedHash,
     ...payload,
     copyVerification: 'BYTE_FOR_BYTE_MATCH',
-    durability: realBackupDir && isWithinPersistentDataMount(realBackupDir, mountInfoText)
-      ? 'PERSISTENT_DATA_MOUNT'
-      : 'EPHEMERAL_OR_UNVERIFIED',
+    durability: classifyBackupDurability(realBackupDir, mountInfoText),
     directorySync: syncDirectoryBestEffort(backupDir),
     restoreVerification: 'NOT_PERFORMED'
   };
