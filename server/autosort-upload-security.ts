@@ -33,8 +33,8 @@ export function validateAutoSortUpload(input: { contentBase64: unknown; sizeByte
   const extension = String(input.originalName || '').split('.').pop()?.toLowerCase() || '';
   if (['html','htm','svg','js','mjs','cjs','ts','tsx','jsx','sh','bash','bat','cmd','ps1','exe','dll','so','dylib','apk','jar','class'].includes(extension)) throw new Error('ACTIVE_OR_EXECUTABLE_FILE_TYPE_BLOCKED');
   const encoded = String(input.contentBase64 ?? '').replace(/\s/g, '');
-  if (!encoded || encoded.length > Math.ceil(AUTOSORT_MAX_FILE_BYTES / 3) * 4 + 4 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+  if (!encoded || encoded.length > Math.ceil(AUTOSORT_MAX_FILE_BYTES / 3) * 4 ||
+      encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
     throw new Error('INVALID_BASE64_FILE_CONTENT');
   }
   const buffer = Buffer.from(encoded, 'base64');
