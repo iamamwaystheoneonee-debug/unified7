@@ -26,6 +26,8 @@ interface AutoSortFile {
   walletAddresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>;
   preview: string;
   previewRedacted: boolean;
+  quarantined: boolean;
+  releasedAt?: string;
   createdAt: string;
 }
 
@@ -189,6 +191,14 @@ export default function GoogleDriveFolderHub(_props: Props) {
   };
 
   const downloadFile = async (file: AutoSortFile) => {
+    if (file.quarantined) {
+      if (!window.confirm(`Review quarantine warning for ${file.originalName}. Release this file from quarantine to permit download? Only release files you trust.`)) return;
+      const releaseResponse = await fetch(`/api/autosort/files/${encodeURIComponent(file.id)}/release`, {
+        method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ownerApproval: true })
+      });
+      if (!releaseResponse.ok) { setError('Could not release file from quarantine.'); return; }
+      await load();
+    }
     setBusy(true);
     setError('');
     try {
@@ -211,11 +221,12 @@ export default function GoogleDriveFolderHub(_props: Props) {
   };
 
   const importAddresses = async (file: AutoSortFile) => {
+    if (!window.confirm(`Explicit approval: register public addresses detected in ${file.originalName} as watch-only candidates? This does not verify ownership or authorize spending.`)) return;
     setBusy(true);
     setError('');
     try {
       const response = await fetch(`/api/autosort/files/${encodeURIComponent(file.id)}/import-addresses`, {
-        method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }), body: '{}'
+        method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ownerApproval: true })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Address import failed');
@@ -233,7 +244,7 @@ export default function GoogleDriveFolderHub(_props: Props) {
     setError('');
     try {
       const response = await fetch(`/api/autosort/files/${encodeURIComponent(file.id)}`, {
-        method: 'DELETE', headers: getAuthHeaders()
+        method: 'DELETE', headers: getAuthHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ ownerApproval: true })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Delete failed');
@@ -350,6 +361,7 @@ export default function GoogleDriveFolderHub(_props: Props) {
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0 flex-1">
                     <div className="break-words font-semibold">{file.originalName}</div>
+                    {file.quarantined && <div className="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"><AlertTriangle className="h-3 w-3" /> QUARANTINED — preview/download blocked until owner release</div>}
                     <div className="mt-1 break-all text-xs text-slate-500">{file.relativePath}</div>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
                       <span>{formatBytes(file.sizeBytes)}</span>
