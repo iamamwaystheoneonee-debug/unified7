@@ -19,7 +19,9 @@ The active `main` branch is a different application architecture: it uses the ex
 - Owner-scoped metadata and bounded audit events stored in a separate AES-256-GCM encrypted AutoSort index sidecar. The financial ledger state and schema are not modified.
 - All mutating API requests are serialized through an exclusive lock file in the AutoSort storage root, preventing concurrent read-modify-write requests from overwriting one another when processes share that root. A lock collision returns HTTP 423 with `Retry-After`; a lock is never reclaimed automatically based only on age. If a process crashes while holding it, the status endpoint exposes the lock and an operator must verify the owner is gone before removing it.
 - Authenticated API for status, upload, listing, category correction, download, manifest export, explicit delete, and explicit import of detected public addresses as watch-only.
-- Preview suppression for credential-like files and common secret patterns.
+- Strict server-side MIME allowlist/signature sniffing, canonical base64/byte-size checks, and rejection of active/executable signatures/extensions. Files remain quarantined by default; previews are suppressed while quarantined.
+- Explicit owner approval is required by the API for quarantine release, watch-only address import, and deletion. The UI uses confirmation prompts and sends the server-checked approval flag.
+- Upload is disabled unless the configured AutoSort root is under `/data` and `/proc/mounts` confirms an exact `/data` mount. Status reflects that check; app-local storage is not accepted as durable.
 - Bounded upload limits: 5 MiB per file, 12 MiB per batch, 10 files per batch.
 - The existing Google Drive UI placeholder is replaced with an AutoSort workspace. It no longer displays invented Drive files or a simulated successful sync.
 
@@ -27,10 +29,10 @@ The active `main` branch is a different application architecture: it uses the ex
 
 - Google Drive folder listing is now read-only and requires an authenticated session plus a real OAuth bearer token. The former mock fallback has been removed.
 - Importing selected Drive files directly into AutoSort is deliberately not enabled yet. The old `/api/drive/sync` endpoint now returns `501 GOOGLE_DRIVE_IMPORT_NOT_CONNECTED` instead of claiming success.
-- The server reports persistent storage only when `/data` is an actual mount in `/proc/mounts` and the configured AutoSort path is under it. Otherwise it warns that local storage is unverified and may be ephemeral.
+- The server reports storage verified only when `/data` is an actual mount in `/proc/mounts` and the configured AutoSort root is under it. Otherwise uploads return `503 AUTOSORT_DURABLE_STORAGE_UNVERIFIED` rather than writing to ephemeral storage.
 - If no strong existing encryption secret can be resolved, upload and download fail closed. No secret value is returned to the client. Keep the encryption key stable; key rotation requires a separately tested re-encryption plan.
 - The first UI/API pass uses small bounded base64 JSON uploads. Larger uploads should move to streaming multipart ingestion after the production storage boundary is confirmed.
-- Public wallet addresses found in files are only imported after an explicit user action and are registered as watch-only. No ownership, signing authority, balances or spendability are inferred.
+- Public wallet addresses found in files require an explicit owner confirmation checked server-side and are registered as watch-only. No ownership, signing authority, balances or spendability are inferred.
 - No AutoSort job worker is started yet. Classification and storage happen synchronously in a bounded request. A durable queue and backup/restore integration should be added only after the real persistent storage mount and restart behavior are verified.
 
 ## Financial and production safeguards
@@ -42,6 +44,6 @@ No financial ledger balances, transactions, wallet keys, identity/KYC locks, pro
 ## Verification
 
 - Archive CRC validation passed; duplicate uploads have identical SHA-256.
-- Classifier unit tests passed locally on Node 22 using built-in TypeScript stripping.
-- Full repository lint/build and end-to-end API tests are still required in CI. The new cross-process mutation lock also needs concurrent-request and crash/stale-lock recovery tests before merge. The previously observed GitHub Actions runner startup issue means a green build/test result must not be assumed.
+- Synthetic upload-security tests were added to `npm run test:autosort` for MIME allowlisting/signatures, active/executable rejection, canonical base64, size bounds and quarantine. Tests have not been executed in this environment.
+- Full repository lint/build and end-to-end API tests are still required in CI. The API's owner-approval/quarantine routes, persistent-mount gate and concurrent mutation-lock behavior remain unverified by runtime tests. The new cross-process mutation lock also needs concurrent-request and crash/stale-lock recovery tests before merge. The previously observed GitHub Actions runner startup issue means a green build/test result must not be assumed.
 - Before relying on AutoSort as an authoritative archive: confirm the encryption secret exists, confirm a persistent mount, test encrypted upload/download and restart recovery on a non-production test file, and verify file metadata remains owner-scoped.
