@@ -300,6 +300,9 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
     const knownHashes = new Set(index.files.filter((file) => file.userId === userId).map((file) => file.sha256));
     const dir = ownerDirectory(userId);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const realRoot = fs.realpathSync(storageRoot());
+    const realOwnerDir = fs.realpathSync(dir);
+    if (!(realOwnerDir === realRoot || realOwnerDir.startsWith(realRoot + path.sep))) throw new Error('AUTOSORT_OWNER_STORAGE_PATH_ESCAPE');
     const batchId = 'autosort-' + crypto.randomUUID();
     const records: AutoSortFileRecord[] = [];
 
