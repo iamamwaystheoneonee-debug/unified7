@@ -1,6 +1,5 @@
 Last verified update: 2026-11-29 14:13 UTC — Core Banking & Security backup-durability reporting correction in PR #125; tests remain unexecuted.
 
-Last verified update: 2026-11-28 16:22 UTC — Wallet & Digital Assets review of PR #129 coverage artifact and latest CI startup failure.
 
 | Workstream | State | Branch / PR | Evidence | Blocker / next action |
 |---|---|---|---|---|
