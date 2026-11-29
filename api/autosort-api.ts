@@ -229,14 +229,21 @@ function findOwnedFile(index: AutoSortIndex, userId: string, fileId: string) {
   return index.files.find((file) => file.userId === userId && file.id === fileId);
 }
 
+function persistentStorageVerified(root = storageRoot()): boolean {
+  const resolvedRoot = path.resolve(root);
+  if (!(resolvedRoot === '/data' || resolvedRoot.startsWith('/data' + path.sep))) return false;
+  try {
+    return fs.readFileSync('/proc/mounts', 'utf8').split('\n').some((line) => {
+      const mountPath = line.split(' ')[1]?.replace(/\\040/g, ' ');
+      return mountPath === '/data';
+    });
+  } catch { return false; }
+}
+
 autosortRouter.get('/status', async (_req: any, res: any) => {
   const root = storageRoot();
   const underData = root === '/data' || root.startsWith('/data' + path.sep);
-  let persistentMountAvailable = false;
-  try {
-    const mounts = fs.readFileSync('/proc/mounts', 'utf8').split('\n');
-    persistentMountAvailable = mounts.some((line) => line.split(' ')[1] === '/data');
-  } catch { /* a missing mount table means persistence is unverified */ }
+  const persistentMountAvailable = persistentStorageVerified(root);
   res.setHeader('Cache-Control', 'private, no-store');
   res.json({
     success: true,
@@ -268,6 +275,7 @@ autosortRouter.get('/files', async (req: any, res: any) => {
 autosortRouter.post('/upload', async (req: any, res: any) => {
   const key = await encryptionKey();
   if (!key) return res.status(503).json({ success: false, error: 'AUTOSORT_ENCRYPTION_KEY_UNAVAILABLE', message: 'A strong server-side encryption key is required before storing files.' });
+  if (!persistentStorageVerified()) return res.status(503).json({ success: false, error: 'AUTOSORT_DURABLE_STORAGE_UNVERIFIED', message: 'Uploads are disabled until a verified persistent /data mount is configured.' });
   const files = req.body?.files;
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_BATCH_FILES) {
     return res.status(400).json({ success: false, error: 'INVALID_FILE_BATCH', message: `Upload between 1 and ${MAX_BATCH_FILES} files per batch.` });
@@ -290,7 +298,8 @@ autosortRouter.post('/upload', async (req: any, res: any) => {
       const validated = validateAutoSortUpload({
         contentBase64: item?.contentBase64,
         sizeBytes: item?.sizeBytes,
-        mimeType: item?.mimeType
+        mimeType: item?.mimeType,
+        originalName
       });
       const buffer = validated.buffer;
       totalBytes += buffer.length;
