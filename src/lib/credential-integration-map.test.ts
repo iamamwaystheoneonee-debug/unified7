@@ -53,6 +53,17 @@ describe('credential integration catalog', () => {
     expect(byId.get('wire-receipt-seal')?.requiredKeys).toContain('WIRE_RECEIPT_HMAC_SECRET');
   });
 
+  it('treats optional multi-network endpoints as a partial presence group', () => {
+    const item = CREDENTIAL_INTEGRATION_MAP.find(entry => entry.id === 'chain-rpc');
+    expect(item).toBeDefined();
+    const empty = inspectCredentialIntegration(item!, {});
+    expect(empty.configured).toBe(false);
+    const partial = inspectCredentialIntegration(item!, { EVM_RPC_URL_1: 'https://rpc.example.test' });
+    expect(partial.configured).toBe(true);
+    expect(partial.missingRequiredKeys).toEqual([]);
+    expect(partial.presentKeys).toEqual(['EVM_RPC_URL_1']);
+  });
+
   it('catalog inspection returns presence metadata only', () => {
     const catalog = inspectCredentialCatalog({ ALERT_RECIPIENT_EMAIL: 'alerts@example.test' });
     expect(catalog.length).toBe(CREDENTIAL_INTEGRATION_MAP.length);
