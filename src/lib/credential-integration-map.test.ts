@@ -41,6 +41,9 @@ describe('credential integration catalog', () => {
     expect(byId.get('plaid-connection')?.envKeys).toEqual(
       expect.arrayContaining(['PLAID_CLIENT_ID', 'PLAID_SECRET', 'PLAID_ENV']),
     );
+    expect(byId.get('bitcoin-core-runtime-rpc')?.envKeys).toEqual(
+      expect.arrayContaining(['BITCOIN_RPC_URL', 'BITCOIN_RPC_USER', 'BITCOIN_RPC_PASSWORD']),
+    );
     expect(byId.get('coinbase-cdp')?.envKeys).toEqual(
       expect.arrayContaining(['CDP_API_KEY_NAME', 'CDP_API_KEY_PRIVATE_KEY']),
     );
