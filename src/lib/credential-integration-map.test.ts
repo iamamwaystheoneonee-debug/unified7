@@ -36,6 +36,23 @@ describe('credential integration catalog', () => {
     expect(JSON.stringify(inspected)).not.toContain('secret');
   });
 
+  it('covers provider configuration families used by the application', () => {
+    const byId = new Map(CREDENTIAL_INTEGRATION_MAP.map(item => [item.id, item]));
+    expect(byId.get('plaid-connection')?.envKeys).toEqual(
+      expect.arrayContaining(['PLAID_CLIENT_ID', 'PLAID_SECRET', 'PLAID_ENV']),
+    );
+    expect(byId.get('coinbase-cdp')?.envKeys).toEqual(
+      expect.arrayContaining(['CDP_API_KEY_NAME', 'CDP_API_KEY_PRIVATE_KEY']),
+    );
+    expect(byId.get('atm-provider')?.envKeys).toEqual(
+      expect.arrayContaining(['ATM_PROVIDER_API_KEY', 'ATM_PROVIDER_WEBHOOK_SECRET']),
+    );
+    expect(byId.get('chain-rpc')?.envKeys).toEqual(
+      expect.arrayContaining(['EVM_RPC_URL_1', 'EVM_RPC_URL_10', 'SOLANA_RPC_URL']),
+    );
+    expect(byId.get('wire-receipt-seal')?.requiredKeys).toContain('WIRE_RECEIPT_HMAC_SECRET');
+  });
+
   it('catalog inspection returns presence metadata only', () => {
     const catalog = inspectCredentialCatalog({ ALERT_RECIPIENT_EMAIL: 'alerts@example.test' });
     expect(catalog.length).toBe(CREDENTIAL_INTEGRATION_MAP.length);
