@@ -2420,7 +2420,7 @@ export default function IntegrationsHub({
                 <div key={integration.id} className="rounded-lg border border-slate-700 bg-slate-950/60 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold">{integration.displayName}</span>
-                    <span className={`text-[10px] font-bold ${integration.configured ? 'text-emerald-300' : 'text-amber-300'}`}>{integration.configured ? 'REQUIRED KEYS PRESENT' : 'INCOMPLETE'}</span>
+                    <span className={`text-[10px] font-bold ${integration.configured ? 'text-emerald-300' : 'text-amber-300'}`}>{integration.configured ? (integration.requiredKeyCount === 0 ? 'OPTIONAL SETTINGS PRESENT' : 'REQUIRED KEYS PRESENT') : 'INCOMPLETE'}</span>
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1">{integration.category}</p>
                   {integration.missingRequiredKeys.length > 0 && <p className="text-[10px] text-amber-200 mt-2">Missing: {integration.missingRequiredKeys.join(', ')}</p>}
