@@ -2751,6 +2751,7 @@ app.get('/api/admin/integrations/credential-catalog', requireAuth, requireMfa, (
       displayName: definition.displayName,
       category: definition.category,
       configured: status.configured,
+      requiredKeyCount: definition.requiredKeys?.length ?? definition.envKeys.length,
       presentKeys: status.presentKeys,
       missingRequiredKeys: status.missingRequiredKeys,
       notes: definition.notes,
