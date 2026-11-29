@@ -3,7 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
-import { createLedgerBackup, isWithinPersistentDataMount } from './backup-ledger.js';
+import { classifyBackupDurability, createLedgerBackup, isWithinDataMount } from './backup-ledger.js';
 
 async function main() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-ledger-backup-'));
@@ -48,10 +48,16 @@ async function main() {
     assert.equal(encrypted.restoreVerification, 'NOT_PERFORMED');
     assert.equal(EncryptedStorage.readEncryptedFile(encrypted.backupPath, encryptionKey), plainPayload);
 
-    const fakeMountInfo = '36 25 0:32 / /data rw,relatime - ext4 /dev/sda rw';
-    assert.equal(isWithinPersistentDataMount('/data/backups', fakeMountInfo), true);
-    assert.equal(isWithinPersistentDataMount('/tmp/backups', fakeMountInfo), false);
-    assert.equal(isWithinPersistentDataMount('/data/../tmp/backups', fakeMountInfo), false);
+    const fakeExt4MountInfo = '36 25 0:32 / /data rw,relatime - ext4 /dev/sda rw';
+    const fakeTmpfsMountInfo = '37 25 0:33 / /data rw,relatime - tmpfs tmpfs rw';
+    assert.equal(isWithinDataMount('/data/backups', fakeExt4MountInfo), true);
+    assert.equal(isWithinDataMount('/tmp/backups', fakeExt4MountInfo), false);
+    assert.equal(isWithinDataMount('/data/../tmp/backups', fakeExt4MountInfo), false);
+    assert.equal(classifyBackupDurability('/data/backups', fakeExt4MountInfo), 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED',
+      'Even a mounted filesystem must not be reported as proof of durable backup storage.');
+    assert.equal(classifyBackupDurability('/data/backups', fakeTmpfsMountInfo), 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED',
+      'A tmpfs mount is mount-presence evidence only, not durable storage.');
+    assert.equal(classifyBackupDurability('/tmp/backups', fakeExt4MountInfo), 'EPHEMERAL_OR_UNVERIFIED');
 
     if (process.platform !== 'win32') {
       const symlinkBackupDir = path.join(tempRoot, 'backups-symlink');
@@ -59,7 +65,7 @@ async function main() {
       const symlinkBackup = createLedgerBackup({
         ledgerPath: plainPath,
         backupDir: symlinkBackupDir,
-        mountInfoText: fakeMountInfo
+        mountInfoText: fakeExt4MountInfo
       });
       assert.equal(symlinkBackup.durability, 'EPHEMERAL_OR_UNVERIFIED',
         'A symlink under a mount path must not be reported as persistent when its real path is elsewhere.');
