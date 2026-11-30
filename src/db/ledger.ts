@@ -161,6 +161,38 @@ const DB_FILE_PATH = configuredDbFilePath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
 
+/**
+ * Preserve the legacy ledger byte-for-byte when moving from an ephemeral project
+ * path to the configured persistent mount. Never overwrite an existing target.
+ */
+function preserveLegacyLedgerOnPersistentMount() {
+  if (!configuredDbFilePath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
+  if (!DB_FILE_PATH.startsWith('/data/')) return;
+  if (!fs.existsSync('/data') || !fs.statSync('/data').isDirectory()) {
+    throw new Error('PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: /data is not mounted; refusing to initialize a new ledger on ephemeral storage.');
+  }
+  if (!fs.existsSync(defaultDbFilePath)) return;
+  const legacyBytes = fs.readFileSync(defaultDbFilePath);
+  if (legacyBytes.length === 0) return;
+  const dir = path.dirname(DB_FILE_PATH);
+  fs.mkdirSync(dir, { recursive: true });
+  const tempPath = DB_FILE_PATH + '.migration-tmp';
+  fs.writeFileSync(tempPath, legacyBytes, { flag: 'wx' });
+  const copiedBytes = fs.readFileSync(tempPath);
+  if (!legacyBytes.equals(copiedBytes)) {
+    fs.unlinkSync(tempPath);
+    throw new Error('PERSISTENT_LEDGER_COPY_VERIFICATION_FAILED: legacy ledger was not copied byte-for-byte.');
+  }
+  fs.renameSync(tempPath, DB_FILE_PATH);
+  console.warn('[LEDGER DATABASE] Preserved legacy ledger byte-for-byte on persistent mount. Original retained.', {
+    source: defaultDbFilePath,
+    destination: DB_FILE_PATH,
+    bytes: legacyBytes.length
+  });
+}
+
+preserveLegacyLedgerOnPersistentMount();
+
 class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
