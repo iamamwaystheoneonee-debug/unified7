@@ -57,7 +57,7 @@ import { secretsManager } from './src/lib/secrets-manager.js';
 
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 
-import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
+
 import { logLiveConnectionTelemetry, LIVE_GATEWAYS_TELEMETRY } from './src/lib/live-connection-logger.js';
 import { sendServerlessEmail } from './src/lib/serverless-email.js';
 import * as ValidationSchemas from './src/lib/validation-schemas.js';
@@ -14174,33 +14174,30 @@ app.post('/api/sovereign/card/pos-purchase', requireAuth, requireMfa, (_req: any
 });
 
 // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
-  app.post('/api/sovereign/confirmations/acknowledge', async (req: any, res: any) => {
-    try {
-      const ack = await processReceivingPartyConfirmation(req.body || {});
-      return res.json({ success: true, ack });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'CONFIRMATION_ACK_ERROR', message: e.message });
-    }
+  app.post('/api/sovereign/confirmations/acknowledge', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'RECEIVING_PARTY_CONFIRMATION_ADAPTER_NOT_CONFIGURED',
+    message: 'No authenticated bank/recipient confirmation provider is connected. No acknowledgment, receipt, or settlement status was created.'
   });
+});
 
-  // GET /api/sovereign/confirmations/receipt/:txId — Delivery & Receipt Verification Proof
-  app.get('/api/sovereign/confirmations/receipt/:txId', async (req: any, res: any) => {
-    try {
-      const { txId } = req.params;
-      const logs = db.execute('SELECT * FROM audit_logs WHERE id = ?', [`ack_${txId}`]) as any[];
-      return res.json({
-        success: true,
-        txId,
-        acknowledged: logs.length > 0,
-        proofDetails: logs[0] || null,
-        verifiedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR', message: e.message });
-    }
+app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (req: any, res: any) => {
+  const txRecord = db.getTransaction(String(req.params.txId || ''));
+  if (!txRecord || String(txRecord.userId || '') !== String(req.user?.id || '')) {
+    return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Transaction not found in the authenticated user ledger.' });
+  }
+  return res.status(503).json({
+    success: false,
+    status: 'UNVERIFIED',
+    txId: txRecord.id,
+    acknowledged: false,
+    proofDetails: null,
+    message: 'No independent recipient or bank settlement confirmation is available for this transaction.'
   });
+});
 
-  // POST /api/sovereign/connections/audit — Audit & Log All 17 Live Gateway Connections
+// POST /api/sovereign/connections/audit — Audit & Log All 17 Live Gateway Connections
   app.post('/api/sovereign/connections/audit', async (req: any, res: any) => {
     try {
       const result = await logLiveConnectionTelemetry();
