@@ -497,33 +497,43 @@ function resolveBankPortalUrl(bankKey: string): string | undefined {
 
 function resolveBankAuthUrl(bankKey: string, configuredAuthUrl: string | undefined, requestOrigin: string): string {
   const normalizedBankKey = String(bankKey || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
   const envOverride = String(
     process.env[`BANK_AUTH_URL_${normalizedBankKey}`]
     || process.env[`FAPI_AUTH_URL_${normalizedBankKey}`]
     || ''
   ).trim();
-  if (envOverride) {
-    return envOverride;
-  }
-
   const rawUrl = String(configuredAuthUrl || '').trim();
-  const isLocalMockUrl = rawUrl.includes('/banking-hub/') || /https?:\/\/localhost(?::\d+)?/i.test(rawUrl);
-  const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
 
-  if (isLocalMockUrl) {
-    // Production bank authorization requires a bank-owned OAuth/FAPI endpoint; a public homepage is never an authorization endpoint.
-    // Production must have a bank-specific authorization endpoint configured.
-    if (isProduction) {
+  const validateEndpoint = (candidate: string): string => {
+    let parsed: URL;
+    try {
+      parsed = new URL(candidate);
+    } catch {
       throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
     }
+    if (isProduction && parsed.protocol !== 'https:') {
+      throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
+    }
+    if (isProduction && ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname.toLowerCase())) {
+      throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
+    }
+    return parsed.toString();
+  };
+
+  if (envOverride) return validateEndpoint(envOverride);
+
+  const isLocalMockUrl = rawUrl.includes('/banking-hub/') || /https?:\\/\\/localhost(?::\\d+)?/i.test(rawUrl);
+  if (isLocalMockUrl) {
+    // Production bank authorization requires a bank-owned OAuth/FAPI endpoint;
+    // a public homepage or local mock is never an authorization endpoint.
+    if (isProduction) throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
     return rawUrl.replace('http://localhost:3000', requestOrigin);
   }
 
-  if (rawUrl) return rawUrl;
+  if (rawUrl) return validateEndpoint(rawUrl);
 
-  if (isProduction) {
-    throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
-  }
+  if (isProduction) throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
 
   const resolvedPortalUrl = resolveBankPortalUrl(bankKey);
   if (resolvedPortalUrl) return resolvedPortalUrl;
