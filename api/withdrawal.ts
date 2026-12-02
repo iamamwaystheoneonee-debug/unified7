@@ -1983,6 +1983,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     if (!bankDetails || !/^\d{9}$/.test(String(bankDetails.routingNumber || '').trim()) ||
         !/^\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim()) ||
         !['PRIVATE', 'BUSINESS'].includes(String(bankDetails.legalType || '').trim().toUpperCase()) ||
+        !['CHECKING', 'SAVINGS'].includes(String(bankDetails.accountType || '').trim().toUpperCase()) ||
         !String(recipientName || '').trim() || String(recipientName).trim().length > 35) {
       return res.status(400).json({
         error: 'INVALID_USD_BANK_DETAILS',
@@ -1999,6 +2000,12 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
 
     const requestedAmount = Number(amount);
     const ledgerAmount = Number(txn.amount || 0);
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+      return res.status(400).json({
+        error: 'INVALID_AMOUNT',
+        message: 'Requested payout amount must be a positive finite number.'
+      });
+    }
     if (!Number.isFinite(ledgerAmount) || ledgerAmount <= 0) {
       return res.status(400).json({
         error: 'INVALID_LEDGER_AMOUNT',
@@ -2015,9 +2022,20 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
 
     // Confirm that Wise itself reports sufficient source-currency balance.
     // This is a preflight only; Wise remains authoritative when the transfer is funded.
+    const liveProfiles = await fetchWiseProfiles();
+    const businessProfile = liveProfiles.find(profile => profile.type === 'business');
+    if (!businessProfile) {
+      return res.status(503).json({
+        error: 'WISE_BUSINESS_PROFILE_UNAVAILABLE',
+        message: 'The Wise business profile used by the payout adapter could not be verified. No transfer was created.'
+      });
+    }
     const liveWiseBalances = await fetchWiseLiveBalances();
     const availableWiseBalance = liveWiseBalances
-      .filter(balance => String(balance.currency || '').toUpperCase() === normalizedSourceCurrency)
+      .filter(balance =>
+        Number(balance.profileId) === businessProfile.id &&
+        String(balance.currency || '').toUpperCase() === normalizedSourceCurrency
+      )
       .reduce((total, balance) => total + Number(balance.amount || 0), 0);
     if (!Number.isFinite(availableWiseBalance) || availableWiseBalance < ledgerAmount) {
       return res.status(422).json({
