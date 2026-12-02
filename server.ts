@@ -11633,50 +11633,112 @@ app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (req: any, re
 });
 
 app.post('/api/sovereign/convert', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { fromSymbol, toSymbol, fromAmount } = req.body;
-      const fromSym = String(fromSymbol || '').toUpperCase();
-      const toSym = String(toSymbol || '').toUpperCase();
-      const fromAmt = Number(fromAmount);
-      if (!fromSym || !toSym || !fromAmt || fromAmt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'fromSymbol, toSymbol, and fromAmount are required.' });
-
-      const userId = req.user.id;
-      const fromWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, fromSym]) as any[];
-      const currentFromBal = fromWallets.length > 0 ? Number(fromWallets[0].balance || 0) : 0;
-
-      if (currentFromBal < fromAmt) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient ${fromSym} balance for conversion.` });
-      }
-
-      let fromPrice = 1, toPrice = 1;
-      try {
-        fromPrice = await getLivePriceUSD(fromSym);
-        toPrice = await getLivePriceUSD(toSym);
-      } catch (e) {
-        return res.status(502).json({ error: 'PRICE_FETCH_FAILED', message: 'Failed to fetch real-time market prices for conversion.' });
-      }
-
-      const usdValue = fromAmt * fromPrice;
-      const toAmt = usdValue / toPrice;
-
-      db.execute('UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND asset_symbol = ?', [fromAmt, userId, fromSym]);
-      db.execute('UPDATE wallets SET balance = balance + ? WHERE user_id = ? AND asset_symbol = ?', [toAmt, userId, toSym]);
-
-      const txId = `sconv_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'CONVERT', `${fromSym} → ${toSym}`, fromAmt, usdValue, Date.now(), `Converted ${fromAmt} ${fromSym} to ${toAmt.toFixed(6)} ${toSym}`, '', 'completed', fromSym, toSym]);
-
-      return res.json({ success: true, txId, fromSymbol: fromSym, toSymbol: toSym, fromAmount: fromAmt, toAmount: toAmt, usdValue });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_CONVERT_ERROR', message: e.message });
+  try {
+    const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
+    if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
+      return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
     }
-  });
+    const { fromSymbol, toSymbol, fromAmount } = req.body || {};
+    const fromSym = String(fromSymbol || '').toUpperCase();
+    const toSym = String(toSymbol || '').toUpperCase();
+    const fromAmt = Number(fromAmount);
+    if (!fromSym || !toSym || fromSym === toSym || !Number.isFinite(fromAmt) || fromAmt <= 0) {
+      return res.status(400).json({ error: 'INVALID_PARAMS', message: 'Distinct fromSymbol/toSymbol and a positive fromAmount are required.' });
+    }
 
-  // Sovereign Balance: Get all wallet balances directly from DB
+    const userId = String(req.user.id);
+    const fromWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, fromSym]) as any[];
+    const toWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, toSym]) as any[];
+    if (fromWallets.length === 0) return res.status(404).json({ error: 'SOURCE_LEDGER_WALLET_NOT_FOUND' });
+    if (toWallets.length === 0) {
+      return res.status(409).json({
+        error: 'TARGET_LEDGER_WALLET_NOT_INITIALIZED',
+        message: 'The target asset ledger wallet does not exist. No source balance was debited.'
+      });
+    }
+
+    const currentFromBal = Number(fromWallets[0].balance || 0);
+    if (!Number.isFinite(currentFromBal) || currentFromBal < fromAmt) {
+      return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient ${fromSym} balance for conversion.` });
+    }
+
+    let fromPrice = 1;
+    let toPrice = 1;
+    try {
+      fromPrice = await getLivePriceUSD(fromSym);
+      toPrice = await getLivePriceUSD(toSym);
+    } catch {
+      return res.status(502).json({ error: 'PRICE_FETCH_FAILED', message: 'Failed to fetch live market prices. No ledger balance was changed.' });
+    }
+    if (!Number.isFinite(fromPrice) || fromPrice <= 0 || !Number.isFinite(toPrice) || toPrice <= 0) {
+      return res.status(502).json({ error: 'INVALID_PRICE_RESPONSE', message: 'Price source returned an invalid rate. No ledger balance was changed.' });
+    }
+
+    const usdValue = fromAmt * fromPrice;
+    const toAmt = usdValue / toPrice;
+    if (!Number.isFinite(toAmt) || toAmt <= 0) {
+      return res.status(502).json({ error: 'INVALID_CONVERSION_AMOUNT', message: 'Calculated target amount is invalid. No ledger balance was changed.' });
+    }
+
+    const txId = `sconv_${crypto.randomUUID()}`;
+    db.beginTransaction();
+    try {
+      db.execute(
+        'UPDATE wallets SET balance = balance - ? WHERE user_id = ? AND asset_symbol = ? AND balance >= ?',
+        [fromAmt, userId, fromSym, fromAmt]
+      );
+      const sourceAfter = db.execute(
+        'SELECT balance FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [userId, fromSym]
+      ) as any[];
+      if (sourceAfter.length === 0 || Number(sourceAfter[0].balance) > currentFromBal - fromAmt + 1e-8) {
+        throw new Error('SOURCE_DEBIT_NOT_CONFIRMED');
+      }
+
+      db.execute(
+        'UPDATE wallets SET balance = balance + ? WHERE user_id = ? AND asset_symbol = ?',
+        [toAmt, userId, toSym]
+      );
+      db.execute(
+        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          txId, userId, 'CONVERT', `${fromSym} → ${toSym}`, fromAmt, usdValue, Date.now(),
+          JSON.stringify({
+            executionMode: 'INTERNAL_LEDGER_ONLY',
+            externalTradeSubmitted: false,
+            blockchainSettlement: 'NOT_SUBMITTED',
+            fromPriceUsd: fromPrice,
+            toPriceUsd: toPrice,
+            toAmount: toAmt
+          }),
+          '', 'completed', fromSym, toSym
+        ]
+      );
+      db.commit();
+    } catch (transactionError) {
+      db.rollback();
+      throw transactionError;
+    }
+
+    return res.json({
+      success: true,
+      txId,
+      fromSymbol: fromSym,
+      toSymbol: toSym,
+      fromAmount: fromAmt,
+      toAmount: toAmt,
+      usdValue,
+      executionMode: 'INTERNAL_LEDGER_ONLY',
+      externalTradeSubmitted: false,
+      blockchainSettlement: 'NOT_SUBMITTED',
+      message: 'Internal ledger conversion completed. No exchange order, bank transfer, or on-chain swap was executed.'
+    });
+  } catch (e: any) {
+    return res.status(500).json({ error: 'SOVEREIGN_CONVERT_ERROR', message: String(e?.message || 'Internal conversion failed'), ledgerMutation: false });
+  }
+});
+
+// Sovereign Balance: Get all wallet balances directly from DB
   app.get('/api/sovereign/balances', requireAuth, async (req: any, res: any) => {
     try {
       const userId = req.user.id;
