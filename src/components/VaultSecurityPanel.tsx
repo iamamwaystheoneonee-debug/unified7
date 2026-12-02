@@ -97,7 +97,12 @@ export const VaultSecurityPanel: React.FC = () => {
   const selectedVault = vaults.find((v) => v.id === selectedVaultId);
 
   useEffect(() => {
+    // Never carry decrypted signing material or a prepared transaction across
+    // a vault selection change.
     setRevealedPrivateKey(null);
+    setDecryptedSecrets(null);
+    setShowPhrase(false);
+    setVaultSendReview(null);
   }, [selectedVaultId]);
 
   // Refresh stored vaults from local encrypted IndexedDB
