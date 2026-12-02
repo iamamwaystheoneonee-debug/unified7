@@ -568,7 +568,7 @@ export class WiseApiEngine {
   /**
    * Executes a complete outbound transfer
    * Sends funds FROM your Wise balance TO a recipient bank account
-   * Supports global recipients and multi-currency
+   * Current app adapter: USD ABA recipient; source balance may be CAD or USD.
    * @param ledgerId - Your ledger transaction ID (for audit trail)
    * @param amount - Amount to send
    * @param sourceCurrency - Currency in your Wise balance
