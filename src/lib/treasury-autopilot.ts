@@ -36,7 +36,7 @@ export const DEFAULT_AUTOPILOT_RULES: AutopilotRule[] = [
     thresholdAmount: 5.0,
     action: 'STAKE_KILN_YIELD',
     actionPercentage: 50,
-    isEnabled: true
+    isEnabled: false
   }
 ];
 
