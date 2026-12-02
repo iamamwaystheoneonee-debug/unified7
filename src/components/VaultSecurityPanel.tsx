@@ -295,6 +295,8 @@ export const VaultSecurityPanel: React.FC = () => {
       return;
     }
 
+    // Clear any previously revealed key before attempting another unlock.
+    setRevealedPrivateKey(null);
     setIsLoading(true);
     setError(null);
     try {
@@ -303,6 +305,7 @@ export const VaultSecurityPanel: React.FC = () => {
       setShowPhrase(true);
       setSuccessMessage('Vault successfully unlocked and decrypted in memory.');
     } catch (err: any) {
+      setRevealedPrivateKey(null);
       setError('Incorrect passphrase or corrupted vault record.');
       setDecryptedSecrets(null);
     } finally {
