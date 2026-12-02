@@ -593,14 +593,12 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
-  return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'DISBURSEMENT_ADAPTER_NOT_CONFIGURED',
+    message: 'No verified bank disbursement adapter is connected. No payout or ledger change was initiated.'
+  });
 });
 
 let wiseApiEngine: WiseApiEngine | null = null;
