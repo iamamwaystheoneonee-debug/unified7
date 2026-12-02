@@ -14209,79 +14209,110 @@ app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (req: any, re
 
   // GET /api/sovereign/onchain-tokens — Live Pull All On-Chain Token Balances from Ethereum & Bitcoin Blockchains
   app.get('/api/sovereign/onchain-tokens', requireAuth, async (req: any, res: any) => {
-    try {
-      const address = getMarshallAddress();
-      const userId = req.user.id;
-      const { provider } = await getResilientProvider();
+  const userId = String(req.user?.id || '').trim();
+  try {
+    // Discover only public Ethereum addresses already bound to this user.
+    // Never substitute the server treasury signer or fabricate another chain address.
+    const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
+    const addresses = Array.from(new Set(
+      walletRows
+        .map((wallet: any) => String(wallet.public_address_ethereum || wallet.publicAddressEthereum || '').trim())
+        .filter((address: string) => ethers.isAddress(address))
+        .map((address: string) => ethers.getAddress(address))
+    ));
 
-      // 1. Fetch live native ETH balance
-      const ethBalanceWei = await provider.getBalance(address).catch(() => 0n);
-      const ethBalanceFormatted = parseFloat(ethers.formatEther(ethBalanceWei));
+    if (addresses.length === 0) {
+      return res.status(503).json({
+        success: false,
+        status: 'WALLET_ADDRESS_BINDING_NOT_CONFIGURED',
+        addresses: [],
+        tokens: [],
+        message: 'No verified Ethereum public address is bound to this account. Unlock the encrypted vault and bind its public address before requesting a live scan. No ledger balance was changed.'
+      });
+    }
 
-      // 2. Fetch live ERC-20 token balances
-      const TOKEN_CONTRACTS: Record<string, { address: string; decimals: number; name: string }> = {
-        USDC: { address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, name: 'USD Coin' },
-        USDT: { address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, name: 'Tether USD' },
-        LINK: { address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, name: 'Chainlink' },
-        UNI: { address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, name: 'Uniswap' },
-        XAUT: { address: '0x68748121D07B7374D8E24a7378347D3B01C46919', decimals: 6, name: 'Tether Gold' },
-        WBTC: { address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, name: 'Wrapped BTC' }
-      };
+    const { provider } = await getResilientProvider();
+    const TOKEN_CONTRACTS: Record<string, { address: string; decimals: number; name: string }> = {
+      USDC: { address: '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eB48', decimals: 6, name: 'USD Coin' },
+      USDT: { address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, name: 'Tether USD' },
+      LINK: { address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, name: 'Chainlink' },
+      UNI: { address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, name: 'Uniswap' },
+      XAUT: { address: '0x68748121D07B7374D8E24a7378347D3B01C46919', decimals: 6, name: 'Tether Gold' },
+      WBTC: { address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, name: 'Wrapped BTC' }
+    };
 
-      const tokenResults: any[] = [];
-      const erc20Abi = ['function balanceOf(address account) view returns (uint256)'];
+    const tokens: any[] = [];
+    const readErrors: Array<{ address: string; asset: string; message: string }> = [];
+    const erc20Abi = ['function balanceOf(address account) view returns (uint256)'];
+
+    for (const address of addresses) {
+      try {
+        const balanceWei = await provider.getBalance(address);
+        tokens.push({
+          address,
+          symbol: 'ETH',
+          name: 'Ethereum',
+          contractAddress: null,
+          balance: ethers.formatEther(balanceWei),
+          network: 'Ethereum Mainnet',
+          verifiedOnChain: true
+        });
+      } catch (err: any) {
+        readErrors.push({ address, asset: 'ETH', message: String(err?.message || 'Native balance read failed') });
+      }
 
       for (const [symbol, info] of Object.entries(TOKEN_CONTRACTS)) {
         try {
           const contract = new ethers.Contract(info.address, erc20Abi, provider);
-          const rawBal = await contract.balanceOf(address);
-          if (rawBal > 0n) {
-            const formatted = parseFloat(ethers.formatUnits(rawBal, info.decimals));
-            tokenResults.push({
+          const rawBalance = await contract.balanceOf(address);
+          if (rawBalance > 0n) {
+            tokens.push({
+              address,
               symbol,
               name: info.name,
               contractAddress: info.address,
-              balance: formatted,
+              balance: ethers.formatUnits(rawBalance, info.decimals),
+              network: 'Ethereum Mainnet',
               verifiedOnChain: true
             });
           }
-        } catch {}
-      }
-
-      // Add Native ETH
-      tokenResults.unshift({
-        symbol: 'ETH',
-        name: 'Ethereum',
-        contractAddress: null,
-        balance: ethBalanceFormatted,
-        verifiedOnChain: true
-      });
-
-      // Synchronize into database wallets table
-      for (const tok of tokenResults) {
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, tok.symbol]) as any[];
-        if (wallets.length > 0) {
-          db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
-        } else {
-          db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
+        } catch (err: any) {
+          readErrors.push({ address, asset: symbol, message: String(err?.message || 'Token balance read failed') });
         }
       }
-
-      return res.json({
-        success: true,
-        address,
-        network: 'Ethereum Mainnet',
-        tokens: tokenResults,
-        fetchedAt: new Date().toISOString(),
-        message: `Live on-chain balances pulled for ${address}. Database ledger synchronized.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'ONCHAIN_FETCH_ERROR', message: e.message });
     }
-  });
 
-  app.post('/api/sovereign/convert', requireAuth, requireMfa, async (req: any, res: any) => {
+    if (tokens.length === 0 && readErrors.length > 0) {
+      return res.status(502).json({
+        success: false,
+        status: 'RPC_READ_FAILED',
+        addresses,
+        tokens: [],
+        readErrors,
+        message: 'Ethereum RPC reads failed. No zero balances were assumed and no ledger balance was changed.'
+      });
+    }
+
+    return res.json({
+      success: true,
+      source: 'ethereum_mainnet_rpc',
+      network: 'Ethereum Mainnet',
+      addresses,
+      tokens,
+      readErrors,
+      fetchedAt: new Date().toISOString(),
+      scope: 'Ethereum Mainnet only; native ETH plus the explicit ERC-20 contract registry. This is read-only and does not synchronize or overwrite ledger balances.'
+    });
+  } catch (e: any) {
+    return res.status(500).json({
+      error: 'ONCHAIN_FETCH_ERROR',
+      message: String(e?.message || 'Ethereum on-chain read failed'),
+      ledgerMutation: false
+    });
+  }
+});
+
+app.post('/api/sovereign/convert', requireAuth, requireMfa, async (req: any, res: any) => {
     try {
       const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
       if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
