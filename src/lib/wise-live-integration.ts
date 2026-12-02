@@ -350,6 +350,18 @@ async function wisePost(path: string, rawBody: any, extraHeaders: Record<string,
   return res.json();
 }
 
+/** Authenticated, read-only profile probe used to verify the Wise connection. */
+export async function fetchWiseProfiles(): Promise<Array<{ id: number; type: string }>> {
+  const token = getToken();
+  if (!token) throw new Error('WISE_API_TOKEN_NOT_CONFIGURED');
+  const profiles = await wiseGet('/v2/profiles');
+  if (!Array.isArray(profiles)) throw new Error('WISE_PROFILE_RESPONSE_INVALID');
+  return profiles.map((profile: any) => ({
+    id: Number(profile.id),
+    type: String(profile.type || 'unknown').toLowerCase()
+  })).filter(profile => Number.isSafeInteger(profile.id) && profile.id > 0);
+}
+
 /**
  * Fetch live CAD and USD balances from Wise account across all profiles
  */
