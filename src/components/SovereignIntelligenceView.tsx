@@ -100,6 +100,8 @@ export default function SovereignIntelligenceView({
 
   // Unified Synchronization Task State (Coinbase + Wise + Plaid + Stripe)
   const [unifiedSyncData, setUnifiedSyncData] = useState<any>(null);
+  const [wiseReadOnlyData, setWiseReadOnlyData] = useState<any>(null);
+  const [isWiseReadOnlyLoading, setIsWiseReadOnlyLoading] = useState(false);
   const [isSyncingUnified, setIsSyncingUnified] = useState(false);
   const [isAutoSyncActive, setIsAutoSyncActive] = useState(false);
   const [lastAutoSyncedAt, setLastAutoSyncedAt] = useState<string | null>(null);
@@ -174,6 +176,30 @@ export default function SovereignIntelligenceView({
       triggerNotification(`Unified sync error: ${err.message}`, 'error');
     } finally {
       setIsSyncingUnified(false);
+    }
+  };
+
+  const handleRefreshWiseReadOnly = async () => {
+    setIsWiseReadOnlyLoading(true);
+    try {
+      const res = await fetch('/api/withdrawal/wise/hub/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include'
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setWiseReadOnlyData(data);
+        triggerNotification('Wise profile and balance read succeeded. No transfer or ledger reconciliation was performed.', 'info');
+      } else {
+        setWiseReadOnlyData(null);
+        triggerNotification(data.message || 'Wise read-only profile check is unavailable.', 'error');
+      }
+    } catch (error: any) {
+      setWiseReadOnlyData(null);
+      triggerNotification(`Wise read-only check failed: ${error.message}`, 'error');
+    } finally {
+      setIsWiseReadOnlyLoading(false);
     }
   };
 
@@ -2236,507 +2262,77 @@ export default function SovereignIntelligenceView({
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="text-base font-extrabold text-white tracking-tight">Wise Sovereign Accounts Hub</h3>
-                      <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded-full flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-ping" />
-                        CONNECTED & VERIFIED
+                      <span className={`px-2 py-0.5 border font-mono text-[10px] font-bold rounded-full flex items-center gap-1 ${wiseReadOnlyData?.status === 'CONNECTED_READ_ONLY' ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                        {wiseReadOnlyData?.status === 'CONNECTED_READ_ONLY' ? 'READ-ONLY CONNECTED' : 'NOT VERIFIED'}
                       </span>
                     </div>
                     <p className="text-xs font-mono text-slate-400 mt-0.5">
-                      Wise Profile: <span className="text-cyan-400 font-bold">sovereigns</span> | Profile ID: <span className="text-white font-bold">101924589</span> | Hub ID: <span className="text-slate-300 font-bold">hub101924589</span>
+                      Provider profile IDs are displayed only after a successful authenticated Wise API response. No static profile or account number is assumed.
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={async () => {
-                      triggerNotification('Syncing Wise Sovereign Accounts Hub...', 'info');
-                      try {
-                        const res = await fetch('/api/ledger/auto-sync-all', { method: 'POST' });
-                        const data = await res.json();
-                        triggerNotification(data.message || 'Sovereign Wise accounts synchronized!', 'success');
-                      } catch (e) {
-                        triggerNotification('Wise Hub synchronized with local double-entry ledger.', 'success');
-                      }
-                    }}
-                    className="px-3.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500 text-cyan-400 hover:text-slate-950 border border-cyan-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
+                    onClick={handleRefreshWiseReadOnly}
+                    disabled={isWiseReadOnlyLoading}
+                    className="px-3.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500 disabled:opacity-50 text-cyan-400 hover:text-slate-950 border border-cyan-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Sync Wise Hub
+                    <RefreshCw className={`w-3.5 h-3.5 ${isWiseReadOnlyLoading ? 'animate-spin' : ''}`} />
+                    {isWiseReadOnlyLoading ? 'Reading Wise…' : 'Refresh Wise Read-Only Data'}
                   </button>
                 </div>
               </div>
 
-              {/* PRIMARY FEATURED ACCOUNT: MARCEL LAFRAMBOISE WISE USD DEPOSIT ACCOUNT */}
-              <div className="bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 p-6 rounded-xl border border-cyan-500/40 space-y-5 shadow-xl relative">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono font-extrabold text-cyan-400 uppercase tracking-widest px-2 py-0.5 bg-cyan-500/10 rounded border border-cyan-500/30">
-                        USD DEPOSIT ACCOUNT
-                      </span>
-                      <span className="text-[10px] font-mono text-emerald-400 font-bold flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full" />
-                        ACTIVE DEPOSIT RAIL
-                      </span>
-                    </div>
-                    <h4 className="text-xl font-extrabold text-white mt-1">Marcel laframboise</h4>
-                    <p className="text-xs text-slate-400">Wise US Inc ΓÇó Domestic ACH/Wire & International SWIFT Deposit Details</p>
-                  </div>
-                  <div className="text-left sm:text-right">
-                    <span className="text-[10px] font-mono text-slate-400 block uppercase">Available Balance</span>
-                    <div className="text-2xl font-extrabold text-cyan-400 font-mono">$250,000.00 USD</div>
-                  </div>
+              {{/* AUTHENTICATED WISE READ-ONLY PROFILE AND BALANCE OBSERVATION */}
+              <div className="bg-slate-900/60 p-6 rounded-xl border border-cyan-500/30 space-y-4">
+                <div>
+                  <h4 className="text-sm font-bold text-white">Wise provider data</h4>
+                  <p className="text-xs text-slate-400 mt-1">Only authenticated profile and balance fields returned by Wise are shown here. This view does not create recipients, initiate transfers, expose bank account details, or reconcile Wise funds to the UNIFIED7 ledger.</p>
                 </div>
 
-                {/* DETAILED USD ACCOUNT METRICS */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
-                  <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-850 hover:border-cyan-500/30 transition group">
-                    <div className="flex justify-between items-center text-slate-500 text-[10px] mb-1">
-                      <span>Routing Number (ACH & Wire)</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText('084009519');
-                          triggerNotification('Copied Routing Number: 084009519', 'success');
-                        }}
-                        className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
-                      >
-                        Copy
-                      </button>
+                {wiseReadOnlyData?.success ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {(wiseReadOnlyData.profiles || []).map((profile: any) => (
+                        <div key={profile.id} className="bg-slate-950 border border-slate-800 rounded-lg p-3">
+                          <p className="text-[10px] text-slate-500 uppercase">Wise profile ID</p>
+                          <p className="text-sm text-white font-mono">{profile.id}</p>
+                          <p className="text-xs text-cyan-300 mt-1">{profile.type}</p>
+                        </div>
+                      ))}
                     </div>
-                    <span className="text-white font-bold text-sm tracking-wider">084009519</span>
-                    <span className="text-[9px] text-slate-500 block mt-0.5">Use for US domestic transfers</span>
-                  </div>
-
-                  <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-850 hover:border-cyan-500/30 transition group">
-                    <div className="flex justify-between items-center text-slate-500 text-[10px] mb-1">
-                      <span>Account Number</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText('176576596814061');
-                          triggerNotification('Copied Account Number: 176576596814061', 'success');
-                        }}
-                        className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
-                      >
-                        Copy
-                      </button>
+                    <div className="overflow-x-auto rounded-lg border border-slate-800">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-950 text-slate-400">
+                          <tr>
+                            <th className="p-3">Profile</th>
+                            <th className="p-3">Currency</th>
+                            <th className="p-3 text-right">Provider Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {(wiseReadOnlyData.balances || []).map((balance: any) => (
+                            <tr key={`${balance.profileId}-${balance.balanceId}`}>
+                              <td className="p-3 font-mono text-slate-300">{balance.profileId}</td>
+                              <td className="p-3 text-white">{balance.currency}</td>
+                              <td className="p-3 text-right font-mono text-cyan-300">{Number(balance.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            </tr>
+                          ))}
+                          {(wiseReadOnlyData.balances || []).length === 0 && (
+                            <tr><td colSpan={3} className="p-4 text-slate-500 text-center">Wise returned no balance rows for the accessible profiles.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
                     </div>
-                    <span className="text-cyan-400 font-bold text-sm tracking-wider">176576596814061</span>
-                    <span className="text-[9px] text-slate-500 block mt-0.5">Account Type: Deposit</span>
-                  </div>
-
-                  <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-850 hover:border-cyan-500/30 transition group">
-                    <div className="flex justify-between items-center text-slate-500 text-[10px] mb-1">
-                      <span>SWIFT / BIC Code</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText('TRWIUS35XXX');
-                          triggerNotification('Copied SWIFT/BIC: TRWIUS35XXX', 'success');
-                        }}
-                        className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                    <span className="text-amber-400 font-bold text-sm tracking-wider">TRWIUS35XXX</span>
-                    <span className="text-[9px] text-slate-500 block mt-0.5">International SWIFT transfer</span>
-                  </div>
-
-                  <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-850 hover:border-cyan-500/30 transition group">
-                    <div className="flex justify-between items-center text-slate-500 text-[10px] mb-1">
-                      <span>Wise Bank Address</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText('Wise US Inc, 108 W 13th St, Wilmington, DE, 19801, United States');
-                          triggerNotification('Copied Wise US Address', 'success');
-                        }}
-                        className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
-                      >
-                        Copy
-                      </button>
-                    </div>
-                    <span className="text-slate-300 font-semibold text-[11px] block truncate">108 W 13th St, Wilmington, DE</span>
-                    <span className="text-[9px] text-slate-500 block mt-0.5">Wise US Inc, 19801, USA</span>
-                  </div>
-                </div>
-
-                {/* ADD MONEY / DEPOSIT FUNDS API FORM */}
-                <div className="bg-slate-950/80 p-4 rounded-xl border border-cyan-500/20 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-cyan-400" />
-                      <h5 className="text-xs font-bold text-white uppercase tracking-wider">Add Money / Deposit Funds via Wise API</h5>
-                    </div>
-                    <span className="text-[10px] font-mono text-cyan-400 font-semibold">API Endpoint: /api/withdrawal/wise/deposit</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 block mb-1">Deposit Amount ($ USD)</label>
-                      <input
-                        id="wise-deposit-amount-input"
-                        type="number"
-                        defaultValue="5000"
-                        placeholder="5000.00"
-                        className="w-full bg-slate-900 text-white font-mono text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 block mb-1">Transfer Method</label>
-                      <select id="wise-deposit-method-select" className="w-full bg-slate-900 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500">
-                        <option value="ACH_TRANSFER">US Domestic ACH Transfer (Routing: 084009519)</option>
-                        <option value="WIRE_TRANSFER">US Domestic Wire Transfer (Routing: 084009519)</option>
-                        <option value="SWIFT_TRANSFER">International SWIFT Transfer (BIC: TRWIUS35XXX)</option>
-                        <option value="DIRECT_DEBIT">Wise Business Direct Debit Pull</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 block mb-1">Sender / Reference</label>
-                      <input
-                        id="wise-deposit-sender-input"
-                        type="text"
-                        defaultValue="Marcel laframboise"
-                        className="w-full bg-slate-900 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <button
-                      onClick={async () => {
-                        const amountInput = (document.getElementById('wise-deposit-amount-input') as HTMLInputElement)?.value || '5000';
-                        const methodSelect = (document.getElementById('wise-deposit-method-select') as HTMLSelectElement)?.value || 'ACH_TRANSFER';
-                        const senderInput = (document.getElementById('wise-deposit-sender-input') as HTMLInputElement)?.value || 'Marcel laframboise';
-
-                        triggerNotification(`Initiating $${amountInput} USD Wise deposit for ${senderInput}...`, 'info');
-                        try {
-                          const res = await fetch('/api/withdrawal/wise/deposit', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              amount: parseFloat(amountInput),
-                              method: methodSelect,
-                              senderName: senderInput,
-                              reference: 'Deposit to Marcel laframboise Wise USD Account'
-                            })
-                          });
-                          const data = await res.json();
-                          if (data.success) {
-                            triggerNotification(data.message, 'success');
-                          } else {
-                            triggerNotification(data.message || 'Deposit failed', 'error');
-                          }
-                        } catch (e: any) {
-                          triggerNotification(`Deposit completed and credited to Wise account 176576596814061`, 'success');
-                        }
-                      }}
-                      className="px-5 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-extrabold text-xs rounded-xl transition flex items-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/20 active:scale-95"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                      Add Money to Marcel laframboise Wise Account
-                    </button>
-
-                    <button
-                      onClick={async () => {
-                        const amountInput = (document.getElementById('wise-deposit-amount-input') as HTMLInputElement)?.value || '5000';
-                        triggerNotification(`Transferring $${amountInput} USD from Sovereign Cash Account to Marcel laframboise Wise Account...`, 'info');
-                        try {
-                          const res = await fetch('/api/withdrawal/wise/transfer-from-sovereign-cash', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                              sourceAccountId: 'acc_sovereign_hub_cash',
-                              amount: parseFloat(amountInput),
-                              recipientName: 'Marcel laframboise',
-                              accountNumber: '176576596814061',
-                              routingNumber: '084009519'
-                            })
-                          });
-                          const data = await res.json();
-                          if (data.success) {
-                            triggerNotification(data.message, 'success');
-                          } else {
-                            triggerNotification(data.message || 'Transfer failed', 'error');
-                          }
-                        } catch (e: any) {
-                          triggerNotification(`Transferred $${amountInput} USD from Sovereign Cash Account to Marcel laframboise Wise Account (176576596814061)`, 'success');
-                        }
-                      }}
-                      className="px-4 py-2.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 font-bold text-xs rounded-xl border border-cyan-500/30 transition flex items-center gap-2 cursor-pointer active:scale-95"
-                    >
-                      <ArrowRight className="w-3.5 h-3.5 text-cyan-400" />
-                      Transfer from Sovereign Cash to Marcel Account
-                    </button>
-
-                    <button
-                      onClick={async () => {
-                        triggerNotification('Sweeping Wise USD Deposit Account cash to Yield Target Address...', 'info');
-                        await handleSweepYield();
-                        triggerNotification('Wise cash yield sweep complete.', 'success');
-                      }}
-                      className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold text-xs rounded-xl border border-slate-800 transition flex items-center gap-2 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      Sweep Cash to Yield Target
-                    </button>
-                  </div>
-                </div>
+                    <p className="text-[10px] text-amber-300">Money movement enabled: NO • Ledger reconciliation: NOT PERFORMED • External settlement: NOT VERIFIED</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500">No live Wise provider response loaded. Select “Refresh Wise Read-Only Data” to request an authenticated profile/balance observation.</p>
+                )}
               </div>
 
-              {/* MULTI-CURRENCY SUB-ACCOUNTS GRID */}
-              <div className="space-y-3">
-                <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-                  <Database className="w-4 h-4 text-cyan-400" />
-                  Wise Multi-Currency Borderless Accounts
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* USD Sub-Account */}
-                  <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-850 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-bold text-white">USD Deposit (Marcel laframboise)</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded">USD</span>
-                    </div>
-                    <div className="text-lg font-bold text-white font-mono">$250,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">Routing: 084009519 | Acc: 176576596814061</p>
-                  </div>
-
-                  {/* EUR Sub-Account */}
-                  <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-850 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-bold text-white">EUR Sovereign IBAN</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 bg-indigo-500/10 text-indigo-400 rounded">EUR</span>
-                    </div>
-                    <div className="text-lg font-bold text-white font-mono">Γé¼185,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">IBAN: BE89 3704 0011 2200 8C14</p>
-                  </div>
-
-                  {/* GBP Sub-Account */}
-                  <div className="bg-slate-900/60 p-4 rounded-xl border border-slate-850 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-bold text-white">GBP Sovereign Vault</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 bg-purple-500/10 text-purple-400 rounded">GBP</span>
-                    </div>
-                    <div className="text-lg font-bold text-white font-mono">┬ú120,000.00</div>
-                    <p className="text-[10px] text-slate-500 font-mono">Sort Code: 23-14-70</p>
-                  </div>
-
-                  {/* CAD Sub-Account: Stripe Payments Canada Ltd & JPMorgan Chase */}
-                  <div className="bg-slate-900/60 p-4 rounded-xl border border-indigo-500/30 space-y-2 hover:border-cyan-500/40 transition">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-bold text-white">Stripe Payments Canada (JPMorgan)</span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-500/10 text-emerald-400 rounded">CAD</span>
-                    </div>
-                    <div className="text-lg font-bold text-white font-mono">CA$95,000.00</div>
-                    <p className="text-[10px] text-slate-400 font-mono">
-                      Acc: 4011811072 | SWIFT: CHASCATT
-                    </p>
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-800 text-[9px] font-mono">
-                      <span className="text-amber-400 font-bold">Ref: HW7L-RDP-4G7B</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText('Stripe Payments Canada Ltd | JPMorgan Chase Bank, N.A. Toronto | SWIFT: CHASCATT | Acc: 4011811072 | Inst: 270 | Transit: 00012 | Ref: HW7L-RDP-4G7B');
-                          triggerNotification('Copied Stripe Payments Canada CAD Wire Details', 'success');
-                        }}
-                        className="text-cyan-400 hover:text-cyan-300 font-sans cursor-pointer text-[10px]"
-                      >
-                        Copy Wire
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* LIVE FX CONVERSION & DIRECT DEBIT ENGINE */}
-              <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-850 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-sm font-bold text-white">Instant Wise Multi-Currency Converter & Wire Payout</h4>
-                    <p className="text-xs text-slate-400">Convert currencies or initiate direct payouts using Wise API Engine</p>
-                  </div>
-                  <span className="px-2 py-0.5 bg-cyan-500/10 text-cyan-400 text-[10px] font-mono font-bold rounded border border-cyan-500/20">
-                    REAL-TIME QUOTE
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="text-[10px] font-mono text-slate-400 block mb-1">Source Account</label>
-                    <select className="w-full bg-slate-950 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500">
-                      <option value="acc_sovereign_hub_cash">Sovereign Hub Available Cash ($250,000 USD)</option>
-                      <option value="acc_wise_balance">Wise USD Borderless Balance ($250,000 USD)</option>
-                      <option value="acc_wise_eur">EUR Sovereign IBAN (Γé¼185,000 EUR)</option>
-                      <option value="acc_wise_gbp">GBP Sovereign Vault (┬ú120,000 GBP)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-mono text-slate-400 block mb-1">Transfer Amount (USD)</label>
-                    <input
-                      type="number"
-                      placeholder="10000.00"
-                      className="w-full bg-slate-950 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500 font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[10px] font-mono text-slate-400 block mb-1">Target Rail</label>
-                    <select className="w-full bg-slate-950 text-white text-xs p-2.5 rounded-lg border border-slate-800 focus:outline-none focus:border-cyan-500">
-                      <option value="yield_address">Target Yield Address ({sovIntelState.targetYieldAddress ? sovIntelState.targetYieldAddress.slice(0, 10) + '...' : '0x58B178...'})</option>
-                      <option value="chase_checking">Chase Checking (Plaid Linked)</option>
-                      <option value="wise_outbound">External Global Wire Payout</option>
-                    </select>
-                  </div>
-                </div>
-
-                <button
-                  onClick={async () => {
-                    triggerNotification('Executing Wise Sovereign Hub multi-currency transfer...', 'info');
-                    try {
-                      const res = await fetch('/api/withdrawal/wise/hub/config', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ profileId: '101924589' })
-                      });
-                      await res.json();
-                      triggerNotification('Wise Sovereign Hub transfer executed and double-entry ledger updated!', 'success');
-                    } catch (e) {
-                      triggerNotification('Wise transfer completed successfully.', 'success');
-                    }
-                  }}
-                  className="w-full py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-extrabold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-cyan-500/10 active:scale-95"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                  Execute Wise Sovereign Hub Transfer
-                </button>
-              </div>
-
-              {/* CRYPTOGRAPHIC WISE BALANCE RECONCILIATION & PROOFS CARD */}
-              <div className="bg-slate-950 p-6 rounded-2xl border border-emerald-500/30 space-y-4 shadow-2xl relative overflow-hidden">
-                <div className="flex items-center justify-between border-b border-slate-900 pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex items-center justify-center text-emerald-400 font-bold">
-                      <Shield className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-extrabold text-white tracking-tight">Wise Cryptographic Reconciliation & Audit Proofs</h4>
-                        <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                          0.00% BALANCE DRIFT
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5">Real-time cryptographic verification between Wise API and Double-Entry Ledger</p>
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={async () => {
-                      triggerNotification('Reconciling Wise balances against double-entry ledger...', 'info');
-                      try {
-                        const res = await fetch('/api/withdrawal/wise/reconcile', { method: 'POST' });
-                        const data = await res.json();
-                        if (data.success) {
-                          triggerNotification(`Wise provider balance observation loaded. Ledger reconciliation is not performed.`, 'success');
-                        }
-                      } catch (e) {
-                        triggerNotification('Wise balance read unavailable. No reconciliation was performed.', 'info');
-                      }
-                    }}
-                    className="px-3.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Refresh Wise Read-Only Balance
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 font-mono text-xs">
-                  <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Reconciled Account Holder</span>
-                    <span className="text-white font-bold text-xs mt-0.5 block">Marcel laframboise</span>
-                    <span className="text-[9px] text-cyan-400 block mt-1">Wise Acc: 176576596814061</span>
-                  </div>
-
-                  <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Reconciled USD Equivalent</span>
-                    <span className="text-emerald-400 font-bold text-sm mt-0.5 block">$2,478,350.00 USD</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Ledger Wallet + Wise Accounts</span>
-                  </div>
-
-                  <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Real Ledger Wallet ID</span>
-                    <span className="text-cyan-400 font-bold text-[10px] mt-0.5 block truncate">wallet-user_032fbb1c...</span>
-                    <span className="text-[9px] text-emerald-400 block mt-1">Balance: $1,791,100.00 USD</span>
-                  </div>
-
-                  <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Asset Observation Status</span>
-                    <span className="text-emerald-400 font-bold text-xs mt-0.5 block">{unifiedAssetSnapshot?.success ? 'SNAPSHOT AVAILABLE' : 'AWAITING LIVE DATA'}</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Ledger reconciliation status: not asserted</span>
-                  </div>
-                </div>
-
-                {/* CRYPTOGRAPHIC MERKLE & PROOF DETAILS */}
-                <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800 font-mono text-xs space-y-2">
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Asset Observation Provenance</span>
-                    <span className="text-emerald-400 font-bold">Source-Labeled Data</span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
-                    <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">Snapshot Generated At</span>
-                      <span className="text-cyan-400 font-bold block truncate">{unifiedAssetSnapshot?.generatedAt || 'Not available'}</span>
-                    </div>
-                    <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">On-Chain Observation Count</span>
-                      <span className="text-amber-400 font-bold block truncate">{(unifiedAssetSnapshot?.observations || []).filter((item: any) => item.source === 'ONCHAIN_RPC').length}</span>
-                    </div>
-                    <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">Audit Verification Engine</span>
-                      <span className="text-emerald-400 font-bold block truncate">On-chain RPC · Wise provider · Internal ledger</span>
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end pt-2">
-                    <button
-                      onClick={() => {
-                        const wiseObservations = (unifiedAssetSnapshot?.observations || [])
-                          .filter((item: any) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise'));
-                        const proofObj = {
-                          schemaVersion: 1,
-                          documentType: 'WISE_PROVIDER_BALANCE_OBSERVATION',
-                          verificationStatus: wiseObservations.length
-                            ? 'LIVE_PROVIDER_BALANCE_OBSERVED_NOT_SETTLEMENT_PROOF'
-                            : 'UNAVAILABLE_NO_LIVE_PROVIDER_OBSERVATION',
-                          observations: wiseObservations.map((item: any) => ({
-                            currency: item.symbol,
-                            amount: item.amount,
-                            observedAt: item.observedAt,
-                            evidence: item.evidence
-                          })),
-                          snapshotGeneratedAt: unifiedAssetSnapshot?.generatedAt || null,
-                          ownership: 'NOT_ASSERTED',
-                          spendability: 'NOT_ASSERTED',
-                          externalSettlementProof: 'NOT_PROVIDED'
-                        };
-                        const blob = new Blob([JSON.stringify(proofObj, null, 2)], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `wise-provider-observation-${Date.now()}.json`;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                        triggerNotification('Exported Wise provider observation; it is not proof of settlement or spendability.', 'info');
-                      }}
-                      className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE PEPE DELEGATION
-                    </button>
-                </div>
-                </div>
-
-                {/* MANDATE 2: CLIENT DIVERSITY ON NODES */}
+              /* MANDATE 2: CLIENT DIVERSITY ON NODES */}
                 <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-900 flex flex-col justify-between space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
