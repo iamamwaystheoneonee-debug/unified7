@@ -200,8 +200,7 @@ export const VaultSecurityPanel: React.FC = () => {
       await refreshVaults();
       setSelectedVaultId(result.vaultRecord.id);
       setDecryptedSecrets({
-        mnemonic: result.mnemonicPhrase,
-        privateKey: result.vaultRecord.metadata.id
+        mnemonic: result.mnemonicPhrase
       });
       setShowPhrase(true);
     } catch (err: any) {
