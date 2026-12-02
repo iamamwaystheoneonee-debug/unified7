@@ -12110,206 +12110,224 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
 
   // POST /api/webhooks/wise — Async Tracking Webhook Subscription Listener for transfers#state-change, balances#credit, balances#debit
   app.post('/api/webhooks/wise', async (req: any, res: any) => {
-    try {
-      const { verifyWiseProductionWebhook, verifyWiseWebhookSignature, processWiseWebhookEvent, getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const sigHeader = req.headers['x-signature-sha256'] || req.headers['X-Signature-SHA256'] || '';
-      const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+  try {
+    const {
+      verifyWiseProductionWebhook,
+      verifyWiseWebhookSignature,
+      processWiseWebhookEvent,
+      fetchWiseProfiles
+    } = await import('./src/lib/wise-live-integration.js');
 
-      let isValid = false;
-      if (sigHeader) {
-        isValid = await verifyWiseProductionWebhook(rawBody, String(sigHeader));
-        if (!isValid) {
-          isValid = verifyWiseWebhookSignature(rawBody, String(sigHeader));
-        }
-      }
-
-      if (!isValid && sigHeader && process.env.NODE_ENV === 'production') {
-        return res.status(401).json({ error: 'INVALID_SIGNATURE', message: 'RSA Webhook signature verification failed.' });
-      }
-
-      const eventResult = await processWiseWebhookEvent(req.body);
-
-      // Instant Balance & Ledger Reconciliation
-      const payload = req.body || {};
-      const eventType = String(payload.event_type || payload.type || eventResult?.eventType || '').trim();
-      const eventData = payload.data || payload;
-      const eventId = String(payload.event_id || payload.id || eventResult?.data?.eventId || `evt_${Date.now()}`);
-
-      let balanceUpdated = false;
-      let targetUserId = '';
-
-      // Find user matching profileId if specified
-      const profileId = String(eventData.profile_id || eventData.profileId || '');
-      const users = db.execute('SELECT * FROM users') as any[];
-      if (profileId) {
-        const matchedUser = users.find(u => String(u.wiseProfileId || '').trim() === profileId);
-        if (matchedUser) {
-          targetUserId = String(matchedUser.id);
-        }
-      }
-      if (!targetUserId && users.length > 0) {
-        targetUserId = String(users[0].id);
-      }
-
-      if (eventType === 'balances#credit' || eventType === 'swift-in#credit' || eventType === 'balances#update') {
-        const currency = String(eventData.currency || eventData.amount?.currency || 'USD').toUpperCase();
-        const creditAmt = Number(eventData.amount?.value ?? eventData.amount ?? 0);
-        const postBal = Number(eventData.post_balance?.value ?? eventData.post_balance ?? eventData.postBalance ?? 0);
-
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [targetUserId, currency]) as any[];
-        let currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
-        let newBal = postBal > 0 ? postBal : (currentBal + creditAmt);
-
-        if (wallets.length > 0) {
-          db.execute(
-            'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${targetUserId}-${currency.toLowerCase()}`, targetUserId, currency, newBal, getMarshallAddress(), 'bc1q9057184275marcel001', true, 'live', true, 'mlaframboisemm@gmail.com']
-          );
-        }
-
-        const txId = `tx_wise_credit_${eventId.slice(-12)}_${Date.now()}`;
-        const txDetails = JSON.stringify({
-          source: 'WISE_WEBHOOK',
-          eventType,
-          eventId,
-          profileId: profileId || '101924589',
-          creditAmount: creditAmt,
-          currency,
-          postBalance: newBal,
-          receivedAt: new Date().toISOString()
-        });
-
-        db.execute(
-          'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [txId, targetUserId, 'RECEIVE', currency, creditAmt, creditAmt, Date.now(), txDetails, `0xwise${crypto.randomBytes(16).toString('hex')}`, 'completed', `wise:${profileId || '101924589'}`, `user:${targetUserId}`]
-        );
-
-        db.execute(
-          'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [`audit_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, targetUserId, 'WISE_WEBHOOK_BALANCE_CREDIT', Date.now(), 'wise-webhook', 'success', txDetails]
-        );
-
-        balanceUpdated = true;
-      } else if (eventType === 'balances#debit') {
-        const currency = String(eventData.currency || eventData.amount?.currency || 'USD').toUpperCase();
-        const debitAmt = Number(eventData.amount?.value ?? eventData.amount ?? 0);
-        const postBal = Number(eventData.post_balance?.value ?? eventData.post_balance ?? eventData.postBalance ?? 0);
-
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [targetUserId, currency]) as any[];
-        let currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
-        let newBal = postBal > 0 ? postBal : Math.max(0, currentBal - debitAmt);
-
-        if (wallets.length > 0) {
-        }
-
-        const txId = `tx_wise_debit_${eventId.slice(-12)}_${Date.now()}`;
-        const txDetails = JSON.stringify({
-          source: 'WISE_WEBHOOK',
-          eventType,
-          eventId,
-          profileId: profileId || '101924589',
-          debitAmount: debitAmt,
-          currency,
-          postBalance: newBal,
-          debitedAt: new Date().toISOString()
-        });
-
-        db.execute(
-          'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [txId, targetUserId, 'WISE_WITHDRAWAL', currency, debitAmt, debitAmt, Date.now(), txDetails, `0xwise${crypto.randomBytes(16).toString('hex')}`, 'completed', `user:${targetUserId}`, `wise:${profileId || '101924589'}`]
-        );
-
-        db.execute(
-          'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [`audit_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`, targetUserId, 'WISE_WEBHOOK_BALANCE_DEBIT', Date.now(), 'wise-webhook', 'success', txDetails]
-        );
-
-        balanceUpdated = true;
-      } else if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
-        const transferId = String(eventData.resource?.id || eventData.transfer_id || eventData.transferId || '').trim();
-        const rawState = String(eventData.current_state || eventData.status || eventData.state || '').trim().toLowerCase();
-
-        if (transferId) {
-          const allTxs = db.execute('SELECT * FROM transactions') as any[];
-          const matchingTxs = allTxs.filter(tx => {
-            if (String(tx.wiseTransferId || '').trim() === transferId) return true;
-            try {
-              const detailsObj = typeof tx.details === 'string' ? JSON.parse(tx.details) : (tx.details || {});
-              return String(detailsObj.wiseTransferId || detailsObj.transferId || '').trim() === transferId;
-            } catch {
-              return false;
-            }
-          });
-
-          for (const tx of matchingTxs) {
-            let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
-            if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
-              nextStatus = 'failed';
-            } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
-              nextStatus = 'completed';
-            } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
-              nextStatus = 'processing';
-            }
-
-            if (nextStatus) {
-              let existingDetails: any = {};
-              try { existingDetails = JSON.parse(tx.details || '{}'); } catch {}
-              const updatedDetails = JSON.stringify({
-                ...existingDetails,
-                wiseWebhookState: rawState,
-                wiseLastWebhookAt: new Date().toISOString(),
-                ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
-              });
-
-              db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ?', [nextStatus, updatedDetails, tx.id]);
-
-              if (nextStatus === 'failed' && tx.status !== 'failed') {
-                const cur = String(tx.assetSymbol || 'USD').toUpperCase();
-                const refundAmt = Number(tx.amount || tx.fiatAmount || 0);
-                if (refundAmt > 0) {
-                  const userWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [tx.userId, cur]) as any[];
-                  if (userWallets.length > 0) {
-                  }
-                }
-              }
-
-              balanceUpdated = true;
-            }
-          }
-        }
-      }
-
-      let liveUsdTotal: number | undefined = undefined;
-      try {
-        const liveCash = await getWiseTotalCashUSD();
-        if (liveCash && typeof liveCash.usdBalance === 'number' && liveCash.usdBalance > 0) {
-          liveUsdTotal = liveCash.usdBalance;
-        }
-      } catch {
-        // live fallback
-      }
-
-      // Broadcast real-time balance update to connected WebSocket clients
-      try {
-        const { broadcastWiseBalanceUpdate } = await import('./src/lib/wise-websocket-server.js');
-        broadcastWiseBalanceUpdate();
-      } catch (wsErr) {
-        // ws broadcast fallback
-      }
-
-      return res.json({
-        received: true,
-        signatureVerified: isValid,
-        event: eventResult,
-        balanceUpdated,
-        liveUsdTotal
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_WEBHOOK_ERROR', message: e.message });
+    const signature = String(req.headers['x-signature-sha256'] || req.headers['X-Signature-SHA256'] || '').trim();
+    const rawBodyBuffer = req.rawBody;
+    if (!signature || !rawBodyBuffer || !Buffer.isBuffer(rawBodyBuffer) || rawBodyBuffer.length === 0) {
+      return res.status(401).json({ success: false, error: 'WISE_WEBHOOK_SIGNATURE_OR_RAW_BODY_MISSING' });
     }
-  });
 
-  // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
+    const rawBody = rawBodyBuffer.toString('utf8');
+    let signatureVerified = await verifyWiseProductionWebhook(rawBody, signature);
+    if (!signatureVerified) {
+      signatureVerified = verifyWiseWebhookSignature(rawBody, signature);
+    }
+    if (!signatureVerified) {
+      return res.status(401).json({ success: false, error: 'WISE_WEBHOOK_SIGNATURE_INVALID' });
+    }
+
+    const payload = req.body || {};
+    const eventId = String(payload.event_id || payload.id || '').trim();
+    if (!eventId) {
+      return res.status(400).json({ success: false, error: 'WISE_WEBHOOK_EVENT_ID_REQUIRED' });
+    }
+
+    const eventResult = await processWiseWebhookEvent(payload);
+    if (eventResult.isDuplicate) {
+      return res.status(200).json({
+        success: true,
+        received: true,
+        duplicate: true,
+        signatureVerified: true,
+        ledgerMutation: false
+      });
+    }
+
+    const eventType = String(payload.event_type || payload.type || eventResult.eventType || '').trim();
+    const eventData = payload.data || {};
+    const profileId = String(eventData.profile_id || eventData.profileId || '').trim();
+
+    // Wise balance events describe the separate Wise account. They are not
+    // credits/debits to the UNIFIED7 ledger and must never synthesize a local
+    // wallet balance or completed transaction.
+    if (eventType === 'balances#credit' || eventType === 'balances#debit' || eventType === 'balances#update') {
+      return res.status(200).json({
+        success: true,
+        received: true,
+        eventType,
+        signatureVerified: true,
+        providerObservationOnly: true,
+        ledgerMutation: false,
+        message: 'Wise balance event accepted as provider observation only; no UNIFIED7 ledger balance was changed.'
+      });
+    }
+
+    const transferId = String(eventData.resource?.id || eventData.transfer_id || eventData.transferId || '').trim();
+    if (!['transfers#state-change', 'transfers#payout-failure'].includes(eventType) || !transferId) {
+      return res.status(200).json({
+        success: true,
+        received: true,
+        eventType,
+        signatureVerified: true,
+        matchedLedgerTransaction: false,
+        ledgerMutation: false
+      });
+    }
+
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    if (!ownerUserId && !ownerEmail) {
+      return res.status(202).json({
+        success: true,
+        received: true,
+        eventType,
+        transferId,
+        signatureVerified: true,
+        matchedLedgerTransaction: false,
+        ledgerMutation: false,
+        message: 'Webhook signature is valid, but no Wise owner binding is configured. No ledger record was changed.'
+      });
+    }
+
+    let targetUserId = ownerUserId;
+    if (!targetUserId && ownerEmail) {
+      const owners = db.execute('SELECT id FROM users WHERE lower(email) = ?', [ownerEmail]) as any[];
+      if (owners.length === 1) targetUserId = String(owners[0].id);
+    }
+    if (!targetUserId) {
+      return res.status(202).json({
+        success: true,
+        received: true,
+        eventType,
+        transferId,
+        signatureVerified: true,
+        matchedLedgerTransaction: false,
+        ledgerMutation: false,
+        message: 'Wise owner binding could not be resolved to one user. No ledger record was changed.'
+      });
+    }
+
+    const profiles = await fetchWiseProfiles();
+    if (!profileId || !profiles.some(profile => String(profile.id) === profileId)) {
+      return res.status(403).json({
+        success: false,
+        error: 'WISE_WEBHOOK_PROFILE_NOT_OWNED',
+        signatureVerified: true,
+        ledgerMutation: false
+      });
+    }
+
+    const ownerTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [targetUserId]) as any[];
+    const matchingTransaction = ownerTransactions.find((tx: any) => {
+      if (String(tx.wiseTransferId || tx.wise_transfer_id || '').trim() === transferId) return true;
+      try {
+        const details = typeof tx.details === 'string' ? JSON.parse(tx.details) : (tx.details || {});
+        return String(details.wiseTransferId || details.transferId || '').trim() === transferId;
+      } catch {
+        return false;
+      }
+    });
+
+    if (!matchingTransaction) {
+      return res.status(200).json({
+        success: true,
+        received: true,
+        eventType,
+        transferId,
+        signatureVerified: true,
+        matchedLedgerTransaction: false,
+        ledgerMutation: false,
+        message: 'No matching owner-bound pending ledger transaction was found. No transaction was created.'
+      });
+    }
+
+    const rawState = String(eventData.current_state || eventData.status || eventData.state || '').trim().toLowerCase();
+    let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
+    if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
+      nextStatus = 'failed';
+    } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
+      nextStatus = 'completed';
+    } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
+      nextStatus = 'processing';
+    }
+
+    if (!nextStatus) {
+      return res.status(200).json({
+        success: true,
+        received: true,
+        eventType,
+        transferId,
+        signatureVerified: true,
+        matchedLedgerTransaction: true,
+        transactionStatusUpdated: false,
+        ledgerMutation: false
+      });
+    }
+
+    let existingDetails: any = {};
+    try {
+      existingDetails = typeof matchingTransaction.details === 'string'
+        ? JSON.parse(matchingTransaction.details || '{}')
+        : (matchingTransaction.details || {});
+    } catch {
+      existingDetails = {};
+    }
+    const updatedDetails = JSON.stringify({
+      ...existingDetails,
+      wiseWebhookState: rawState,
+      wiseLastWebhookAt: new Date().toISOString(),
+      wiseProviderStatus: nextStatus,
+      ...(nextStatus === 'completed' ? {
+        wiseProviderSentAt: new Date().toISOString(),
+        externalBankSettlementVerified: false,
+        settlementStatus: 'WISE_PROVIDER_SENT_NOT_BANK_CONFIRMED'
+      } : {}),
+      ...(nextStatus === 'failed' ? { needsManualReconciliation: true } : {})
+    });
+    db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ?', [
+      nextStatus,
+      updatedDetails,
+      matchingTransaction.id
+    ]);
+
+    try {
+      const { broadcastWiseBalanceUpdate } = await import('./src/lib/wise-websocket-server.js');
+      broadcastWiseBalanceUpdate();
+    } catch {
+      // WebSocket notification is optional; the provider event remains recorded.
+    }
+
+    return res.status(200).json({
+      success: true,
+      received: true,
+      eventType,
+      transferId,
+      signatureVerified: true,
+      matchedLedgerTransaction: true,
+      transactionId: matchingTransaction.id,
+      transactionStatusUpdated: true,
+      transactionStatus: nextStatus,
+      externalBankSettlementVerified: false,
+      ledgerBalanceChanged: false
+    });
+  } catch (e: any) {
+    return res.status(500).json({
+      success: false,
+      error: 'WISE_WEBHOOK_ERROR',
+      message: String(e?.message || 'Wise webhook processing failed'),
+      ledgerMutation: false
+    });
+  }
+});
+
+// POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
   app.post('/api/wise/payout', requireAuth, requireMfa, requireWiseOwner, (_req: any, res: any) => {
     return res.status(501).json({
