@@ -65,7 +65,8 @@ export async function getSystemHealthReport(req: Request, res: Response) {
       jsonLedgerPath,
       transactionalLedgerPath,
       jsonLedgerExists: fs.existsSync(jsonLedgerPath),
-      transactionalLedgerExists: fs.existsSync(transactionalLedgerPath)
+      transactionalLedgerExists: fs.existsSync(transactionalLedgerPath),
+      resolveRealPath: (candidatePath) => fs.realpathSync(candidatePath)
     })
   };
   if (healthReport.modules.persistentStorage.status !== 'MOUNTED_READ_WRITE') {
