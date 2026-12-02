@@ -209,15 +209,32 @@ function mergeTransactionDetails(txId: string, nextStatus: 'pending' | 'complete
 function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
   const eventType = String(payload?.event_type || '').trim();
   const transferId = String(payload?.data?.resource?.id || payload?.data?.transfer_id || '').trim();
-  if (!transferId) {
-    return { reason: 'missing_transfer_id' };
+  const profileId = String(payload?.data?.profile_id || payload?.data?.profileId || payload?.data?.resource?.profile_id || '').trim();
+  if (!transferId) return { reason: 'missing_transfer_id' };
+
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!ownerUserId && !ownerEmail) return { reason: 'wise_owner_binding_not_configured' };
+
+  let resolvedOwnerId = ownerUserId;
+  if (!resolvedOwnerId && ownerEmail) {
+    const owners = db.execute('SELECT id FROM users WHERE lower(email) = ?', [ownerEmail]) as any[];
+    if (owners.length !== 1) return { reason: 'wise_owner_binding_not_unique' };
+    resolvedOwnerId = String(owners[0].id);
   }
 
-  const matches = (db.execute('SELECT * FROM transactions') as any[])
-    .filter((tx) => String(tx?.wiseTransferId || '').trim() === transferId);
+  const configuredProfileIds = [
+    process.env.WISE_PERSONAL_PROFILE_ID,
+    process.env.WISE_BUSINESS_PROFILE_ID
+  ].map(value => String(value || '').trim()).filter(Boolean);
+  if (!profileId || configuredProfileIds.length === 0 || !configuredProfileIds.includes(profileId)) {
+    return { reason: 'wise_profile_not_explicitly_bound' };
+  }
 
+  const ownerTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [resolvedOwnerId]) as any[];
+  const matches = ownerTransactions.filter((tx) => String(tx?.wiseTransferId || tx?.wise_transfer_id || '').trim() === transferId);
   if (matches.length !== 1) {
-    return { reason: matches.length === 0 ? 'transfer_not_found' : 'transfer_match_not_unique' };
+    return { reason: matches.length === 0 ? 'owner_transfer_not_found' : 'owner_transfer_match_not_unique' };
   }
 
   const tx = matches[0];
@@ -230,19 +247,15 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
   ).trim().toLowerCase();
 
   let nextStatus: 'completed' | 'failed' | 'processing' | null = null;
-  if (eventType === 'transfers#payout-failure') {
+  if (eventType === 'transfers#payout-failure' || ['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
     nextStatus = 'failed';
   } else if (['outgoing_payment_sent', 'completed', 'settled'].includes(rawState)) {
     nextStatus = 'completed';
-  } else if (['rejected', 'cancelled', 'failed', 'bounced_back', 'funds_refunded'].includes(rawState)) {
-    nextStatus = 'failed';
   } else if (['incoming_payment_waiting', 'processing', 'funds_converted', 'pending'].includes(rawState)) {
     nextStatus = 'processing';
   }
 
-  if (!nextStatus) {
-    return { matchedTxId: String(tx.id), reason: 'state_not_mapped' };
-  }
+  if (!nextStatus) return { matchedTxId: String(tx.id), reason: 'state_not_mapped' };
 
   mergeTransactionDetails(String(tx.id), nextStatus, {
     wiseWebhook: {
@@ -250,68 +263,23 @@ function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: str
       lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
       lastDeliveryId: deliveryId || null,
       transferId,
+      profileId,
       state: rawState || null
     },
-    ...(nextStatus === 'completed' ? { wiseClearedAt: new Date().toISOString() } : {})
+    ...(nextStatus === 'completed' ? {
+      wiseProviderSentAt: new Date().toISOString(),
+      externalBankSettlementVerified: false,
+      settlementStatus: 'WISE_PROVIDER_SENT_NOT_BANK_CONFIRMED'
+    } : {}),
+    ...(nextStatus === 'failed' ? { needsManualReconciliation: true } : {})
   });
 
-  return {
-    matchedTxId: String(tx.id),
-    nextStatus,
-    reason: 'reconciled_by_transfer_id'
-  };
+  return { matchedTxId: String(tx.id), nextStatus, reason: 'owner_bound_provider_transfer_status_updated' };
 }
 
-function reconcileWiseCreditEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
-  const reference = String(payload?.data?.resource?.reference || '').trim();
-  const amountValue = Number(
-    payload?.data?.resource?.settled_amount?.value
-    || payload?.data?.resource?.instructed_amount?.value
-    || payload?.data?.amount
-    || 0
-  );
-  const currency = String(
-    payload?.data?.resource?.settled_amount?.currency
-    || payload?.data?.resource?.instructed_amount?.currency
-    || payload?.data?.currency
-    || ''
-  ).trim().toUpperCase();
-
-  if (!reference || !Number.isFinite(amountValue) || amountValue <= 0 || !currency) {
-    return { reason: 'credit_event_missing_exact_match_fields' };
-  }
-
-  const candidates = (db.execute('SELECT * FROM transactions') as any[])
-    .filter((tx) => String(tx?.type || '') === 'WISE_WITHDRAWAL')
-    .filter((tx) => ['pending', 'processing'].includes(String(tx?.status || '')))
-    .filter((tx) => Math.abs(Number(tx?.amount || 0) - amountValue) < 0.000001)
-    .filter((tx) => String(tx?.assetSymbol || '').trim().toUpperCase() === currency)
-    .filter((tx) => {
-      const details = parseTransactionDetails(String(tx?.details || ''));
-      return String(details?.transferReference || '').trim() === reference;
-    });
-
-  if (candidates.length !== 1) {
-    return { reason: candidates.length === 0 ? 'credit_match_not_found' : 'credit_match_not_unique' };
-  }
-
-  const tx = candidates[0];
-  mergeTransactionDetails(String(tx.id), 'completed', {
-    wiseWebhook: {
-      lastEventType: String(payload?.event_type || ''),
-      lastOccurredAt: String(payload?.data?.occurred_at || payload?.sent_at || new Date().toISOString()),
-      lastDeliveryId: deliveryId || null,
-      reference,
-      creditedAmount: amountValue,
-      creditedCurrency: currency
-    },
-    wiseClearedAt: new Date().toISOString()
-  });
-
+function reconcileWiseCreditEvent(_payload: WiseWebhookPayload, _deliveryId: string): { reason: string } {
   return {
-    matchedTxId: String(tx.id),
-    nextStatus: 'completed',
-    reason: 'reconciled_by_reference_amount_currency'
+    reason: 'provider_balance_event_is_not_proof_of_a_user_bank_payout_or_local_ledger_credit'
   };
 }
 
@@ -320,7 +288,7 @@ function processWiseWebhook(payload: WiseWebhookPayload, deliveryId: string) {
   if (eventType === 'transfers#state-change' || eventType === 'transfers#payout-failure') {
     return reconcileWiseTransferEvent(payload, deliveryId);
   }
-  if (eventType === 'swift-in#credit' || eventType === 'balances#credit' || eventType === 'balances#update') {
+  if (eventType === 'swift-in#credit' || eventType === 'balances#credit' || eventType === 'balances#debit' || eventType === 'balances#update') {
     return reconcileWiseCreditEvent(payload, deliveryId);
   }
   return { reason: 'audit_only_event' };
