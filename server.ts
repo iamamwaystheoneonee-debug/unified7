@@ -14535,7 +14535,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   };
 
   // POST /api/wise/balances/create — Phase 2 Step 1: Instantiate multi-currency ledger account
-  app.post('/api/wise/balances/create', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/balances/create', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { createWiseBalanceNode } = await import('./src/lib/wise-live-integration.js');
       const { profileId, currency = 'USD', type = 'STANDARD' } = req.body || {};
@@ -14559,7 +14559,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // GET /api/wise/account-details — Phase 2 Step 2: Fetch account allocation & routing details
-  app.get('/api/wise/account-details', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/account-details', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { getWiseAccountAllocationDetails } = await import('./src/lib/wise-live-integration.js');
       const profileId = req.query.profileId;
@@ -14574,7 +14574,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // POST /api/wise/verification-documents — Phase 1 Step 2: Submit KYC document payload
-  app.post('/api/wise/verification-documents', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/verification-documents', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { submitWiseVerificationDocument } = await import('./src/lib/wise-live-integration.js');
       const { profileId, documentType, fileData } = req.body || {};
@@ -14589,7 +14589,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // POST /api/wise/cards/provision-sca — Phase 1 Step 6: Native SCA Handshake for Google Wallet binding
-  app.post('/api/wise/cards/provision-sca', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/cards/provision-sca', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { initiateWiseCardScaHandshake } = await import('./src/lib/wise-live-integration.js');
       const { profileId, cardId } = req.body || {};
@@ -14604,7 +14604,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // POST /api/wise/card-orders — Step 1: Programmatically Issue & Activate Free Virtual Card
-  app.post('/api/wise/card-orders', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/card-orders', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { issueWiseVirtualCard } = await import('./src/lib/wise-live-integration.js');
       const { profileId, cardProgramId } = req.body || {};
@@ -14619,7 +14619,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // POST /api/wise/cards/:cardToken/digital-wallet-tokens — Step 2: Request Push Provisioning Payload for Google Wallet
-  app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { createWiseDigitalWalletToken } = await import('./src/lib/wise-live-integration.js');
       const { cardToken } = req.params;
@@ -14635,7 +14635,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // POST /api/wise/token/refresh — Live Token Exchange Transition: Refresh OAuth 2.0 Access Token
-  app.post('/api/wise/token/refresh', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/token/refresh', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { refreshWiseAccessToken } = await import('./src/lib/wise-live-integration.js');
       const refreshResult = await refreshWiseAccessToken();
@@ -14646,7 +14646,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // GET /api/wise/google-pay/config — Fetch Google Pay TapAndPay Whitelisting and SHA-256 Fingerprint metadata
-  app.get('/api/wise/google-pay/config', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/google-pay/config', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { getGooglePayWhitelistingConfig } = await import('./src/lib/wise-live-integration.js');
       return res.json(getGooglePayWhitelistingConfig());
@@ -14656,7 +14656,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // GET /api/wise/google-pay/sha-status — Check Google Pay Business Console SHA-256 approval status
-  app.get('/api/wise/google-pay/sha-status', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/google-pay/sha-status', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { checkGooglePayShaApprovalStatus } = await import('./src/lib/wise-live-integration.js');
       return res.json(checkGooglePayShaApprovalStatus());
@@ -14707,7 +14707,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
 
   // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
-  app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/mtls/status', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { getWiseMtlsStatus } = await import('./src/lib/wise-live-integration.js');
       return res.json(getWiseMtlsStatus());
@@ -14727,7 +14727,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
-  app.get('/api/wise/telemetry/rate-limits', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/telemetry/rate-limits', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { getWiseRateLimitTelemetry } = await import('./src/lib/wise-live-integration.js');
       return res.json(getWiseRateLimitTelemetry());
@@ -14959,11 +14959,17 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
 app.all(['/api/balance-verification', '/api/wise/balance-verification', '/api/withdrawal/wise/balance-verification'], requireAuth, requireMfa, handleBalanceVerification);
 
   // GET /api/wise/transfer/:id — Get status of a Wise transfer
-  app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/transfer/:id', requireAuth, requireWiseOwner, async (req: any, res: any) => {
     try {
+      const transferId = String(req.params.id || '').trim();
+      const ownedRows = db.execute('SELECT * FROM transactions WHERE user_id = ?', [req.user.id]) as any[];
+      const ownedTransfer = ownedRows.find((tx: any) => String(tx.wiseTransferId || tx.wise_transfer_id || '') === transferId);
+      if (!ownedTransfer) {
+        return res.status(404).json({ success: false, error: 'NOT_FOUND', message: 'Wise transfer not found in the authenticated user ledger.' });
+      }
       const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTransferStatus(Number(req.params.id));
-      return res.json({ success: true, transfer: result });
+      const result = await getWiseTransferStatus(Number(transferId));
+      return res.json({ success: true, transfer: result, ledgerTransactionId: ownedTransfer.id });
     } catch (e: any) {
       return res.status(500).json({ error: 'WISE_STATUS_ERROR', message: e.message });
     }
