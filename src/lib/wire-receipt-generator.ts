@@ -81,15 +81,15 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   const uetrCode = details.swiftUetr?.trim() || 'NOT PROVIDED';
 
   // Section 1: Wire Transfer & Settlement Parameters
-  addHeader('1. WIRE TRANSFER & SETTLEMENT PARAMETERS');
+  addHeader('1. LOCAL REQUEST DETAILS — NOT A BANK SUBMISSION');
   addRow('Transaction Tracking ID', details.txId);
   addRow('Local Request Reference', details.clearingReference);
   addRow('User-Supplied Lynx PCRN (Unverified)', pcrnCode);
   addRow('User-Supplied SWIFT UETR (Unverified)', uetrCode);
   addRow('ISO 20022 Message Schema', 'pacs.008.001.08 Financial Institution Direct Transfer');
   addRow('Transfer Amount (CAD)', `$${details.amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD`);
-  addRow('USD Equivalent Debited', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
-  addRow('Exchange Rate Applied', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
+  addRow('USD Equivalent Estimate (Not Debited)', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
+  addRow('User-Provided Exchange Rate (Unverified)', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
   addRow('Date & Timestamp of Wire', details.timestamp);
   addRow('Source of Funds', details.sourceOfFunds || 'NOT VERIFIED');
   addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'NOT PROVIDED');
@@ -111,7 +111,7 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addRow('Reference / Further Credit To', 'NOT PROVIDED');
   y += 2.5;
 
-  // Section 3: Intermediary Wire Bank Routing (Royal Bank of Canada)
+  // Section 3: Intermediary bank details are not configured or verified
   addHeader('3. INTERMEDIARY BANK ROUTING — NOT CONFIGURED');
   addRow('Bank ID Code', 'NOT PROVIDED');
   addRow('Beneficiary Bank Name', 'NOT VERIFIED');
@@ -131,7 +131,7 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.text(splitInst, margin, y);
   y += (splitInst.length * 3.8) + 6;
 
-  // Cryptographic HMAC Seal
+  // Optional local document-integrity checksum (not bank proof)
   const hmacSecret = String(process.env.WIRE_RECEIPT_HMAC_SECRET || '').trim();
   const signaturePayload = [
     details.txId,
