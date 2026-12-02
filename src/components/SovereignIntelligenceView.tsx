@@ -2284,7 +2284,7 @@ export default function SovereignIntelligenceView({
                 </div>
               </div>
 
-              {{/* AUTHENTICATED WISE READ-ONLY PROFILE AND BALANCE OBSERVATION */}
+              {/* AUTHENTICATED WISE READ-ONLY PROFILE AND BALANCE OBSERVATION */}
               <div className="bg-slate-900/60 p-6 rounded-xl border border-cyan-500/30 space-y-4">
                 <div>
                   <h4 className="text-sm font-bold text-white">Wise provider data</h4>
@@ -2332,7 +2332,7 @@ export default function SovereignIntelligenceView({
                 )}
               </div>
 
-              /* MANDATE 2: CLIENT DIVERSITY ON NODES */}
+              {/* MANDATE 2: CLIENT DIVERSITY ON NODES */}
                 <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-900 flex flex-col justify-between space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
