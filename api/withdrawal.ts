@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import jwt from 'jsonwebtoken';
-import WiseApiEngine, { WiseRecipientPayload } from '../src/lib/wise-api-engine.js';
+import WiseApiEngine, { WiseRecipientPayload, stableWiseCustomerTransactionId } from '../src/lib/wise-api-engine.js';
 import { db } from '../src/db/ledger.js';
 import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
@@ -1779,6 +1779,31 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       targetCurrency: normalizedTargetCurrency
     });
 
+    // Persist the deterministic Wise idempotency identity and lock the ledger
+    // transaction before the provider call. If the response is lost, retries
+    // cannot create a second payout from the same ledger transaction.
+    const wiseCustomerTransactionId = stableWiseCustomerTransactionId(txId);
+    let priorTransactionDetails: any = {};
+    try {
+      priorTransactionDetails = txn.details ? JSON.parse(String(txn.details)) : {};
+    } catch {
+      priorTransactionDetails = { priorDetails: String(txn.details || '') };
+    }
+    const initiationStartedAt = new Date().toISOString();
+    db.updateTransaction(txId, {
+      status: 'processing',
+      details: JSON.stringify({
+        ...priorTransactionDetails,
+        wiseInitiation: {
+          state: 'in_progress',
+          customerTransactionId: wiseCustomerTransactionId,
+          sourceCurrency: normalizedSourceCurrency,
+          targetCurrency: normalizedTargetCurrency,
+          startedAt: initiationStartedAt
+        }
+      })
+    });
+
     // Execute outbound transfer
     const outboundExecution = await wiseApiEngine.executeOutboundTransfer(
       txId,
@@ -1792,11 +1817,23 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     const wiseTransferId = String((outboundExecution as any)?.transferId || outboundExecution);
     const payInMethod = String((outboundExecution as any)?.payInMethod || 'BALANCE').toUpperCase();
 
-    // Update transaction with transfer details
+    // Update provider reference while preserving the original ledger metadata.
     db.updateTransaction(txId, {
       wiseTransferId,
       status: 'processing',
-      recipientName
+      recipientName,
+      details: JSON.stringify({
+        ...priorTransactionDetails,
+        wiseInitiation: {
+          state: 'processing',
+          customerTransactionId: String((outboundExecution as any)?.customerTransactionId || wiseCustomerTransactionId),
+          transferId: wiseTransferId,
+          payInMethod,
+          sourceCurrency: normalizedSourceCurrency,
+          targetCurrency: normalizedTargetCurrency,
+          startedAt: initiationStartedAt
+        }
+      })
     });
 
     logger.info('Outbound transfer initiated successfully', {
