@@ -1,5 +1,5 @@
 {
-  "servers": {
+  "mcpServers": {
     "cloudflare": {
       "url": "https://mcp.cloudflare.com/mcp"
     }
