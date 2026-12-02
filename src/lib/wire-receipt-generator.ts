@@ -84,15 +84,15 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   addHeader('1. WIRE TRANSFER & SETTLEMENT PARAMETERS');
   addRow('Transaction Tracking ID', details.txId);
   addRow('Local Request Reference', details.clearingReference);
-  addRow('Payments Canada Lynx PCRN', pcrnCode);
-  addRow('SWIFT UETR Tracking Code', uetrCode);
+  addRow('User-Supplied Lynx PCRN (Unverified)', pcrnCode);
+  addRow('User-Supplied SWIFT UETR (Unverified)', uetrCode);
   addRow('ISO 20022 Message Schema', 'pacs.008.001.08 Financial Institution Direct Transfer');
   addRow('Transfer Amount (CAD)', `$${details.amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD`);
   addRow('USD Equivalent Debited', `$${details.amountUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`);
   addRow('Exchange Rate Applied', `1 USD = ${details.exchangeRate.toFixed(4)} CAD`);
   addRow('Date & Timestamp of Wire', details.timestamp);
-  addRow('Source of Funds', details.sourceOfFunds || 'Sovereign Treasury Reserve & Liquid Cash Pool');
-  addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'Personal Interbank Settlement & Treasury Cashout');
+  addRow('Source of Funds', details.sourceOfFunds || 'NOT VERIFIED');
+  addRow('Reason for Payment / Transfer', details.reasonForTransfer || 'NOT PROVIDED');
   addRow('Settlement Status', 'NOT SUBMITTED — NO EXTERNAL BANK CONFIRMATION');
   y += 2.5;
 
