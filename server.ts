@@ -11823,7 +11823,7 @@ async function createKlaviyoProfile(email: string, first_name?: string, attribut
 // Sovereigns White-Label Interbank Gateway Endpoints
 
 // Sovereign FAPI Withdrawal Initiation
-app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validateRequest(ValidationSchemas.BankAuthorizationInitiateSchema), async (req: any, res: any) => {
+app.post('/api/withdrawal/initiate', requireAuth, requireMfa, withdrawalRateLimiter, validateRequest(ValidationSchemas.BankAuthorizationInitiateSchema), async (req: any, res: any) => {
   try {
     // Rate limiting for initiation requests
     const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
@@ -11959,7 +11959,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
+app.post('/api/withdraw/redirect', requireAuth, requireMfa, async (req: any, res: any) => {
   try {
     const { amount, bankId, redirect_uri, fxRate, fxRateSource } = req.body || {};
     const amountNum = Number(amount);
