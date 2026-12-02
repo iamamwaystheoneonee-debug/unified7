@@ -1964,6 +1964,30 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       });
     }
 
+    const normalizedSourceCurrency = String(sourceCurrency || '').trim().toUpperCase();
+    const normalizedTargetCurrency = String(targetCurrency || '').trim().toUpperCase();
+    // This engine currently creates ABA recipients only. Fail closed for CAD
+    // destinations until the dynamic Wise recipient-requirements flow is wired.
+    if (!['CAD', 'USD'].includes(normalizedSourceCurrency) || normalizedTargetCurrency !== 'USD') {
+      return res.status(422).json({
+        error: 'WISE_RECIPIENT_CORRIDOR_UNSUPPORTED',
+        message: 'This existing payout adapter supports CAD or USD funding to a USD ABA recipient only. Canadian CAD EFT/Interac recipient support is not enabled.'
+      });
+    }
+    if (String(txn.assetSymbol || '').trim().toUpperCase() !== normalizedSourceCurrency) {
+      return res.status(409).json({
+        error: 'LEDGER_CURRENCY_MISMATCH',
+        message: 'The requested Wise source currency must match the pending ledger transaction currency.'
+      });
+    }
+    if (!bankDetails || !/^\\d{9}$/.test(String(bankDetails.routingNumber || '').trim()) ||
+        !/^\\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim())) {
+      return res.status(400).json({
+        error: 'INVALID_USD_BANK_DETAILS',
+        message: 'A valid US ABA routing number and account number are required for this USD recipient.'
+      });
+    }
+
     if (txn.status !== 'pending') {
       return res.status(409).json({
         error: 'CONFLICT',
@@ -1987,21 +2011,33 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       });
     }
 
+    // Confirm that Wise itself reports sufficient source-currency balance.
+    // This is a preflight only; Wise remains authoritative when the transfer is funded.
+    const liveWiseBalances = await fetchWiseLiveBalances();
+    const availableWiseBalance = liveWiseBalances
+      .filter(balance => String(balance.currency || '').toUpperCase() === normalizedSourceCurrency)
+      .reduce((total, balance) => total + Number(balance.amount || 0), 0);
+    if (!Number.isFinite(availableWiseBalance) || availableWiseBalance < ledgerAmount) {
+      return res.status(422).json({
+        error: 'WISE_SOURCE_BALANCE_INSUFFICIENT',
+        message: 'Wise does not currently report sufficient available source-currency balance for this payout. No transfer was created.'
+      });
+    }
+
     logger.info('Initiating outbound transfer', {
       txId,
       userId,
       amount: ledgerAmount,
-      sourceCurrency,
-      targetCurrency,
-      recipientName
+      sourceCurrency: normalizedSourceCurrency,
+      targetCurrency: normalizedTargetCurrency
     });
 
     // Execute outbound transfer
     const outboundExecution = await wiseApiEngine.executeOutboundTransfer(
       txId,
       ledgerAmount,
-      sourceCurrency,
-      targetCurrency,
+      normalizedSourceCurrency,
+      normalizedTargetCurrency,
       recipientName,
       bankDetails,
       String(transferReference || '').trim() || undefined
@@ -2013,9 +2049,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     db.updateTransaction(txId, {
       wiseTransferId,
       status: 'processing',
-      recipientName,
-      bankRouting: bankDetails.routingNumber,
-      bankAccount: bankDetails.accountNumber
+      recipientName
     });
 
     logger.info('Outbound transfer initiated successfully', {
