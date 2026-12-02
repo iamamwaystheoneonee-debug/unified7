@@ -1541,11 +1541,23 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
       if (status.status === 'outgoing_payment_sent') {
         clearInterval(pollInterval);
 
-        // Mark transaction as settled
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['completed', JSON.stringify({ wiseClearedAt: new Date().toISOString() }), txId]
-        );
+        // Preserve the original transaction details and attach provider confirmation.
+        const settledTransaction = db.getTransaction(txId);
+        let settledDetails: any = {};
+        try {
+          settledDetails = settledTransaction?.details ? JSON.parse(String(settledTransaction.details)) : {};
+        } catch {
+          settledDetails = { priorDetails: String(settledTransaction?.details || '') };
+        }
+        db.updateTransaction(txId, {
+          status: 'completed',
+          details: JSON.stringify({
+            ...settledDetails,
+            wiseTransferId,
+            wiseProviderStatus: status.status,
+            wiseClearedAt: new Date().toISOString()
+          })
+        });
 
         logger.info('Direct debit settled successfully', {
           txId,
@@ -1555,11 +1567,23 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
       } else if (status.status === 'cancelled' || status.status === 'rejected') {
         clearInterval(pollInterval);
 
-        // Mark transaction as failed and reset to pending so user can retry
-        db.execute(
-          `UPDATE transactions SET status = ?, details = ? WHERE id = ?`,
-          ['failed', `Wise transfer rejected: ${status.status}`, txId]
-        );
+        // Preserve original metadata and record the provider's failed state.
+        const failedTransaction = db.getTransaction(txId);
+        let failedDetails: any = {};
+        try {
+          failedDetails = failedTransaction?.details ? JSON.parse(String(failedTransaction.details)) : {};
+        } catch {
+          failedDetails = { priorDetails: String(failedTransaction?.details || '') };
+        }
+        db.updateTransaction(txId, {
+          status: 'failed',
+          details: JSON.stringify({
+            ...failedDetails,
+            wiseTransferId,
+            wiseProviderStatus: status.status,
+            wiseFailureRecordedAt: new Date().toISOString()
+          })
+        });
 
         logger.warn('Direct debit transfer rejected', {
           txId,
