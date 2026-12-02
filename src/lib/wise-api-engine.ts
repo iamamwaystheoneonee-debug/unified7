@@ -22,8 +22,8 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
-export function stableWiseCustomerTransactionId(ledgerId: string): string {
-  const hex = crypto.createHash('sha256').update(`unified7:wise-outbound:${String(ledgerId || '').trim()}`).digest('hex').slice(0, 32).split('');
+export function stableWiseCustomerTransactionId(ledgerId: string, operation = 'outbound'): string {
+  const hex = crypto.createHash('sha256').update(`unified7:wise-${String(operation || 'outbound').trim()}:${String(ledgerId || '').trim()}`).digest('hex').slice(0, 32).split('');
   hex[12] = '5';
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
   const value = hex.join('');
@@ -404,7 +404,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: stableWiseCustomerTransactionId(ledgerId), // Enforces idempotency
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId, 'direct-debit'), // Enforces pay-in idempotency
           details: {
             reference: transferReference
           }
