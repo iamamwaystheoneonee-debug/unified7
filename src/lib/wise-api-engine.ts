@@ -627,16 +627,12 @@ export class WiseApiEngine {
 
       const quote = await quoteResponse.json();
       const enabledPayInMethods = WiseApiEngine.extractEnabledPayInMethods(quote);
+      // This is a Wise-balance cash-out route. Never fall back to pulling
+      // funds from a linked external bank account if the Wise balance rail fails.
       const selectedPayInMethod = WiseApiEngine.pickPayInMethod(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
+        'BALANCE'
       ]);
-      const payInCandidates = WiseApiEngine.orderPayInMethods(enabledPayInMethods, [
-        'BALANCE',
-        'DIRECT_DEBIT',
-        'BANK_TRANSFER'
-      ]);
+      const payInCandidates = selectedPayInMethod ? ['BALANCE'] : [];
 
       if (!selectedPayInMethod) {
         throw new Error('OUTBOUND_BALANCE_UNAVAILABLE: No enabled Wise payment option found for this transfer quote');
