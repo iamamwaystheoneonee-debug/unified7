@@ -98,7 +98,6 @@ const credentialsEnvPath = String(process.env.SOVEREIGN_CREDENTIALS_FILE || path
 if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
   dotenv.config({ path: credentialsEnvPath, override: false });
   console.log(`[Config] Loaded credentials file from ${credentialsEnvPath}`);
-  initializeWiseEngine();
 }
 
 const require = createRequire(
@@ -11243,50 +11242,94 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
   const targetAddress = toAddress || to;
   const amountVal = parseFloat(amount);
   
-  const isEvm = ['ETH', 'USDC', 'POL', 'BNB', 'LINK', 'PEPE', 'SHIB'].includes(cleanSymbol);
-  
-  if (isEvm) {
-    if (!targetAddress || !ethers.isAddress(targetAddress)) {
-      return res.status(400).json({ error: 'Invalid destination Ethereum/EVM address' });
-    }
-  } else {
-    if (!targetAddress || typeof targetAddress !== 'string' || targetAddress.trim().length < 25) {
-      return res.status(400).json({ error: `Invalid destination ${cleanSymbol} address` });
-    }
+  if (!targetAddress || !ethers.isAddress(targetAddress)) {
+    return res.status(400).json({ error: 'Invalid destination Ethereum address' });
   }
-  
-  if (isNaN(amountVal) || amountVal <= 0) {
+  if (!Number.isFinite(amountVal) || amountVal <= 0) {
     return res.status(400).json({ error: 'Invalid transfer amount' });
   }
-  
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
+  // This endpoint is explicitly Ethereum-mainnet only. Never interpret an ERC-20
+  // symbol as a native-coin transfer or silently route another chain's token.
+  if (!['ETH', 'USDC'].includes(cleanSymbol)) {
+    return res.status(422).json({
+      error: 'ASSET_TRANSFER_NOT_SUPPORTED',
+      message: `${cleanSymbol} is not enabled on this Ethereum-mainnet send route. No transaction was submitted.`
+    });
+  }
+
+  const privKey = await secretsManager.getSecret('MARSHALL_WALLET_PRIVATE_KEY');
   if (!privKey) {
-    return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
+    return res.status(503).json({ error: 'SIGNER_NOT_CONFIGURED', message: 'The server-side vault signer is unavailable. No transaction was submitted.' });
   }
 
   try {
     const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
     const provider = new ethers.JsonRpcProvider(providerUrl);
-    const wallet = new ethers.Wallet(privKey, provider);
-    
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount.toString());
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
+    const network = await provider.getNetwork();
+    if (network.chainId !== 1n) {
+      return res.status(503).json({ error: 'WRONG_CHAIN', message: 'The configured RPC is not Ethereum mainnet. No transaction was submitted.' });
     }
 
-    const tx = await wallet.sendTransaction({
-      to: targetAddress,
-      value: amountInWei
-    });
+    const wallet = new ethers.Wallet(privKey, provider);
+    const configuredAddress = getMarshallAddress();
+    if (configuredAddress && configuredAddress.toLowerCase() !== wallet.address.toLowerCase()) {
+      return res.status(409).json({ error: 'SIGNER_ADDRESS_MISMATCH', message: 'The loaded signer does not match the configured master-wallet address. No transaction was submitted.' });
+    }
+
+    let tx: any;
+    const feeData = await provider.getFeeData();
+    const effectiveGasPrice = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
+
+    if (cleanSymbol === 'ETH') {
+      const amountInWei = ethers.parseEther(String(amountVal));
+      const gasLimit = await provider.estimateGas({
+        from: wallet.address,
+        to: targetAddress,
+        value: amountInWei
+      });
+      const balance = await provider.getBalance(wallet.address);
+      const requiredBalance = amountInWei + (gasLimit * effectiveGasPrice);
+      if (balance < requiredBalance) {
+        return res.status(400).json({
+          error: 'INSUFFICIENT_NATIVE_BALANCE',
+          message: `Insufficient ETH for amount plus estimated network fee. Available: ${ethers.formatEther(balance)} ETH.`
+        });
+      }
+      tx = await wallet.sendTransaction({ to: targetAddress, value: amountInWei, gasLimit });
+    } else {
+      // Canonical Circle USDC contract on Ethereum mainnet; 6 decimals.
+      const usdcAddress = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+      const usdc = new ethers.Contract(usdcAddress, [
+        'function decimals() view returns (uint8)',
+        'function balanceOf(address) view returns (uint256)',
+        'function transfer(address,uint256) returns (bool)'
+      ], wallet);
+      const decimals = Number(await usdc.decimals());
+      const tokenAmount = ethers.parseUnits(String(amountVal), decimals);
+      const tokenBalance = await usdc.balanceOf(wallet.address);
+      if (tokenBalance < tokenAmount) {
+        return res.status(400).json({
+          error: 'INSUFFICIENT_TOKEN_BALANCE',
+          message: `Insufficient USDC balance. Available: ${ethers.formatUnits(tokenBalance, decimals)} USDC.`
+        });
+      }
+      const gasLimit = await usdc.transfer.estimateGas(targetAddress, tokenAmount);
+      const nativeBalance = await provider.getBalance(wallet.address);
+      const requiredGas = gasLimit * effectiveGasPrice;
+      if (nativeBalance < requiredGas) {
+        return res.status(400).json({
+          error: 'INSUFFICIENT_GAS_BALANCE',
+          message: `Insufficient ETH to pay the estimated USDC transfer network fee. Available: ${ethers.formatEther(nativeBalance)} ETH.`
+        });
+      }
+      tx = await usdc.transfer(targetAddress, tokenAmount, { gasLimit });
+    }
+
+    // A broadcast alone is not a completed send. Wait for an on-chain receipt.
+    const receipt = await tx.wait(1);
+    if (!receipt || receipt.status !== 1) {
+      return res.status(502).json({ error: 'CHAIN_CONFIRMATION_FAILED', message: 'The network did not return a successful transaction receipt.' });
+    }
     const txHash = tx.hash;
 
     const enforcer = createEnforcer('blockchain');
@@ -14203,6 +14246,8 @@ async function createAutomatedLedgerBackup(): Promise<void> {
 // =========================================================================
 async function startServer() {
   await initializeRuntimeSecrets();
+  // Provider clients must initialize only after deployment/GCP/terminal secrets are loaded.
+  initializeWiseEngine();
   await enforceProductionReadiness();
 
   // =========================================================================
