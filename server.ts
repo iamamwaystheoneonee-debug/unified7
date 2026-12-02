@@ -8128,113 +8128,58 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
-  const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
-  const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
-  const plaidClientId = process.env.PLAID_CLIENT_ID || '';
-  const plaidSecret = process.env.PLAID_SECRET || '';
-  const plaidEnv = process.env.PLAID_ENV || 'sandbox';
-
-  const maskString = (str: string) => {
-    if (!str) return '';
-    if (str.length <= 8) return '••••••••';
-    return str.slice(0, 4) + '••••••••' + str.slice(-4);
-  };
-
+app.get('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  res.setHeader('Cache-Control', 'no-store');
+  const wiseTokenConfigured = Boolean(getWiseApiToken());
+  const plaidConfigured = Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET);
   return res.json({
     success: true,
     wise: {
-      configured: !!wiseToken,
-      tokenMasked: maskString(wiseToken),
-      profileId: wiseProfileId,
-      status: wiseToken ? 'ACTIVE' : 'STANDBY'
+      credentialsPresent: wiseTokenConfigured,
+      profileIdConfigured: Boolean(process.env.WISE_PERSONAL_PROFILE_ID || process.env.WISE_BUSINESS_PROFILE_ID),
+      status: wiseTokenConfigured ? 'CREDENTIALS_PRESENT_PROVIDER_CHECK_REQUIRED' : 'NOT_CONFIGURED'
     },
     plaid: {
-      configured: !!(plaidClientId && plaidSecret),
-      clientIdMasked: maskString(plaidClientId),
-      hasSecret: !!plaidSecret,
-      environment: plaidEnv,
-      status: (plaidClientId && plaidSecret) ? 'ACTIVE' : 'STANDBY'
+      credentialsPresent: plaidConfigured,
+      status: plaidConfigured ? 'CREDENTIALS_PRESENT_ADAPTER_NOT_CONNECTED' : 'NOT_CONFIGURED'
     }
   });
 });
 
-app.post('/api/integrations/credentials', async (req: any, res) => {
-  const { wiseApiToken, wiseProfileId, plaidClientId, plaidSecret, plaidEnv } = req.body || {};
-
-  const updates: Record<string, string> = {};
-
-  if (wiseApiToken && !wiseApiToken.includes('••••')) {
-    process.env.WISE_API_TOKEN = wiseApiToken.trim();
-    updates['WISE_API_TOKEN'] = wiseApiToken.trim();
-  }
-  if (wiseProfileId) {
-    process.env.WISE_PROFILE_ID = wiseProfileId.trim();
-    updates['WISE_PROFILE_ID'] = wiseProfileId.trim();
-  }
-  if (plaidClientId && !plaidClientId.includes('••••')) {
-    process.env.PLAID_CLIENT_ID = plaidClientId.trim();
-    updates['PLAID_CLIENT_ID'] = plaidClientId.trim();
-  }
-  if (plaidSecret && !plaidSecret.includes('••••')) {
-    process.env.PLAID_SECRET = plaidSecret.trim();
-    updates['PLAID_SECRET'] = plaidSecret.trim();
-  }
-  if (plaidEnv) {
-    process.env.PLAID_ENV = plaidEnv.trim();
-    updates['PLAID_ENV'] = plaidEnv.trim();
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
-
-    for (const [key, val] of Object.entries(updates)) {
-      const regex = new RegExp(`^${key}=.*`, 'm');
-      if (regex.test(envContent)) {
-        envContent = envContent.replace(regex, `${key}="${val}"`);
-      } else {
-        envContent += `\n${key}="${val}"`;
-      }
-    }
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.warn('[CONFIG-PERSIST] Notice updating .env file:', err);
-  }
-
-  return res.json({
-    success: true,
-    message: 'Wise and Plaid API credentials saved and persisted to configuration storage.',
-    syncedAt: new Date().toISOString()
+app.post('/api/integrations/credentials', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(501).json({
+    success: false,
+    error: 'RUNTIME_SECRET_MUTATION_DISABLED',
+    message: 'Credentials must be configured through the deployment Secret Manager. This endpoint will not accept, echo, or persist secret values to process.env or a .env file.'
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
-  const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
-    ? req.body.wiseApiToken
-    : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
-
-  if (!token) {
-    return res.status(400).json({
-      success: false,
-      message: 'No Wise API Token provided or configured.'
-    });
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any, res: any) => {
+  const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  if (!ownerUserId && !ownerEmail) return res.status(503).json({ success: false, error: 'WISE_OWNER_BINDING_NOT_CONFIGURED' });
+  if ((ownerUserId && String(req.user?.id || '') !== ownerUserId) ||
+      (ownerEmail && String(req.user?.email || '').trim().toLowerCase() !== ownerEmail)) {
+    return res.status(403).json({ success: false, error: 'WISE_OWNER_MISMATCH' });
   }
-
+  if (!getWiseApiToken()) {
+    return res.status(503).json({ success: false, status: 'NOT_CONFIGURED', message: 'No deployment-managed Wise API token is available.' });
+  }
   try {
-    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-    const wiseData = await getWiseTotalCashUSD();
+    const { fetchWiseProfiles, fetchWiseLiveBalances } = await import('./src/lib/wise-live-integration.js');
+    const profiles = await fetchWiseProfiles();
+    const balances = await fetchWiseLiveBalances();
     return res.json({
       success: true,
-      message: 'Wise API handshake successful! Live balances retrieved.',
-      data: wiseData
+      status: 'AUTHENTICATED_READ_ONLY',
+      profiles: profiles.map(profile => ({ id: profile.id, type: profile.type })),
+      balances,
+      moneyMovementEnabled: false
     });
-  } catch (err: any) {
-    return res.json({
-      success: false,
-      message: `Wise API handshake warning: ${err.message || String(err)}`,
-      error: String(err)
-    });
+  } catch {
+    return res.status(502).json({ success: false, status: 'PROVIDER_READ_FAILED', message: 'Wise authenticated read failed; no balance or connection is assumed.' });
   }
 });
 
@@ -8251,28 +8196,13 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
-  const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
-    ? req.body.plaidClientId
-    : process.env.PLAID_CLIENT_ID;
-  const secret = req.body?.plaidSecret && !req.body.plaidSecret.includes('••••')
-    ? req.body.plaidSecret
-    : process.env.PLAID_SECRET;
-  const plaidEnv = req.body?.plaidEnv || process.env.PLAID_ENV || 'sandbox';
-
-  if (!clientId || !secret) {
-    return res.json({
-      success: false,
-      message: 'Plaid credentials incomplete. Please set Plaid Client ID and Secret.',
-      configured: false
-    });
-  }
-
-  return res.json({
-    success: true,
-    message: `Plaid credential format verified in ${plaidEnv} mode. Handshake ready for ACH bank link.`,
-    environment: plaidEnv,
-    configured: true
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    status: 'SERVER_ADAPTER_NOT_CONNECTED',
+    configured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET),
+    message: 'Plaid credential presence is not a provider handshake. No Link token, account data, or verified bank connection is available.'
   });
 });
 
