@@ -511,7 +511,7 @@ function resolveBankAuthUrl(bankKey: string, configuredAuthUrl: string | undefin
   const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
 
   if (isLocalMockUrl) {
-    // A public bank homepage is not an OAuth/FAPI authorization endpoint.
+    // Production bank authorization requires a bank-owned OAuth/FAPI endpoint; a public homepage is never an authorization endpoint.
     // Production must have a bank-specific authorization endpoint configured.
     if (isProduction) {
       throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
