@@ -1984,10 +1984,15 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         !/^\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim()) ||
         !['PRIVATE', 'BUSINESS'].includes(String(bankDetails.legalType || '').trim().toUpperCase()) ||
         !['CHECKING', 'SAVINGS'].includes(String(bankDetails.accountType || '').trim().toUpperCase()) ||
+        String(bankDetails.address?.country || '').trim().toUpperCase() !== 'US' ||
+        !String(bankDetails.address?.city || '').trim() ||
+        !String(bankDetails.address?.state || '').trim() ||
+        !String(bankDetails.address?.postCode || '').trim() ||
+        !String(bankDetails.address?.firstLine || '').trim() ||
         !String(recipientName || '').trim() || String(recipientName).trim().length > 35) {
       return res.status(400).json({
         error: 'INVALID_USD_BANK_DETAILS',
-        message: 'A valid US ABA routing number, account number, recipient name (maximum 35 characters), and recipient legalType (PRIVATE or BUSINESS) are required.'
+        message: 'A valid US ABA routing number, account number, recipient name, legal type, checking/savings account type, and complete US recipient address are required.'
       });
     }
 
