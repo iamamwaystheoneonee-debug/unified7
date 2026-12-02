@@ -113,46 +113,19 @@ export default function SovereignIntelligenceView({
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
   const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
+  // Show only provider-supplied pending yield. Never invent baseline yield amounts.
   const yieldCandidates = useMemo(() => {
     return sovereignTokens.map(t => ({
       symbol: t.symbol,
       name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
+      pending: Number(t.pendingYield || 0)
+    })).filter(y => Number.isFinite(y.pending) && y.pending > 0);
   }, [sovereignTokens]);
 
   const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
 
-  const handleClaimYield = async (asset: string, amount: number) => {
-    setIsClaimingYield(true);
-    try {
-      const res = await fetch('/api/yield/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: asset === 'ETH' ? 'KILN_LIDO' : asset === 'USDF' ? 'BLACKROCK_BUIDL' : `GENERIC_${asset}`,
-          asset,
-          amount,
-          destinationAddress: sovIntelState.targetYieldAddress
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        triggerNotification(`Successfully claimed ${amount.toFixed(4)} ${asset} to your Sovereign Yield Hub! Hash: ${data.txHash.slice(0, 10)}...`, 'success');
-        if (onAddTransaction && data.transaction) {
-          onAddTransaction(data.transaction);
-        }
-        // Update local state if needed (simulated)
-      } else {
-        triggerNotification(`Yield claim failed: ${data.message || 'Unknown error'}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Network error during yield claim: ${e.message}`, 'error');
-    } finally {
-      setIsClaimingYield(false);
-    }
+  const handleClaimYield = async (_asset: string, _amount: number) => {
+    triggerNotification('No verified staking/yield claim adapter is connected. No transaction was submitted and no yield balance was credited.', 'info');
   };
 
   const handleRunUnifiedSync = async () => {
