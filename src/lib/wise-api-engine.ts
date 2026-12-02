@@ -22,7 +22,7 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
-function stableWiseCustomerTransactionId(ledgerId: string): string {
+export function stableWiseCustomerTransactionId(ledgerId: string): string {
   const hex = crypto.createHash('sha256').update(`unified7:wise-outbound:${String(ledgerId || '').trim()}`).digest('hex').slice(0, 32).split('');
   hex[12] = '5';
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -78,6 +78,7 @@ export interface WiseConversionQuote {
 export interface WiseExecutionResult {
   transferId: string;
   payInMethod: string;
+  customerTransactionId?: string;
 }
 
 interface WisePaymentOption {
@@ -494,7 +495,8 @@ export class WiseApiEngine {
 
       return {
         transferId: String(transfer.id),
-        payInMethod: fundedWith
+        payInMethod: fundedWith,
+        customerTransactionId: stableWiseCustomerTransactionId(ledgerId)
       };
     } catch (err: any) {
       logger.error('Direct debit execution failed', {
@@ -666,7 +668,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(),
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId),
           details: {
             reference: resolvedReference
           }
