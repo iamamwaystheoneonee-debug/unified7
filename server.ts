@@ -11937,10 +11937,10 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
     return res.json({ authorization_redirect_url: authorizationUrl, jti });
   } catch (err: any) {
     console.error('withdrawal initiation error:', err);
-    if (String(err?.message || '') === 'BANK_AUTH_PORTAL_UNRESOLVED') {
+    if (['BANK_AUTH_PORTAL_UNRESOLVED', 'BANK_AUTH_URL_NOT_CONFIGURED'].includes(String(err?.message || ''))) {
       return res.status(503).json({
         error: 'BANK_AUTH_URL_NOT_CONFIGURED',
-        message: 'No valid bank authorization portal URL is configured for the selected bank.'
+        message: 'No provider-specific bank OAuth/FAPI authorization endpoint is configured for the selected bank. No transfer was initiated.'
       });
     }
     return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
@@ -12058,10 +12058,10 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
     return res.json({ authorization_redirect_url: authorizationUrl, state });
   } catch (err: any) {
     console.error('withdraw redirect error:', err);
-    if (String(err?.message || '') === 'BANK_AUTH_PORTAL_UNRESOLVED') {
+    if (['BANK_AUTH_PORTAL_UNRESOLVED', 'BANK_AUTH_URL_NOT_CONFIGURED'].includes(String(err?.message || ''))) {
       return res.status(503).json({
         error: 'BANK_AUTH_URL_NOT_CONFIGURED',
-        message: 'No valid bank authorization portal URL is configured for the selected bank.'
+        message: 'No provider-specific bank OAuth/FAPI authorization endpoint is configured for the selected bank. No transfer was initiated.'
       });
     }
     return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
