@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import jwt from 'jsonwebtoken';
+import { authenticateSession } from './auth-session.js';
 import WiseApiEngine, { WiseRecipientPayload } from '../src/lib/wise-api-engine.js';
 import { db } from '../src/db/ledger.js';
 import { createStructuredLogger } from '../src/lib/structured-logger.js';
@@ -591,14 +591,8 @@ runLedgerIntegrityCheck('startup');
 const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), integrityIntervalMs);
 (integrityTimer as any)?.unref?.();
 
-// Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-  }
-  if (req.user.mfa !== true) {
-    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'MFA verification required' });
-  }
+// Route contract endpoint: the same shared live-session and MFA checks used by the other withdrawal routes.
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (_req: any, res: any) => {
   return res.status(200).json({ ok: true, message: 'Withdrawal disburse endpoint ready' });
 });
 
@@ -629,63 +623,58 @@ export function initializeWiseEngine() {
 }
 
 function requireRouterAuth(req: any, res: any, next: any) {
-  const authorization = String(req.headers?.authorization || '');
-  let token = authorization.startsWith('Bearer ')
-    ? authorization.substring(7).trim()
-    : String(req.cookies?.cb_session || '').trim();
-
-  if (!token && typeof req.headers?.cookie === 'string') {
-    const cookiePart = req.headers.cookie.split(';').map((part: string) => part.trim())
-      .find((part: string) => part.startsWith('cb_session='));
-    if (cookiePart) {
-      try { token = decodeURIComponent(cookiePart.substring('cb_session='.length)); } catch { token = ''; }
+  return authenticateSession(req, res, () => {
+    if (!req.user?.id) {
+      return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'A valid active session is required.' });
     }
+    trackSessionDurabilityContext(req);
+    return next();
+  });
+}
+
+function requireSovereignOwner(req: any, res: any, next: any) {
+  const ownerUserId = String(process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  const hasUserIdBinding = Boolean(ownerUserId);
+  const hasEmailBinding = Boolean(ownerEmail);
+  if (!hasUserIdBinding && !hasEmailBinding) {
+    return res.status(503).json({
+      success: false,
+      error: 'SOVEREIGN_OWNER_BINDING_NOT_CONFIGURED',
+      message: 'System-wide ledger integrity details require an explicit sovereign owner binding.'
+    });
   }
 
-  if (!token) {
-    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'A valid session token is required.' });
-  }
+  const userIdMatches = hasUserIdBinding && String(req.user?.id || '') === ownerUserId;
+  const emailMatches = hasEmailBinding && String(req.user?.email || '').trim().toLowerCase() === ownerEmail;
+  const isOwner = hasUserIdBinding && hasEmailBinding
+    ? userIdMatches && emailMatches
+    : hasUserIdBinding
+      ? userIdMatches
+      : emailMatches;
 
-  const jwtSecret = String(process.env.JWT_SECRET || '').trim();
-  if (jwtSecret.length < 32) {
-    return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
+  if (!isOwner) {
+    return res.status(403).json({
+      success: false,
+      error: 'SOVEREIGN_OWNER_REQUIRED',
+      message: 'System-wide ledger integrity details are restricted to the configured sovereign owner.'
+    });
   }
-
-  let decoded: any;
-  try {
-    decoded = jwt.verify(token, jwtSecret) as any;
-  } catch {
-    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
-  }
-
-  const userId = String(decoded?.sub || '').trim();
-  if (!userId) {
-    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The session token has no authenticated subject.' });
-  }
-
-  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
-  if (!users || users.length !== 1) {
-    return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account does not exist. No fallback identity was assigned.' });
-  }
-
-  const user = users[0];
-  req.user = {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    mfa: decoded?.mfa === true
-  };
-  trackSessionDurabilityContext(req);
   return next();
 }
 
 function requireWiseOwner(req: any, res: any, next: any) {
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(
-    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
-    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
-  );
+  const hasUserIdBinding = Boolean(ownerUserId);
+  const hasEmailBinding = Boolean(ownerEmail);
+  const userIdMatches = hasUserIdBinding && String(req.user?.id || '') === ownerUserId;
+  const emailMatches = hasEmailBinding && String(req.user?.email || '').trim().toLowerCase() === ownerEmail;
+  const isOwner = hasUserIdBinding && hasEmailBinding
+    ? userIdMatches && emailMatches
+    : hasUserIdBinding
+      ? userIdMatches
+      : hasEmailBinding && emailMatches;
   if (!isOwner) {
     return res.status(403).json({
       success: false, status: 'OWNER_BINDING_REQUIRED',
@@ -926,168 +915,80 @@ withdrawalRouter.get('/wise/reconcile', requireRouterAuth, requireWiseOwner, asy
  * GET /api/withdrawal/settlements/poll
  * Background polling endpoint for finalized Interac e-Transfer and bank settlements
  */
-withdrawalRouter.get('/settlements/poll', (_req, res) => {
-  const sinceStr = _req.query.since ? String(_req.query.since) : null;
+withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any) => {
+  const sinceStr = req.query.since ? String(req.query.since) : null;
   const sinceTime = sinceStr ? new Date(sinceStr).getTime() : 0;
-
-  let dbTxList: any[] = [];
-  try {
-    dbTxList = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 30') as any[]) || [];
-  } catch (err) {
-    dbTxList = [];
+  if (!Number.isFinite(sinceTime)) {
+    return res.status(400).json({ error: 'INVALID_SINCE', message: 'since must be a valid date/time.' });
   }
 
-  const dbSettlements = dbTxList.map((tx: any) => {
-    let detailsObj: any = {};
-    try {
-      if (typeof tx.details === 'string') {
-        detailsObj = JSON.parse(tx.details);
-      } else if (tx.details) {
-        detailsObj = tx.details;
+  try {
+    const userId = String(req.user.id);
+    const dbTxList = (db.execute(
+      'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 30',
+      [userId]
+    ) as any[]) || [];
+
+    const dbSettlements = dbTxList.map((tx: any) => {
+      let detailsObj: any = {};
+      try {
+        if (typeof tx.details === 'string') detailsObj = JSON.parse(tx.details);
+        else if (tx.details) detailsObj = tx.details;
+      } catch {
+        // Preserve the row but do not infer structured evidence from malformed details.
       }
-    } catch (e) {
-      // ignore
-    }
 
-    const txTime = tx.timestamp ? new Date(tx.timestamp).getTime() : 0;
-    const isInterac = String(tx.details || '').toLowerCase().includes('interac') || Boolean(detailsObj.interacRef);
+      const txTime = tx.timestamp ? new Date(tx.timestamp).getTime() : 0;
+      return {
+        id: tx.id || null,
+        timestamp: txTime > 0 ? new Date(txTime).toISOString() : null,
+        bankNode: detailsObj.bankNode || null,
+        bankCode: detailsObj.bankCode || null,
+        settlementHash: tx.hash || null,
+        interacRef: detailsObj.interacRef || null,
+        type: detailsObj.type || tx.type || null,
+        amount: Math.abs(Number(tx.amount || tx.fiat_amount || 0)),
+        currency: tx.asset_symbol || tx.assetSymbol || null,
+        status: String(tx.status || 'unknown').toUpperCase(),
+        protocol: detailsObj.protocol || null,
+        accountHolder: detailsObj.accountHolder || null,
+        createdAtMs: txTime
+      };
+    });
 
-    return {
-      id: tx.id || null,      timestamp: txTime > 0 ? new Date(txTime).toISOString() : null,      bankNode: detailsObj.bankNode || null,      bankCode: detailsObj.bankCode || null,      settlementHash: tx.hash || null,      interacRef: detailsObj.interacRef || null,      type: detailsObj.type || tx.type || null,      amount: Math.abs(tx.amount || tx.fiat_amount || 0),      currency: tx.asset_symbol || null,      status: String(tx.status || 'RECORDED').toUpperCase(),      protocol: detailsObj.protocol || null,      accountHolder: detailsObj.accountHolder || null,
-      createdAtMs: txTime
-    };
-  });
-
-  const nowMs = Date.now();
-  const newItems = dbSettlements.filter(item => item.createdAtMs > sinceTime);
-
-  return res.json({
-    success: true,
-    serverTime: new Date(nowMs).toISOString(),
-    totalCount: dbSettlements.length,
-    newCount: sinceTime > 0 ? newItems.length : 0,
-    hasNew: sinceTime > 0 && newItems.length > 0,
-    settlements: dbSettlements
-  });
-});
-
-/**
- * POST /api/withdrawal/pacs004-payment-return
- * ISO 20022 pacs.004 Payment Return & Automatic Reversal Handler
- * Receives bank return notifications, executes atomic double-entry re-credits,
- * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
- */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-  const returnTxId = `pacs004_return_${Date.now()}`;
-  const details = {
-    originalTxId,
-    returnReason: returnReason || 'INTERBANK_RETURN_REACCOUNTING',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    returnedAt: timestamp
-  };
-
-  try {
-    // 1. Update original transaction status to REVERSED_TO_BALANCE
-    db.execute('UPDATE transactions SET status = ? WHERE id = ?', ['REVERSED_TO_BALANCE', originalTxId]);
-
-    // 2. Insert double-entry re-credit row
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        returnTxId,
-        'user_marcel_main',
-        'RECEIVE',
-        'CAD',
-        amountCad,
-        amountCad / 1.3622,
-        Date.now(),
-        JSON.stringify(details),
-        `return_hash_${Date.now()}`,
-        'completed',
-        'Manulife Bank Return Rail (*5740)',
-        'Sovereign Treasury Cash Pool'
-      ]
-    );
-
-    // 3. Log audit event
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_pacs004_${Date.now()}`,
-        'user_marcel_main',
-        'ISO20022_PACS004_PAYMENT_RETURN_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'REVERSED_AND_RESTORED',
-        `Processed ISO 20022 pacs.004 return for tx ${originalTxId}. Re-credited CAD $${amountCad.toFixed(2)} to Treasury Reserve. Lynx PCRN: ${details.lynxPcrn}`
-      ]
-    );
-
-    // 4. Send email notification
-    try {
-      await sendServerlessEmail({
-        category: 'TRANSACTION_RECEIPT',
-        recipientEmail: 'mlaframboisemm@gmail.com',
-        recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        subject: `[FUNDS RESTORED] ISO 20022 Payment Return Processed for Tx ${originalTxId}`,
-        title: 'Payment Return & Re-Credit Confirmation',
-        bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that an ISO 20022 pacs.004 payment return notification was received for transfer ${originalTxId}.\n\nRe-Credited Amount: CAD $${amountCad.toFixed(2)}\nReturn Reason: ${details.returnReason}\nLynx PCRN: ${details.lynxPcrn}\n\nYour 100% principal balance has been re-credited to your Sovereign Treasury Cash Pool.`,
-        metadata: details
-      });
-    } catch {
-      // Non-fatal if email service is in standby
-    }
-
+    const nowMs = Date.now();
+    const newItems = dbSettlements.filter((item) => item.createdAtMs > sinceTime);
     return res.json({
       success: true,
-      returnTxId,
-      originalTxId,
-      amountCad,
-      status: 'FUNDS_RESTORED_TO_BALANCE',
-      message: `ISO 20022 pacs.004 return processed. CAD $${amountCad.toFixed(2)} successfully re-credited to Sovereign Treasury Cash Pool.`
+      evidenceScope: 'AUTHENTICATED_USER_LEDGER_ONLY',
+      serverTime: new Date(nowMs).toISOString(),
+      totalCount: dbSettlements.length,
+      newCount: sinceTime > 0 ? newItems.length : 0,
+      hasNew: sinceTime > 0 && newItems.length > 0,
+      settlements: dbSettlements
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PACS004_PROCESSING_FAILED', message: err?.message || 'Payment return processing failed' });
+  } catch {
+    return res.status(500).json({ error: 'SETTLEMENT_POLL_FAILED', message: 'Unable to read this account settlement records.' });
   }
 });
 
-/**
- * POST /api/withdrawal/initiate
- * Direct Bank Authorization & Interac Gateway Initiator for Manulife Bank and Canadian Financial Nodes
- */
-withdrawalRouter.post('/initiate', async (req: any, res: any) => {
-  const { bankId, amountCad } = req.body || {};
-  const amount = Number(amountCad || 0);
-
-  const bankNode = String(bankId || 'manulife').toLowerCase();
-  const timestamp = new Date().toISOString();
-  const sessionToken = `sov_bank_auth_${Date.now()}_${crypto.randomBytes(8).toString('hex')}`;
-
-  const manulifeUrl = 'https://www.manulifebank.ca';
-
-  writeAuditLog('DIRECT_BANK_AUTHORIZATION_INITIATED', 'success', {
-    bankNode,
-    amountCad: amount,
-    sessionToken,
-    timestamp
+/** PACS.004 payment-return endpoint remains disabled until provider signatures and replay protection are verified. */
+// PACS.004 returns are financial instructions. This legacy handler has no
+// provider signature verification or replay protection, so it must not mutate
+// transactions, balances, audit history, or send receipts.
+withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'PACS004_WEBHOOK_AUTHENTICATION_UNAVAILABLE',
+    message: 'No verified PACS.004 provider-signature adapter is configured. No ledger or audit record was changed.'
   });
+});
 
-  return res.json({
-    success: true,
-    bankId: bankNode,
-    bankName: bankNode.includes('manulife') ? 'Manulife Bank Primary (*5740)' : 'Canadian Financial Node',
-    authUrl: manulifeUrl,
-    authorizationToken: sessionToken,
-    status: 'AUTHORIZED_LIVE_CONNECTED',
-    message: `Direct banking session initialized for ${bankNode.toUpperCase()}. Redirecting to secure authorization portal.`
+/** Bank authorization remains disabled until a verified provider handshake is configured. */
+withdrawalRouter.post('/initiate', requireRouterAuth, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'BANK_AUTHORIZATION_ADAPTER_UNAVAILABLE',
+    message: 'No verified bank authorization handshake is connected. No authorization token or live connection status was created.'
   });
 });
 
@@ -1394,20 +1295,22 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * Check the real-time status of a Wise transfer
  */
 withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: any, res: any) => {
-  const { transferId } = req.params;
-
+  const transferId = String(req.params.transferId || '').trim();
   try {
+    const ownedTransactions = db.getState().transactions.filter(
+      (tx: any) => String(tx.userId || '') === String(req.user.id)
+    );
+    const matchingTransaction = ownedTransactions.find((tx: any) => String(tx.wiseTransferId || '').trim() === transferId);
+    if (!matchingTransaction) {
+      return res.status(404).json({ error: 'TRANSFER_NOT_FOUND', message: 'Transfer was not found for this account.' });
+    }
+
     if (!wiseApiEngine) {
-      return res.status(503).json({
-        error: 'SERVICE_UNAVAILABLE',
-        message: 'Wise integration not configured'
-      });
+      return res.status(503).json({ error: 'SERVICE_UNAVAILABLE', message: 'Wise integration not configured' });
     }
 
     const status = await wiseApiEngine.checkTransferStatus(transferId);
-
-    logger.debug('Transfer status retrieved', { transferId, status: status.status, userId: req.user?.id });
-
+    logger.debug('Transfer status retrieved', { transferId, status: status.status, userId: req.user.id });
     return res.status(200).json({
       success: true,
       transferId,
@@ -1418,8 +1321,7 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
     });
   } catch (err: any) {
     const correlationId = crypto.randomUUID();
-    logger.error('Status check failed', { transferId, error: sanitizeError(err, correlationId).message });
-
+    logger.error('Status check failed', { transferId, error: sanitizeError(err, correlationId).message, userId: req.user?.id });
     return res.status(500).json({
       error: 'STATUS_CHECK_FAILED',
       message: sanitizeError(err, correlationId).message
@@ -1487,9 +1389,9 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user.id)]) as any[]) || [];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1500,18 +1402,17 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
     return res.status(200).json({
       success: true,
       source: 'ledger',
+      evidenceScope: 'AUTHENTICATED_USER_LEDGER_ONLY',
       balances,
       walletCount: wallets.length
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: 'LEDGER_READ_FAILED',
-      message: String(err.message || 'Failed to read ledger balances')
-    });
+  } catch {
+    return res.status(500).json({ error: 'LEDGER_READ_FAILED', message: 'Failed to read this account ledger balances.' });
   }
 });
 
 /**
+ * POST /api/withdrawal/crypto-payout/:txId/**
  * POST /api/withdrawal/crypto-payout/:txId
  * Stripe Crypto Payout (USDC on Polygon/Ethereum)
  *
@@ -1571,7 +1472,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/integrity
  * Returns accounting/profile integrity checks so operators can validate consistency.
  */
-withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
+withdrawalRouter.get('/ledger/integrity', requireRouterAuth, requireSovereignOwner, (_req, res) => {
   try {
     const report = db.getIntegrityReport();
     return res.status(200).json({
@@ -1647,7 +1548,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/integrity/status
  * Returns integrity monitor status and latest report snapshot for operations.
  */
-withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, (_req, res) => {
+withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, requireSovereignOwner, (_req, res) => {
   const report = ensureFreshIntegrityReport();
   return res.status(200).json({
     success: true,
@@ -1667,23 +1568,19 @@ withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, (_req, res) 
  * This shows the exact amount Wise will use for the direct debit.
  */
 withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, res: any) => {
-  const { txId } = req.params;
-
+  const txId = String(req.params.txId || '');
   try {
     const txRecord = db.getTransaction(txId);
-    if (!txRecord) {
-      return res.status(404).json({
-        error: 'NOT_FOUND',
-        message: 'Transaction not found in ledger'
-      });
+    if (!txRecord || String(txRecord.userId || '') !== String(req.user.id)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Transaction not found for this account.' });
     }
 
     return res.status(200).json({
       success: true,
       source: 'ledger',
+      evidenceScope: 'AUTHENTICATED_USER_LEDGER_ONLY',
       transaction: {
         id: txRecord.id,
-        userId: txRecord.userId,
         amount: txRecord.amount,
         currency: txRecord.assetSymbol || 'USD',
         status: txRecord.status,
@@ -1691,15 +1588,13 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
         details: txRecord.details || null
       }
     });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: 'LEDGER_READ_FAILED',
-      message: String(err.message || 'Failed to read transaction from ledger')
-    });
+  } catch {
+    return res.status(500).json({ error: 'LEDGER_READ_FAILED', message: 'Failed to read transaction from this account ledger.' });
   }
 });
 
 /**
+ * POST /api/withdrawal/crypto-payout/:txId/**
  * POST /api/withdrawal/crypto-payout/:txId
  * Stripe Crypto Payout (USDC on Polygon/Ethereum)
  *

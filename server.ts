@@ -37,6 +37,7 @@ import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANC
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
 import { getWiseApiToken } from './src/lib/wise-env.js';
 import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
+import { activeSessions, getActiveSession, revokedSessions } from './src/lib/session-registry.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
 import { createBitcoinInvoice, checkBitcoinInvoiceConfirmation, markPaid, getOrder } from './src/lib/bitcoin-invoice.js';
@@ -1232,15 +1233,7 @@ interface TrackingContext {
   userId?: string;
 }
 
-interface ActiveSession {
-  userId: string;
-  email: string;
-  mfa: boolean;
-  expiresAt: number;
-}
 const activeRequests = new Map<string, TrackingContext>();
-const activeSessions = new Map<string, ActiveSession>();
-const revokedSessions = new Set<string>();
 const tradeIdempotencyCache = new Map<string, { statusCode: number; body: any; expiresAt: number }>();
 
 /**
@@ -1663,8 +1656,8 @@ function verifyTeslaTSL3Presence(): boolean {
 }
 
 function enforceTransactionAuth(req: any, res: any, next: any) {
-  // Authenticate using the real session. Hardware proximity is not an auth factor
-  // until a cryptographic challenge-response adapter has been implemented and verified.
+  // A signed token is not enough: the session must still be present, unexpired,
+  // bound to the same user, and not revoked in the shared process registry.
   const token = getTokenFromRequest(req);
   if (!token) {
     return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Missing session token.' });
@@ -1675,43 +1668,26 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    // If token is cryptographically valid and not expired, recover session in memory
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  const activeSession = getActiveSession(decoded);
+  if (!activeSession) {
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
   }
 
-  // Hardening: Verify user still exists in the database
-  let users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
-  if (users.length === 0 && decoded.email) {
-    users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [String(decoded.email).trim().toLowerCase()]) as any[];
-  }
-  if (users.length === 0) {
-    // Never synthesize an identity from token claims. Account recovery and
-    // provisioning must be an explicit, audited workflow.
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+  const user = Array.isArray(users) ? users[0] : null;
+  if (!user || String(user.id) !== decoded.sub || activeSession.userId !== decoded.sub) {
     return res.status(401).json({
       error: 'USER_NOT_FOUND',
-      message: 'The authenticated account was not found. No account was created.'
+      message: 'The authenticated account or its active session binding could not be verified.'
     });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: user.id,
+    email: user.email,
+    name: user.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: Boolean(activeSession.mfa && decoded.mfa)
   };
   next();
 }
@@ -2238,7 +2214,7 @@ function getMarshallAddress(): string {
 // Mount withdrawal routing gateway
 // TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
 // app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+app.use('/api/withdrawal', withdrawalRouter); // Route-level session, MFA, owner-binding and provider-signature middleware is enforced.
 
 /**
  * Health check endpoint.
@@ -4638,7 +4614,7 @@ app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requi
  * Links to bank networks or Coinbase/Kraken deposit and withdrawal methods.
  */
 const ETRANSFERS_FILE = path.join(process.cwd(), 'etransfers.json');
-const EMAIL_VERIFICATIONS_FILE = path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const EMAIL_VERIFICATIONS_FILE = path.resolve(String(process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE || path.join(process.cwd(), 'src', 'db', 'email_verifications.json')));
 
 // Memory cache or file sync helper
 function readETransfers(): Record<string, any> {
@@ -6164,7 +6140,12 @@ function getCookieValue(req: any, cookieName: string): string | null {
   if (!header || typeof header !== 'string') return null;
   const match = header.split(';').map((part: string) => part.trim()).find((part: string) => part.startsWith(`${cookieName}=`));
   if (!match) return null;
-  return decodeURIComponent(match.substring(cookieName.length + 1));
+  try {
+    return decodeURIComponent(match.substring(cookieName.length + 1));
+  } catch {
+    // Malformed cookie values are unauthenticated input, not an exception path.
+    return null;
+  }
 }
 
 function getAppUrlOrigin(): string {
@@ -6250,32 +6231,27 @@ function requireAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded || (decoded.sid && revokedSessions.has(decoded.sid))) {
+  if (!decoded) {
     return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid or expired.' });
   }
 
-  let activeSession = activeSessions.get(decoded.sid);
-  if (!activeSession || activeSession.expiresAt < Date.now()) {
-    if (decoded.exp && (decoded.exp * 1000) > Date.now()) {
-      activeSession = {
-        userId: decoded.sub,
-        email: decoded.email,
-        mfa: Boolean(decoded.mfa),
-        expiresAt: decoded.exp * 1000
-      };
-      activeSessions.set(decoded.sid, activeSession);
-    } else {
-      activeSessions.delete(decoded.sid);
-      return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
-    }
+  const activeSession = getActiveSession(decoded);
+  if (!activeSession) {
+    return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'Session is no longer active.' });
+  }
+
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+  const user = Array.isArray(users) ? users[0] : null;
+  if (!user || String(user.id) !== decoded.sub) {
+    return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account was not found.' });
   }
 
   req.user = {
-    id: decoded.sub,
-    email: decoded.email,
-    name: decoded.name,
+    id: user.id,
+    email: user.email,
+    name: user.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    mfa: Boolean(activeSession.mfa && decoded.mfa)
   };
   next();
 }
@@ -6498,77 +6474,46 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
   }
 });
 
-// GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+// GET /api/transactions/status — owner-scoped, read-only ledger status
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
+  const ownerId = String(req.user?.id || '').trim();
+  if (!ownerId) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'An authenticated account is required.' });
+  }
+
+  const requestedId = typeof req.query.id === 'string' ? req.query.id.trim() : '';
+  const requestedHash = typeof req.query.hash === 'string' ? req.query.hash.trim() : '';
+  if (requestedId && requestedHash) {
+    return res.status(400).json({ error: 'AMBIGUOUS_TRANSACTION_FILTER', message: 'Supply either id or hash, not both.' });
+  }
+
   try {
-    const requestedId = req.query.id as string | undefined;
-    const requestedHash = req.query.hash as string | undefined;
+    // The query is scoped before any caller-supplied id/hash filter is applied.
+    const ownerTransactions = (db.execute(
+      'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 60',
+      [ownerId]
+    ) as any[]) || [];
+
+    const txs = requestedId
+      ? ownerTransactions.filter((tx) => String(tx.id) === requestedId)
+      : requestedHash
+        ? ownerTransactions.filter((tx) => String(tx.hash || '') === requestedHash)
+        : ownerTransactions;
+
     const now = Date.now();
-
-    let txs: any[] = [];
-    try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
-    } catch {
-      txs = [];
-    }
-
-    if (requestedId) {
-      txs = txs.filter((t) => t.id === requestedId);
-    } else if (requestedHash) {
-      txs = txs.filter((t) => t.hash === requestedHash);
-    }
-
     const enriched = txs.map((tx: any) => {
-      const txTimestamp = Number(tx.timestamp || now);
-      const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
-      const isPending = tx.status === 'pending' || tx.status === 'processing';
-
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
-      const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
-
-      if (tx.status === 'failed') {
-        stage = 'FAILED';
-        stageLabel = 'Transaction Failed / Rejected';
-        progressPercent = 100;
-        confirmations = 0;
-      } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
-      }
+      const rawTimestamp = Number(tx.timestamp);
+      const txTimestamp = Number.isFinite(rawTimestamp) ? rawTimestamp : 0;
+      const status = String(tx.status || 'unknown').trim().toLowerCase();
+      const stage = status === 'failed'
+        ? 'FAILED'
+        : status === 'settled'
+          ? 'LEDGER_SETTLED'
+          : status === 'completed'
+            ? 'LEDGER_COMPLETED'
+            : status === 'processing'
+              ? 'PROCESSING'
+              : 'INITIATED';
 
       return {
         id: tx.id,
@@ -6579,91 +6524,86 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         timestamp: txTimestamp,
         details: tx.details,
         hash: tx.hash,
-        status: tx.status || 'completed',
+        status,
         ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
         ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
         stage,
-        stageLabel,
-        progressPercent,
-        confirmations,
-        requiredConfirmations,
-        estimatedCompletionTime,
+        stageLabel: `Ledger record status: ${status}. This endpoint does not verify provider acknowledgement, network confirmations, or external settlement.`,
+        progressPercent: null,
+        confirmations: null,
+        requiredConfirmations: null,
+        estimatedCompletionTime: null,
         lastPolledAt: now,
-        elapsedSec
+        elapsedSec: txTimestamp > 0 ? Math.max(0, Math.floor((now - txTimestamp) / 1000)) : null,
+        evidenceScope: 'LOCAL_LEDGER_ONLY'
       };
     });
-
-    const pendingCount = enriched.filter((t) => t.status === 'pending' || t.status === 'processing').length;
 
     return res.json({
       success: true,
       timestamp: now,
+      evidenceScope: 'LOCAL_LEDGER_ONLY',
       transactions: enriched,
-      pendingCount,
-      activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
-      }
+      pendingCount: enriched.filter((tx) => tx.status === 'pending' || tx.status === 'processing').length
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'TRANSACTION_STATUS_POLL_ERROR', message: err?.message || 'Failed to poll transaction status.' });
   }
 });
 
-// POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
+// POST /api/transactions/track — register a user-owned pending ledger observation
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
+  const ownerId = String(req.user?.id || '').trim();
+  if (!ownerId) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'An authenticated account is required.' });
+  }
+
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
+    const body = req.body || {};
+    const type = String(body.type || 'SEND').trim().toUpperCase();
+    const assetSymbol = String(body.assetSymbol || '').trim().toUpperCase();
+    const amount = Number(body.amount);
+    const fiatAmount = body.fiatAmount === undefined ? 0 : Number(body.fiatAmount);
+    const allowedTypes = new Set(['BUY', 'SELL', 'CONVERT', 'EARN', 'SEND', 'RECEIVE', 'WISE_WITHDRAWAL']);
+
+    if (!assetSymbol || assetSymbol.length > 24 || !Number.isFinite(amount) || !Number.isFinite(fiatAmount) || !allowedTypes.has(type)) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'A supported transaction type, asset symbol, and finite amounts are required.' });
     }
-    const txId = id || `tx-${Date.now()}`;
+
+    const txId = `tx-${crypto.randomUUID()}`;
     const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
+    const details = String(body.details || `Tracked ${type} ${assetSymbol}`).slice(0, 500);
+    const txHash = typeof body.hash === 'string' ? body.hash.trim().slice(0, 160) : '';
+    const ledgerDebit = String(body.ledgerDebit || 'Asset Account').slice(0, 120);
+    const ledgerCredit = String(body.ledgerCredit || 'Settlement Account').slice(0, 120);
 
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
+    // A client can register a pending observation, but cannot assert completion or settlement.
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [txId, ownerId, type, assetSymbol, amount, fiatAmount, timestamp, details, txHash, 'pending', ledgerDebit, ledgerCredit]
+    );
 
-    return res.json({
+    return res.status(201).json({
       success: true,
+      evidenceScope: 'LOCAL_LEDGER_ONLY',
       transaction: {
         id: txId,
-        type: type || 'SEND',
+        type,
         assetSymbol,
         amount,
-        fiatAmount: fiatAmount || 0,
+        fiatAmount,
         timestamp,
-        details: details || `Tracked ${type} ${assetSymbol}`,
+        details,
         hash: txHash,
-        status,
+        status: 'pending',
         stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
-        confirmations: 0,
-        requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
-        lastPolledAt: timestamp
+        stageLabel: 'Recorded as pending in the local ledger; external confirmation is not verified.',
+        progressPercent: null,
+        confirmations: null,
+        requiredConfirmations: null,
+        estimatedCompletionTime: null,
+        lastPolledAt: timestamp,
+        evidenceScope: 'LOCAL_LEDGER_ONLY'
       }
     });
   } catch (err: any) {
@@ -6671,25 +6611,34 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
   }
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
+// POST /api/transactions/speed-up — fail closed until a verified provider fee-bump adapter exists
+app.post('/api/transactions/speed-up', requireAuth, async (req: any, res: any) => {
+  const ownerId = String(req.user?.id || '').trim();
+  const id = String(req.body?.id || '').trim();
+  if (!ownerId) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'An authenticated account is required.' });
+  }
+  if (!id) {
+    return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
+  }
+
   try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
+    const rows = (db.execute('SELECT * FROM transactions WHERE id = ?', [id]) as any[]) || [];
+    const transaction = rows.find((item) => String(item.userId || item.user_id || '') === ownerId);
+    if (!transaction) {
+      return res.status(404).json({ error: 'TRANSACTION_NOT_FOUND', message: 'Transaction was not found for this account.' });
+    }
 
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
+    return res.status(501).json({
+      success: false,
+      error: 'PROVIDER_SPEED_UP_UNAVAILABLE',
+      message: 'No verified provider fee-bump adapter is configured. The ledger status was not changed.',
       id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
+      status: transaction.status,
+      evidenceScope: 'LOCAL_LEDGER_ONLY'
     });
   } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
+    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message || 'Unable to inspect transaction.' });
   }
 });
 
