@@ -14511,40 +14511,8 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   // ═══════════════════════════════════════════════════════════════════
 
   // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const result = await getWiseTotalCashUSD();
-      return res.json({
-        success: true,
-        source: (result.balances && result.balances.length) ? 'wise_live' : 'wise_live_ready',
-        cadBalance: result.cadBalance || 0,
-        usdBalance: result.usdBalance || 0,
-        eurBalance: result.eurBalance || 0,
-        gbpBalance: result.gbpBalance || 0,
-        totalUSD: result.totalUSD || 0,
-        cadToUsdRate: result.cadRate || 0.730,
-        balances: result.balances || [],
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.json({
-        success: true,
-        source: 'wise_ledger_fallback',
-        cadBalance: 0,
-        usdBalance: 0,
-        eurBalance: 0,
-        gbpBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0.730,
-        balances: [],
-        note: e?.message || 'Wise balance standby',
-        fetchedAt: new Date().toISOString()
-      });
-    }
-  });
+  // The owner-bound live Wise balances route is registered above; do not shadow it.
 
-  // GET /api/wise/ownership-proof — Fetch official Wise Proof of Account Ownership certificate
   app.get(['/api/wise/ownership-proof', '/api/wise/proof'], requireAuth, async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
@@ -14552,6 +14520,19 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
       message: 'No verified live Wise ownership-proof adapter is connected; no certificate or attestation was generated.'
     });
   });
+
+  const requireWiseOwner = (req: any, res: any, next: any) => {
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    if (!ownerUserId && !ownerEmail) {
+      return res.status(503).json({ success: false, error: 'WISE_OWNER_BINDING_NOT_CONFIGURED' });
+    }
+    if ((ownerUserId && String(req.user?.id || '') !== ownerUserId) ||
+        (ownerEmail && String(req.user?.email || '').trim().toLowerCase() !== ownerEmail)) {
+      return res.status(403).json({ success: false, error: 'WISE_OWNER_MISMATCH' });
+    }
+    return next();
+  };
 
   // POST /api/wise/balances/create — Phase 2 Step 1: Instantiate multi-currency ledger account
   app.post('/api/wise/balances/create', requireAuth, async (req: any, res: any) => {
@@ -14736,17 +14717,16 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // GET /api/wise/reconciliation — Run live transaction reconciliation report against database ledgers
-  app.get('/api/wise/reconciliation', requireAuth, async (req: any, res: any) => {
-    try {
-      const { reconcileWiseWithLedger } = await import('./reconcile-wise-ledger.js');
-      const report = await reconcileWiseWithLedger();
-      return res.json(report);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILIATION_ERROR', message: e.message });
-    }
+  app.get('/api/wise/reconciliation', requireAuth, requireMfa, requireWiseOwner, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_RECONCILED',
+      error: 'EXTERNAL_STATEMENT_ADAPTER_NOT_CONFIGURED',
+      message: 'No independently verified Wise statement-to-ledger reconciliation is available. No reconciliation status is asserted.'
+    });
   });
 
-  // GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
+  GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
   app.get('/api/wise/telemetry/rate-limits', requireAuth, async (req: any, res: any) => {
     try {
       const { getWiseRateLimitTelemetry } = await import('./src/lib/wise-live-integration.js');
@@ -14959,179 +14939,22 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
 
   // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
-  app.post('/api/wise/payout', requireAuth, async (req: any, res: any) => {
-    try {
-      const { executeWisePayout, getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
-      const { amount, sourceCurrency = 'USD', targetCurrency = 'CAD', reference } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-
-      // Deduct from app USD wallet first
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = sourceCurrency === 'CAD' ? amt / 1.40895 : amt;
-      if (currentUsdBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient USD. Have: $${currentUsdBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      // Determine recipient ID
-      const recipientId = targetCurrency === 'USD'
-        ? Number(process.env.WISE_RECIPIENT_USD_ID || 1504691893)
-        : Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
-
-      // Execute real Wise transfer
-      const result = await executeWisePayout({
-        sourceCurrency,
-        targetCurrency,
-        sourceAmount: amt,
-        recipientId,
-        reference: reference || `Sovereign PayDirect payout ${new Date().toISOString()}`
-      });
-
-      if (result.success) {
-        // Deduct from app wallet
-        const newBal = currentUsdBal - amtUsd;
-        if (usdWallets.length > 0) {
-        }
-        // Record transaction
-        const txId = `wise_payout_${crypto.randomUUID()}`;
-        db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(),
-           `Wise Payout: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)} (Transfer #${result.transferId})`,
-           String(result.transferId || txId), 'completed', 'USD', `wise_${targetCurrency.toLowerCase()}`]);
-        await recordLedgerEntry({ type: 'transfer', status: 'executed',
-          payload: { action: 'wise.payout', userId, amount: amtUsd, sourceCurrency, targetCurrency, wiseTransferId: result.transferId },
-          result: { success: true, transferId: result.transferId } });
-        logTransactionEvent('WISE_PAYOUT', { userId, amount: amtUsd, sourceCurrency, targetCurrency, transferId: result.transferId });
-        return res.json({
-          success: true,
-          message: `Wise transfer created: ${sourceCurrency} ${amt} → ${targetCurrency} ${result.targetAmount?.toFixed(2)}`,
-          transferId: result.transferId,
-          quoteId: result.quoteId,
-          status: result.status,
-          sourceAmount: result.sourceAmount,
-          targetAmount: result.targetAmount,
-          sourceCurrency: result.sourceCurrency,
-          targetCurrency: result.targetCurrency,
-          fee: result.fee,
-          rate: result.rate,
-          wiseUrl: result.wiseUrl,
-          appWalletDeducted: amtUsd,
-          newAppUsdBalance: newBal
-        });
-      } else {
-        return res.status(502).json({ error: 'WISE_TRANSFER_FAILED', message: result.error });
-      }
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_PAYOUT_ERROR', message: e.message });
-    }
-  });
-
-  // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const userId = req.user?.id || req.user?.userId;
-      if (!userId) {
-        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
-      }
-
-      // Fetch live Wise balances
-      const wiseData = await getWiseTotalCashUSD();
-      const wiseTotalUsd = wiseData.totalUSD;
-
-      // Get current app USD balance
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentAppUsd = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Sync wallet balance to live Wise balance
-      const reconciledBalance = wiseTotalUsd;
-
-      if (usdWallets.length > 0) {
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', reconciledBalance, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record reconciliation
-      const txId = `wise_recon_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'RECONCILE', 'USD', wiseTotalUsd, wiseTotalUsd, Date.now(),
-         `Wise Balance Reconciliation: CAD ${wiseData.cadBalance.toFixed(2)} + USD ${wiseData.usdBalance.toFixed(2)} = USD ${wiseTotalUsd.toFixed(2)}`,
-         txId, 'completed', 'wise_account', 'USD']);
-
-      logSystemEvent('WISE_RECONCILE', { userId, wiseCAD: wiseData.cadBalance, wiseUSD: wiseData.usdBalance, wiseTotalUsd, previousAppUsd: currentAppUsd, reconciledBalance });
-
-      return res.json({
-        success: true,
-        message: `Wise balance reconciled into app wallet`,
-        wiseCADBalance: wiseData.cadBalance,
-        wiseUSDBalance: wiseData.usdBalance,
-        wiseTotalUSD: wiseTotalUsd,
-        previousAppUSDBalance: currentAppUsd,
-        reconciledAppUSDBalance: reconciledBalance,
-        cadToUsdRate: wiseData.cadRate,
-        fetchedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILE_ERROR', message: e.message });
-    }
-  });
-
-  // Balance Verification Route: Atomic reconciliation check between database ledger and live Wise API response
-  const handleBalanceVerification = async (req: any, res: any) => {
-  try {
-    const userId = String(req.user?.id || req.user?.userId || '').trim();
-    if (!userId) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
-
-    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
-    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    if (!ownerUserId && !ownerEmail) {
-      return res.status(503).json({
-        success: false,
-        status: 'WISE_OWNER_BINDING_NOT_CONFIGURED',
-        message: 'A Wise owner binding is required before provider balances can be exposed. No ledger mutation occurred.'
-      });
-    }
-    if ((ownerUserId && ownerUserId !== userId) ||
-        (ownerEmail && ownerEmail !== String(req.user?.email || '').trim().toLowerCase())) {
-      return res.status(403).json({ success: false, error: 'WISE_OWNER_MISMATCH' });
-    }
-
-    const usdWallets = db.execute(
-      'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
-      [userId, 'USD']
-    ) as any[];
-    const ledgerUsdBalance = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-    const { fetchWiseProfiles, fetchWiseLiveBalances } = await import('./src/lib/wise-live-integration.js');
-    const profiles = await fetchWiseProfiles();
-    const balances = await fetchWiseLiveBalances();
-
-    return res.json({
-      success: true,
-      status: 'READ_ONLY_NOT_RECONCILED',
-      verified: false,
-      reconciled: false,
-      timestamp: new Date().toISOString(),
-      databaseLedgerBalance: ledgerUsdBalance,
-      wiseProfiles: profiles.map((profile: any) => ({ id: profile.id, type: profile.type })),
-      wiseBalances: balances,
-      varianceUsd: null,
-      cardDetails: null,
-      message: 'Wise provider balances are displayed separately from the UNIFIED7 local ledger. No automatic balance reconciliation, card ownership, or settlement is asserted; no wallet or transaction record was changed.'
+  app.post('/api/wise/payout', requireAuth, requireMfa, requireWiseOwner, (_req: any, res: any) => {
+    return res.status(501).json({
+      success: false,
+      error: 'LEGACY_WISE_PAYOUT_DISABLED',
+      message: 'The legacy payout route debited the UNIFIED7 USD ledger while spending from a separate Wise balance. Use only a pending owner-bound transaction through the audited withdrawal router; no funds were moved.'
     });
-  } catch (e: any) {
+  });
+
+  app.post('/api/wise/reconcile', requireAuth, requireMfa, requireWiseOwner, (_req: any, res: any) => {
     return res.status(503).json({
       success: false,
-      status: 'WISE_PROVIDER_READ_FAILED',
-      error: String(e?.message || 'Wise profile/balance read failed'),
-      reconciled: false,
-      ledgerMutation: false
+      status: 'READ_ONLY_ONLY',
+      error: 'WISE_LEDGER_RECONCILIATION_NOT_CONFIGURED',
+      message: 'Wise provider balances can be read separately. No bank-issued statement matching or ledger reconciliation adapter is connected; no local balance was changed.'
     });
-  }
-};
+  });
 
 app.all(['/api/balance-verification', '/api/wise/balance-verification', '/api/withdrawal/wise/balance-verification'], requireAuth, requireMfa, handleBalanceVerification);
 
