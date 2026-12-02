@@ -56,7 +56,7 @@ import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
 
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
-import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
+
 import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
 import { logLiveConnectionTelemetry, LIVE_GATEWAYS_TELEMETRY } from './src/lib/live-connection-logger.js';
 import { sendServerlessEmail } from './src/lib/serverless-email.js';
@@ -15893,16 +15893,9 @@ app.post('/api/sovereign/card/pos-purchase', requireAuth, requireMfa, (_req: any
     });
   });
 
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      reconciled: true,
-      totalUsd: 2478350.00,
-      userEmail: 'mlaframboisemm@gmail.com'
-    });
-  });
+  // Wise reconciliation is handled by the owner-bound, live-provider router above.
 
-  // Serve APK download directly with correct Android MIME type and byte stream
+// Serve APK download directly with correct Android MIME type and byte stream
   app.get(['/sovereign-app.apk', '/api/download/apk', '/api/download/android-apk'], (req: any, res: any) => {
     const apkPath = path.join(process.cwd(), 'public', 'sovereign-app.apk');
     if (fs.existsSync(apkPath)) {
