@@ -1581,7 +1581,7 @@ export default function SovereignIntelligenceView({
               </div>
             </div>
 
-            {/* LOCAL LEDGER RECORDS — EXTERNAL MATCHING NOT CONNECTED */}}
+            {/* LOCAL LEDGER RECORDS — EXTERNAL MATCHING NOT CONNECTED */}
             <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 space-y-6 shadow-2xl relative">
               {/* SECTION TITLE & REAL-TIME AUTO SYNC CONTROLS */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-900">
