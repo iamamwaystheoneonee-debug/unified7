@@ -134,32 +134,34 @@ export function GooglePayButton({
   async function onPaymentAuthorized(paymentData: any) {
     try {
       setIsProcessing(true);
-      // Send payment token to sovereign ledger endpoint
+      const paymentToken = paymentData?.paymentMethodData?.tokenizationData?.token;
+      if (typeof paymentToken !== 'string' || paymentToken.trim().length === 0) {
+        const message = 'Google Pay did not return a payment token. No payment was submitted.';
+        onError?.(message);
+        return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message, reason: 'PAYMENT_DATA_INVALID' } };
+      }
+
       const response = await fetch('/api/sovereign/googlepay/process', {
         method: 'POST',
         headers: getAuthHeaders(),
         credentials: 'include',
-        body: JSON.stringify({
-          paymentToken: paymentData.paymentMethodData?.tokenizationData?.token || 'test_gpay_sovereign_token',
-          amount,
-          currency,
-          label,
-          isTopUp,
-          paymentData
-        })
+        body: JSON.stringify({ paymentToken, amount, currency, label, isTopUp, paymentData })
       });
+      const result = await response.json().catch(() => ({}));
 
-      const result = await response.json();
-      if (result.success) {
+      // A successful HTTP response or a generic success flag is not proof of a
+      // completed provider payment. Require explicit server-side confirmation.
+      if (response.ok && result.success === true && result.providerConfirmed === true) {
         onSuccess?.(result);
         return { transactionState: 'SUCCESS' };
-      } else {
-        onError?.(result.message || 'Payment failed');
-        return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: result.message, reason: 'PAYMENT_DATA_INVALID' } };
       }
+
+      const message = result.message || 'Google Pay payment was not provider-confirmed. No successful payment is reported.';
+      onError?.(message);
+      return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message, reason: 'PAYMENT_DATA_INVALID' } };
     } catch (e: any) {
-      onError?.(e.message);
-      return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: e.message, reason: 'OTHER_ERROR' } };
+      onError?.(e.message || 'Google Pay payment authorization failed');
+      return { transactionState: 'ERROR', error: { intent: 'PAYMENT_AUTHORIZATION', message: e.message || 'Payment authorization failed', reason: 'OTHER_ERROR' } };
     } finally {
       setIsProcessing(false);
     }
@@ -167,6 +169,10 @@ export function GooglePayButton({
 
   async function handleGooglePayClick() {
     if (disabled || isProcessing) return;
+    if (!paymentsClient) {
+      onError?.('Google Pay is not available in this session. No payment was submitted.');
+      return;
+    }
     setIsProcessing(true);
 
     const paymentDataRequest = {
@@ -182,40 +188,12 @@ export function GooglePayButton({
     };
 
     try {
-      if (paymentsClient) {
-        const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
-        const authResult = await onPaymentAuthorized(paymentData);
-        if (authResult.transactionState === 'SUCCESS') {
-          onSuccess?.(paymentData);
-          return;
-        }
-      }
+      const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
+      const authResult = await onPaymentAuthorized(paymentData);
+      // onPaymentAuthorized reports its own failure; do not emit a duplicate callback.
     } catch (err: any) {
-      console.warn('[GooglePay] loadPaymentData notice:', err);
-      // Fallback: If Google Pay UI is blocked by browser/OR_BIBED_11 or canceled, process directly via Sovereign PayDirect ledger
-      if (err.statusCode !== 'CANCELED') {
-        try {
-          const fallbackRes = await fetch('/api/sovereign/googlepay/process', {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            credentials: 'include',
-            body: JSON.stringify({
-              paymentToken: 'gpay_sovereign_direct_token_' + Date.now(),
-              amount,
-              currency,
-              label,
-              isTopUp
-            })
-          });
-          const result = await fallbackRes.json();
-          if (result.success) {
-            onSuccess?.(result);
-            return;
-          }
-        } catch (fallbackErr: any) {
-          onError?.(fallbackErr.message || 'Google Pay payment processing failed');
-          return;
-        }
+      if (err?.statusCode !== 'CANCELED') {
+        onError?.(err?.message || 'Google Pay could not complete authorization. No payment was submitted.');
       }
     } finally {
       setIsProcessing(false);

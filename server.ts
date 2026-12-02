@@ -275,11 +275,6 @@ async function finalizeStripeCheckoutSession(params: {
 }) {
   const { sessionId, stripeKey, sessionJson, expectedUserId } = params;
 
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
   if (sessionJson.payment_status !== 'paid') {
     throw Object.assign(new Error('This Stripe transaction has not been marked as paid.'), { code: 'PAYMENT_NOT_PAID' });
   }
@@ -292,6 +287,15 @@ async function finalizeStripeCheckoutSession(params: {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
   }
 
+  // Check idempotency only after the provider object is paid and owner-bound.
+  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
+  if (existingTx && existingTx.length > 0) {
+    if (String(existingTx[0].user_id) !== userId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
+    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
+  }
+
   const amountCad = parseFloat(sessionJson.metadata?.amountCad || '0');
   const amountUsd = parseFloat(sessionJson.metadata?.amountUsd || '0');
 
@@ -299,38 +303,47 @@ async function finalizeStripeCheckoutSession(params: {
     throw Object.assign(new Error('Session metadata does not contain a valid amount.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
+  db.beginTransaction();
+  try {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (wallets && wallets.length > 0) {
+      const currentBalance = Number(wallets[0].balance || 0);
+      const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+      console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
+    } else {
+      const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
+      const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+      db.execute(
+        'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      );
+      console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    }
 
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      sessionId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
-      sessionId,
-      'completed',
-      'stripe_gateway',
-      'user_wallet'
-    ]
-  );
+    db.execute(
+      `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        sessionId,
+        userId,
+        'RECEIVE',
+        'USD',
+        amountUsd,
+        amountUsd,
+        Date.now(),
+        `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
+        sessionId,
+        'completed',
+        'stripe_gateway',
+        'user_wallet'
+      ]
+    );
+
+    db.commit();
+  } catch (postingError) {
+    try { db.rollback(); } catch (rollbackError) {}
+    throw postingError;
+  }
 
   await recordLedgerEntry({
     type: 'transfer',
@@ -364,16 +377,13 @@ async function finalizeStripePaymentIntent(params: {
 }) {
   const { paymentIntentId, stripeKey, paymentIntentJson, expectedUserId } = params;
 
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
+  // Only a final provider-confirmed success may be posted as a completed deposit.
+  if (paymentIntentJson.status !== 'succeeded') {
     throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
   }
 
-  const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
+  // Ownership must come from the retrieved Stripe object, never from the caller as a fallback.
+  const userId = String(paymentIntentJson.metadata?.userId || '').trim();
   if (!userId) {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
   }
@@ -381,49 +391,62 @@ async function finalizeStripePaymentIntent(params: {
     throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
   }
 
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
-  let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
-  if (amountUsd <= 0 && amountCad > 0) {
-    const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
-    amountUsd = convertCadToUsd(amountCad, activeRate);
+  // Idempotent retries are safe only after the provider object is confirmed and owner-bound.
+  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
+  if (existingTx && existingTx.length > 0) {
+    if (String(existingTx[0].user_id) !== userId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
+    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
+  const amountCad = Number(paymentIntentJson.metadata?.amountCad);
+  const amountUsd = Number(paymentIntentJson.metadata?.amountUsd);
+  if (!Number.isFinite(amountCad) || amountCad <= 0 || !Number.isFinite(amountUsd) || amountUsd <= 0) {
+    throw Object.assign(new Error('PaymentIntent is missing valid server-created CAD/USD amount metadata.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+  db.beginTransaction();
+  try {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (wallets && wallets.length > 0) {
+      const currentBalance = Number(wallets[0].balance || 0);
+      const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
+      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
+      console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from ${currentBalance.toFixed(2)} to ${nextBalance.toFixed(2)}.`);
+    } else {
+      const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
+      const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+      db.execute(
+        'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      );
+      console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    }
+
     db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        paymentIntentId,
+        userId,
+        'RECEIVE',
+        'USD',
+        amountUsd,
+        amountUsd,
+        Date.now(),
+        `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
+        paymentIntentId,
+        'completed',
+        'stripe_payment_element',
+        'user_wallet'
+      ]
     );
-    console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
 
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      paymentIntentId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
-      paymentIntentId,
-      'completed',
-      'stripe_payment_element',
-      'user_wallet'
-    ]
-  );
+    db.commit();
+  } catch (postingError) {
+    try { db.rollback(); } catch (rollbackError) {}
+    throw postingError;
+  }
 
   await recordLedgerEntry({
     type: 'transfer',
@@ -14809,91 +14832,8 @@ async function startServer() {
   // GOOGLE PAY ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // POST /api/sovereign/googlepay/process — Process a Google Pay token against sovereign ledger
-  app.post('/api/sovereign/googlepay/process', requireAuth, async (req: any, res: any) => {
-    try {
-      const { paymentToken, amount, currency = 'CAD', label, paymentData, isTopUp = false } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be positive.' });
-      const userId = req.user.id;
-
-      // Convert CAD to USD for ledger
-      const amtUsd = currency === 'CAD' ? amt / 1.40895 : amt;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Determine top-up vs debit
-      const isDeposit = Boolean(isTopUp || (label && label.toLowerCase().includes('top-up')) || (label && label.toLowerCase().includes('deposit')));
-
-      if (!isDeposit && currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance. Have: $${currentBal.toFixed(2)} USD, Need: $${amtUsd.toFixed(2)} USD` });
-      }
-
-      // Process via Stripe if key available
-      let stripePaymentIntentId = '';
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (paymentToken && stripeKey) {
-        try {
-          const amtCents = Math.round(amt * 100);
-          const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${stripeKey}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              amount: String(amtCents),
-              currency: currency.toLowerCase(),
-              'payment_method_data[type]': 'card',
-              'payment_method_data[card][token]': paymentToken,
-              confirm: 'true',
-              description: `Sovereign PayDirect Google Pay: ${label || 'Payment'}`,
-              'metadata[source]': 'google_pay',
-              'metadata[user]': req.user.email,
-              'metadata[ledger_user_id]': userId
-            }).toString()
-          });
-          const pi = await piResponse.json();
-          if (pi.id) stripePaymentIntentId = pi.id;
-        } catch (stripeErr: any) {
-          console.warn('[GOOGLEPAY] Stripe processing note:', stripeErr.message);
-        }
-      }
-
-      // Update sovereign ledger
-      const newBal = isDeposit ? (currentBal + amtUsd) : (currentBal - amtUsd);
-      if (usdWallets.length > 0) {
-      } else if (isDeposit) {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record transaction
-      const txType = isDeposit ? 'GOOGLE_PAY_TOPUP' : 'GOOGLE_PAY';
-      const txId = `gpay_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, txType, 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Pay ${isDeposit ? 'Deposit' : 'Payment'}: ${currency} ${amt.toFixed(2)} — ${label || 'PayDirect'}${stripePaymentIntentId ? ` (Stripe: ${stripePaymentIntentId})` : ''}`,
-         stripePaymentIntentId || txId, 'completed', isDeposit ? 'google_pay' : 'USD', isDeposit ? 'USD' : 'merchant']);
-
-      await recordLedgerEntry({ type: isDeposit ? 'deposit' : 'payment', status: 'executed',
-        payload: { action: 'google_pay', userId, amount: amtUsd, currency, label, isDeposit, stripePaymentIntentId },
-        result: { success: true, txId } });
-
-      logTransactionEvent(txType, { userId, amount: amtUsd, currency, txId, stripePaymentIntentId });
-
-      return res.json({
-        success: true,
-        txId,
-        amount: amt,
-        currency,
-        amtUsd,
-        stripePaymentIntentId,
-        newLedgerBalance: newBal,
-        message: `Google Pay ${isDeposit ? 'top-up' : 'payment'} of ${currency} $${amt.toFixed(2)} processed successfully. Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLEPAY_ERROR', message: e.message });
-    }
-  });
+  // Google Pay processing is registered once below by the fail-closed handler.
+  // Do not add a second route here: Express would run the first matching handler.
 
   // GET /api/sovereign/googlepay/config — Return Google Pay config for frontend
   app.get('/api/sovereign/googlepay/config', (req: any, res: any) => {
@@ -15211,7 +15151,47 @@ async function startServer() {
   };
   app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
 
-  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
+  // Fail-closed boundary: no ledger writes occur until a verified processor adapter is implemented.
+  const handleGooglePayProcess = async (req: any, res: any) => {
+    const { paymentToken, amount } = req.body || {};
+    const amtNum = Number(amount);
+
+    if (typeof paymentToken !== 'string' || paymentToken.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'GOOGLE_PAY_TOKEN_REQUIRED',
+        message: 'A live Google Pay payment token is required.'
+      });
+    }
+
+    if (!Number.isFinite(amtNum) || amtNum <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'INVALID_AMOUNT',
+        message: 'Amount must be greater than zero.'
+      });
+    }
+
+    if (!String(process.env.STRIPE_SECRET_KEY || '').trim()) {
+      return res.status(503).json({
+        success: false,
+        error: 'STRIPE_NOT_CONFIGURED',
+        message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.'
+      });
+    }
+
+    return res.status(501).json({
+      success: false,
+      error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED',
+      message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.'
+    });
+  };
+
+  app.post(
+    ['/api/sovereign/googlepay/process', '/api/googlepay/process'],
+    requireAuth,
+    handleGooglePayProcess
+  );
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
   app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
     try {
