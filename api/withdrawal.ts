@@ -838,18 +838,27 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       userId
     });
 
+    const initiatedAt = new Date().toISOString();
     db.execute(
       'UPDATE transactions SET status = ?, hash = ?, details = ? WHERE id = ?',
-      ['settled', result.hash || '', JSON.stringify({ stripePayoutId: result.payoutId, network, destinationAddress, settledAt: new Date().toISOString() }), txId]
+      ['processing', result.hash || '', JSON.stringify({
+        stripePayoutId: result.payoutId,
+        providerStatus: result.status,
+        network,
+        destinationAddress,
+        initiatedAt,
+        settlementConfirmation: 'PENDING'
+      }), txId]
     );
 
     return res.status(202).json({
       success: true,
       transactionId: txId,
-      status: 'settled',
+      status: 'processing',
+      providerStatus: result.status,
       payoutId: result.payoutId,
       hash: result.hash,
-      message: `Stripe USDC payout initiated on ${network}`
+      message: 'Stripe accepted the USDC outbound transfer request. Final settlement is not confirmed yet.'
     });
   } catch (err: any) {
     return res.status(500).json({ error: 'CRYPTO_PAYOUT_FAILED', message: err.message });
