@@ -42,10 +42,10 @@ export function getWiseMtlsStatus(): {
     keyPath,
     certLoaded,
     keyLoaded,
-    status: enabled ? 'MTLS_ACTIVE_BOUND' : 'MTLS_CONFIGURED_FALLBACK',
+    status: enabled ? 'MTLS_CREDENTIALS_LOADED_UNVERIFIED' : 'MTLS_NOT_CONFIGURED',
     details: enabled
-      ? 'mTLS client certificates dynamically loaded and bound to outbound Wise API requests.'
-      : 'mTLS certificate paths configured with auto-fallback to standard OAuth Bearer security.'
+      ? 'mTLS certificate/key material is available to the HTTP agent; a successful Wise provider handshake has not been independently verified.'
+      : 'mTLS client certificate/key material is not loaded; provider access may use OAuth Bearer authentication if configured.'
   };
 }
 
@@ -142,7 +142,7 @@ export function getWiseRateLimitTelemetry(): {
     total429Events,
     averageDelayMs,
     endpointsAffected,
-    uptime24hStatus: 'ACTIVE_TELEMETRY'
+    uptime24hStatus: 'LOCAL_PROCESS_TELEMETRY_ONLY'
   };
 }
 
