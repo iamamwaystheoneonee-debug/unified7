@@ -1981,10 +1981,12 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       });
     }
     if (!bankDetails || !/^\d{9}$/.test(String(bankDetails.routingNumber || '').trim()) ||
-        !/^\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim())) {
+        !/^\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim()) ||
+        !['PRIVATE', 'BUSINESS'].includes(String(bankDetails.legalType || '').trim().toUpperCase()) ||
+        !String(recipientName || '').trim() || String(recipientName).trim().length > 35) {
       return res.status(400).json({
         error: 'INVALID_USD_BANK_DETAILS',
-        message: 'A valid US ABA routing number and account number are required for this USD recipient.'
+        message: 'A valid US ABA routing number, account number, recipient name (maximum 35 characters), and recipient legalType (PRIVATE or BUSINESS) are required.'
       });
     }
 
