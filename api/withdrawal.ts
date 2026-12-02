@@ -681,15 +681,16 @@ function requireRouterAuth(req: any, res: any, next: any) {
 function requireWiseOwner(req: any, res: any, next: any) {
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-  const isOwner = Boolean(
-    (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
-    (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
-  );
-  if (!isOwner) {
-    return res.status(403).json({
-      success: false, status: 'OWNER_BINDING_REQUIRED',
-      message: 'Wise provider access requires an explicit WISE_OWNER_USER_ID or WISE_OWNER_EMAIL binding.'
+  if (!ownerUserId && !ownerEmail) {
+    return res.status(503).json({
+      success: false, status: 'OWNER_BINDING_NOT_CONFIGURED',
+      message: 'Wise provider access requires an explicit owner user ID and/or email binding.'
     });
+  }
+  const userIdMatches = !ownerUserId || String(req.user?.id || '') === ownerUserId;
+  const emailMatches = !ownerEmail || String(req.user?.email || '').trim().toLowerCase() === ownerEmail;
+  if (!userIdMatches || !emailMatches) {
+    return res.status(403).json({ success: false, status: 'OWNER_MISMATCH' });
   }
   return next();
 }
