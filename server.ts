@@ -14297,6 +14297,7 @@ app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (req: any, re
       success: true,
       source: 'ethereum_mainnet_rpc',
       network: 'Ethereum Mainnet',
+      address: addresses[0],
       addresses,
       tokens,
       readErrors,
