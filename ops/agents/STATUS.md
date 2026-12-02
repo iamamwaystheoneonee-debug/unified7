@@ -195,3 +195,38 @@ Every work session must append a dated entry below with links to commits/PRs and
 - Core PRs #124/#125/#127/#128 remain open and draft in the latest PR metadata. #124 and #125 target main; #127/#128 depend on the lead branch. Their authored test suites are not evidence of execution; this run did not execute application tests or establish passing Actions checks.
 - The active lead branch is not main: fetching `ops/agents/AGENT_CORE.md` and `ops/agents/STATUS.md` from main returned 404, while both files are present on the lead branch. Governance and status updates therefore remain branch-only until lead integration.
 - Release remains blocked by unresolved runner/test execution, branch divergence, owner-bound secret configuration, verified persistent storage and recovery/restore evidence, and cross-user authorization runtime tests. No production merge/deploy, Render setting change, database read/write/restore/migration, secret/key access or modification, wallet/financial/KYC/audit mutation was performed.
+
+
+## Lead Integrator recheck — 2026-12-02 14:39 UTC
+
+### Repository, governance and CI
+- Current main: 7eb58d0335e3deae1c4490c49501cdf2dd7b54f0 (fix: use Copilot MCP server configuration schema). The four agent charters and STATUS.md exist on PR #110's branch, not main; requested paths on main return 404. Governance remains branch-only.
+- Main combined status is empty and its commit-associated PR workflow-run query returned no runs. PR #110 head ea4efa865f0b20d6181c10aa039de1c22694487b also has no reported combined statuses. Empty status is not a pass.
+- package.json defines render-build as Bun install plus npm build, start as node start.cjs, lint as tsc --noEmit, and test as five security suites. test:e2e is a custom withdrawal script; Playwright/Cypress are not declared. Render currently runs bun install / bun run start. Checked-in render.yaml still names sovereigns-pay-direct, Starter, ./render-build.sh / npm start, and a disk declaration. It must not be applied blindly.
+- No local app build, lint, unit, integration or browser E2E suite was executed this run.
+
+### Integrations & Infrastructure (distinct)
+- Live Render service unified7 (srv-dandh86gekts738k9tpg) is Free, Oregon, one instance, main, auto-deploy on commit, not suspended. Latest live deploy dep-dc7mg6d1lr6c73bm9qlg is commit 7eb58d0335e3deae1c4490c49501cdf2dd7b54f0, completed 2026-12-02 00:41:47 UTC. Deployment success is not feature readiness.
+- Render lists no Postgres or Key Value instances. Service detail exposes no attached-disk object; persistent volume remains unverified. Logs at 2026-12-02 14:15:26 UTC show safe standby, missing/weak SOVEREIGN_ENCRYPTION_KEY and JWT_SECRET with process-local fallback warnings, missing SOVEREIGN_ADMIN_EMAILS, and money-moving features deactivated. No secret values were read or changed.
+- Asset sync is scheduled every 900,000 ms at /data/unified7-asset-snapshots.enc, but observed cycles fail UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS; process logged SIGTERM at 14:30:32 UTC. A configured path does not prove a mounted disk or restart-safe worker.
+- Adapter/webhook release gate: PR #18 and competing #20/#80 need file-level reconciliation; #145 removes synthetic Plaid/integration success; #154 provides metadata-only credential mapping. No authenticated provider connection or durable webhook processing is proven. No live provider action occurred.
+- Cloudflare PR #163 proposes an edge proxy; PR #164 proposes encrypted D1 asset snapshots. PR #164's verification notes say its Worker still serves Hello World and lacks ASSET_SYNC_TOKEN; D1/Worker is not connected to production. #163 still requires GitHub deployment secrets and manual Worker deployment. Neither is on main; no DNS/origin/env change was made.
+- Next: consolidate adapter code; test provider-native signatures, idempotency/replay, retries and durable inbox; verify Drive OAuth; align Node/Bun build/test/deploy commands; prove actual disk identity and restart readback.
+
+### Application & Quality (distinct)
+- Current main's Google Drive status/folder/sync paths remain subject to the source-confirmed false-positive behavior: fabricated folder content and simulated sync success. The prior live /api/drive/folder observation returned generated demo files and LINKED_AND_READY without a Google bearer token. PR #138 replaces the fallback on its isolated branch but remains unmerged. No new OAuth handshake was performed.
+- Ownership boundary: Core owns auth/session and ledger; Wallet owns owner-bound read-only asset observations; Integrations owns provider authentication/status and webhooks; App/QA owns UI states, navigation and browser journeys. No competing endpoint implementation was added.
+- No verified Playwright/Cypress runner or executed browser journey. Add synthetic journeys for anonymous/authenticated requests, cross-user isolation, expired/unavailable providers, empty/stale assets and truthful Drive status. PR #162 wallet UI/preflight and #161 wallet reconnect remain drafts and require Wallet/Core review; no reconnect or transaction action was executed.
+
+### AutoSort / File Organizer
+- Archive remains recovered and SHA-256 verified: 8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4. It is a standalone snapshot, not a drop-in library. No stale archive-not-found statement remains in this board.
+- PR #138 remains draft/unmerged; #155 is an agent foundation, not a running organizer. Quarantine, strict canonical base64/size/MIME/signature checks, owner scoping, private previews, provenance, audit/versioning, explicit approval for wallet import/destructive actions and verified durable storage remain release gates. Organizer metadata stays separate from financial ledger and wallet-key vault.
+- No organizer upload/import/delete/Drive sync or production storage write occurred.
+
+### Wallet/Core dependencies and persistent runner
+- Re-read AGENT_WALLET.md and AGENT_CORE.md. Wallet exclusively owns authenticated address evidence, chain provenance and read-only snapshots. Core owns sessions, secrets, ledger, encryption, storage and recovery. Integrations/App-QA must consume these contracts, not duplicate them.
+- PRs #159/#160 (Core), #161/#162 (Wallet) remain open drafts. No changes were pushed to their branches and no financial/wallet operation occurred.
+- RUNNER_ARCHITECTURE.md remains design-only: durable queue, isolated workers, leases/retries/dead-letter, restart recovery, audit trail, monitoring and restore drills are not demonstrated. Render Free logs show SIGTERM; scheduled in-process sync is not persistent compute.
+- PR #110 remains draft and divergent/non-mergeable; head ea4efa865f0b20d6181c10aa039de1c22694487b. It is the governance/status branch, not main. No blind rebase/merge.
+- Release blocked: no verified durable volume/database, passing required CI, authenticated provider/webhook evidence, executed browser E2E, or persistent worker recovery/monitoring. No paid infrastructure, production setting, DNS, environment, DB, ledger, wallet, secrets, KYC/profile locks or audit history changed. No merge/deploy, signing, broadcast, trade, payout, transfer or money movement occurred.
+- Rollback: documentation-only commit on PR #110 branch; revert this single commit or close the draft PR. No production rollback required.
