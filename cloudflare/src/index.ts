@@ -54,14 +54,12 @@ export default {
     // Preserve the complete path, query string, method, body, cookies and
     // authorization headers. This keeps the existing Node backend authoritative.
     const upstreamUrl = new URL(incoming.pathname + incoming.search, origin);
-    const headers = new Headers(request.headers);
-    headers.set("X-Forwarded-Host", incoming.host);
-    headers.set("X-Forwarded-Proto", "https");
-
-    const upstreamRequest = new Request(upstreamUrl, {
-      method: request.method,
-      headers,
-      body: request.method === "GET" || request.method === "HEAD" ? null : request.body,
+    const forwardedRequest = new Request(upstreamUrl, request);
+    const forwardedHeaders = new Headers(forwardedRequest.headers);
+    forwardedHeaders.set("X-Forwarded-Host", incoming.host);
+    forwardedHeaders.set("X-Forwarded-Proto", "https");
+    const upstreamRequest = new Request(forwardedRequest, {
+      headers: forwardedHeaders,
       redirect: "manual",
     });
 
