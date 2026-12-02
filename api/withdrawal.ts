@@ -1980,8 +1980,8 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         message: 'The requested Wise source currency must match the pending ledger transaction currency.'
       });
     }
-    if (!bankDetails || !/^\\d{9}$/.test(String(bankDetails.routingNumber || '').trim()) ||
-        !/^\\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim())) {
+    if (!bankDetails || !/^\d{9}$/.test(String(bankDetails.routingNumber || '').trim()) ||
+        !/^\d{4,17}$/.test(String(bankDetails.accountNumber || '').trim())) {
       return res.status(400).json({
         error: 'INVALID_USD_BANK_DETAILS',
         message: 'A valid US ABA routing number and account number are required for this USD recipient.'
