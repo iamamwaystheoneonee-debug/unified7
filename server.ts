@@ -12181,58 +12181,11 @@ app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => 
 });
 
 // Step 2: Compile redirects bouncing users out to their individual bank portals
-app.get("/api/v1/interac/oauth-url/:bank_key", (req: any, res: any) => {
-  const { bank_key } = req.params;
-  const { transfer_id } = req.query;
-
-  const CANADIAN_INTERBANK_DIRECTORY: Record<string, string> = {
-    "RBC": "https://rbcroyalbank.com",
-    "TD": "https://td.com",
-    "Scotiabank": "https://scotiabank.com",
-    "BMO": "https://bmo.com",
-    "CIBC": "https://cibc.com",
-    "Tangerine": "https://www.tangerine.ca/app/#/transfer-in/type-of-account?locale=en_CA",
-    "Desjardins": "https://desjardins.com",
-    "NationalBank": "https://nbc.ca",
-    "Simplii": "https://simplii.com",
-    "Vancity": "https://vancity.com",
-    "Meridian": "https://meridiancu.ca",
-    "ATB": "https://atb.com",
-    "CoastCapital": "https://coastcapitalsavings.com"
-  };
-
-  const matchedKey = Object.keys(CANADIAN_INTERBANK_DIRECTORY).find(
-    (k) => k.toLowerCase() === String(bank_key).toLowerCase()
-  );
-
-  if (!matchedKey) {
-    return res.status(400).json({ error: "Target financial institution unrecognized by clearing registry." });
-  }
-
-  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  const requestOrigin = `${protocol}://${host}`;
-  
-  const isProductionDomain = host.toLowerCase().includes('pay.sovereigns.ca');
-  const callbackBase = (isProductionDomain && process.env.FAPI_CALLBACK_URI) || `${requestOrigin}/api/v1/interac/callback`;
-  const transfer = ESCROW_LEDGER.get(String(transfer_id));
-  const amountStr = transfer ? String(transfer.amount) : "0.00";
-  const operationTypeStr = transfer ? resolveBankFacingOperation(String(transfer.operation || 'DEPOSIT')) : "DEPOSIT";
-
-  const basePortalUrl = CANADIAN_INTERBANK_DIRECTORY[matchedKey];
-  const qs = new URLSearchParams({
-    client_id: 'sovereigns_hub',
-    redirect_uri: callbackBase,
-    amount: amountStr,
-    operation_type: operationTypeStr,
-    bank_key: matchedKey,
-    app_operation: transfer ? String(transfer.operation || 'DEPOSIT') : 'DEPOSIT',
-    state: String(transfer_id || '')
-  }).toString();
-  const separator = basePortalUrl.includes('?') ? '&' : '?';
-  const secure_transport_url = `${basePortalUrl}${separator}${qs}`;
-  
-  res.json({ target_redirect_url: secure_transport_url });
+app.get("/api/v1/interac/oauth-url/:bank_key", requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({
+    error: 'BANK_OAUTH_ENDPOINT_NOT_CONFIGURED',
+    message: 'No provider-specific Canadian bank OAuth/FAPI endpoint is configured. No generic bank homepage redirect was generated.'
+  });
 });
 
 app.get("/api/v1/interac/callback", (req: any, res: any) => {
