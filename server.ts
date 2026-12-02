@@ -523,7 +523,8 @@ function resolveBankAuthUrl(bankKey: string, configuredAuthUrl: string | undefin
 
   if (envOverride) return validateEndpoint(envOverride);
 
-  const isLocalMockUrl = rawUrl.includes('/banking-hub/') || /https?:\\/\\/localhost(?::\\d+)?/i.test(rawUrl);
+  const normalizedRawUrl = rawUrl.toLowerCase();
+  const isLocalMockUrl = rawUrl.includes('/banking-hub/') || normalizedRawUrl.includes('://localhost') || normalizedRawUrl.includes('://127.0.0.1') || normalizedRawUrl.includes('://[::1]');
   if (isLocalMockUrl) {
     // Production bank authorization requires a bank-owned OAuth/FAPI endpoint;
     // a public homepage or local mock is never an authorization endpoint.
