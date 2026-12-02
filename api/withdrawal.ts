@@ -1299,6 +1299,12 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
       });
     }
 
+    const userTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [req.user.id]) as any[];
+    const ownedTransfer = userTransactions.find((tx: any) => String(tx.wiseTransferId || '') === String(transferId));
+    if (!ownedTransfer) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: 'Wise transfer not found in the authenticated user ledger.' });
+    }
+
     const status = await wiseApiEngine.checkTransferStatus(transferId);
 
     logger.debug('Transfer status retrieved', { transferId, status: status.status, userId: req.user?.id });
@@ -1434,10 +1440,10 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
 
   try {
     const txRecord = db.getTransaction(txId);
-    if (!txRecord) {
+    if (!txRecord || String(txRecord.userId || '') !== String(req.user?.id || '')) {
       return res.status(404).json({
         error: 'NOT_FOUND',
-        message: 'Transaction not found in ledger'
+        message: 'Transaction not found in the authenticated user ledger'
       });
     }
 
