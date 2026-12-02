@@ -963,7 +963,7 @@ withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any
     const isInterac = String(tx.details || '').toLowerCase().includes('interac') || Boolean(detailsObj.interacRef);
 
     return {
-      id: tx.id || null,      timestamp: txTime > 0 ? new Date(txTime).toISOString() : null,      bankNode: detailsObj.bankNode || null,      bankCode: detailsObj.bankCode || null,      settlementHash: tx.hash || null,      interacRef: detailsObj.interacRef || null,      type: detailsObj.type || tx.type || null,      amount: Math.abs(tx.amount || tx.fiat_amount || 0),      currency: tx.asset_symbol || null,      status: String(tx.status || 'RECORDED').toUpperCase(),      protocol: detailsObj.protocol || null,      accountHolder: detailsObj.accountHolder || null,
+      id: tx.id || null,      timestamp: txTime > 0 ? new Date(txTime).toISOString() : null,      bankNode: detailsObj.bankNode || null,      bankCode: detailsObj.bankCode || null,      settlementHash: tx.hash || null,      interacRef: detailsObj.interacRef || null,      type: detailsObj.type || tx.type || null,      amount: Math.abs(tx.amount || tx.fiat_amount || 0),      currency: tx.assetSymbol || tx.asset_symbol || null,      status: String(tx.status || 'RECORDED').toUpperCase(),      protocol: detailsObj.protocol || null,      accountHolder: detailsObj.accountHolder || null,
       createdAtMs: txTime
     };
   });
@@ -1300,7 +1300,7 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, async (req: 
     }
 
     const userTransactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [req.user.id]) as any[];
-    const ownedTransfer = userTransactions.find((tx: any) => String(tx.wiseTransferId || '') === String(transferId));
+    const ownedTransfer = userTransactions.find((tx: any) => String(tx.wiseTransferId || tx.wise_transfer_id || '') === String(transferId));
     if (!ownedTransfer) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'Wise transfer not found in the authenticated user ledger.' });
     }
@@ -1348,7 +1348,7 @@ withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) 
   try {
     const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
-      const symbol = String(wallet.assetSymbol || 'UNKNOWN');
+      const symbol = String(wallet.assetSymbol || wallet.asset_symbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
       acc[symbol] = (acc[symbol] || 0) + amount;
       return acc;
