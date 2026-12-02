@@ -230,3 +230,7 @@ Every work session must append a dated entry below with links to commits/PRs and
 - PR #110 remains draft and divergent/non-mergeable; head ea4efa865f0b20d6181c10aa039de1c22694487b. It is the governance/status branch, not main. No blind rebase/merge.
 - Release blocked: no verified durable volume/database, passing required CI, authenticated provider/webhook evidence, executed browser E2E, or persistent worker recovery/monitoring. No paid infrastructure, production setting, DNS, environment, DB, ledger, wallet, secrets, KYC/profile locks or audit history changed. No merge/deploy, signing, broadcast, trade, payout, transfer or money movement occurred.
 - Rollback: documentation-only commit on PR #110 branch; revert this single commit or close the draft PR. No production rollback required.
+
+
+### CI follow-up — 2026-12-02 14:40 UTC
+- Latest observed Cloudflare PR #164 runs 46860669549, 46860669582, 46860669585, 46860669604 all concluded failure. The inspected job in run 46860669549 had zero steps. PR #163 runs 46781343431, 46781343160, 46781343178, 46781343137 all concluded failure; inspected job in 46781343431 had zero steps. AutoSort PR #138 runs 46294722454, 46294722399, 46294722418, 46294722346 all concluded failure; inspected job in 46294722454 had zero steps. These are runner/workflow startup failures before job steps, not application test results. No CI pass is established.
