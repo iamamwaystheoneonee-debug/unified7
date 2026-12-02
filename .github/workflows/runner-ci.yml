@@ -5,8 +5,6 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths-ignore:
-      - 'wordpress/unified7-runner-control/**'
   workflow_dispatch:
 
 permissions:
@@ -18,21 +16,41 @@ concurrency:
 
 jobs:
   verify:
+    name: Typecheck, tests, and production build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Node.js
+
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - name: Install locked dependencies
         run: npm ci
+
       - name: TypeScript validation
         run: npm run lint
-      - name: Security and verification suites
+
+      - name: Asset-observation regression tests
+        run: npm run test:asset-observations
+
+      - name: Financial security and guardian tests
         run: npm test
+
+      - name: Bitcoin UTXO audit tests
+        run: npm run test:bitcoin-utxo-audit
+
+      - name: Withdrawal redirect regression test
+        env:
+          NODE_ENV: production
+          SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF012345'
+          JWT_SECRET: 'abcdefghijklmnopqrstuvwxyzABCDEF012345'
+          SOVEREIGN_ADMIN_EMAILS: 'admin@secure.local'
+        run: npm run test:withdrawal:tangerine-redirect
+
       - name: Production build
         run: npm run build
