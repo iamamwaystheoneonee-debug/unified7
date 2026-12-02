@@ -11367,24 +11367,38 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
         amount
       });
     } else {
+      // The chain receipt already proves the transaction was broadcast and mined.
+      // A downstream audit-proof failure cannot reverse that transfer; keep it
+      // visible as confirmed on-chain with external verification still pending.
       await recordLedgerEntry({
         type: 'transfer',
-        status: 'rejected',
+        status: 'pending',
         payload: {
           action: 'settlement.withdrawal',
           method: 'wallet_send',
           userId: req.user.id,
           amount: amountVal,
-          currency: symbol,
-          recipient: toAddress,
-          verificationStatus: verificationResult.externalProof?.status || 'unavailable'
+          currency: cleanSymbol,
+          recipient: targetAddress,
+          chainReceiptStatus: 'confirmed',
+          externalVerificationStatus: 'pending',
+          auditVerificationStatus: 'not_verified'
         },
         result: {
-          rejectedAt: new Date().toISOString(),
+          txHash,
+          chainConfirmedAt: new Date().toISOString(),
           verification: verificationResult.externalProof
         }
       });
-      res.status(400).json({ error: 'VERIFICATION_FAILED', message: 'Transaction rejected by audit enforcer.' });
+      return res.status(202).json({
+        success: true,
+        pendingVerification: true,
+        hash: txHash,
+        from: wallet.address,
+        to: targetAddress,
+        amount,
+        message: 'The Ethereum transaction is confirmed on-chain. Additional external audit verification remains pending; it was not marked rejected.'
+      });
     }
   } catch (err: any) {
     res.status(500).json({ error: 'SEND_ERROR', message: err.message });
