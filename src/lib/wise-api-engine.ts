@@ -22,6 +22,14 @@ function isWiseScaRejected(response: Response): { required: boolean; oneTimeToke
   return { required: false };
 }
 
+function stableWiseCustomerTransactionId(ledgerId: string): string {
+  const hex = crypto.createHash('sha256').update(`unified7:wise-outbound:${String(ledgerId || '').trim()}`).digest('hex').slice(0, 32).split('');
+  hex[12] = '5';
+  hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  const value = hex.join('');
+  return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
+}
+
 function normalizeTransferReference(reference: string | undefined, fallback: string): string {
   const value = String(reference || '').trim();
   const base = value.length > 0 ? value : fallback;
@@ -395,7 +403,7 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(), // Enforces idempotency
+          customerTransactionId: stableWiseCustomerTransactionId(ledgerId), // Enforces idempotency
           details: {
             reference: transferReference
           }
