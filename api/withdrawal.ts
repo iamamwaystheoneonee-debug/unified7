@@ -1283,8 +1283,8 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
         JSON.stringify({
           wiseTransferId,
           wisePayInMethod: payInMethod,
-          bankRouting,
-          bankAccount,
+          bankRoutingLast4: String(bankRouting).trim().slice(-4),
+          bankAccountLast4: String(bankAccount).trim().slice(-4),
           recipientName,
           transferReference: String(transferReference || '').trim() || undefined
         }),
