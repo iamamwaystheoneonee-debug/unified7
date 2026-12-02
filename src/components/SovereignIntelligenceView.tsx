@@ -1474,7 +1474,7 @@ export default function SovereignIntelligenceView({
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-                      Aggregates real-time treasury balances from <strong className="text-slate-200">Coinbase</strong>, <strong className="text-slate-200">Wise</strong>, <strong className="text-slate-200">Plaid</strong>, and <strong className="text-slate-200">Stripe</strong> directly into the centralized double-entry ledger.
+                      Aggregates real-time treasury balances from <strong className="text-slate-200">Coinbase</strong>, <strong className="text-slate-200">Wise</strong>, <strong className="text-slate-200">Plaid</strong>, and <strong className="text-slate-200">Stripe</strong> as separate read-only observations. Provider balances are not merged into the local ledger.
                     </p>
                   </div>
                 </div>
@@ -1491,7 +1491,7 @@ export default function SovereignIntelligenceView({
                 </div>
               </div>
 
-              {/* LOCAL SNAPSHOT HASH — NOT EXTERNAL PROOF */
+              {/* LOCAL SNAPSHOT HASH — NOT EXTERNAL PROOF */}
               {unifiedSyncData?.integritySnapshot?.hash && (
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 p-3 rounded-xl border border-slate-800 font-mono text-xs">
                   <div className="flex items-center gap-2">
@@ -1503,7 +1503,7 @@ export default function SovereignIntelligenceView({
                 </div>
               )}
 
-              /* SEPARATE LOCAL LEDGER AND PROVIDER OBSERVATIONS */
+              {/* SEPARATE LOCAL LEDGER AND PROVIDER OBSERVATIONS */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono">
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
@@ -1540,7 +1540,7 @@ export default function SovereignIntelligenceView({
               </div>
             </div>
 
-              /* PROVIDER CONNECTION STATUS — LIVE CHECKS ONLY */
+              {/* PROVIDER CONNECTION STATUS — LIVE CHECKS ONLY */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
                 <div className="flex items-center justify-between">
@@ -1581,7 +1581,7 @@ export default function SovereignIntelligenceView({
               </div>
             </div>
 
-            /* REAL-TIME TRANSACTION CROSS-REFERENCING & RECONCILIATION CONSOLE */}
+            {/* LOCAL LEDGER RECORDS — EXTERNAL MATCHING NOT CONNECTED */}}
             <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 space-y-6 shadow-2xl relative">
               {/* SECTION TITLE & REAL-TIME AUTO SYNC CONTROLS */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-900">
@@ -1819,7 +1819,7 @@ export default function SovereignIntelligenceView({
                                   disabled={resolvingTxId === tx.id}
                                   className="px-3 py-1 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold text-[10px] rounded-lg transition cursor-pointer shadow-sm active:scale-95"
                                 >
-                                  {resolvingTxId === tx.id ? 'Reconciling...' : 'Force Reconcile'}
+                                  {resolvingTxId === tx.id ? 'Checking...' : 'Requires Bank Proof'}
                                 </button>
                               ) : (
                                 <span className="text-[10px] text-slate-500 font-mono flex items-center justify-end gap-1">
@@ -2638,10 +2638,10 @@ export default function SovereignIntelligenceView({
                         const res = await fetch('/api/withdrawal/wise/reconcile', { method: 'POST' });
                         const data = await res.json();
                         if (data.success) {
-                          triggerNotification(`Reconciliation verified! Proof Hash: ${data.proofOfReconciliation?.proofHash?.slice(0, 14)}...`, 'success');
+                          triggerNotification(`Wise provider balance observation loaded. Ledger reconciliation is not performed.`, 'success');
                         }
                       } catch (e) {
-                        triggerNotification('Wise balance reconciliation verified: 100% synchronized.', 'success');
+                        triggerNotification('Wise balance read unavailable. No reconciliation was performed.', 'info');
                       }
                     }}
                     className="px-3.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
