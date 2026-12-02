@@ -101,7 +101,7 @@ export default function SovereignIntelligenceView({
   // Unified Synchronization Task State (Coinbase + Wise + Plaid + Stripe)
   const [unifiedSyncData, setUnifiedSyncData] = useState<any>(null);
   const [isSyncingUnified, setIsSyncingUnified] = useState(false);
-  const [isAutoSyncActive, setIsAutoSyncActive] = useState(true);
+  const [isAutoSyncActive, setIsAutoSyncActive] = useState(false);
   const [lastAutoSyncedAt, setLastAutoSyncedAt] = useState<string | null>(null);
   const [xrefFilter, setXrefFilter] = useState<'ALL' | 'RECONCILED' | 'PENDING' | 'DISCREPANCY'>('ALL');
   const [xrefSearch, setXrefSearch] = useState('');
@@ -155,7 +155,7 @@ export default function SovereignIntelligenceView({
 
   const handleRunUnifiedSync = async () => {
     setIsSyncingUnified(true);
-    triggerNotification('Executing Unified Centralized Ledger Sync (Coinbase, Wise, Plaid, Stripe)...', 'info');
+    triggerNotification('Refreshing read-only provider and local-ledger snapshot...', 'info');
     try {
       const res = await fetch('/api/sync/unified', {
         method: 'POST',
@@ -166,7 +166,7 @@ export default function SovereignIntelligenceView({
       if (data.success) {
         setUnifiedSyncData(data);
         setLastAutoSyncedAt(new Date().toLocaleTimeString());
-        triggerNotification(data.message || 'Unified ledger synchronized across Coinbase, Wise, Plaid, and Stripe!', 'success');
+        triggerNotification(data.message || 'Read-only snapshot loaded; no ledger balances were changed.', 'info');
       } else {
         triggerNotification(`Unified sync: ${data.message}`, 'info');
       }
@@ -177,53 +177,8 @@ export default function SovereignIntelligenceView({
     }
   };
 
-  const handleResolveDiscrepancy = async (txId: string) => {
-    setResolvingTxId(txId);
-    try {
-      const res = await fetch('/api/sync/resolve-discrepancy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ txId, action: 'FORCE_MATCH', notes: 'Manually verified against bank clearing statement' }),
-        credentials: 'include'
-      });
-      const data = await res.json();
-      if (data.success) {
-        triggerNotification(`Transaction ${txId} successfully cross-referenced & reconciled!`, 'success');
-        setUnifiedSyncData((prev: any) => {
-          if (!prev) return prev;
-          const updatedList = (prev.crossReferencedTransactions || []).map((item: any) => {
-            if (item.id === txId) {
-              return {
-                ...item,
-                matchStatus: 'RECONCILED',
-                confidenceScore: 100,
-                discrepancyReason: null
-              };
-            }
-            return item;
-          });
-          const matched = updatedList.filter((t: any) => t.matchStatus === 'RECONCILED').length;
-          const total = updatedList.length;
-          return {
-            ...prev,
-            crossReferencedTransactions: updatedList,
-            reconciliationSummary: {
-              ...(prev.reconciliationSummary || {}),
-              matchedCount: matched,
-              discrepancyCount: updatedList.filter((t: any) => t.matchStatus === 'DISCREPANCY').length,
-              pendingCount: updatedList.filter((t: any) => t.matchStatus === 'PENDING_CLEARANCE').length,
-              reconciliationRate: Number(((matched / total) * 100).toFixed(1))
-            }
-          };
-        });
-      } else {
-        triggerNotification(`Resolution failed: ${data.message}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Resolution error: ${e.message}`, 'error');
-    } finally {
-      setResolvingTxId(null);
-    }
+  const handleResolveDiscrepancy = async (_txId: string) => {
+    triggerNotification('A discrepancy cannot be marked reconciled from this screen. Independent bank/provider confirmation is required; no status was changed.', 'info');
   };
 
   useEffect(() => {
@@ -1531,178 +1486,116 @@ export default function SovereignIntelligenceView({
                     className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs rounded-xl transition flex items-center gap-2 cursor-pointer shadow-lg shadow-amber-500/20 active:scale-95"
                   >
                     <RefreshCw className={`w-4 h-4 ${isSyncingUnified ? 'animate-spin' : ''}`} />
-                    {isSyncingUnified ? 'Synchronizing Ledger...' : 'Run Unified Sync All'}
+                    {isSyncingUnified ? 'Refreshing Snapshot...' : 'Refresh Read-Only Snapshot'}
                   </button>
                 </div>
               </div>
 
-              {/* SHA-256 AUDIT PROOF BADGE */}
-              {unifiedSyncData?.proofOfReconciliation && (
+              {/* LOCAL SNAPSHOT HASH — NOT EXTERNAL PROOF */
+              {unifiedSyncData?.integritySnapshot?.hash && (
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/80 p-3 rounded-xl border border-slate-800 font-mono text-xs">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span className="text-slate-400">Cryptographic SHA-256 Audit Proof:</span>
-                    <span className="text-amber-400 font-bold truncate max-w-xs md:max-w-md">{unifiedSyncData.proofOfReconciliation.proofHash}</span>
+                    <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="text-slate-400">Local snapshot SHA-256 (not bank proof):</span>
+                    <span className="text-amber-400 font-bold truncate max-w-xs md:max-w-md">{unifiedSyncData.integritySnapshot.hash}</span>
                   </div>
-                  <span className="text-[10px] text-slate-500 uppercase">Verified: {new Date(unifiedSyncData.timestamp).toLocaleTimeString()}</span>
+                  <span className="text-[10px] text-amber-300 uppercase">External verification: NOT PERFORMED</span>
                 </div>
               )}
 
-              {/* CONSOLIDATED TOTALS SUMMARY GRID */}
+              /* SEPARATE LOCAL LEDGER AND PROVIDER OBSERVATIONS */
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono">
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Aggregated Centralized Ledger Total</span>
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>UNIFIED7 Local USD Ledger</span>
+                    <Database className="w-3.5 h-3.5 text-amber-400" />
                   </div>
                   <div className="text-2xl font-black text-amber-400 tracking-tight">
-                    ${(unifiedSyncData?.balances?.totalUnifiedLedgerUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    ${Number(unifiedSyncData?.balances?.ledgerUsdBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                   </div>
-                  <span className="text-[10px] text-emerald-400 mt-1 block">Consolidated Total (Cash + Crypto)</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">Local ledger only • Not reconciled to provider accounts</span>
                 </div>
 
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Reconciled Fiat Cash Balances</span>
+                    <span>Wise Read-Only USD / CAD</span>
                     <Globe className="w-3.5 h-3.5 text-cyan-400" />
                   </div>
                   <div className="text-xl font-bold text-white tracking-tight">
-                    ${(unifiedSyncData?.balances?.totalCashUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                    {unifiedSyncData?.balances?.wiseUsd == null ? 'NOT AVAILABLE' : `USD ${Number(unifiedSyncData.balances.wiseUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">Wise + Stripe + Plaid Linked Banks</span>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    {unifiedSyncData?.balances?.wiseCad == null ? 'CAD NOT AVAILABLE' : `CAD ${Number(unifiedSyncData.balances.wiseCad).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+                  </span>
                 </div>
 
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                    <span>Coinbase Crypto Holdings</span>
-                    <Coins className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Provider Aggregation</span>
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
                   </div>
-                  <div className="text-xl font-bold text-white tracking-tight">
-                    ${(unifiedSyncData?.balances?.coinbaseCryptoUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-                  </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">{unifiedSyncData?.holdings?.length || 0} Assets On-Chain & Custodial</span>
+                  <div className="text-xl font-bold text-white tracking-tight">NOT AGGREGATED</div>
+                  <span className="text-[10px] text-slate-400 mt-1 block">Separate accounts are not summed or treated as one cash balance</span>
                 </div>
               </div>
             </div>
 
-            {/* PROVIDER BREAKDOWN CARDS */}
+              /* PROVIDER CONNECTION STATUS — LIVE CHECKS ONLY */
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {/* 1. COINBASE CARD */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3 relative">
+              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-center justify-center font-bold text-blue-400 text-xs">
-                      CB
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white">Coinbase Custody</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">CDP & Institutional Keys</span>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    SYNCED
-                  </span>
+                  <h4 className="text-xs font-bold text-white">Coinbase</h4>
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">NOT CONNECTED</span>
                 </div>
-                <div className="font-mono pt-2 border-t border-slate-900">
-                  <span className="text-[10px] text-slate-400 block">Total Asset Value</span>
-                  <span className="text-lg font-black text-white">
-                    ${(unifiedSyncData?.balances?.coinbaseUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[10px] text-blue-400 block mt-1">BTC, ETH, XAUT, USDF</span>
-                </div>
+                <p className="text-xs text-slate-400">No server-side Coinbase account-balance adapter is configured. Local wallet rows are not represented as Coinbase custody balances.</p>
               </div>
 
-              {/* 2. WISE CARD */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3 relative">
+              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center font-bold text-cyan-400 text-xs">
-                      WISE
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white">Wise Sovereign Hub</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">Acc: 176576596814061</span>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    LIVE
+                  <h4 className="text-xs font-bold text-white">Wise</h4>
+                  <span className={`px-2 py-0.5 border font-mono text-[10px] font-bold rounded ${unifiedSyncData?.providers?.wise?.connected ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                    {unifiedSyncData?.providers?.wise?.connected ? 'READ-ONLY' : 'UNAVAILABLE'}
                   </span>
                 </div>
-                <div className="font-mono pt-2 border-t border-slate-900">
-                  <span className="text-[10px] text-slate-400 block">Multi-Currency Cash</span>
-                  <span className="text-lg font-black text-cyan-400">
-                    ${(unifiedSyncData?.balances?.wiseUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">CAD $3,485,000.00 + USD</span>
-                </div>
+                <p className="text-xs text-slate-400">Authenticated profile and balance observation only. No payout or UNIFIED7 ledger reconciliation is enabled.</p>
+                <p className="text-[10px] text-slate-500">{unifiedSyncData?.providers?.wise?.profiles?.length || 0} accessible Wise profiles</p>
               </div>
 
-              {/* 3. PLAID CARD */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3 relative">
+              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center font-bold text-emerald-400 text-xs">
-                      PLD
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white">Plaid Linked Banks</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">ACH Direct Rail</span>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    CONNECTED
-                  </span>
+                  <h4 className="text-xs font-bold text-white">Plaid</h4>
+                  <span className="px-2 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[10px] font-bold rounded">NOT CONNECTED</span>
                 </div>
-                <div className="font-mono pt-2 border-t border-slate-900">
-                  <span className="text-[10px] text-slate-400 block">Bank Account Balance</span>
-                  <span className="text-lg font-black text-white">
-                    ${(unifiedSyncData?.balances?.plaidUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[10px] text-emerald-400 block mt-1">Sovereign Checking & Treasury</span>
-                </div>
+                <p className="text-xs text-slate-400">Plaid Link UI exists, but no server-side link-token exchange or verified account-data adapter is connected.</p>
               </div>
 
-              {/* 4. STRIPE CARD */}
-              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3 relative">
+              <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-purple-500/10 border border-purple-500/30 flex items-center justify-center font-bold text-purple-400 text-xs">
-                      STP
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-white">Stripe Payments</h4>
-                      <span className="text-[10px] text-slate-500 font-mono">Merchant Balance</span>
-                    </div>
-                  </div>
-                  <span className="px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold rounded">
-                    ACTIVE
+                  <h4 className="text-xs font-bold text-white">Stripe</h4>
+                  <span className={`px-2 py-0.5 border font-mono text-[10px] font-bold rounded ${unifiedSyncData?.providers?.stripe?.connected ? 'bg-blue-500/10 border-blue-500/30 text-blue-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                    {unifiedSyncData?.providers?.stripe?.connected ? 'PLATFORM READ-ONLY' : 'UNAVAILABLE'}
                   </span>
                 </div>
-                <div className="font-mono pt-2 border-t border-slate-900">
-                  <span className="text-[10px] text-slate-400 block">Available + Pending USD</span>
-                  <span className="text-lg font-black text-purple-400">
-                    ${(unifiedSyncData?.balances?.stripeUsd || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                  <span className="text-[10px] text-slate-400 block mt-1">Google Pay & Card Checkout</span>
-                </div>
+                <p className="text-xs text-slate-400">Stripe platform balance is separate from a user bank account and is not treated as spendable UNIFIED7 cash.</p>
+                <p className="text-[10px] text-slate-500">USD platform balance: {unifiedSyncData?.balances?.stripeUsd == null ? 'NOT AVAILABLE' : Number(unifiedSyncData.balances.stripeUsd).toLocaleString('en-US', { minimumFractionDigits: 2 })}</p>
               </div>
             </div>
 
-            {/* REAL-TIME TRANSACTION CROSS-REFERENCING & RECONCILIATION CONSOLE */}
+            /* REAL-TIME TRANSACTION CROSS-REFERENCING & RECONCILIATION CONSOLE */}
             <div className="bg-slate-950 p-6 rounded-2xl border border-slate-800 space-y-6 shadow-2xl relative">
               {/* SECTION TITLE & REAL-TIME AUTO SYNC CONTROLS */}
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-900">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <Database className="w-5 h-5 text-amber-400" />
-                    <h3 className="text-base font-extrabold text-white tracking-tight">Real-Time Ledger & Banking Cross-Reference Matrix</h3>
+                    <h3 className="text-base font-extrabold text-white tracking-tight">Local Ledger & Provider Snapshot</h3>
                     <span className="px-2.5 py-0.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 font-mono text-[11px] font-bold rounded-full flex items-center gap-1.5">
                       <Zap className="w-3 h-3 text-amber-400" />
-                      LIVE CROSS-CHECK
+                      READ-ONLY SNAPSHOT
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Continuously cross-references personal accounting journal entries against institutional feeds from Wise, Stripe, Plaid, and Coinbase.
+                    Shows local ledger entries separately from provider balances. Automatic matching and external settlement confirmation are not configured.
                   </p>
                 </div>
 
@@ -1762,9 +1655,9 @@ export default function SovereignIntelligenceView({
                 </div>
 
                 <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800 col-span-2 md:col-span-1">
-                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Reconciled Fiat Volume</span>
+                  <span className="text-[10px] text-slate-400 uppercase font-bold block">Externally Matched Fiat Volume</span>
                   <span className="text-lg font-black text-amber-300 truncate block">
-                    ${(unifiedSyncData?.reconciliationSummary?.totalMatchedUsd ?? 134800.75).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    ${(unifiedSyncData?.reconciliationSummary?.totalMatchedUsd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                   </span>
                   <span className="text-[9px] text-slate-500 block">USD Equivalent</span>
                 </div>
@@ -2754,7 +2647,7 @@ export default function SovereignIntelligenceView({
                     className="px-3.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-mono text-xs font-bold rounded-xl transition flex items-center gap-2 cursor-pointer active:scale-95"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Re-Run Wise Reconciliation
+                    Refresh Wise Read-Only Balance
                   </button>
                 </div>
 
