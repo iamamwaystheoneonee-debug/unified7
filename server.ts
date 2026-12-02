@@ -14560,7 +14560,7 @@ app.get('/api/sovereign/googlepay/config', requireAuth, (_req: any, res: any) =>
   });
 
   // GET /api/wise/account-details — Phase 2 Step 2: Fetch account allocation & routing details
-  app.get('/api/wise/account-details', requireAuth, requireWiseOwner, async (req: any, res: any) => {
+  app.get('/api/wise/account-details', requireAuth, requireMfa, requireWiseOwner, async (req: any, res: any) => {
     try {
       const { getWiseAccountAllocationDetails } = await import('./src/lib/wise-live-integration.js');
       const profileId = req.query.profileId;
