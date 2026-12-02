@@ -51,6 +51,7 @@ export const VaultSecurityPanel: React.FC = () => {
   const [passphrase, setPassphrase] = useState<string>('');
   const [decryptedSecrets, setDecryptedSecrets] = useState<VaultSecrets | null>(null);
   const [showPhrase, setShowPhrase] = useState<boolean>(false);
+  const [revealedPrivateKey, setRevealedPrivateKey] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -89,6 +90,10 @@ export const VaultSecurityPanel: React.FC = () => {
   const [bridgeTxHash, setBridgeTxHash] = useState<string | null>(null);
 
   const selectedVault = vaults.find((v) => v.id === selectedVaultId);
+
+  useEffect(() => {
+    setRevealedPrivateKey(null);
+  }, [selectedVaultId]);
 
   // Refresh stored vaults from local encrypted IndexedDB
   const refreshVaults = useCallback(async () => {
@@ -304,6 +309,44 @@ export const VaultSecurityPanel: React.FC = () => {
       setIsLoading(false);
     }
   };
+
+  // Reveal only the key belonging to the selected, already-decrypted vault.
+  // This stays in browser memory and is never sent to an API or persisted.
+  const handleRevealPrivateKey = () => {
+    try {
+      if (!decryptedSecrets || !selectedVault?.address) {
+        throw new Error('Unlock a vault with a verified address before revealing its key.');
+      }
+
+      let privateKey: string;
+      let derivedAddress: string;
+      if (decryptedSecrets.mnemonic?.trim()) {
+        const path = selectedVault.derivationPath || STANDARD_HD_DERIVATION_PATH;
+        const signer = ethers.HDNodeWallet.fromPhrase(decryptedSecrets.mnemonic.trim(), '', path);
+        privateKey = signer.privateKey;
+        derivedAddress = signer.address;
+      } else if (decryptedSecrets.privateKey && /^0x[0-9a-fA-F]{64}$/.test(decryptedSecrets.privateKey.trim())) {
+        const signer = new ethers.Wallet(decryptedSecrets.privateKey.trim());
+        privateKey = signer.privateKey;
+        derivedAddress = signer.address;
+      } else {
+        throw new Error('The unlocked vault does not contain a supported private key or recovery phrase.');
+      }
+
+      if (derivedAddress.toLowerCase() !== selectedVault.address.toLowerCase()) {
+        throw new Error('Key verification failed: the decrypted key does not match the selected vault address.');
+      }
+
+      setRevealedPrivateKey(privateKey);
+      setError(null);
+      setSuccessMessage('Private key verified against the selected vault address and revealed locally.');
+    } catch (err: any) {
+      setRevealedPrivateKey(null);
+      setError(err.message || 'Unable to safely reveal this vault key.');
+    }
+  };
+
+  const handleHidePrivateKey = () => setRevealedPrivateKey(null);
 
   // Execute standard transfer to the Vault address via connected Web3 Signer
   const handleInitiateTransfer = async () => {
@@ -672,6 +715,38 @@ export const VaultSecurityPanel: React.FC = () => {
               Recovery words are hidden for screen privacy. Click "Show Words" above to reveal.
             </div>
           )}
+        </div>
+      )}
+
+      {/* Private key reveal: explicit user action after vault unlock and address verification */}
+      {decryptedSecrets && selectedVault?.address && (
+        <div className="border border-amber-500/30 bg-slate-950 rounded-xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold text-white">Vault Private Key</div>
+              <p className="text-xs text-slate-400 mt-1">Decrypted locally only after unlock. Verify the address before revealing.</p>
+            </div>
+            {revealedPrivateKey ? (
+              <button onClick={handleHidePrivateKey} className="px-3 py-2 text-xs font-medium text-slate-200 bg-slate-800 rounded-lg border border-slate-700">
+                <EyeOff className="w-3.5 h-3.5 inline mr-1.5" />Hide key
+              </button>
+            ) : (
+              <button onClick={handleRevealPrivateKey} className="px-3 py-2 text-xs font-medium text-amber-100 bg-amber-700/80 hover:bg-amber-600 rounded-lg">
+                <Eye className="w-3.5 h-3.5 inline mr-1.5" />Reveal private key
+              </button>
+            )}
+          </div>
+          <div className="text-xs text-slate-500 font-mono">Verified address: {selectedVault.address}</div>
+          {revealedPrivateKey ? (
+            <div className="p-3 rounded-lg border border-amber-500/30 bg-black/40 break-all select-all font-mono text-sm text-amber-200" aria-live="polite">
+              {revealedPrivateKey}
+            </div>
+          ) : (
+            <div className="p-3 rounded-lg border border-slate-800 bg-slate-900/60 text-xs text-slate-500">
+              Private key hidden. Unlock the selected vault, then choose Reveal private key.
+            </div>
+          )}
+          <p className="text-[11px] text-amber-200/70">Never share this key or capture it in screenshots. Anyone who obtains it can control the wallet.</p>
         </div>
       )}
 
