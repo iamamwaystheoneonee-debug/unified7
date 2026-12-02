@@ -6282,40 +6282,13 @@ app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, async (req: a
   }
 });
 
-app.post('/api/admin/ledger/rotate-keys', requireAuth, requireMfa, async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
-  }
-
-  const { newEncryptionKey } = req.body;
-  if (!newEncryptionKey || typeof newEncryptionKey !== 'string' || newEncryptionKey.length < 32) {
-    return res.status(400).json({ error: 'INVALID_NEW_KEY', message: 'newEncryptionKey must be a string of at least 32 characters.' });
-  }
-
-  try {
-    const result = await LedgerMutex.runLocked(async () => {
-      return rotateLedgerEncryptionKey(newEncryptionKey);
-    });
-
-    process.env.SOVEREIGN_ENCRYPTION_KEY = newEncryptionKey;
-
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_${crypto.randomUUID()}`,
-        req.user.id,
-        'LEDGER_KEY_ROTATION',
-        Date.now(),
-        String(req.ip || req.socket.remoteAddress || ''),
-        'success',
-        `Ledger encryption key rotated. Entry count re-signed: ${result.entryCount}`
-      ]
-    );
-
-    return res.json({ success: true, entryCount: result.entryCount });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'LEDGER_KEY_ROTATION_FAILED', message: error?.message || 'Failed to rotate ledger encryption key.' });
-  }
+app.post('/api/admin/ledger/rotate-keys', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+  return res.status(423).json({
+    success: false,
+    error: 'KEY_ROTATION_LOCKED',
+    message: 'Ledger encryption-key rotation is locked to preserve the existing encrypted vault and ledger state. No key, ciphertext, database, or environment variable was changed.'
+  });
 });
 
 app.get('/api/admin/ledger/summary', requireAuth, requireMfa, async (req: any, res: any) => {
