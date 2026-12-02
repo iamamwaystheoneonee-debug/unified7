@@ -2451,8 +2451,8 @@ export default function App() {
       showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
       return true;
     } else {
-      await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * 10, recipient);
-      return true;
+      const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
+      return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);
     }
   };
 
