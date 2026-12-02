@@ -511,22 +511,23 @@ function resolveBankAuthUrl(bankKey: string, configuredAuthUrl: string | undefin
   const isProduction = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
 
   if (isLocalMockUrl) {
-    const portalUrl = resolveBankPortalUrl(bankKey);
-    if (portalUrl) return portalUrl;
+    // A public bank homepage is not an OAuth/FAPI authorization endpoint.
+    // Production must have a bank-specific authorization endpoint configured.
     if (isProduction) {
-      throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
+      throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
     }
     return rawUrl.replace('http://localhost:3000', requestOrigin);
   }
 
   if (rawUrl) return rawUrl;
 
-  const resolvedPortalUrl = resolveBankPortalUrl(bankKey);
-  if (resolvedPortalUrl) {
-    return resolvedPortalUrl;
+  if (isProduction) {
+    throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
   }
 
-  throw new Error('BANK_AUTH_PORTAL_UNRESOLVED');
+  const resolvedPortalUrl = resolveBankPortalUrl(bankKey);
+  if (resolvedPortalUrl) return resolvedPortalUrl;
+  throw new Error('BANK_AUTH_URL_NOT_CONFIGURED');
 }
 
 function resolveBankFacingOperation(appOperation: string): 'DEPOSIT' | 'WITHDRAWAL' {
@@ -12099,32 +12100,28 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
     return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
   }
 
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
-  if (!resolvedCode) {
-    const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
-    logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
-      route: '/api/withdraw/callback',
-      bankKey,
-      state: resolvedState,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
-  }
-
-  // Store the authorization code for later token exchange / finalization
-  transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
-  ESCROW_LEDGER.set(resolvedState, transfer);
-
   const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
   const bankKey = String(transfer.selected_bank_key || transfer.bankId || '');
+  if (!resolvedCode) {
+    transfer.status = 'AUTHORIZATION_FAILED';
+    ESCROW_LEDGER.set(resolvedState, transfer);
+    return res.redirect(buildRedirectUrl(frontend, {
+      action: 'finalize_interac',
+      transfer_id: resolvedState,
+      bank_key: bankKey,
+      error: 'MISSING_AUTHORIZATION_CODE'
+    }));
+  }
+
+  // Store only an actual authorization code returned by the bank.
+  transfer.status = 'AUTHORIZATION_RECEIVED';
+  transfer.authCode = resolvedCode;
+  ESCROW_LEDGER.set(resolvedState, transfer);
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedState,
-    code: callbackCode,
-    bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
+    code: resolvedCode,
+    bank_key: bankKey
   }));
 });
 
@@ -12232,344 +12229,56 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
   const rawTransferId = transfer_id || state || '';
   const resolvedTransferId = Array.isArray(rawTransferId) ? String(rawTransferId[0]) : String(rawTransferId);
   const resolvedCode = Array.isArray(code) ? String(code[0]) : String(code || '');
-
-  let transfer: any = null;
-
-  if (resolvedTransferId) {
-    transfer = ESCROW_LEDGER.get(resolvedTransferId);
-    if (transfer) {
-      const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`;
-      if (!resolvedCode) {
-        logSystemEvent('WARNING', {
-          message: 'Interac callback returned without authorization code. Applying fallback callback token.',
-          route: '/api/v1/interac/callback',
-          bankKey: String(transfer?.selected_bank_key || transfer?.bankId || 'unknown'),
-          transferId: resolvedTransferId,
-          queryKeys: Object.keys(req.query || {}),
-          userAgent: String(req.get('user-agent') || 'unknown')
-        });
-      }
-      transfer.status = 'AUTHORIZATION_RECEIVED';
-      transfer.authCode = callbackCode;
-      ESCROW_LEDGER.set(resolvedTransferId, transfer);
-    }
-  }
+  const transfer = resolvedTransferId ? ESCROW_LEDGER.get(resolvedTransferId) : null;
 
   const frontend = transfer?.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
+  const buildRedirectUrl = (target: string, params: Record<string, string>) => {
     try {
       const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+      Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
       return url.toString();
-    } catch (e) {
+    } catch {
       const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+      const query = Object.entries(params).map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&');
       return `${target}${separator}${query}`;
     }
+  };
+
+  if (!transfer) {
+    return res.redirect(buildRedirectUrl(frontend, { action: 'finalize_interac', error: 'INVALID_STATE' }));
+  }
+  if (!resolvedCode) {
+    transfer.status = 'AUTHORIZATION_FAILED';
+    ESCROW_LEDGER.set(resolvedTransferId, transfer);
+    return res.redirect(buildRedirectUrl(frontend, {
+      action: 'finalize_interac',
+      transfer_id: resolvedTransferId,
+      bank_key: String(transfer.selected_bank_key || transfer.bankId || ''),
+      error: 'MISSING_AUTHORIZATION_CODE'
+    }));
   }
 
+  transfer.status = 'AUTHORIZATION_RECEIVED';
+  transfer.authCode = resolvedCode;
+  ESCROW_LEDGER.set(resolvedTransferId, transfer);
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedTransferId,
-    code: resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`,
-    bank_key: String(transfer?.selected_bank_key || transfer?.bankId || ''),
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
+    code: resolvedCode,
+    bank_key: String(transfer.selected_bank_key || transfer.bankId || '')
   }));
 });
 
 
 // Step 3: Headless Transaction Settlement Valve
-app.post("/api/v1/interac/finalize", requireAuth, async (req: any, res: any) => {
-  const requestOrigin = `${req.protocol}://${req.get('host')}`;
-  const { transfer_id, selected_bank_key, oauth_authorization_token } = req.body || {};
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-
-  const transfer = ESCROW_LEDGER.get(transfer_id);
-  if (!transfer || !['AWAITING_AUTHENTICATION', 'AUTHORIZATION_RECEIVED'].includes(transfer.status)) {
-    return res.status(404).json({ error: "Transaction reference key is expired or invalid." });
-  }
-
-  // Ensure ownership: the authenticated user must match the escrow owner (prevents CSRF finalization)
-  if (!req.user || !req.user.id || (transfer.userId && req.user.id !== transfer.userId && !isAdminRequest(req))) {
-    return res.status(403).json({ error: 'ACCESS_DENIED', message: 'Authenticated user does not own this transaction.' });
-  }
-
-  // Check expiry of escrow slot
-  if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
-    ESCROW_LEDGER.delete(transfer_id);
-    return res.status(410).json({ error: 'ESCROW_EXPIRED', message: 'Transaction session expired. Please initiate again.' });
-  }
-
-  // Basic token sanity checks
-  if (!oauth_authorization_token || String(oauth_authorization_token).length < 4) {
-    return res.status(400).json({ error: 'INVALID_OAUTH_TOKEN', message: 'OAuth authorization token is malformed or missing.' });
-  }
-
-  const clearinghouse_reference_hash = "0x" + crypto.randomBytes(32).toString("hex");
-  const sign_indicator = transfer.operation === "DEPOSIT" ? "+" : "-";
-  const amountDelta = `${sign_indicator}$${transfer.amount.toFixed(2)} CAD`;
-  const fxRate = resolveFxRateFromPayload((transfer as any)?.fxRate, DEFAULT_USD_CAD_RATE);
-  const amountUsd = convertCadToUsd(transfer.amount, fxRate);
-
-  let usdWallet: any = null;
-  let currentUsdBalance = 0;
-  if (transfer.userId && transfer.userId !== 'guest_gateway') {
-    try {
-      const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [transfer.userId]) as any[];
-      usdWallet = walletRows.find((w: any) => {
-        const symbol = String(w.assetSymbol || w.asset_symbol || '').toUpperCase();
-        return symbol === 'USD';
-      });
-      currentUsdBalance = Number(usdWallet?.balance || 0);
-    } catch (dbErr: any) {
-      console.error('Failed to load wallet for finalize precheck:', dbErr.message);
-    }
-  }
-
-  if (transfer.operation === 'WITHDRAWAL' && !canCoverWithdrawal(amountUsd, currentUsdBalance)) {
-    return res.status(409).json({ error: 'INSUFFICIENT_FUNDS', message: 'Insufficient USD balance for settlement.' });
-  }
-
-  let payoutExecution: { payoutJson: any; payoutCurrency: string; payoutAmountCents: number } | null = null;
-  if (transfer.operation === 'WITHDRAWAL') {
-    try {
-      payoutExecution = await dispatchStripePayoutToConnectedBank(
-        stripeKey || '',
-        amountUsd,
-        String(transfer.userId || req.user.id || 'guest_gateway'),
-        `Interac withdrawal settlement for ${transfer_id}`
-      );
-    } catch (payoutErr: any) {
-      console.error('Failed to execute connected-bank payout:', payoutErr?.message || payoutErr);
-      return res.status(payoutErr?.status || 502).json({
-        error: 'STRIPE_PAYOUT_FAILED',
-        message: payoutErr?.message || 'Failed to execute connected-bank payout.'
-      });
-    }
-  }
-
-  try {
-    // If we received an authorization code earlier in ESCROW, perform token exchange
-    if ((transfer.authCode || transfer.authorization_code) && ['AWAITING_AUTHENTICATION', 'AUTHORIZATION_RECEIVED'].includes(transfer.status)) {
-      try {
-        const registryPath = path.join(process.cwd(), 'config', 'BankRegistry.json');
-        const registry = fs.existsSync(registryPath) ? JSON.parse(fs.readFileSync(registryPath, 'utf8')) : {};
-        const bank = registry[String(selected_bank_key || transfer.selected_bank_key || transfer.bankId || '').toLowerCase()];
-
-        // Attempt token exchange if bank token endpoint is known
-        if (bank && bank.tokenUrl) {
-          const exchanged = await (async () => {
-            const kiln = getKilnBridge();
-            const clientId = process.env.FAPI_CLIENT_ID || 'sovereigns_hub';
-            const now = Math.floor(Date.now() / 1000);
-            const jti = 'ca_' + crypto.randomBytes(8).toString('hex');
-
-            const header = { alg: 'RS256', typ: 'JWT', kid: kiln.getKid ? kiln.getKid() : (process.env.FAPI_KID || 'sovereign-kid') };
-            const payload = {
-              iss: clientId,
-              sub: clientId,
-              aud: bank.tokenUrl || bank.issuer,
-              jti,
-              exp: now + 60,
-              iat: now
-            };
-            const base64url = (input: unknown) => Buffer.from(JSON.stringify(input)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-            const signingInput = `${base64url(header)}.${base64url(payload)}`;
-            const signature = await kiln.signPayload(signingInput);
-            const clientAssertion = `${signingInput}.${signature}`;
-
-            const form = new URLSearchParams();
-            form.set('grant_type', 'authorization_code');
-            form.set('code', transfer.authCode || transfer.authorization_code);
-            const fallbackCallback = process.env.FAPI_CALLBACK_URI || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/api/withdraw/callback' : `${requestOrigin}/api/withdraw/callback`);
-            form.set('redirect_uri', transfer.redirect_uri || fallbackCallback);
-            form.set('code_verifier', transfer.verifier || transfer.code_verifier || '');
-            form.set('client_id', clientId);
-            form.set('client_assertion_type', 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
-            form.set('client_assertion', clientAssertion);
-
-            const tokenRes = await fetch(bank.tokenUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: form.toString()
-            });
-
-            const tokenBody = await tokenRes.text();
-            let tokenJson: Record<string, any> = {};
-            try { tokenJson = JSON.parse(tokenBody); } catch (e) { tokenJson = { raw: tokenBody }; }
-
-            if (!tokenRes.ok) {
-              console.warn('Token exchange failed for bank', bank, tokenJson);
-              return { ok: false, error: 'TOKEN_EXCHANGE_FAILED', detail: tokenJson };
-            }
-
-            // Verify id_token if provided (use JWKS cache)
-            let idTokenVerified = false;
-            if (tokenJson.id_token) {
-              try {
-                const { decodeJwt } = await import('./src/lib/jwk-utils.js');
-                const { fetchJwks } = await import('./src/lib/jwks-cache.js');
-                const parsed = decodeJwt(tokenJson.id_token);
-                if (parsed && parsed.header && parsed.payload) {
-                  const jwksUrl = (bank.issuer && bank.issuer.endsWith('/')) ? `${bank.issuer}.well-known/jwks.json` : `${bank.issuer}/.well-known/jwks.json`;
-                  try {
-                    const jwks = await fetchJwks(jwksUrl);
-                    const key = (jwks.keys || []).find((k: { kid?: string }) => k.kid === parsed.header.kid) || (jwks.keys || [])[0];
-                    if (key) {
-                      const { jwkToPem } = await import('./src/lib/jwk-utils.js');
-                      const pem = jwkToPem(key);
-                      const verify = crypto.createVerify('RSA-SHA256');
-                      const signingInput = tokenJson.id_token.split('.').slice(0,2).join('.');
-                      verify.update(signingInput);
-                      verify.end();
-                      const sig = Buffer.from(parsed.signature.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
-                      idTokenVerified = verify.verify(pem, sig);
-                      // Additional claim checks
-                      const nowSec = Math.floor(Date.now() / 1000);
-                      if (parsed.payload.iss && bank.issuer && String(parsed.payload.iss).indexOf(bank.issuer) === -1) {
-                        idTokenVerified = false;
-                      }
-                      const clientId = process.env.FAPI_CLIENT_ID || 'sovereigns_hub';
-                      if (parsed.payload.aud && parsed.payload.aud !== clientId && !(Array.isArray(parsed.payload.aud) && parsed.payload.aud.includes(clientId))) {
-                        idTokenVerified = false;
-                      }
-                      if (parsed.payload.exp && parsed.payload.exp < nowSec) {
-                        idTokenVerified = false;
-                      }
-                      // Nonce match: ensure id_token nonce matches escrowed nonce to prevent code injection
-                      if (transfer && transfer.nonce && parsed.payload.nonce && parsed.payload.nonce !== transfer.nonce) {
-                        idTokenVerified = false;
-                      }
-                    }
-                  } catch (jwksErr) {
-                    console.warn('Failed to fetch/verify JWKS for bank issuer:', getErrorMessage(jwksErr));
-                  }
-                }
-              } catch (e) {
-                console.warn('id_token verification error:', getErrorMessage(e));
-              }
-            }
-
-            // Persist tokens via token-store abstraction
-            try {
-              const { storeTokens } = await import('./src/lib/token-store.js');
-              await storeTokens(transfer_id, {
-                access_token: tokenJson.access_token,
-                refresh_token: tokenJson.refresh_token || null,
-                id_token: tokenJson.id_token || null,
-                expires_in: tokenJson.expires_in || null,
-                verified_id_token: idTokenVerified
-              });
-            } catch (storeErr) {
-              console.error('Failed to persist bank tokens securely via token-store:', storeErr);
-            }
-
-            // Mark transfer as token-exchanged
-            transfer.status = 'TOKEN_EXCHANGED';
-            transfer.tokenExchangeAt = Date.now();
-            ESCROW_LEDGER.set(transfer_id, transfer);
-
-            return { ok: true, tokens: tokenJson, idTokenVerified };
-          })();
-
-          if (!exchanged.ok) {
-            console.warn('Token exchange outcome:', exchanged);
-          }
-        }
-      } catch (e) {
-        console.error('Token exchange internal error:', e);
-      }
-    }
-    // 1. Persist to local SQLite audit database
-    interbankDb.run(
-      "INSERT INTO settled_clearinghouse VALUES (?, ?, ?, ?);",
-      [
-        clearinghouse_reference_hash,
-        new Date().toISOString(),
-        `White-Label ${transfer.operation} cleared via ${selected_bank_key} OAuth redirect. Token: ${oauth_authorization_token}`,
-        amountDelta
-      ],
-      (dbErr: Error | null) => {
-        if (dbErr) {
-          console.error("Failed to insert settled transaction into SQLite audit vault:", dbErr.message);
-        }
-      }
-    );
-
-    // 1.5 Update the relational wallets database table directly to persist changes
-    if (transfer.userId && transfer.userId !== "guest_gateway") {
-      try {
-        if (usdWallet) {
-          const projectedBalance = transfer.operation === "DEPOSIT" ? (currentUsdBalance + amountUsd) : (currentUsdBalance - amountUsd);
-          const newBalance = transfer.operation === "WITHDRAWAL" ? Number(Math.max(0, projectedBalance).toFixed(2)) : Number(projectedBalance.toFixed(2));
-          console.log(`[DATABASE] Updated wallets balance for user ${transfer.userId} to $${newBalance} USD`);
-        }
-      } catch (dbErr: any) {
-        console.error("Failed to update user wallet balance in relational database:", dbErr.message);
-      }
-    }
-
-    // 2. Write to the project's secure signed JSON ledger
-    await recordLedgerEntry({
-      type: "transfer",
-      status: "executed",
-      payload: {
-        action: transfer.operation === "DEPOSIT" ? "settlement.deposit" : "settlement.withdrawal",
-        method: "bank",
-        amount: amountUsd,
-        currency: "USD",
-        amountCad: transfer.amount,
-        bankName: selected_bank_key,
-        userId: transfer.userId || "guest_gateway",
-        referenceNotes: `White-Label ${transfer.operation} settled via Sovereigns Gateway. Auth Token: ${oauth_authorization_token}`,
-        clearinghouseHash: clearinghouse_reference_hash
-      },
-      result: {
-        state: "reconciled",
-        recordedAt: new Date().toISOString(),
-        trackingReferenceId: clearinghouse_reference_hash,
-        txHash: clearinghouse_reference_hash,
-        amountDelta
-      }
-    });
-
-    // 3. Track in Klaviyo
-    trackKlaviyoEvent(transfer.recipient, "Interac e-Transfer Completed", {
-      transfer_id,
-      clearinghouse_hash: clearinghouse_reference_hash,
-      operation_type: transfer.operation,
-      bank: selected_bank_key,
-      amount_cad: transfer.amount,
-      amount_delta: amountDelta,
-      timestamp: new Date().toISOString()
-    });
-
-    // Clear escrow slot
-    transfer.status = "SETTLED";
-    ESCROW_LEDGER.delete(transfer_id);
-
-    appendKilnChangelogEntry(`${transfer.operation}_FINALIZED transferId=${transfer_id} referenceId=${clearinghouse_reference_hash} amountUsd=${amountUsd}`);
-
-    console.log(`[SETTLED] Headless ${transfer.operation} operation completed successfully. Reference ID: ${clearinghouse_reference_hash}`);
-    
-    res.json({
-      status: transfer.operation === "DEPOSIT" ? "DEPOSITED" : "DISPATCHED_SETTLED",
-      tracking_reference_id: clearinghouse_reference_hash,
-      amount_usd: amountUsd,
-      amount_cad: transfer.amount,
-      operation_type: transfer.operation,
-      payout: payoutExecution ? {
-        id: payoutExecution.payoutJson?.id,
-        currency: payoutExecution.payoutCurrency,
-        amount_cents: payoutExecution.payoutAmountCents
-      } : undefined
-    });
-
-  } catch (err: any) {
-    console.error("Gateway settlement finalization database write error:", err);
-    res.status(500).json({ error: "Failed to persist cleared transaction to project ledger." });
-  }
+app.post("/api/v1/interac/finalize", requireAuth, async (_req: any, res: any) => {
+  // The current bank redirect flow does not obtain verified bank settlement
+  // evidence. Never create a random clearing hash, credit a deposit, or issue
+  // a Stripe payout based solely on a redirect code.
+  return res.status(501).json({
+    error: 'BANK_SETTLEMENT_ADAPTER_NOT_CONFIGURED',
+    message: 'Bank authorization may have returned to the app, but no verified bank transaction/settlement adapter is connected. No payout, ledger entry, or balance change was made.'
+  });
 });
 
 // Already connected via existing session/API bridge event loop
