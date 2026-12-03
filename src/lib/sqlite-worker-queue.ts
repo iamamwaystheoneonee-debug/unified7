@@ -90,6 +90,18 @@ export class SqliteWorkerQueue {
     return queue;
   }
 
+  private async transaction<T>(work: () => Promise<T>): Promise<T> {
+    await run(this.db, 'BEGIN IMMEDIATE');
+    try {
+      const result = await work();
+      await run(this.db, 'COMMIT');
+      return result;
+    } catch (error) {
+      await run(this.db, 'ROLLBACK').catch(() => undefined);
+      throw error;
+    }
+  }
+
   private async initialize(): Promise<void> {
     await run(this.db, 'PRAGMA journal_mode = WAL');
     await run(this.db, 'PRAGMA busy_timeout = 5000');
@@ -114,12 +126,29 @@ export class SqliteWorkerQueue {
     await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_queue_state ON worker_jobs(queue_name, state, created_at)');
     await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_lease_expiry ON worker_jobs(state, lease_expires_at)');
     await run(this.db, `CREATE TABLE IF NOT EXISTS worker_heartbeats (
-      worker_id TEXT PRIMARY KEY,
+      worker_id TEXT NOT NULL,
       process_id TEXT NOT NULL,
       status TEXT NOT NULL,
       last_seen_at INTEGER NOT NULL,
-      current_job_id TEXT
+      current_job_id TEXT,
+      PRIMARY KEY (worker_id, process_id)
     )`);
+    // Upgrade the earlier role-only primary key without discarding heartbeat rows.
+    const heartbeatColumns = await all<{ name: string; pk: number }>(this.db, 'PRAGMA table_info(worker_heartbeats)');
+    if (heartbeatColumns.some(column => column.name === 'worker_id' && column.pk === 1)
+      && !heartbeatColumns.some(column => column.name === 'process_id' && column.pk === 2)) {
+      await this.transaction(async () => {
+        await run(this.db, 'ALTER TABLE worker_heartbeats RENAME TO worker_heartbeats_legacy');
+        await run(this.db, `CREATE TABLE worker_heartbeats (
+          worker_id TEXT NOT NULL, process_id TEXT NOT NULL, status TEXT NOT NULL,
+          last_seen_at INTEGER NOT NULL, current_job_id TEXT,
+          PRIMARY KEY (worker_id, process_id)
+        )`);
+        await run(this.db, `INSERT OR REPLACE INTO worker_heartbeats(worker_id, process_id, status, last_seen_at, current_job_id)
+          SELECT worker_id, process_id, status, last_seen_at, current_job_id FROM worker_heartbeats_legacy`);
+        await run(this.db, 'DROP TABLE worker_heartbeats_legacy');
+      });
+    }
     await run(this.db, `CREATE TABLE IF NOT EXISTS worker_audit_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       event_type TEXT NOT NULL,
@@ -137,23 +166,24 @@ export class SqliteWorkerQueue {
     if (!ALLOWED_RISKS.has(input.risk)) throw new Error('WORKER_JOB_RISK_INVALID');
     const maxAttempts = input.maxAttempts ?? 3;
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw new Error('WORKER_JOB_MAX_ATTEMPTS_INVALID');
-    await run(this.db, `INSERT INTO worker_jobs
-      (id, worker_id, queue_name, title, objective, risk, state, attempts, max_attempts, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?)`,
-    [input.id, input.workerId, input.queue, input.title, input.objective, input.risk, maxAttempts, now, now]);
-    await this.audit('JOB_ENQUEUED', input.workerId, input.id, now, 'QUEUED');
+    await this.transaction(async () => {
+      await run(this.db, `INSERT INTO worker_jobs
+        (id, worker_id, queue_name, title, objective, risk, state, attempts, max_attempts, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?)`,
+      [input.id, input.workerId, input.queue, input.title, input.objective, input.risk, maxAttempts, now, now]);
+      await this.audit('JOB_ENQUEUED', input.workerId, input.id, now, 'QUEUED');
+    });
   }
 
-  async claim(queueName: string, ownerId: string, leaseMs: number, now = Date.now()): Promise<QueueJob | null> {
-    if (!queueName || !ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_WORKER_CLAIM');
-    await run(this.db, 'BEGIN IMMEDIATE');
-    try {
+  async claim(workerId: string, queueName: string, ownerId: string, leaseMs: number, now = Date.now()): Promise<QueueJob | null> {
+    if (!workerId || !queueName || !ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_WORKER_CLAIM');
+    return this.transaction(async () => {
       await run(this.db, `UPDATE worker_jobs SET state = 'DEAD_LETTER', lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, updated_at = ?
-        WHERE queue_name = ? AND attempts >= max_attempts AND (state = 'FAILED' OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`, [now, queueName, now]);
+        WHERE worker_id = ? AND queue_name = ? AND attempts >= max_attempts AND (state = 'FAILED' OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`, [now, workerId, queueName, now]);
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
-        WHERE queue_name = ? AND attempts < max_attempts AND (
+        WHERE worker_id = ? AND queue_name = ? AND attempts < max_attempts AND (
           state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
-        ) ORDER BY created_at ASC LIMIT 1`, [queueName, now]);
+        ) ORDER BY created_at ASC LIMIT 1`, [workerId, queueName, now]);
       if (!candidate) {
         await run(this.db, 'COMMIT');
         return null;
@@ -161,61 +191,65 @@ export class SqliteWorkerQueue {
       const leaseToken = randomUUID();
       await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?, lease_token = ?,
         lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
-        WHERE id = ? AND attempts < max_attempts AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
-      [ownerId, leaseToken, now + leaseMs, now, candidate.id, now]);
+        WHERE id = ? AND worker_id = ? AND attempts < max_attempts AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
+      [ownerId, leaseToken, now + leaseMs, now, candidate.id, workerId, now]);
       const claimed = await get<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
         title, objective, risk, state, attempts, max_attempts AS maxAttempts,
         created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
         lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
         FROM worker_jobs WHERE id = ? AND lease_owner = ? AND lease_token = ? AND state = 'LEASED'`, [candidate.id, ownerId, leaseToken]);
-      await run(this.db, 'COMMIT');
       if (claimed) await this.audit('JOB_LEASED', claimed.workerId, claimed.id, now, ownerId);
       return claimed ?? null;
-    } catch (error) {
-      await run(this.db, 'ROLLBACK').catch(() => undefined);
-      throw error;
-    }
+    });
   }
 
   async awaitApproval(jobId: string, ownerId: string, leaseToken: string, approvalId: string, now = Date.now()): Promise<void> {
-    const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'AWAITING_APPROVAL', approval_id = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-      [approvalId, now, jobId, ownerId, leaseToken, now],
-    );
-    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
-    await this.audit('JOB_AWAITING_APPROVAL', null, jobId, now, approvalId);
+    await this.transaction(async () => {
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET state = 'AWAITING_APPROVAL', approval_id = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [approvalId, now, jobId, ownerId, leaseToken, now],
+      );
+      if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+      await this.audit('JOB_AWAITING_APPROVAL', null, jobId, now, approvalId);
+    });
   }
 
   async markRunning(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
-    const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-      [now, jobId, ownerId, leaseToken, now],
-    );
-    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
-    await this.audit('JOB_STARTED', null, jobId, now, 'RUNNING');
+    await this.transaction(async () => {
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET state = 'RUNNING', updated_at = ? WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [now, jobId, ownerId, leaseToken, now],
+      );
+      if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+      await this.audit('JOB_STARTED', null, jobId, now, 'RUNNING');
+    });
   }
 
   async complete(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
-    const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = 'SUCCEEDED', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-      [now, jobId, ownerId, leaseToken, now],
-    );
-    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
-    await this.audit('JOB_SUCCEEDED', null, jobId, now, 'SUCCEEDED');
+    await this.transaction(async () => {
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET state = 'SUCCEEDED', updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [now, jobId, ownerId, leaseToken, now],
+      );
+      if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+      await this.audit('JOB_SUCCEEDED', null, jobId, now, 'SUCCEEDED');
+    });
   }
 
   async fail(jobId: string, ownerId: string, leaseToken: string, errorCode: string, now = Date.now()): Promise<void> {
-    const current = await get<{ attempts: number; maxAttempts: number }>(this.db,
-      "SELECT attempts, max_attempts AS maxAttempts FROM worker_jobs WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-      [jobId, ownerId, leaseToken, now]);
-    if (!current) throw new Error('WORKER_LEASE_NOT_OWNED');
-    const nextState = current.attempts >= current.maxAttempts ? 'DEAD_LETTER' : 'FAILED';
-    const changes = await this.updateOwnedJob(
-      "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-      [nextState, now, errorCode.slice(0, 120), jobId, ownerId, leaseToken, now],
-    );
-    if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
-    await this.audit('JOB_FAILED', null, jobId, now, nextState);
+    await this.transaction(async () => {
+      const current = await get<{ attempts: number; maxAttempts: number }>(this.db,
+        "SELECT attempts, max_attempts AS maxAttempts FROM worker_jobs WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [jobId, ownerId, leaseToken, now]);
+      if (!current) throw new Error('WORKER_LEASE_NOT_OWNED');
+      const nextState = current.attempts >= current.maxAttempts ? 'DEAD_LETTER' : 'FAILED';
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [nextState, now, errorCode.slice(0, 120), jobId, ownerId, leaseToken, now],
+      );
+      if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+      await this.audit('JOB_FAILED', null, jobId, now, nextState);
+    });
   }
 
   private async updateOwnedJob(sql: string, params: unknown[]): Promise<number> {
@@ -227,12 +261,14 @@ export class SqliteWorkerQueue {
 
   async heartbeat(workerId: string, processId: string, status: string, now = Date.now(), currentJobId?: string): Promise<void> {
     if (!workerId || !processId || !status) throw new Error('INVALID_WORKER_HEARTBEAT');
-    await run(this.db, `INSERT INTO worker_heartbeats(worker_id, process_id, status, last_seen_at, current_job_id)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(worker_id) DO UPDATE SET process_id=excluded.process_id,
-      status=excluded.status, last_seen_at=excluded.last_seen_at, current_job_id=excluded.current_job_id`,
-    [workerId, processId, status, now, currentJobId ?? null]);
-    await this.audit('WORKER_HEARTBEAT', workerId, currentJobId ?? null, now, status);
+    await this.transaction(async () => {
+      await run(this.db, `INSERT INTO worker_heartbeats(worker_id, process_id, status, last_seen_at, current_job_id)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(worker_id, process_id) DO UPDATE SET status=excluded.status,
+        last_seen_at=excluded.last_seen_at, current_job_id=excluded.current_job_id`,
+      [workerId, processId, status, now, currentJobId ?? null]);
+      await this.audit('WORKER_HEARTBEAT', workerId, currentJobId ?? null, now, status);
+    });
   }
 
   async listJobs(limit = 100): Promise<QueueJob[]> {
