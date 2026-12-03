@@ -70,5 +70,38 @@ describe('UNIFIED7 engineering worker organization', () => {
     );
     expect(handler).not.toHaveBeenCalled();
   });
+  it('polls registered handlers only after explicit start and drains on stop', async () => {
+    vi.useFakeTimers();
+    try {
+      const queueMock = {
+        heartbeat: vi.fn(async () => undefined),
+        claim: vi.fn(async () => null),
+      };
+      const coordinator = new Unified7WorkerCoordinator(queueMock as never, {
+        processId: 'supervisor-test',
+        pollIntervalMs: 500,
+      });
+      coordinator.registerHandler('observability', async () => undefined);
+      expect(queueMock.claim).not.toHaveBeenCalled();
+
+      coordinator.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queueMock.claim).toHaveBeenCalledWith(
+        'observability',
+        'engineering.observability',
+        'supervisor-test',
+        60_000,
+        expect.any(Number),
+      );
+
+      await coordinator.stop();
+      expect(coordinator.getStatus().started).toBe(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(queueMock.claim).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 
 });
