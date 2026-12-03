@@ -293,7 +293,9 @@ export class SqliteWorkerQueue {
         [expiresAt, now, jobId, ownerId, leaseToken, now],
       );
       if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
-      await this.audit('JOB_LEASE_RENEWED', null, jobId, now, 'LEASE_EXTENDED');
+      // Lease renewal is operational churn, not a lifecycle transition. Keep it out
+      // of the append-only audit stream to prevent long-running jobs from growing it
+      // without bound; the renewed expiry remains visible on the job record.
       return expiresAt;
     });
   }
