@@ -348,6 +348,7 @@ class RelationalLedgerDatabase {
       }
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      throw e;
     }
   }
 
