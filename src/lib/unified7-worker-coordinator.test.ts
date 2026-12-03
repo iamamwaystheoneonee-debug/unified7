@@ -104,6 +104,63 @@ describe('UNIFIED7 engineering worker organization', () => {
     }
   });
 
+  it('releases a job claimed during shutdown without dispatching its handler', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveClaim!: (job: {
+        id: string; workerId: string; queue: string; title: string; objective: string;
+        risk: string; state: string; attempts: number; maxAttempts: number;
+        createdAt: number; updatedAt: number; leaseToken: string;
+      }) => void;
+      const pendingClaim = new Promise<{
+        id: string; workerId: string; queue: string; title: string; objective: string;
+        risk: string; state: string; attempts: number; maxAttempts: number;
+        createdAt: number; updatedAt: number; leaseToken: string;
+      }>(resolve => { resolveClaim = resolve; });
+      const queueMock = {
+        heartbeat: vi.fn(async () => undefined),
+        claim: vi.fn(() => pendingClaim),
+        releaseLease: vi.fn(async () => undefined),
+      };
+      const handler = vi.fn(async () => undefined);
+      const coordinator = new Unified7WorkerCoordinator(queueMock as never, {
+        processId: 'shutdown-race-test',
+        pollIntervalMs: 10_000,
+      });
+      coordinator.registerHandler('observability', handler);
+      coordinator.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queueMock.claim).toHaveBeenCalledTimes(1);
+
+      const stopping = coordinator.stop();
+      resolveClaim({
+        id: 'job-shutdown-race',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'shutdown race',
+        objective: 'must return to queue',
+        risk: 'RESEARCH',
+        state: 'LEASED',
+        attempts: 1,
+        maxAttempts: 3,
+        createdAt: 1,
+        updatedAt: 1,
+        leaseToken: 'shutdown-lease',
+      });
+      await stopping;
+
+      expect(queueMock.releaseLease).toHaveBeenCalledWith(
+        'job-shutdown-race',
+        'shutdown-race-test',
+        'shutdown-lease',
+        expect.any(Number),
+      );
+      expect(handler).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renews a running job lease while its registered handler is active', async () => {
     vi.useFakeTimers();
     try {
