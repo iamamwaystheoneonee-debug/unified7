@@ -103,5 +103,61 @@ describe('UNIFIED7 engineering worker organization', () => {
     }
   });
 
+  it('renews a running job lease while its registered handler is active', async () => {
+    vi.useFakeTimers();
+    try {
+      let finishHandler!: () => void;
+      const handlerWork = new Promise<void>(resolve => { finishHandler = resolve; });
+      const queueMock = {
+        heartbeat: vi.fn(async () => undefined),
+        claim: vi.fn(async () => ({
+          id: 'job-renew',
+          workerId: 'observability',
+          queue: 'engineering.observability',
+          title: 'lease renewal test',
+          objective: 'keep the active lease alive',
+          risk: 'RESEARCH',
+          state: 'LEASED',
+          attempts: 1,
+          maxAttempts: 3,
+          createdAt: 1,
+          updatedAt: 1,
+          leaseToken: 'lease-renew',
+        })),
+        markRunning: vi.fn(async () => undefined),
+        renewLease: vi.fn(async () => 4_000),
+        complete: vi.fn(async () => undefined),
+        fail: vi.fn(async () => undefined),
+      };
+      const handler = vi.fn(async () => handlerWork);
+      const coordinator = new Unified7WorkerCoordinator(queueMock as never, {
+        processId: 'renewal-test',
+        leaseMs: 3_000,
+        pollIntervalMs: 10_000,
+      });
+      coordinator.start();
+      coordinator.registerHandler('observability', handler);
+
+      const execution = coordinator.runOne('observability', 10);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(handler).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(queueMock.renewLease).toHaveBeenCalledWith(
+        'job-renew',
+        'renewal-test',
+        'lease-renew',
+        3_000,
+        expect.any(Number),
+      );
+
+      finishHandler();
+      await execution;
+      await coordinator.stop();
+      expect(queueMock.complete).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 
 });
