@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { UNIFIED7_ENGINEERING_WORKERS } from './engineering-worker-catalog';
 import { Unified7WorkerCoordinator } from './unified7-worker-coordinator';
 
@@ -28,4 +28,46 @@ describe('UNIFIED7 engineering worker organization', () => {
     expect(() => coordinator.registerHandler('observability', async () => undefined))
       .toThrow('WORKER_HANDLER_ALREADY_REGISTERED');
   });
+  it('quarantines a claimed job whose worker identity does not match the handler', async () => {
+    const handler = vi.fn(async () => undefined);
+    const queue = {
+      heartbeat: vi.fn(async () => undefined),
+      claim: vi.fn(async () => ({
+        id: 'job-mismatch',
+        workerId: 'asset-indexer',
+        queue: 'engineering.observability',
+        title: 'mismatched worker job',
+        objective: 'must not run',
+        risk: 'RESEARCH',
+        state: 'LEASED',
+        attempts: 1,
+        maxAttempts: 3,
+        createdAt: 1,
+        updatedAt: 1,
+        leaseToken: 'lease-token',
+      })),
+      awaitApproval: vi.fn(async () => undefined),
+    } as never;
+    const coordinator = new Unified7WorkerCoordinator(queue, { processId: 'test-process' });
+    coordinator.registerHandler('observability', handler);
+    coordinator.start();
+
+    await expect(coordinator.runOne('observability', 10)).resolves.toBe(true);
+    expect(queue.claim).toHaveBeenCalledWith(
+      'observability',
+      'engineering.observability',
+      'test-process',
+      60_000,
+      10,
+    );
+    expect(queue.awaitApproval).toHaveBeenCalledWith(
+      'job-mismatch',
+      'test-process',
+      'lease-token',
+      expect.any(String),
+      10,
+    );
+    expect(handler).not.toHaveBeenCalled();
+  });
+
 });
