@@ -98,6 +98,33 @@ sqliteDescribe('SQLite worker queue persistence and concurrency', () => {
   });
 
 
+  it('backs off retryable failures instead of immediately reclaiming them', async () => {
+    const databasePath = await makeDatabasePath();
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    try {
+      await queue.enqueue({
+        id: 'job-backoff',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Retry backoff test',
+        objective: 'avoid a tight retry loop',
+        risk: 'RESEARCH',
+        maxAttempts: 3,
+      }, 100);
+      const claimed = await queue.claim('observability', 'engineering.observability', 'process-a', 10_000, 100);
+      await queue.markRunning(claimed!.id, 'process-a', claimed!.leaseToken!, 101);
+      await queue.fail(claimed!.id, 'process-a', claimed!.leaseToken!, 'EXPECTED_TEST_FAILURE', 102);
+
+      await expect(queue.claim('observability', 'engineering.observability', 'process-b', 10_000, 1_101))
+        .resolves.toBeNull();
+      await expect(queue.claim('observability', 'engineering.observability', 'process-b', 10_000, 1_102))
+        .resolves.toMatchObject({ id: 'job-backoff', attempts: 2 });
+    } finally {
+      await queue.close();
+    }
+  });
+
+
   it('rolls back an enqueue when its audit insert fails', async () => {
     const databasePath = await makeDatabasePath();
     const queue = await SqliteWorkerQueue.open(databasePath);
