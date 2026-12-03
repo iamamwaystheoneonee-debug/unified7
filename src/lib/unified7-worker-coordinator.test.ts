@@ -50,8 +50,8 @@ describe('UNIFIED7 engineering worker organization', () => {
     };
     const queue = queueMock as never;
     const coordinator = new Unified7WorkerCoordinator(queue, { processId: 'test-process' });
-    coordinator.registerHandler('observability', handler);
     coordinator.start();
+    coordinator.registerHandler('observability', handler);
 
     await expect(coordinator.runOne('observability', 10)).resolves.toBe(true);
     expect(queueMock.claim).toHaveBeenCalledWith(
@@ -69,6 +69,7 @@ describe('UNIFIED7 engineering worker organization', () => {
       10,
     );
     expect(handler).not.toHaveBeenCalled();
+    await coordinator.stop();
   });
   it('polls registered handlers only after explicit start and drains on stop', async () => {
     vi.useFakeTimers();
