@@ -31,6 +31,7 @@ export interface QueueJob {
   maxAttempts: number;
   createdAt: number;
   updatedAt: number;
+  availableAt: number;
   leaseOwner?: string | null;
   leaseExpiresAt?: number | null;
   leaseToken?: string | null;
@@ -157,12 +158,17 @@ export class SqliteWorkerQueue {
       max_attempts INTEGER NOT NULL DEFAULT 3,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
+      available_at INTEGER NOT NULL DEFAULT 0,
       lease_owner TEXT,
       lease_expires_at INTEGER,
       lease_token TEXT,
       approval_id TEXT,
       last_error_code TEXT
     )`);
+    const jobColumns = await all<{ name: string }>(this.db, 'PRAGMA table_info(worker_jobs)');
+    if (!jobColumns.some(column => column.name === 'available_at')) {
+      await run(this.db, 'ALTER TABLE worker_jobs ADD COLUMN available_at INTEGER NOT NULL DEFAULT 0');
+    }
     await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_queue_state ON worker_jobs(queue_name, state, created_at)');
     await run(this.db, 'CREATE INDEX IF NOT EXISTS worker_jobs_lease_expiry ON worker_jobs(state, lease_expires_at)');
     await run(this.db, `CREATE TABLE IF NOT EXISTS worker_heartbeats (
@@ -225,17 +231,17 @@ export class SqliteWorkerQueue {
       for (const item of expired) await this.audit('JOB_DEAD_LETTERED', workerId, item.id, now, 'RETRY_LIMIT_REACHED');
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
         WHERE worker_id = ? AND queue_name = ? AND attempts < max_attempts AND (
-          state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
-        ) ORDER BY created_at ASC LIMIT 1`, [workerId, queueName, now]);
+          state = 'QUEUED' OR (state = 'FAILED' AND available_at <= ?) OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
+        ) ORDER BY created_at ASC LIMIT 1`, [workerId, queueName, now, now]);
       if (!candidate) return null;
       const leaseToken = randomUUID();
       await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?, lease_token = ?,
         lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
-        WHERE id = ? AND worker_id = ? AND attempts < max_attempts AND (state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
-      [ownerId, leaseToken, now + leaseMs, now, candidate.id, workerId, now]);
+        WHERE id = ? AND worker_id = ? AND attempts < max_attempts AND (state = 'QUEUED' OR (state = 'FAILED' AND available_at <= ?) OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`,
+      [ownerId, leaseToken, now + leaseMs, now, candidate.id, workerId, now, now]);
       const claimed = await get<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
         title, objective, risk, state, attempts, max_attempts AS maxAttempts,
-        created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
+        created_at AS createdAt, updated_at AS updatedAt, available_at AS availableAt, lease_owner AS leaseOwner,
         lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
         FROM worker_jobs WHERE id = ? AND lease_owner = ? AND lease_token = ? AND state = 'LEASED'`, [candidate.id, ownerId, leaseToken]);
       if (claimed) await this.audit('JOB_LEASED', claimed.workerId, claimed.id, now, ownerId);
@@ -297,9 +303,12 @@ export class SqliteWorkerQueue {
         [jobId, ownerId, leaseToken, now]);
       if (!current) throw new Error('WORKER_LEASE_NOT_OWNED');
       const nextState = current.attempts >= current.maxAttempts ? 'DEAD_LETTER' : 'FAILED';
+      const retryDelayMs = nextState === 'FAILED'
+        ? Math.min(15 * 60_000, 1_000 * (2 ** Math.max(0, current.attempts - 1)))
+        : 0;
       const changes = await this.updateOwnedJob(
-        "UPDATE worker_jobs SET state = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
-        [nextState, now, errorCode.slice(0, 120), jobId, ownerId, leaseToken, now],
+        "UPDATE worker_jobs SET state = ?, updated_at = ?, available_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, last_error_code = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [nextState, now, now + retryDelayMs, errorCode.slice(0, 120), jobId, ownerId, leaseToken, now],
       );
       if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
       await this.audit('JOB_FAILED', null, jobId, now, nextState);
