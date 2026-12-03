@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 import { SqliteWorkerQueue } from './sqlite-worker-queue';
 
 const require = createRequire(import.meta.url);
-const sqlite3 = require('sqlite3');
+let sqlite3: any = null;
+try { sqlite3 = require('sqlite3'); } catch { /* npm ci --ignore-scripts may omit the native binding */ }
+const sqliteDescribe = sqlite3 ? describe : describe.skip;
 const temporaryDirectories: string[] = [];
 
 async function makeDatabasePath(): Promise<string> {
@@ -17,9 +19,10 @@ async function makeDatabasePath(): Promise<string> {
 
 function openRawDatabase(databasePath: string): Promise<any> {
   return new Promise((resolve, reject) => {
-    const instance = new sqlite3.Database(databasePath, (error?: Error | null) => {
+    let database: any;
+    database = new sqlite3.Database(databasePath, (error?: Error | null) => {
       if (error) reject(error);
-      else resolve(instance);
+      else resolve(database);
     });
   });
 }
@@ -32,7 +35,7 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
 });
 
-describe('SQLite worker queue persistence and concurrency', () => {
+sqliteDescribe('SQLite worker queue persistence and concurrency', () => {
   it('allows only one concurrent lease and safely reclaims an expired lease', async () => {
     const databasePath = await makeDatabasePath();
     const first = await SqliteWorkerQueue.open(databasePath);
