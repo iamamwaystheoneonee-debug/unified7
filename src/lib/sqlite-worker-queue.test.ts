@@ -17,6 +17,43 @@ async function makeDatabasePath(): Promise<string> {
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
+  it('preserves legacy heartbeat rows while upgrading to process-scoped identities', async () => {
+    const databasePath = await makeDatabasePath();
+    const legacy = await new Promise<any>((resolve, reject) => {
+      const instance = new sqlite3.Database(databasePath, (error?: Error | null) => error ? reject(error) : resolve(instance));
+    });
+    await new Promise<void>((resolve, reject) => legacy.exec(`
+      CREATE TABLE worker_heartbeats (
+        worker_id TEXT PRIMARY KEY,
+        process_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        last_seen_at INTEGER NOT NULL,
+        current_job_id TEXT
+      );
+      INSERT INTO worker_heartbeats VALUES ('observability', 'old-process', 'IDLE', 100, NULL);
+    `, (error: Error | null) => error ? reject(error) : resolve()));
+    await new Promise<void>(resolve => legacy.close(() => resolve()));
+
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    const verify = await new Promise<any>((resolve, reject) => {
+      const instance = new sqlite3.Database(databasePath, (error?: Error | null) => error ? reject(error) : resolve(instance));
+    });
+    try {
+      await queue.heartbeat('observability', 'new-process', 'POLLING', 200);
+      const rows = await new Promise<any[]>((resolve, reject) => {
+        verify.all(
+          'SELECT process_id AS processId FROM worker_heartbeats WHERE worker_id = ? ORDER BY process_id',
+          ['observability'],
+          (error: Error | null, result: any[]) => error ? reject(error) : resolve(result),
+        );
+      });
+      expect(rows.map(row => row.processId)).toEqual(['new-process', 'old-process']);
+    } finally {
+      await new Promise<void>(resolve => verify.close(() => resolve()));
+      await queue.close();
+    }
+  });
+
 });
 
 describe('SQLite worker queue persistence and concurrency', () => {
