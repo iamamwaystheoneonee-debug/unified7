@@ -59,6 +59,7 @@ export function buildUnifiedAssetSnapshot(
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
+    if (symbol.startsWith('WATCH_')) continue; // Watch targets are not financial ledger assets.
     const amount = String(wallet.balance ?? '0');
     const walletRecordId = String(wallet.id ?? '');
     if (!symbol || !walletRecordId || !/^-?\d+(\.\d+)?$/.test(amount)) continue;
