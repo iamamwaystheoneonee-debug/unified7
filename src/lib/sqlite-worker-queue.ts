@@ -61,6 +61,8 @@ function all<T>(db: SqliteDatabase, sql: string, params: unknown[] = []): Promis
 const ALLOWED_RISKS = new Set(['RESEARCH', 'NON_PRODUCTION_BUILD', 'PRODUCTION_CHANGE', 'FINANCIAL_WRITE', 'WALLET_SIGNING', 'SECRET_CHANGE', 'IDENTITY_OR_KYC_CHANGE', 'DESTRUCTIVE_DATA_CHANGE', 'PAID_INFRASTRUCTURE']);
 
 export class SqliteWorkerQueue {
+  private transactionTail: Promise<void> = Promise.resolve();
+
   private constructor(private readonly db: SqliteDatabase, readonly databasePath: string) {}
 
   static async open(databasePath: string): Promise<SqliteWorkerQueue> {
@@ -97,14 +99,25 @@ export class SqliteWorkerQueue {
   }
 
   private async transaction<T>(work: () => Promise<T>): Promise<T> {
-    await run(this.db, 'BEGIN IMMEDIATE');
+    // One SQLite connection cannot safely host overlapping BEGIN/COMMIT scopes.
+    // Serialize local callers; BEGIN IMMEDIATE plus busy_timeout handles other processes.
+    const previous = this.transactionTail;
+    let release!: () => void;
+    this.transactionTail = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    let began = false;
     try {
+      await run(this.db, 'BEGIN IMMEDIATE');
+      began = true;
       const result = await work();
       await run(this.db, 'COMMIT');
+      began = false;
       return result;
     } catch (error) {
-      await run(this.db, 'ROLLBACK').catch(() => undefined);
+      if (began) await run(this.db, 'ROLLBACK').catch(() => undefined);
       throw error;
+    } finally {
+      release();
     }
   }
 
@@ -306,6 +319,7 @@ export class SqliteWorkerQueue {
   }
 
   async close(): Promise<void> {
+    await this.transactionTail;
     await new Promise<void>((resolve, reject) => this.db.close(error => error ? reject(error) : resolve()));
   }
 }
