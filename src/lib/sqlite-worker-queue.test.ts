@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { SqliteWorkerQueue } from './sqlite-worker-queue';
+
+const require = createRequire(import.meta.url);
+const sqlite3 = require('sqlite3');
+const temporaryDirectories: string[] = [];
+
+async function makeDatabasePath(): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'unified7-worker-queue-test-'));
+  temporaryDirectories.push(directory);
+  return path.join(directory, 'queue.sqlite');
+}
+
+afterEach(async () => {
+  await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { recursive: true, force: true })));
+});
+
+describe('SQLite worker queue persistence and concurrency', () => {
+  it('allows only one concurrent lease and safely reclaims an expired lease', async () => {
+    const databasePath = await makeDatabasePath();
+    const first = await SqliteWorkerQueue.open(databasePath);
+    const second = await SqliteWorkerQueue.open(databasePath);
+    try {
+      await first.enqueue({
+        id: 'job-1',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Queue concurrency test',
+        objective: 'Ensure a job has one active lease',
+        risk: 'RESEARCH',
+      }, 100);
+
+      const claims = await Promise.all([
+        first.claim('observability', 'engineering.observability', 'process-a', 50, 100),
+        second.claim('observability', 'engineering.observability', 'process-b', 50, 100),
+      ]);
+      const initialClaims = claims.filter(Boolean);
+      expect(initialClaims).toHaveLength(1);
+      const originalToken = initialClaims[0]?.leaseToken;
+
+      const reclaimed = await second.claim(
+        'observability',
+        'engineering.observability',
+        'process-b',
+        500,
+        151,
+      );
+      expect(reclaimed).not.toBeNull();
+      expect(reclaimed?.leaseToken).not.toBe(originalToken);
+
+      await second.markRunning(reclaimed!.id, 'process-b', reclaimed!.leaseToken!, 152);
+      await expect(second.renewLease(reclaimed!.id, 'process-b', reclaimed!.leaseToken!, 1_000, 200))
+        .resolves.toBe(1_200);
+      await second.complete(reclaimed!.id, 'process-b', reclaimed!.leaseToken!, 201);
+      expect((await second.listJobs())[0].state).toBe('SUCCEEDED');
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  });
+
+  it('rolls back an enqueue when its audit insert fails', async () => {
+    const databasePath = await makeDatabasePath();
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    const db = await new Promise<any>((resolve, reject) => {
+      const instance = new sqlite3.Database(databasePath, (error?: Error | null) => error ? reject(error) : resolve(instance));
+    });
+    try {
+      await new Promise<void>((resolve, reject) => db.run(`
+        CREATE TRIGGER reject_enqueue_audit
+        BEFORE INSERT ON worker_audit_events
+        WHEN NEW.event_type = 'JOB_ENQUEUED'
+        BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END;
+      `, (error: Error | null) => error ? reject(error) : resolve()));
+
+      await expect(queue.enqueue({
+        id: 'job-audit-rollback',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Audit rollback test',
+        objective: 'Ensure state and audit are atomic',
+        risk: 'RESEARCH',
+      }, 100)).rejects.toThrow();
+      expect(await queue.listJobs()).toHaveLength(0);
+    } finally {
+      await new Promise<void>(resolve => db.close(() => resolve()));
+      await queue.close();
+    }
+  });
+});
