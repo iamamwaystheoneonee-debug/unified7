@@ -43,8 +43,13 @@ export class Unified7WorkerCoordinator {
   }
 
   private async recordHeartbeat(workerId: string, status: string, now: number, currentJobId?: string): Promise<void> {
-    await this.queue.heartbeat(workerId, this.processId, status, now, currentJobId);
     this.lastHeartbeatAt.set(workerId, now);
+    try {
+      await this.queue.heartbeat(workerId, this.processId, status, now, currentJobId);
+    } catch (error) {
+      if (this.lastHeartbeatAt.get(workerId) === now) this.lastHeartbeatAt.delete(workerId);
+      throw error;
+    }
   }
 
   private async heartbeatIfDue(workerId: string, now: number): Promise<void> {
@@ -94,7 +99,7 @@ export class Unified7WorkerCoordinator {
     const abortController = new AbortController();
     let leaseLost = false;
     const leaseMs = this.options.leaseMs ?? 60_000;
-    const renewalMs = Math.max(1_000, Math.floor(leaseMs / 3));
+    const renewalMs = Math.max(50, Math.floor(leaseMs / 3));
     const renewal = setInterval(() => {
       void this.queue.renewLease(job.id, this.processId, job.leaseToken ?? '', leaseMs, Date.now())
         .catch(() => {
