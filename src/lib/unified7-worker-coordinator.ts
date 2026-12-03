@@ -156,7 +156,7 @@ export class Unified7WorkerCoordinator {
     this.dispatchRegisteredWorkers();
     this.scheduler = setInterval(
       () => this.dispatchRegisteredWorkers(),
-      Math.max(250, Math.floor(this.options.pollIntervalMs ?? 2_000)),
+      Math.max(250, Math.floor(this.options.pollIntervalMs ?? 5_000)),
     );
   }
 
