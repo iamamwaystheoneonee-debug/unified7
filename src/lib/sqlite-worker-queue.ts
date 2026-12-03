@@ -98,27 +98,35 @@ export class SqliteWorkerQueue {
     return queue;
   }
 
-  private async transaction<T>(work: () => Promise<T>): Promise<T> {
-    // One SQLite connection cannot safely host overlapping BEGIN/COMMIT scopes.
-    // Serialize local callers; BEGIN IMMEDIATE plus busy_timeout handles other processes.
+  private async serialize<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.transactionTail;
     let release!: () => void;
     this.transactionTail = new Promise<void>(resolve => { release = resolve; });
     await previous;
-    let began = false;
     try {
-      await run(this.db, 'BEGIN IMMEDIATE');
-      began = true;
-      const result = await work();
-      await run(this.db, 'COMMIT');
-      began = false;
-      return result;
-    } catch (error) {
-      if (began) await run(this.db, 'ROLLBACK').catch(() => undefined);
-      throw error;
+      return await work();
     } finally {
       release();
     }
+  }
+
+  private async transaction<T>(work: () => Promise<T>): Promise<T> {
+    // One SQLite connection cannot safely host overlapping BEGIN/COMMIT scopes.
+    // Serialize local callers; BEGIN IMMEDIATE plus busy_timeout handles other processes.
+    return this.serialize(async () => {
+      let began = false;
+      try {
+        await run(this.db, 'BEGIN IMMEDIATE');
+        began = true;
+        const result = await work();
+        await run(this.db, 'COMMIT');
+        began = false;
+        return result;
+      } catch (error) {
+        if (began) await run(this.db, 'ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    });
   }
 
   private async initialize(): Promise<void> {
@@ -306,11 +314,11 @@ export class SqliteWorkerQueue {
 
   async listJobs(limit = 100): Promise<QueueJob[]> {
     const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
-    return all<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
+    return this.serialize(() => all<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
       title, objective, risk, state, attempts, max_attempts AS maxAttempts,
       created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
       lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
-      FROM worker_jobs ORDER BY created_at DESC LIMIT ?`, [bounded]);
+      FROM worker_jobs ORDER BY created_at DESC LIMIT ?`, [bounded]));
   }
 
   private async audit(type: string, workerId: string | null, jobId: string | null, now: number, detail: string): Promise<void> {
