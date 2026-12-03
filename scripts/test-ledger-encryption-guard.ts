@@ -19,6 +19,8 @@ try {
   const originalHash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.throws(() => readLedgerPayloadStrict(file), /LEDGER_ENCRYPTION_KEY_REQUIRED/);
   assert.throws(() => readLedgerPayloadStrict(file, 'wrong-synthetic-key'), /LEDGER_DECRYPTION_FAILED/);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), originalHash,
+    'wrong-key read preserves original bytes');
   const tampered = Buffer.from(encrypted, 'base64');
   tampered[tampered.length - 1] ^= 0x01;
   fs.writeFileSync(file, tampered.toString('base64'));
