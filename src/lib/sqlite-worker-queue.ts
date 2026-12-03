@@ -225,6 +225,20 @@ export class SqliteWorkerQueue {
     });
   }
 
+  async renewLease(jobId: string, ownerId: string, leaseToken: string, leaseMs: number, now = Date.now()): Promise<number> {
+    if (!Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_LEASE_DURATION');
+    return this.transaction(async () => {
+      const expiresAt = now + leaseMs;
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ? AND state = 'RUNNING' AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?",
+        [expiresAt, now, jobId, ownerId, leaseToken, now],
+      );
+      if (changes !== 1) throw new Error('WORKER_LEASE_NOT_OWNED');
+      await this.audit('JOB_LEASE_RENEWED', null, jobId, now, 'LEASE_EXTENDED');
+      return expiresAt;
+    });
+  }
+
   async complete(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
     await this.transaction(async () => {
       const changes = await this.updateOwnedJob(
