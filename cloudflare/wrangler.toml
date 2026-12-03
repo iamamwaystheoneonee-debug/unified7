@@ -1,0 +1,13 @@
+name = "unified7-edge"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = true
+
+# Set the existing Node/Express origin as a Worker secret:
+#   npx wrangler secret put ORIGIN_URL --config cloudflare/wrangler.toml
+# Example value format: https://your-existing-service.example.com
+# Do not put credentials or production secrets in this file.
