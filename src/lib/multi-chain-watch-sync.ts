@@ -165,7 +165,7 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
-export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
+export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string; assetSymbol?: string; asset_symbol?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
   const unique = new Map<string, EvmWatchTarget>();
   for (const wallet of wallets) {
     const address = String(wallet?.publicAddressEthereum || wallet?.public_address_ethereum || '').trim();
@@ -173,7 +173,7 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
     const isPublicWatchAddress = addressId.startsWith('watch-')
-      || String((wallet as any).assetSymbol || (wallet as any).asset_symbol || '').toUpperCase().startsWith('WATCH_');
+      || String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_');
     unique.set(address.toLowerCase(), {
       addressId,
       address,
