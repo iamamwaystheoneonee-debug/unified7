@@ -98,6 +98,35 @@ sqliteDescribe('SQLite worker queue persistence and concurrency', () => {
   });
 
 
+  it('keeps lease-renewal telemetry out of the append-only lifecycle audit', async () => {
+    const databasePath = await makeDatabasePath();
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    const db = await openRawDatabase(databasePath);
+    try {
+      await queue.enqueue({
+        id: 'job-renewal-audit',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Lease renewal audit test',
+        objective: 'Keep routine lease extensions out of lifecycle audit history',
+        risk: 'RESEARCH',
+      }, 100);
+      const claimed = await queue.claim('observability', 'engineering.observability', 'process-a', 10_000, 100);
+      await queue.markRunning(claimed!.id, 'process-a', claimed!.leaseToken!, 101);
+      await queue.renewLease(claimed!.id, 'process-a', claimed!.leaseToken!, 10_000, 200);
+
+      const count = await new Promise<number>((resolve, reject) => {
+        db.get('SELECT COUNT(*) AS count FROM worker_audit_events WHERE event_type = ?', ['JOB_LEASE_RENEWED'],
+          (error: Error | null, row: { count: number } | undefined) => error ? reject(error) : resolve(row?.count ?? -1));
+      });
+      expect(count).toBe(0);
+      expect((await queue.listJobs())[0].leaseExpiresAt).toBe(10_200);
+    } finally {
+      await closeRawDatabase(db);
+      await queue.close();
+    }
+  });
+
   it('backs off retryable failures instead of immediately reclaiming them', async () => {
     const databasePath = await makeDatabasePath();
     const queue = await SqliteWorkerQueue.open(databasePath);
