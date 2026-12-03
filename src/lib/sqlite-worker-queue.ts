@@ -338,7 +338,7 @@ export class SqliteWorkerQueue {
     const bounded = Math.max(1, Math.min(500, Math.floor(limit)));
     return this.serialize(() => all<QueueJob>(this.db, `SELECT id, worker_id AS workerId, queue_name AS queue,
       title, objective, risk, state, attempts, max_attempts AS maxAttempts,
-      created_at AS createdAt, updated_at AS updatedAt, lease_owner AS leaseOwner,
+      created_at AS createdAt, updated_at AS updatedAt, available_at AS availableAt, lease_owner AS leaseOwner,
       lease_expires_at AS leaseExpiresAt, lease_token AS leaseToken, approval_id AS approvalId, last_error_code AS lastErrorCode
       FROM worker_jobs ORDER BY created_at DESC LIMIT ?`, [bounded]));
   }
