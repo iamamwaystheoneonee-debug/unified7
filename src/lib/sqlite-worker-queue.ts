@@ -75,7 +75,7 @@ export class SqliteWorkerQueue {
       if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
       let mountInfo = '';
       try { mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED'); }
-      const dataMount = mountInfo.split('\\n').find(line => line.split(' ')[4]?.replaceAll('\\\\040', ' ') === '/data');
+      const dataMount = mountInfo.split('\n').find(line => line.split(' ')[4]?.replaceAll('\\040', ' ') === '/data');
       const fsType = dataMount?.split(' - ')[1]?.split(' ')[0];
       if (!dataMount || !fsType || ['overlay', 'tmpfs', 'ramfs'].includes(fsType)) throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED');
     }
