@@ -300,7 +300,7 @@ export class SqliteWorkerQueue {
         ON CONFLICT(worker_id, process_id) DO UPDATE SET status=excluded.status,
         last_seen_at=excluded.last_seen_at, current_job_id=excluded.current_job_id`,
       [workerId, processId, status, now, currentJobId ?? null]);
-      await this.audit('WORKER_HEARTBEAT', workerId, currentJobId ?? null, now, status);
+      // Heartbeats are mutable operational telemetry, not append-only audit events.
     });
   }
 
