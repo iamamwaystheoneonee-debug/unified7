@@ -116,8 +116,9 @@ export class Unified7WorkerCoordinator {
       while (active < concurrency) {
         active += 1;
         this.activeByWorker.set(workerId, active);
-        const task = this.runOne(workerId)
-          .catch(() => undefined)
+        let task!: Promise<void>;
+        task = this.runOne(workerId)
+          .then(() => undefined, () => undefined)
           .finally(() => {
             const remaining = Math.max(0, (this.activeByWorker.get(workerId) ?? 1) - 1);
             if (remaining === 0) this.activeByWorker.delete(workerId);
