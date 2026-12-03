@@ -7,6 +7,7 @@
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import os from 'node:os';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -65,12 +66,17 @@ export class SqliteWorkerQueue {
   static async open(databasePath: string): Promise<SqliteWorkerQueue> {
     if (!databasePath || !path.isAbsolute(databasePath)) throw new Error('WORKER_QUEUE_ABSOLUTE_PATH_REQUIRED');
     const resolved = path.resolve(databasePath);
-    if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
-    let mountInfo = '';
-    try { mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED'); }
-    const dataMount = mountInfo.split('\n').find(line => line.split(' ')[4]?.replaceAll('\\040', ' ') === '/data');
-    const fsType = dataMount?.split(' - ')[1]?.split(' ')[0];
-    if (!dataMount || !fsType || ['overlay', 'tmpfs', 'ramfs'].includes(fsType)) throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED');
+    // CI may use isolated temporary databases; production must prove a real /data mount.
+    const isolatedTestDatabase = process.env.NODE_ENV === 'test'
+      && resolved.startsWith(path.join(os.tmpdir(), 'unified7-worker-queue-test-') + path.sep);
+    if (!isolatedTestDatabase) {
+      if (!resolved.startsWith('/data/')) throw new Error('WORKER_QUEUE_MUST_USE_PERSISTENT_MOUNT');
+      let mountInfo = '';
+      try { mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED'); }
+      const dataMount = mountInfo.split('\\n').find(line => line.split(' ')[4]?.replaceAll('\\\\040', ' ') === '/data');
+      const fsType = dataMount?.split(' - ')[1]?.split(' ')[0];
+      if (!dataMount || !fsType || ['overlay', 'tmpfs', 'ramfs'].includes(fsType)) throw new Error('WORKER_QUEUE_PERSISTENT_MOUNT_NOT_VERIFIED');
+    }
     const configuredLedgerPath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
     const resolvedLedgerPath = configuredLedgerPath
       ? path.resolve(process.cwd(), configuredLedgerPath)
