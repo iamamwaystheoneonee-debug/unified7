@@ -26,6 +26,7 @@ export class Unified7WorkerCoordinator {
   private scheduler?: ReturnType<typeof setInterval>;
   private readonly activeByWorker = new Map<string, number>();
   private readonly inFlight = new Set<Promise<void>>();
+  private readonly lastHeartbeatAt = new Map<string, number>();
 
   constructor(
     private readonly queue: SqliteWorkerQueue,
@@ -41,13 +42,24 @@ export class Unified7WorkerCoordinator {
     this.handlers.set(workerId, handler);
   }
 
+  private async recordHeartbeat(workerId: string, status: string, now: number, currentJobId?: string): Promise<void> {
+    await this.queue.heartbeat(workerId, this.processId, status, now, currentJobId);
+    this.lastHeartbeatAt.set(workerId, now);
+  }
+
+  private async heartbeatIfDue(workerId: string, now: number): Promise<void> {
+    const interval = Math.max(1_000, Math.floor(this.options.heartbeatIntervalMs ?? 15_000));
+    const last = this.lastHeartbeatAt.get(workerId) ?? 0;
+    if (now - last >= interval) await this.recordHeartbeat(workerId, 'POLLING', now);
+  }
+
   async runOne(workerId: string, now = Date.now()): Promise<boolean> {
     if (this.stopped) throw new Error('WORKER_COORDINATOR_NOT_STARTED');
     const worker = UNIFIED7_ENGINEERING_WORKERS.find(item => item.id === workerId);
     const handler = this.handlers.get(workerId);
     if (!worker || !handler) throw new Error('WORKER_HANDLER_NOT_REGISTERED');
 
-    await this.queue.heartbeat(workerId, this.processId, 'POLLING', now);
+    await this.heartbeatIfDue(workerId, now);
     const job = await this.queue.claim(
       worker.id,
       worker.queue,
@@ -60,25 +72,25 @@ export class Unified7WorkerCoordinator {
     // registered worker identity and queue match the catalog entry.
     if (job.workerId !== worker.id || job.queue !== worker.queue) {
       await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
-      await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_WORKER_IDENTITY_MISMATCH', now, job.id);
+      await this.recordHeartbeat(workerId, 'BLOCKED_WORKER_IDENTITY_MISMATCH', now, job.id);
       return true;
     }
 
     const knownRisks = new Set<WorkerTaskRisk>(['RESEARCH', 'NON_PRODUCTION_BUILD', 'PRODUCTION_CHANGE', 'FINANCIAL_WRITE', 'WALLET_SIGNING', 'SECRET_CHANGE', 'IDENTITY_OR_KYC_CHANGE', 'DESTRUCTIVE_DATA_CHANGE', 'PAID_INFRASTRUCTURE']);
     if (!knownRisks.has(job.risk as WorkerTaskRisk)) {
       await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
-      await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_UNKNOWN_RISK', now, job.id);
+      await this.recordHeartbeat(workerId, 'BLOCKED_UNKNOWN_RISK', now, job.id);
       return true;
     }
     const decision = decideWorkerTaskPolicy(worker.autonomy, job.risk as WorkerTaskRisk, false);
     if (!decision.allowed) {
       await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
-      await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_BY_POLICY', now, job.id);
+      await this.recordHeartbeat(workerId, 'BLOCKED_BY_POLICY', now, job.id);
       return true;
     }
 
     await this.queue.markRunning(job.id, this.processId, job.leaseToken ?? '', now);
-    await this.queue.heartbeat(workerId, this.processId, 'EXECUTING', now, job.id);
+    await this.recordHeartbeat(workerId, 'EXECUTING', now, job.id);
     const abortController = new AbortController();
     let leaseLost = false;
     const leaseMs = this.options.leaseMs ?? 60_000;
@@ -94,13 +106,13 @@ export class Unified7WorkerCoordinator {
       await handler(job, abortController.signal);
       if (leaseLost) throw new Error('WORKER_LEASE_LOST');
       await this.queue.complete(job.id, this.processId, job.leaseToken ?? '', Date.now());
-      await this.queue.heartbeat(workerId, this.processId, 'IDLE', Date.now());
+      await this.recordHeartbeat(workerId, 'IDLE', Date.now());
     } catch {
       if (!leaseLost) {
         await this.queue.fail(job.id, this.processId, job.leaseToken ?? '', 'HANDLER_EXECUTION_FAILED', Date.now())
           .catch(() => undefined);
       }
-      await this.queue.heartbeat(workerId, this.processId, leaseLost ? 'LEASE_LOST' : 'ERROR', Date.now(), job.id);
+      await this.recordHeartbeat(workerId, leaseLost ? 'LEASE_LOST' : 'ERROR', Date.now(), job.id);
       throw new Error(leaseLost ? 'WORKER_LEASE_LOST' : 'WORKER_HANDLER_EXECUTION_FAILED');
     } finally {
       clearInterval(renewal);
