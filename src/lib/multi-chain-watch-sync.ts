@@ -206,11 +206,15 @@ export function mergeEvmWatchTargets(
       if (!previous) {
         byAddress.set(key, { ...target });
       } else if (previous.addressEvidence !== target.addressEvidence) {
+        const hasUnverifiedUserWatch = previous.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+          || target.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
         byAddress.set(key, {
           ...previous,
           addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
           label: [previous.label, target.label].join(' + '),
-          addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
+          addressEvidence: hasUnverifiedUserWatch
+            ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+            : 'USER_WALLET_AND_IMPORTED_REGISTRY'
         });
       }
     }
