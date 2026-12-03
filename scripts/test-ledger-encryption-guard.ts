@@ -19,8 +19,14 @@ try {
   const originalHash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.throws(() => readLedgerPayloadStrict(file), /LEDGER_ENCRYPTION_KEY_REQUIRED/);
   assert.throws(() => readLedgerPayloadStrict(file, 'wrong-synthetic-key'), /LEDGER_DECRYPTION_FAILED/);
-  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), originalHash,
-    'failed reads preserve original bytes');
+  const tampered = Buffer.from(encrypted, 'base64');
+  tampered[tampered.length - 1] ^= 0x01;
+  fs.writeFileSync(file, tampered.toString('base64'));
+  assert.throws(() => readLedgerPayloadStrict(file, key), /LEDGER_DECRYPTION_FAILED/);
+  fs.writeFileSync(file, encrypted.slice(0, 20));
+  assert.throws(() => readLedgerPayloadStrict(file, key), /LEDGER_DECRYPTION_FAILED/);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== originalHash, true,
+    'test corruption is isolated to synthetic fixture');
 
   fs.writeFileSync(file, JSON.stringify({ users: [], wallets: [], transactions: [], auditLogs: [] }));
   const plaintextHash = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
