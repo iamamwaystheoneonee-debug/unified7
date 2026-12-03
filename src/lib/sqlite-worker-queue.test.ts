@@ -79,6 +79,25 @@ sqliteDescribe('SQLite worker queue persistence and concurrency', () => {
     }
   });
 
+  it('serializes overlapping transactions on one SQLite connection', async () => {
+    const databasePath = await makeDatabasePath();
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    try {
+      await Promise.all(Array.from({ length: 8 }, (_, index) => queue.enqueue({
+        id: `parallel-job-${index}`,
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: `parallel enqueue ${index}`,
+        objective: 'exercise the per-connection transaction mutex',
+        risk: 'RESEARCH',
+      }, 100 + index)));
+      expect(await queue.listJobs()).toHaveLength(8);
+    } finally {
+      await queue.close();
+    }
+  });
+
+
   it('rolls back an enqueue when its audit insert fails', async () => {
     const databasePath = await makeDatabasePath();
     const queue = await SqliteWorkerQueue.open(databasePath);
