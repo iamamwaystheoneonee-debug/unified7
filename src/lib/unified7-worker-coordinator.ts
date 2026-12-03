@@ -10,11 +10,12 @@ import { UNIFIED7_ENGINEERING_WORKERS } from './engineering-worker-catalog.js';
 import { decideWorkerTaskPolicy, type WorkerTaskRisk } from './worker-control-plane-contract.js';
 import { SqliteWorkerQueue, type QueueJob } from './sqlite-worker-queue.js';
 
-export type WorkerHandler = (job: Readonly<QueueJob>) => Promise<void>;
+export type WorkerHandler = (job: Readonly<QueueJob>, signal?: AbortSignal) => Promise<void>;
 export interface WorkerRuntimeOptions {
   processId?: string;
   leaseMs?: number;
   heartbeatIntervalMs?: number;
+  pollIntervalMs?: number;
   maxConcurrentPerWorker?: number;
 }
 
@@ -22,6 +23,9 @@ export class Unified7WorkerCoordinator {
   private readonly processId: string;
   private readonly handlers = new Map<string, WorkerHandler>();
   private stopped = true;
+  private scheduler?: ReturnType<typeof setInterval>;
+  private readonly activeByWorker = new Map<string, number>();
+  private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
     private readonly queue: SqliteWorkerQueue,
@@ -75,25 +79,75 @@ export class Unified7WorkerCoordinator {
 
     await this.queue.markRunning(job.id, this.processId, job.leaseToken ?? '', now);
     await this.queue.heartbeat(workerId, this.processId, 'EXECUTING', now, job.id);
+    const abortController = new AbortController();
+    let leaseLost = false;
+    const leaseMs = this.options.leaseMs ?? 60_000;
+    const renewalMs = Math.max(1_000, Math.floor(leaseMs / 3));
+    const renewal = setInterval(() => {
+      void this.queue.renewLease(job.id, this.processId, job.leaseToken ?? '', leaseMs, Date.now())
+        .catch(() => {
+          leaseLost = true;
+          abortController.abort(new Error('WORKER_LEASE_LOST'));
+        });
+    }, renewalMs);
     try {
-      await handler(job);
+      await handler(job, abortController.signal);
+      if (leaseLost) throw new Error('WORKER_LEASE_LOST');
       await this.queue.complete(job.id, this.processId, job.leaseToken ?? '', Date.now());
       await this.queue.heartbeat(workerId, this.processId, 'IDLE', Date.now());
     } catch {
-      await this.queue.fail(job.id, this.processId, job.leaseToken ?? '', 'HANDLER_EXECUTION_FAILED', Date.now());
-      await this.queue.heartbeat(workerId, this.processId, 'ERROR', Date.now());
-      throw new Error('WORKER_HANDLER_EXECUTION_FAILED');
+      if (!leaseLost) {
+        await this.queue.fail(job.id, this.processId, job.leaseToken ?? '', 'HANDLER_EXECUTION_FAILED', Date.now())
+          .catch(() => undefined);
+      }
+      await this.queue.heartbeat(workerId, this.processId, leaseLost ? 'LEASE_LOST' : 'ERROR', Date.now(), job.id);
+      throw new Error(leaseLost ? 'WORKER_LEASE_LOST' : 'WORKER_HANDLER_EXECUTION_FAILED');
+    } finally {
+      clearInterval(renewal);
     }
     return true;
+  }
+
+  private dispatchRegisteredWorkers(): void {
+    if (this.stopped) return;
+    const concurrency = Math.max(1, Math.min(10, Math.floor(this.options.maxConcurrentPerWorker ?? 1)));
+    for (const workerId of this.handlers.keys()) {
+      let active = this.activeByWorker.get(workerId) ?? 0;
+      while (active < concurrency) {
+        active += 1;
+        this.activeByWorker.set(workerId, active);
+        const task = this.runOne(workerId)
+          .catch(() => undefined)
+          .finally(() => {
+            const remaining = Math.max(0, (this.activeByWorker.get(workerId) ?? 1) - 1);
+            if (remaining === 0) this.activeByWorker.delete(workerId);
+            else this.activeByWorker.set(workerId, remaining);
+            this.inFlight.delete(task);
+          });
+        this.inFlight.add(task);
+        // An empty queue does not need to spin up to the concurrency limit.
+        void task.then(() => undefined);
+        if (active >= concurrency) break;
+      }
+    }
   }
 
   start(): void {
     if (!this.stopped) return;
     this.stopped = false;
+    this.dispatchRegisteredWorkers();
+    this.scheduler = setInterval(
+      () => this.dispatchRegisteredWorkers(),
+      Math.max(250, Math.floor(this.options.pollIntervalMs ?? 2_000)),
+    );
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
+    if (this.stopped) return;
     this.stopped = true;
+    if (this.scheduler) clearInterval(this.scheduler);
+    this.scheduler = undefined;
+    await Promise.allSettled([...this.inFlight]);
   }
 
   getStatus(): { processId: string; started: boolean; registeredWorkerIds: string[] } {
