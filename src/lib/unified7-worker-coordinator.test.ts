@@ -30,7 +30,7 @@ describe('UNIFIED7 engineering worker organization', () => {
   });
   it('quarantines a claimed job whose worker identity does not match the handler', async () => {
     const handler = vi.fn(async () => undefined);
-    const queue = {
+    const queueMock = {
       heartbeat: vi.fn(async () => undefined),
       claim: vi.fn(async () => ({
         id: 'job-mismatch',
@@ -47,20 +47,21 @@ describe('UNIFIED7 engineering worker organization', () => {
         leaseToken: 'lease-token',
       })),
       awaitApproval: vi.fn(async () => undefined),
-    } as never;
+    };
+    const queue = queueMock as never;
     const coordinator = new Unified7WorkerCoordinator(queue, { processId: 'test-process' });
     coordinator.registerHandler('observability', handler);
     coordinator.start();
 
     await expect(coordinator.runOne('observability', 10)).resolves.toBe(true);
-    expect(queue.claim).toHaveBeenCalledWith(
+    expect(queueMock.claim).toHaveBeenCalledWith(
       'observability',
       'engineering.observability',
       'test-process',
       60_000,
       10,
     );
-    expect(queue.awaitApproval).toHaveBeenCalledWith(
+    expect(queueMock.awaitApproval).toHaveBeenCalledWith(
       'job-mismatch',
       'test-process',
       'lease-token',
