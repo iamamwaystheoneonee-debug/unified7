@@ -249,6 +249,19 @@ export class SqliteWorkerQueue {
     });
   }
 
+  async releaseLease(jobId: string, ownerId: string, leaseToken: string, now = Date.now()): Promise<void> {
+    if (!jobId || !ownerId || !leaseToken) throw new Error('INVALID_WORKER_LEASE_RELEASE');
+    await this.transaction(async () => {
+      const changes = await this.updateOwnedJob(
+        "UPDATE worker_jobs SET state = 'QUEUED', available_at = ?, updated_at = ?, lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL WHERE id = ? AND state = 'LEASED' AND lease_owner = ? AND lease_token = ?",
+        [now, now, jobId, ownerId, leaseToken],
+      );
+      // A zero-row update means the lease was already reclaimed or transitioned.
+      // Never overwrite a newer owner's state.
+      if (changes === 1) await this.audit('JOB_RELEASED', null, jobId, now, 'COORDINATOR_STOPPING');
+    });
+  }
+
   async awaitApproval(jobId: string, ownerId: string, leaseToken: string, approvalId: string, now = Date.now()): Promise<void> {
     await this.transaction(async () => {
       const changes = await this.updateOwnedJob(
