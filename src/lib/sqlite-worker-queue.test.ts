@@ -125,6 +125,61 @@ sqliteDescribe('SQLite worker queue persistence and concurrency', () => {
   });
 
 
+  it('rolls back a lease claim when its audit insert fails', async () => {
+    const databasePath = await makeDatabasePath();
+    const queue = await SqliteWorkerQueue.open(databasePath);
+    const db = await openRawDatabase(databasePath);
+    try {
+      await queue.enqueue({
+        id: 'job-claim-audit-rollback',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Claim audit rollback test',
+        objective: 'Ensure a lease cannot commit without its audit event',
+        risk: 'RESEARCH',
+      }, 100);
+      await new Promise<void>((resolve, reject) => db.run(`
+        CREATE TRIGGER reject_claim_audit
+        BEFORE INSERT ON worker_audit_events
+        WHEN NEW.event_type = 'JOB_LEASED'
+        BEGIN SELECT RAISE(ABORT, 'forced claim audit failure'); END;
+      `, (error: Error | null) => error ? reject(error) : resolve()));
+
+      await expect(queue.claim('observability', 'engineering.observability', 'process-a', 5_000, 101))
+        .rejects.toThrow();
+      expect(await queue.listJobs()).toMatchObject([{ id: 'job-claim-audit-rollback', state: 'QUEUED', attempts: 0 }]);
+    } finally {
+      await closeRawDatabase(db);
+      await queue.close();
+    }
+  });
+
+  it('releases an owned lease back to the queue without overwriting a newer lease', async () => {
+    const databasePath = await makeDatabasePath();
+    const first = await SqliteWorkerQueue.open(databasePath);
+    const second = await SqliteWorkerQueue.open(databasePath);
+    try {
+      await first.enqueue({
+        id: 'job-release',
+        workerId: 'observability',
+        queue: 'engineering.observability',
+        title: 'Lease release test',
+        objective: 'return unstarted work to the queue',
+        risk: 'RESEARCH',
+      }, 100);
+      const lease = await first.claim('observability', 'engineering.observability', 'process-a', 5_000, 101);
+      await first.releaseLease(lease!.id, 'process-a', lease!.leaseToken!, 102);
+      expect(await first.listJobs()).toMatchObject([{ id: 'job-release', state: 'QUEUED', leaseOwner: null }]);
+
+      const newerLease = await second.claim('observability', 'engineering.observability', 'process-b', 5_000, 103);
+      await first.releaseLease(newerLease!.id, 'process-a', lease!.leaseToken!, 104);
+      expect(await second.listJobs()).toMatchObject([{ id: 'job-release', state: 'LEASED', leaseOwner: 'process-b' }]);
+    } finally {
+      await first.close();
+      await second.close();
+    }
+  });
+
   it('rolls back an enqueue when its audit insert fails', async () => {
     const databasePath = await makeDatabasePath();
     const queue = await SqliteWorkerQueue.open(databasePath);
