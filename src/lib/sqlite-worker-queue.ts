@@ -87,6 +87,19 @@ export class SqliteWorkerQueue {
       throw new Error('WORKER_QUEUE_MUST_NOT_USE_LEDGER_PATH');
     }
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
+    if (!isolatedTestDatabase) {
+      const realParent = fs.realpathSync(path.dirname(resolved));
+      if (realParent !== '/data' && !realParent.startsWith('/data/')) {
+        throw new Error('WORKER_QUEUE_PATH_ESCAPES_PERSISTENT_MOUNT');
+      }
+      if (fs.existsSync(resolved) && fs.lstatSync(resolved).isSymbolicLink()) {
+        throw new Error('WORKER_QUEUE_SYMLINK_PATH_NOT_ALLOWED');
+      }
+      const canonicalPath = path.join(realParent, path.basename(resolved));
+      if (canonicalPath === resolvedLedgerPath || canonicalPath === '/data/ledger.sqlite') {
+        throw new Error('WORKER_QUEUE_MUST_NOT_USE_LEDGER_PATH');
+      }
+    }
     const sqlite3 = require('sqlite3');
     const Database = sqlite3.Database ?? sqlite3.default?.Database;
     if (!Database) throw new Error('SQLITE3_DATABASE_CONSTRUCTOR_UNAVAILABLE');
