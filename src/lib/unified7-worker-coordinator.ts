@@ -45,12 +45,20 @@ export class Unified7WorkerCoordinator {
 
     await this.queue.heartbeat(workerId, this.processId, 'POLLING', now);
     const job = await this.queue.claim(
+      worker.id,
       worker.queue,
       this.processId,
       this.options.leaseMs ?? 60_000,
       now,
     );
     if (!job) return false;
+    // Defense in depth: never dispatch a row to a handler unless both its
+    // registered worker identity and queue match the catalog entry.
+    if (job.workerId !== worker.id || job.queue !== worker.queue) {
+      await this.queue.awaitApproval(job.id, this.processId, job.leaseToken ?? '', randomUUID(), now);
+      await this.queue.heartbeat(workerId, this.processId, 'BLOCKED_WORKER_IDENTITY_MISMATCH', now, job.id);
+      return true;
+    }
 
     const knownRisks = new Set<WorkerTaskRisk>(['RESEARCH', 'NON_PRODUCTION_BUILD', 'PRODUCTION_CHANGE', 'FINANCIAL_WRITE', 'WALLET_SIGNING', 'SECRET_CHANGE', 'IDENTITY_OR_KYC_CHANGE', 'DESTRUCTIVE_DATA_CHANGE', 'PAID_INFRASTRUCTURE']);
     if (!knownRisks.has(job.risk as WorkerTaskRisk)) {
