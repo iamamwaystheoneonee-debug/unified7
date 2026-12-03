@@ -178,16 +178,16 @@ export class SqliteWorkerQueue {
   async claim(workerId: string, queueName: string, ownerId: string, leaseMs: number, now = Date.now()): Promise<QueueJob | null> {
     if (!workerId || !queueName || !ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('INVALID_WORKER_CLAIM');
     return this.transaction(async () => {
+      const expired = await all<{ id: string }>(this.db, `SELECT id FROM worker_jobs
+        WHERE worker_id = ? AND queue_name = ? AND attempts >= max_attempts AND (state = 'FAILED' OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`, [workerId, queueName, now]);
       await run(this.db, `UPDATE worker_jobs SET state = 'DEAD_LETTER', lease_owner = NULL, lease_expires_at = NULL, lease_token = NULL, updated_at = ?
         WHERE worker_id = ? AND queue_name = ? AND attempts >= max_attempts AND (state = 'FAILED' OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?))`, [now, workerId, queueName, now]);
+      for (const item of expired) await this.audit('JOB_DEAD_LETTERED', workerId, item.id, now, 'RETRY_LIMIT_REACHED');
       const candidate = await get<{ id: string }>(this.db, `SELECT id FROM worker_jobs
         WHERE worker_id = ? AND queue_name = ? AND attempts < max_attempts AND (
           state IN ('QUEUED','FAILED') OR (state IN ('LEASED','RUNNING') AND lease_expires_at <= ?)
         ) ORDER BY created_at ASC LIMIT 1`, [workerId, queueName, now]);
-      if (!candidate) {
-        await run(this.db, 'COMMIT');
-        return null;
-      }
+      if (!candidate) return null;
       const leaseToken = randomUUID();
       await run(this.db, `UPDATE worker_jobs SET state = 'LEASED', lease_owner = ?, lease_token = ?,
         lease_expires_at = ?, updated_at = ?, attempts = attempts + 1
