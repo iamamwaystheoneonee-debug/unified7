@@ -467,12 +467,18 @@ export const VaultSecurityPanel: React.FC = () => {
           ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
           signer
         );
+        const tokenAddress = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+        if (!(await rpc.getCode(tokenAddress)).length || (await rpc.getCode(tokenAddress)) === '0x') {
+          throw new Error('The canonical USDC contract is not present on the selected network.');
+        }
         const decimals = Number(await token.decimals());
+        if (decimals !== 6) throw new Error('Unexpected USDC contract decimals; refusing to submit.');
         const value = ethers.parseUnits(vaultSendReview.amount, decimals);
         const tokenBalance = await token.balanceOf(signerAddress);
         if (tokenBalance < value) throw new Error('Vault USDC balance is insufficient.');
         const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice;
+        if (!gasPrice || gasPrice <= 0n) throw new Error('Ethereum fee data is unavailable; refusing to estimate an unsafe fee.');
         const gasLimit = await token.transfer.estimateGas(vaultSendReview.recipient, value);
         const nativeBalance = await rpc.getBalance(signerAddress);
         if (nativeBalance < gasLimit * gasPrice) {
@@ -486,6 +492,19 @@ export const VaultSecurityPanel: React.FC = () => {
       const receipt = await tx.wait(1);
       if (!receipt || receipt.status !== 1) {
         throw new Error('The Ethereum network did not return a successful transaction receipt.');
+      }
+      if (vaultSendReview.asset === 'USDC') {
+        const transferInterface = new ethers.Interface(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+        const transferEvent = receipt.logs
+          .filter((log) => log.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48')
+          .map((log) => { try { return transferInterface.parseLog(log); } catch { return null; } })
+          .find((event) => event
+            && String(event.args.from).toLowerCase() === signerAddress.toLowerCase()
+            && String(event.args.to).toLowerCase() === vaultSendReview.recipient.toLowerCase()
+            && event.args.value === ethers.parseUnits(vaultSendReview.amount, 6));
+        if (!transferEvent) {
+          throw new Error('Transaction mined, but the expected USDC Transfer event was not found. Check the transaction hash before retrying.');
+        }
       }
       setSuccessMessage(`Confirmed on Ethereum in block ${receipt.blockNumber}. Transaction: ${tx.hash}`);
       setVaultSendReview(null);
