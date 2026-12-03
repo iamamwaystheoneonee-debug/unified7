@@ -73,6 +73,12 @@ export class Unified7WorkerCoordinator {
       now,
     );
     if (!job) return false;
+    // A stop may race with an in-flight claim. Return the lease to the queue
+    // before dispatch so shutdown never starts newly claimed work.
+    if (this.stopped) {
+      await this.queue.releaseLease(job.id, this.processId, job.leaseToken ?? '', Date.now());
+      return false;
+    }
     // Defense in depth: never dispatch a row to a handler unless both its
     // registered worker identity and queue match the catalog entry.
     if (job.workerId !== worker.id || job.queue !== worker.queue) {
