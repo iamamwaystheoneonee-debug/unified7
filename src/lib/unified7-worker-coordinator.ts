@@ -49,8 +49,8 @@ export class Unified7WorkerCoordinator {
 
   private async heartbeatIfDue(workerId: string, now: number): Promise<void> {
     const interval = Math.max(1_000, Math.floor(this.options.heartbeatIntervalMs ?? 15_000));
-    const last = this.lastHeartbeatAt.get(workerId) ?? 0;
-    if (now - last >= interval) await this.recordHeartbeat(workerId, 'POLLING', now);
+    const last = this.lastHeartbeatAt.get(workerId);
+    if (last === undefined || now - last >= interval) await this.recordHeartbeat(workerId, 'POLLING', now);
   }
 
   async runOne(workerId: string, now = Date.now()): Promise<boolean> {
