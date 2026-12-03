@@ -5,7 +5,8 @@ const snapshot = buildUnifiedAssetSnapshot(
   [
     { id: 'ledger-eth', assetSymbol: 'ETH', balance: 3 },
     { id: 'ledger-usd', asset_symbol: 'USD', balance: '120.00' },
-    { id: 'bad-row', assetSymbol: '', balance: 10 }
+    { id: 'bad-row', assetSymbol: '', balance: 10 },
+    { id: 'watch-user-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' }
   ],
   [{
     chainId: 1, chainName: 'Ethereum', status: 'SUCCESS',
