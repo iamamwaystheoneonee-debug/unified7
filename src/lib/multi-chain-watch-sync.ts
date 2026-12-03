@@ -17,7 +17,7 @@ export interface EvmWatchTarget {
   address: string;
   label: string;
   network: string;
-  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY';
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY' | 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
 }
 
 export interface EvmWatchToken {
@@ -172,12 +172,14 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
     if (!isAddress(address)) continue;
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
+    const isPublicWatchAddress = addressId.startsWith('watch-')
+      || String((wallet as any).assetSymbol || (wallet as any).asset_symbol || '').toUpperCase().startsWith('WATCH_');
     unique.set(address.toLowerCase(), {
       addressId,
       address,
-      label: 'Authenticated user wallet record',
+      label: isPublicWatchAddress ? 'User-submitted public watch address' : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence: isPublicWatchAddress ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
     });
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
