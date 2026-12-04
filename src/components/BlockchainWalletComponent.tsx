@@ -212,7 +212,6 @@ const ERC20_ABI = [
 
 export interface BlockchainWalletComponentProps {
   customAddress?: string;
-  privateKey?: string;
   rpcUrl?: string;
   onTransactionSuccess?: (txHash: string) => void;
   onRecordTransaction?: (tx: any) => void;
@@ -468,7 +467,7 @@ export default function BlockchainWalletComponent({
     if (typeof window === 'undefined') return;
     const win = window as any;
     if (!win.ethereum) {
-      alert('No Web3 browser wallet detected. Please install MetaMask, Coinbase Wallet, or Rabby, or use your direct private key below.');
+      alert('No injected browser wallet detected. Install or unlock MetaMask, Coinbase Wallet, Rabby, or another compatible wallet to sign locally.');
       return;
     }
 
@@ -654,6 +653,8 @@ export default function BlockchainWalletComponent({
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientAddress || !sendAmount) return;
+    if (!ethers.isAddress(recipientAddress)) { setTxError('Enter a valid destination address for the selected EVM network.'); return; }
+    if (!Number.isFinite(Number(sendAmount)) || Number(sendAmount) <= 0) { setTxError('Enter a positive transfer amount.'); return; }
 
     setIsSending(true);
     setTxError(null);
@@ -666,15 +667,19 @@ export default function BlockchainWalletComponent({
         throw new Error(`Send RPC chain mismatch: endpoint reports ${sendRpcNetwork.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}).`);
       }
       let signer;
+      let signerAddress = '';
 
       if (isBrowserWalletConnected && browserWalletAccount) {
         const injected = (window as any).ethereum;
         if (!injected) throw new Error('Connected browser wallet provider is no longer available. Reconnect your wallet.');
         const browserProvider = new ethers.BrowserProvider(injected);
         signer = await browserProvider.getSigner();
-        const signerAddress = await signer.getAddress();
+        signerAddress = await signer.getAddress();
         if (signerAddress.toLowerCase() !== browserWalletAccount.toLowerCase()) {
           throw new Error('The connected wallet account changed. Reconnect and confirm the intended account.');
+        }
+        if (signerAddress.toLowerCase() !== walletAddress.toLowerCase()) {
+          throw new Error('The connected signing address does not match the address currently displayed. Reconnect or select the intended address before sending.');
         }
         const network = await browserProvider.getNetwork();
         if (Number(network.chainId) !== selectedNetwork.chainId) {
@@ -705,7 +710,7 @@ export default function BlockchainWalletComponent({
       setTxSuccessHash(txHash);
       if (onTransactionSuccess) onTransactionSuccess(txHash);
       if (onAddTransaction) {
-        onAddTransaction('SEND', selectedToken, parseFloat(sendAmount), parseFloat(sendAmount) * getTokenUnitPrice(selectedToken), `Sent to ${recipientAddress}`);
+        onAddTransaction('SEND', selectedToken, parseFloat(sendAmount), 0, `User-signed from ${signerAddress} to ${recipientAddress}; transaction ${txHash}`);
       }
       fetchBlockchainBalances();
     } catch (err: any) {
