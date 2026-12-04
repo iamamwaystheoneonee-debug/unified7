@@ -2,9 +2,7 @@ import { create } from 'zustand';
 import { 
   AssetBalance, 
   PortfolioState, 
-  computeUnifiedPortfolioState, 
-  DEFAULT_ORACLE_PRICES,
-  OracleMeta
+  computeUnifiedPortfolioState
 } from '../lib/portfolio-sync';
 
 export interface InFlightBridgeTx {
