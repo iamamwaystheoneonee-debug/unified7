@@ -170,7 +170,9 @@ if (isProductionRuntime && configuredPathRequiresPersistentMount && !persistentM
 
 // Production must never silently create a new empty ledger when the expected ledger is absent.
 // A first-time production bootstrap requires an explicit, operator-controlled opt-in.
-const DB_FILE_PATH = configuredPath || defaultDbFilePath;
+const DB_FILE_PATH = configuredPathRequiresPersistentMount && persistentMountAvailable
+  ? configuredPath
+  : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
 
 /**
