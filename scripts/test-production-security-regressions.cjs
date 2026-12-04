@@ -46,6 +46,13 @@ const txTrackStart = server.indexOf("app.post('/api/transactions/track'");
 const txTrackEnd = server.indexOf("app.post('/api/transactions/speed-up'", txTrackStart);
 const txTrackRoute = server.slice(txTrackStart, txTrackEnd);
 assert(txTrackRoute.includes('ACTUAL_TRANSACTION_PROOF_REQUIRED') && txTrackRoute.includes("'pending'") && !txTrackRoute.includes('randomBytes(32)'), 'Transaction tracking must require an actual external hash and remain pending.');
+const walletSendStart = server.indexOf("app.post('/api/wallet/send'");
+const walletSendEnd = server.indexOf("app.post('/api/wallet/settle-broadcast'", walletSendStart);
+const walletSendRoute = server.slice(walletSendStart, walletSendEnd);
+assert(walletSendRoute.includes('IDEMPOTENCY_KEY_REQUIRED') && walletSendRoute.includes('wallet_send_') && walletSendRoute.includes('INSERT INTO transactions') && walletSendRoute.includes('UPDATE transactions SET hash'), 'Treasury sends must be idempotent and persisted before/after broadcast.');
+assert(walletSendRoute.includes("['BTC', 'ETH']") && !walletSendRoute.includes("activeAsset === 'USDC'"), 'Treasury send must not treat ERC-20 tokens as native ETH.');
+assert(server.includes("action === 'wallet_send'") && server.includes("existing.hash === dbtx.hash"), 'Wallet send history must be user-scoped and deduplicated by actual transaction hash.');
+
 assert(server.includes('PROVIDER_REPLACEMENT_TX_NOT_IMPLEMENTED') && server.includes('DESTRUCTIVE_RESET_DISABLED') && server.includes('LEDGER_SYNC_NOT_IMPLEMENTED'), 'Synthetic acceleration, runtime reset, and fake auto-sync must fail closed.');
 assert(server.includes('LEDGER_MAINTENANCE_DISABLED') && server.includes('LEDGER_KEY_ROTATION_DISABLED'), 'Runtime ledger migration and key rotation must remain disabled pending operator recovery.');
 assert(server.includes("app.get('/api/admin/maintenance', requireAuth, requireMfa") && server.includes("if (!isAdminRequest(req))"), 'Admin maintenance endpoints must require authenticated admin access.');
