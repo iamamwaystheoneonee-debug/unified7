@@ -43,7 +43,7 @@ export interface UnifiedAssetSnapshot {
 
 /** Only authenticated wallet-record observations qualify for portfolio valuation. Imported-only watch candidates remain visible but are not counted. */
 export function isValuationEligibleObservation(item: Pick<UnifiedAssetObservation, 'source' | 'addressEvidence' | 'amount'>): boolean {
-  return item.source === 'ONCHAIN_RPC' && item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED' && /^\d+(\.\d+)?$/.test(item.amount);
+  return item.source === 'ONCHAIN_RPC' && (item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY') && /^\d+(\.\d+)?$/.test(item.amount);
 }
 
 function stableId(parts: Array<string | number | null>): string {
