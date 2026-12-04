@@ -56,7 +56,8 @@ if (isProduction && !encryptedAndAuthenticated) {
 fs.mkdirSync(backupDir, { recursive: true });
 
 const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}.enc`);
+const backupExtension = encryptedAndAuthenticated ? 'enc' : 'backup';
+const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}.${backupExtension}`);
 const tempPath = `${backupPath}.tmp`;
 
 try {
