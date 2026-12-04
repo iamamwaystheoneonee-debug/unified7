@@ -278,9 +278,9 @@ export default function App() {
       if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
         return parseFloat(saved);
       }
-      return DEFAULT_USD_BALANCE;
+      return 0;
     } catch {
-      return DEFAULT_USD_BALANCE;
+      return 0;
     }
   });
 
@@ -319,24 +319,7 @@ export default function App() {
   const [isSendReceiveOpen, setIsSendReceiveOpen] = useState(false);
   const [isKeystoreModalOpen, setIsKeystoreModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [notifications, setNotifications] = useState<AppNotification[]>([
-    {
-      id: 'notif-1',
-      type: 'system',
-      title: 'Sovereign Sync Active',
-      message: 'Your 1,245 assets are now synchronized with on-chain truth.',
-      timestamp: Date.now(),
-      read: false
-    },
-    {
-      id: 'notif-2',
-      type: 'security',
-      title: 'Signer Authority Verified',
-      message: 'TSL-3 UWB handshake confirmed. Authority unlocked.',
-      timestamp: Date.now() - 3600000,
-      read: true
-    }
-  ]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   const addNotification = useCallback((notif: Omit<AppNotification, 'id' | 'timestamp' | 'read'>) => {
     const newNotif: AppNotification = {
@@ -563,14 +546,7 @@ export default function App() {
       SystemOrchestrator.terminateOrchestrationThreads();
     };
   }, []);
-  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem('cb_stripe_configured');
-      return saved !== null ? saved === 'true' : true;
-    } catch {
-      return true;
-    }
-  });
+  const [isStripeConfigured, setIsStripeConfigured] = useState<boolean>(false);
   
   // Market search & filters
   const [marketFilter, setMarketFilter] = useState<'all' | 'gainers' | 'losers' | 'watchlist'>('all');
@@ -582,26 +558,26 @@ export default function App() {
   const [showInstallBanner, setShowInstallBanner] = useState<boolean>(false);
 
   // Real Coinbase Mode states
-  const [realCoinbaseMode, setRealCoinbaseMode] = useState<boolean>(true);
+  const [realCoinbaseMode, setRealCoinbaseMode] = useState<boolean>(false);
   const [isRefreshingReal, setIsRefreshingReal] = useState<boolean>(false);
-  const [backendStatus, setBackendStatus] = useState<'online' | 'degraded' | 'offline'>('online');
+  const [backendStatus, setBackendStatus] = useState<'online' | 'degraded' | 'offline'>('offline');
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     const auth = localStorage.getItem('cb_auth_authenticated') === 'true';
     return auth && hasSessionToken();
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_email') || 'mlaframboisemm@gmail.com';
+    return localStorage.getItem('cb_auth_email') || '';
   });
-  const [userPhone, setUserPhone] = useState<string>('+19057184275');
+  const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_name') || 'Marcel Laframboise';
+    return localStorage.getItem('cb_auth_name') || 'Account';
   });
   const [citizenship, setCitizenship] = useState<string>(() => {
-    return localStorage.getItem('cb_citizenship') || 'US';
+    return localStorage.getItem('cb_citizenship') || '';
   });
   const [kycLevel, setKycLevel] = useState<number>(() => {
-    return parseInt(localStorage.getItem('cb_kyc_level') || '3', 10);
+    return parseInt(localStorage.getItem('cb_kyc_level') || '1', 10);
   });
   const [isEmailInboxOpen, setIsEmailInboxOpen] = useState<boolean>(false);
   const [emails, setEmails] = useState<InboxEmail[]>(() => {
@@ -619,18 +595,10 @@ export default function App() {
     try {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    } catch {
+      // Preserve the stored source; do not fabricate a replacement inventory.
+    }
+    return [];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -666,21 +634,21 @@ export default function App() {
       }
     }
     return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
+      stakedEth: 0,
+      stakingProvider: 'UNVERIFIED',
+      rwaAllocated: 0,
+      rwaInstrument: 'UNVERIFIED',
+      multiSigStatus: 'UNVERIFIED',
+      timelockDelay: 0,
+      lastAuditDate: '',
+      nodesOnline: 0,
+      autoYieldEnabled: false,
       targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
+      delegationPepeStatus: 'PENDING',
+      delegationBlockdaemonStatus: 'PENDING',
+      delegationMpcStatus: 'PENDING',
+      delegationGoldStatus: 'PENDING',
+      clientDiversityRatio: 'UNVERIFIED',
       yieldHistory: []
     };
   });
@@ -704,35 +672,33 @@ export default function App() {
     } catch {}
 
     return {
-      address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      ledgerBalance: 4135384937.92,
-      baseline: 4135384937.92,
-      hasPrivateKey: true,
-      lastUpdate: new Date().toISOString(),
-      status: 'STABLE'
+      address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '',
+      ledgerBalance: 0,
+      baseline: 0,
+      hasPrivateKey: false,
+      lastUpdate: '',
+      status: 'UNVERIFIED'
     };
   });
 
-  const [sovereignIntel, setSovereignIntel] = useState<any>(() => {
-    return {
-      stakedEth: 10000,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 48,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 5,
-      autoYieldEnabled: true,
-      targetYieldAddress: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '100% Verified',
-      yieldHistory: []
-    };
-  });
+  const [sovereignIntel, setSovereignIntel] = useState<any>(() => ({
+    stakedEth: 0,
+    stakingProvider: 'UNVERIFIED',
+    rwaAllocated: 0,
+    rwaInstrument: 'UNVERIFIED',
+    multiSigStatus: 'UNVERIFIED',
+    timelockDelay: 0,
+    lastAuditDate: '',
+    nodesOnline: 0,
+    autoYieldEnabled: false,
+    targetYieldAddress: undefined,
+    delegationPepeStatus: 'PENDING',
+    delegationBlockdaemonStatus: 'PENDING',
+    delegationMpcStatus: 'PENDING',
+    delegationGoldStatus: 'PENDING',
+    clientDiversityRatio: 'UNVERIFIED',
+    yieldHistory: []
+  }));
 
   const [showSovVerifyModal, setShowSovVerifyModal] = useState(false);
 
@@ -913,7 +879,7 @@ export default function App() {
     if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
       setUsdBalance(Number(scopedUsdBalance));
     } else {
-      setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
+      setUsdBalance((prev) => (prev > 0 ? prev : 0));
     }
 
     try {
