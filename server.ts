@@ -5321,6 +5321,7 @@ app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, 
       }
     }
 
+    const txSecuritySalt = securityAnswer ? crypto.randomBytes(16) : Buffer.alloc(0);
     const transferId = `ETF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const requestId = `et_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const recipientEmail = String(email || '').trim().toLowerCase();
@@ -5337,7 +5338,7 @@ app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, 
       source,
       securityQuestion: securityQuestion || 'What is the sovereign code?',
       securityAnswerHash: securityAnswer
-        ? crypto.scryptSync(String(securityAnswer).trim().toLowerCase(), (txSecuritySalt = crypto.randomBytes(16)), 64).toString('hex')
+        ? crypto.scryptSync(String(securityAnswer).trim().toLowerCase(), txSecuritySalt, 64).toString('hex')
         : '',
       securityAnswerSalt: securityAnswer ? txSecuritySalt.toString('hex') : '',
       provider: selectedProvider,
