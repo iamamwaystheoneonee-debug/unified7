@@ -1704,6 +1704,12 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
 
     const requestedAmount = Number(amount);
     const ledgerAmount = Number(txn.amount || 0);
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+      return res.status(400).json({
+        error: 'INVALID_AMOUNT',
+        message: 'Amount must be a finite positive number'
+      });
+    }
     if (!Number.isFinite(ledgerAmount) || ledgerAmount <= 0) {
       return res.status(400).json({
         error: 'INVALID_LEDGER_AMOUNT',
