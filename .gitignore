@@ -22,3 +22,4 @@ sovereigns/
 backups/
 *.sqlite*
 ledger_db.json
+.unified7-runner/
