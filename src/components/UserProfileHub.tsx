@@ -69,7 +69,7 @@ export default function UserProfileHub({
     return () => { active = false; window.clearInterval(timer); };
   }, []);
   const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
-  const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED');
+  const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY');
   const pricedAssets = valuationEligibleAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
   const snapshotTimestamp = Date.parse(String(unifiedSnapshot?.generatedAt || unifiedSnapshot?.cache?.generatedAt || ''));
