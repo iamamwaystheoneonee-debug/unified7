@@ -127,7 +127,7 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: item.addressEvidence, spendability: 'NOT_ASSERTED'
+        addressEvidence: unverifiedWatchWalletIds.has(item.addressId) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence, spendability: 'NOT_ASSERTED'
       });
     }
   }
