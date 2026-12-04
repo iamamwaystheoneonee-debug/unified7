@@ -286,13 +286,13 @@ export default function UserProfileHub({
           {/* Quick Portfolio Stat Chips in Header */}
           <div className="bg-white/5 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col justify-center min-w-[240px]">
             <div className="flex items-center justify-between text-2xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              <span>Live Verified Wallet Total (USD)</span>
+              <span>Live Wallet-Record On-Chain Total (USD)</span>
               <span className="text-blue-400 font-mono">{unifiedSnapshot?.pricing?.status || unifiedSnapshot?.valuation?.status || 'SYNC PENDING'}</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
               {privacyMode ? '$••••••••••' : liveTotalUsd !== null ? '$' + liveTotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (snapshotFresh ? ' partial' : ' stale subtotal') : '—'}
             </div>
-            <div className="text-[10px] text-slate-400 mt-1">{liveTotalUsd !== null ? 'Complete live valuation · ' + pricedAssets.length + ' verified assets priced' : unifiedSnapshot ? 'Partial valuation: ' + pricedAssets.length + ' priced, ' + unpricedEligibleCount + ' unpriced · subtotal only' : 'Waiting for authenticated wallet snapshot'}</div>
+            <div className="text-[10px] text-slate-400 mt-1">{liveTotalUsd !== null ? 'Complete live valuation · ' + pricedAssets.length + ' eligible wallet-record assets priced' : unifiedSnapshot ? 'Partial valuation: ' + pricedAssets.length + ' priced, ' + unpricedEligibleCount + ' unpriced · subtotal only' : 'Waiting for authenticated wallet snapshot'}</div>
             <div className="flex items-center gap-2 mt-2">
               <span className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                 overallPnlUsd >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
@@ -334,7 +334,7 @@ export default function UserProfileHub({
               <span>Manual Portfolio Records</span>
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Edit manually tracked holdings and cost basis. These entries do not change on-chain wallet records or the verified wallet total above.
+              Edit manually tracked holdings and cost basis. These entries do not change on-chain wallet records or the on-chain wallet-record total above.
             </p>
           </div>
 
@@ -361,7 +361,7 @@ export default function UserProfileHub({
 
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
           <div className="text-xs font-semibold text-slate-800">Manual portfolio records</div>
-          <p className="text-2xs text-slate-600 mt-1">These editable holdings and cost-basis estimates are kept separate from the read-only verified wallet total above. They are not proof of on-chain ownership or current balances.</p>
+          <p className="text-2xs text-slate-600 mt-1">These editable holdings and cost-basis estimates are kept separate from the read-only on-chain wallet-record total above. They are not proof of on-chain ownership or current balances.</p>
         </div>
 
         {/* Visual Allocation Bar */}
