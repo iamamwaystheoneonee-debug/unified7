@@ -287,13 +287,9 @@ export default function UserProfileHub({
                   <span>Open Banking Hub</span>
                 </button>
 
-                <button
-                  onClick={() => copyToClipboard('Not displayed', 'Account UID')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors cursor-pointer"
-                >
-                  {copiedField === 'Account UID' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedField === 'Account UID' ? 'Copied!' : 'Copy UID: 253248747'}</span>
-                </button>
+                <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/5 text-slate-400 text-xs font-medium">
+                  Account ID not displayed
+                </span>
               </div>
             </div>
           </div>
