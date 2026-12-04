@@ -37,6 +37,12 @@ async function createUnifiedMasterBackup() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const ledgerPath = path.resolve(db.exportEncryptedState().filePath);
   const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+  const isProduction = String(process.env.NODE_ENV || '').trim() === 'production';
+  const dataMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+
+  if (isProduction && (!dataMountAvailable || !ledgerPath.startsWith('/data/'))) {
+    throw new Error('PERSISTENT_LEDGER_MOUNT_REQUIRED: production backup refused on a non-persistent path.');
+  }
 
   if (!fs.existsSync(ledgerPath) || !fs.statSync(ledgerPath).isFile()) {
     throw new Error('SOURCE_LEDGER_NOT_FOUND: refusing to create an empty or replacement backup.');
