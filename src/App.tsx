@@ -91,7 +91,7 @@ import {
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
-import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, parseStoredUsdBalance, preserveStoredHoldings } from './lib/portfolio-state';
+import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, DEFAULT_SOVEREIGN_INTEL_STATE, DEFAULT_SOVEREIGN_TOKENS, createUnverifiedMarshallConfig, parseStoredUsdBalance, preserveStoredHoldings } from './lib/portfolio-state';
 
 // Public watch address only; this configuration does not prove ownership or balance.
 const CONFIGURED_BTC_WATCH_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
@@ -614,17 +614,7 @@ export default function App() {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    return [...DEFAULT_SOVEREIGN_TOKENS];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -659,24 +649,7 @@ export default function App() {
         // Fall through to the live-only empty state below.
       }
     }
-    return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
-      targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
-      yieldHistory: []
-    };
+    return { ...DEFAULT_SOVEREIGN_INTEL_STATE, yieldHistory: [] };
   });
 
   const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport'>('unified');
@@ -697,35 +670,11 @@ export default function App() {
       }
     } catch {}
 
-    return {
-      address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      ledgerBalance: 4135384937.92,
-      baseline: 4135384937.92,
-      hasPrivateKey: true,
-      lastUpdate: new Date().toISOString(),
-      status: 'STABLE'
-    };
+    return createUnverifiedMarshallConfig(override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '');
   });
 
   const [sovereignIntel, setSovereignIntel] = useState<any>(() => {
-    return {
-      stakedEth: 10000,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 48,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 5,
-      autoYieldEnabled: true,
-      targetYieldAddress: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '100% Verified',
-      yieldHistory: []
-    };
+    return { ...DEFAULT_SOVEREIGN_INTEL_STATE, yieldHistory: [] };
   });
 
   const [showSovVerifyModal, setShowSovVerifyModal] = useState(false);
