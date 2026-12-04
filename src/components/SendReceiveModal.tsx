@@ -152,36 +152,35 @@ export default function SendReceiveModal({
   // Render a wallet address based on the selected receive coin
   const getWalletAddress = (symbol: string) => {
     const token = resolveTokenInfo(symbol);
+    const win = typeof window !== 'undefined' ? (window as any) : {};
 
-    // Solana deposit addresses must be explicitly configured; do not reuse an
-    // imported/localStorage exchange account or token mint as a personal receive address.
+    // Prefer an explicitly connected, user-controlled wallet address.
     if (token.network.includes('Solana')) {
-      const configuredAddress = (import.meta as any).env?.VITE_MARSHALL_SOLANA_ADDRESS || '';
-      return configuredAddress.trim();
+      const connectedSolanaAddress = win.solana?.publicKey?.toString?.() || '';
+      if (connectedSolanaAddress.trim()) return connectedSolanaAddress.trim();
+    }
+    if (token.network.includes('Ethereum') || token.network.includes('EVM') || ['ETH', 'USDC', 'USDF'].includes(symbol)) {
+      const connectedEvmAddress = String(win.ethereum?.selectedAddress || '').trim();
+      if (connectedEvmAddress) return connectedEvmAddress;
     }
 
-    // Check Address Hub / LocalStorage first for user-owned addresses
+    // Saved receive addresses must be explicitly marked as user-owned/self-custody.
     try {
       const savedAddrs = localStorage.getItem('cb_addresses');
       if (savedAddrs) {
         const parsed = JSON.parse(savedAddrs);
-        const match = parsed.find((a: any) => a.coinSymbol === symbol || (symbol === 'BTC' && a.coinSymbol === 'BTC'));
-        if (match && match.address) return match.address;
+        const match = Array.isArray(parsed) ? parsed.find((address: any) => {
+          const sameAsset = address.coinSymbol === symbol;
+          const userOwned = address.isSelfCustody === true || address.isUserOwned === true || address.ownerType === 'self';
+          return sameAsset && userOwned && typeof address.address === 'string' && address.address.trim().length > 0;
+        }) : null;
+        if (match?.address) return String(match.address).trim();
       }
-    } catch (e) {}
-
-    // Fallback to Environment Variables
-    if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+    } catch {
+      // Invalid local address metadata is ignored; never fall back to a treasury address.
     }
 
-    if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-    }
-
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
-
-    return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
+    return '';
   };
 
   const handleSendSubmit = () => {
@@ -222,7 +221,7 @@ export default function SendReceiveModal({
         return;
       }
       setSuccessMsg(`Successfully broadcast on ${sendTokenInfo.network}! Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} ($${convertedFiatAmount.toFixed(2)}) to ${recipient}.`);
-      setSendAmount('100');
+      setSendAmount('');
     }).catch((err) => {
       setLoading(false);
       setErrorMsg(`Transaction failed: ${err.message || 'Unknown error'}`);
@@ -238,21 +237,8 @@ export default function SendReceiveModal({
   };
 
   // Record an incoming deposit for the selected asset
-  const handleRecordDeposit = (depositAmount: number) => {
-    setLoading(true);
-    setTimeout(() => {
-      const valueUSD = depositAmount * (currentCoin.price || 1);
-      const detailsMsg = `Received external blockchain deposit of ${depositAmount} ${receiveSymbol} on ${receiveTokenInfo.network}`;
-      onExecuteTransaction(
-        'RECEIVE',
-        receiveSymbol,
-        depositAmount,
-        valueUSD,
-        detailsMsg
-      );
-      setLoading(false);
-      setSuccessMsg(`Successfully confirmed deposit of ${depositAmount} ${receiveSymbol} ($${valueUSD.toFixed(2)}) on ${receiveTokenInfo.network}!`);
-    }, 1000);
+  const handleRecordDeposit = (_depositAmount: number) => {
+    setErrorMsg('Manual deposit credit is disabled. Incoming funds are added only after an independently verified network or provider event; this screen cannot mark a deposit as received.');
   };
 
   return (

@@ -600,17 +600,17 @@ export default function App() {
     return auth && hasSessionToken();
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_email') || 'mlaframboisemm@gmail.com';
+    return localStorage.getItem('cb_auth_email') || '';
   });
-  const [userPhone, setUserPhone] = useState<string>('+19057184275');
+  const [userPhone, setUserPhone] = useState<string>(() => localStorage.getItem('cb_auth_phone') || '');
   const [userName, setUserName] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_name') || 'Marcel Laframboise';
+    return localStorage.getItem('cb_auth_name') || '';
   });
   const [citizenship, setCitizenship] = useState<string>(() => {
-    return localStorage.getItem('cb_citizenship') || 'US';
+    return localStorage.getItem('cb_citizenship') || '';
   });
   const [kycLevel, setKycLevel] = useState<number>(() => {
-    return parseInt(localStorage.getItem('cb_kyc_level') || '3', 10);
+    return parseInt(localStorage.getItem('cb_kyc_level') || '0', 10);
   });
   const [isEmailInboxOpen, setIsEmailInboxOpen] = useState<boolean>(false);
   const [emails, setEmails] = useState<InboxEmail[]>(() => {
@@ -1484,7 +1484,7 @@ export default function App() {
           amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
           bankName: 'TD Canada Trust / Connected Checking',
           accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
+          beneficiary: userName || 'Account holder',
           timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
           status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
           clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
@@ -1737,7 +1737,7 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
+  // Authentication is resolved from the current signed-in session.
   useEffect(() => {
     let cancelled = false;
     const autoLogin = async (attempt = 1) => {
@@ -2172,7 +2172,10 @@ export default function App() {
     }
   ) => {
     const coin = coins.find((c) => c && c.symbol === params.symbol);
-    if (!coin) return;
+    if (!coin) {
+      showToast(`Cannot execute trade: asset ${params.symbol} is unavailable.`, 'error');
+      return false;
+    }
 
     let backendSuccess = false;
     try {
@@ -2244,17 +2247,20 @@ export default function App() {
           console.warn('[Trade] Backend returned success but no transaction record.');
         }
 
-        showToast(data.message || `Successfully executed ${type} trade!`, 'success');
+        showToast(data.message || `Coinbase accepted the ${type} order.`, 'success');
         syncCoinbaseBalances();
-        return;
+        return true;
       }
     } catch (e: any) {
-      // Fallthrough to local trade state execution
+      showToast(e?.message || `Failed to execute ${type} trade.`, 'error');
+      return false;
     }
 
     if (!backendSuccess) {
       showToast(`Failed to execute ${type} trade. Please check your connectivity and exchange configuration.`, 'error');
+      return false;
     }
+    return true;
   };
 
   // --- Send Receive transactions handler ---
@@ -2266,162 +2272,137 @@ export default function App() {
     details: string,
     recipientAddress?: string
   ) => {
-    const coin = coins.find((c) => c && c.symbol === symbol);
+    const coin = coins.find((item) => item && item.symbol === symbol);
     if (!coin) return false;
 
-    let broadcastSuccess = false;
-    let txHash = '';
+    if (type === 'RECEIVE') {
+      showToast('Incoming deposits cannot be manually credited. Wait for independently verified network or provider confirmation.', 'error');
+      return false;
+    }
 
-    if (type === 'SEND') {
-      if (symbol !== 'BTC') {
-        // EVM sends must be signed by the user's connected wallet on-device.
-        // Never read a private key from localStorage or silently fall back to
-        // the server's treasury signer for an ordinary user send.
-        const recipient = String(recipientAddress || details || '').trim();
-        if (!['ETH', 'USDC'].includes(symbol)) {
-          showToast(`Sending ${symbol} is not enabled on this Ethereum-only wallet path. No transaction was submitted.`, 'error');
-          return false;
-        }
-        if (!ethers.isAddress(recipient)) {
-          showToast('Enter a valid Ethereum recipient address.', 'error');
-          return false;
-        }
-        const win = window as any;
-        if (!win.ethereum) {
-          showToast('Connect your wallet to sign this transfer locally. No server-side private-key fallback is used.', 'error');
-          return false;
-        }
+    if (symbol === 'BTC') {
+      showToast('Bitcoin sending is unavailable until a user-controlled Bitcoin signer is configured. No transfer was submitted.', 'error');
+      return false;
+    }
 
-        try {
-          const provider = new ethers.BrowserProvider(win.ethereum);
-          const network = await provider.getNetwork();
-          if (network.chainId !== 1n) {
-            showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
-            return false;
-          }
-          const signer = await provider.getSigner();
-          let txResponse: ethers.TransactionResponse;
-          if (symbol === 'ETH') {
-            txResponse = await signer.sendTransaction({
-              to: recipient,
-              value: ethers.parseEther(String(amount))
-            });
-          } else {
-            const usdc = new ethers.Contract(
-              '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
-              ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
-              signer
-            );
-            const decimals = Number(await usdc.decimals());
-            txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
-          }
+    if (!['ETH', 'USDC'].includes(symbol)) {
+      showToast(`Sending ${symbol} is not enabled on this Ethereum wallet path. No transaction was submitted.`, 'error');
+      return false;
+    }
 
-          txHash = txResponse.hash;
-          showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for one Ethereum confirmation.`, 'info');
-          const receipt = await txResponse.wait(1);
-          if (!receipt || receipt.status !== 1) {
-            showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
-            return false;
-          }
-          broadcastSuccess = true;
-          showToast(`Confirmed ${amount} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
-        } catch (err: any) {
-          console.error('[Local wallet send failed]:', err);
-          showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');
-          return false;
-        }
-      } else {
-        // Bitcoin continues through its existing dedicated UTXO signer route.
-        try {
-          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-          const response = await fetch(buildApiUrl('/api/wallet/send'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            credentials: 'include',
-            body: JSON.stringify({
-              assetSymbol: 'BTC',
-              amount,
-              recipientAddress: String(recipientAddress || '').trim()
-            })
-          });
-          const data = await response.json().catch(() => ({}));
-          if (response.ok && data.success) {
-            broadcastSuccess = true;
-            txHash = data.txHash || data.hash;
-            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-            syncCoinbaseBalances();
-          } else {
-            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
-            return false;
-          }
-        } catch (err: any) {
-          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
-          return false;
-        }
-      }
+    const recipient = String(recipientAddress || '').trim();
+    if (!ethers.isAddress(recipient)) {
+      showToast('Enter a valid Ethereum recipient address.', 'error');
+      return false;
+    }
 
-      if (!broadcastSuccess) {
-        showToast(`Failed to broadcast ${symbol} transaction. Please check your network, wallet configuration, and signing authority.`, 'error');
+    const win = window as any;
+    if (!win.ethereum) {
+      showToast('Connect your own wallet to sign this transfer locally. No server-side treasury signer is used.', 'error');
+      return false;
+    }
+
+    try {
+      const provider = new ethers.BrowserProvider(win.ethereum);
+      const network = await provider.getNetwork();
+      if (network.chainId !== 1n) {
+        showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
         return false;
       }
 
-      // Record in local ledger
+      const signer = await provider.getSigner();
+      const fromAddress = await signer.getAddress();
+      let txResponse: ethers.TransactionResponse;
+      if (symbol === 'ETH') {
+        txResponse = await signer.sendTransaction({
+          to: recipient,
+          value: ethers.parseEther(String(amount))
+        });
+      } else {
+        const usdc = new ethers.Contract(
+          '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
+          signer
+        );
+        const decimals = Number(await usdc.decimals());
+        txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
+      }
+
+      const txHash = txResponse.hash;
+      showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for Ethereum confirmation.`, 'info');
+      const receipt = await txResponse.wait(1);
+      if (!receipt || receipt.status !== 1) {
+        showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
+        return false;
+      }
+
+      const txId = `tx-send-${txHash}`;
+      const transactionDetails = `Sent ${amount} ${symbol} to ${recipient}`;
+      try {
+        const trackingResponse = await fetch(buildApiUrl('/api/transactions/track'), {
+          method: 'POST',
+          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+          credentials: 'include',
+          body: JSON.stringify({
+            id: txId,
+            type: 'SEND',
+            assetSymbol: symbol,
+            amount,
+            fiatAmount,
+            details: transactionDetails,
+            hash: txHash,
+            network: 'ethereum',
+            fromAddress,
+            toAddress: recipient
+          })
+        });
+        if (!trackingResponse.ok) {
+          showToast('The transfer has one on-chain confirmation, but the server ledger could not save its tracking record.', 'error');
+        }
+      } catch {
+        showToast('The transfer has one on-chain confirmation, but server-side transaction tracking is unavailable.', 'error');
+      }
+
       const newTx: Transaction = {
-        id: `tx-send-${Date.now()}`,
+        id: txId,
         type: 'SEND',
         assetSymbol: symbol,
-        amount: amount,
-        fiatAmount: fiatAmount,
+        amount,
+        fiatAmount,
         timestamp: Date.now(),
         status: 'pending',
-        stage: 'INITIATED',
-        stageLabel: 'One On-Chain Confirmation Received',
+        stage: 'CONFIRMING',
+        stageLabel: 'One Ethereum confirmation received; awaiting additional confirmations',
         progressPercent: 33,
         confirmations: 1,
         requiredConfirmations: 3,
         hash: txHash,
-        details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
+        details: transactionDetails,
+        fromAddress,
+        toAddress: recipient,
+        network: 'ethereum',
         ledgerDebit: `Self-Custody Account (${symbol})`,
-        ledgerCredit: `External Network Node (${recipientAddress || details || 'Mempool'})`
+        ledgerCredit: 'Ethereum Network'
       };
       recordNewTransaction(newTx);
-
+      showToast(`One Ethereum confirmation received for ${amount} ${symbol}. Tx: ${txHash}`, 'success');
       return true;
-    } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+    } catch (error: any) {
+      console.error('[Local wallet send failed]:', error);
+      showToast(`Wallet send failed: ${error?.shortMessage || error?.message || 'Transaction was not confirmed'}`, 'error');
+      return false;
     }
-    return false;
   };
 
   const handleConfirmedBtcInvoiceCredit = async (
-    amountReceived: number,
-    orderId?: string,
-    address?: string
+    _amountReceived: number,
+    _orderId?: string,
+    _address?: string
   ) => {
-    const btcAmount = Number(amountReceived || 0);
-    if (!Number.isFinite(btcAmount) || btcAmount <= 0) {
-      return false;
-    }
-
-    const btcPrice = coins.find((coin) => coin.symbol === 'BTC')?.price || 0;
-    const success = await handleExecuteSendReceive(
-      'RECEIVE',
-      'BTC',
-      btcAmount,
-      btcAmount * btcPrice,
-      `BTC invoice payment received${address ? ` from ${address}` : ''}${orderId ? ` (order ${orderId})` : ''}`,
-      address
-    );
-
-    if (success) {
-      showToast(`Confirmed BTC invoice credit: ${btcAmount.toFixed(8)} BTC added to spendable balance.`, 'success');
-    }
-
-    return success;
+    showToast('BTC invoice credits are disabled until a signed provider webhook and verified wallet-credit reconciliation are connected.', 'error');
+    return false;
   };
 
-  // --- QR Pay direct settlement handler ---
   const handleExecuteQrPayment = async (
     amount: number,
     recipient: string,
@@ -2830,11 +2811,11 @@ export default function App() {
                       <div className="mt-3 flex items-center gap-2 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
                           <Landmark className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Primary Clearing Bank: <strong>Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)</strong></span>
+                          <span>Receiving bank: <strong>Not independently verified</strong></span>
                         </span>
                         <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
                           <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Intermediary SWIFT: <strong>ROYCCAT2 (RBC 200 Bay St)</strong></span>
+                          <span>Intermediary bank routing: <strong>Not configured or verified</strong></span>
                         </span>
                       </div>
                     </div>
@@ -2943,7 +2924,7 @@ export default function App() {
                         ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
-                        Synced with Stripe & Bank Direct
+                        {isStripeConfigured && hasStripeBalanceSnapshot ? 'Stripe balance snapshot available' : 'No live Stripe or bank sync verified'}
                       </p>
                     </div>
                     <button
@@ -3132,8 +3113,8 @@ export default function App() {
                 <div className="flex items-center space-x-3 text-center sm:text-left flex-col sm:flex-row">
                   <Award className="h-10 w-10 text-white shrink-0 mb-2 sm:mb-0" />
                   <div>
-                    <h4 className="font-extrabold text-sm sm:text-base">Claim $12 of Free Educational Crypto!</h4>
-                    <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling and oracles to claim free token rewards.</p>
+                    <h4 className="font-extrabold text-sm sm:text-base">Explore Blockchain Learning</h4>
+                    <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling, security, and decentralized applications.</p>
                   </div>
 
                   
@@ -3161,7 +3142,7 @@ export default function App() {
                   
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Marcel Laframboise'}</span>
+                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Account holder'}</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
                         Tier {kycLevel} Verified
                       </span>
@@ -3169,7 +3150,7 @@ export default function App() {
 
                   
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {userEmail || 'mlaframboisemm@gmail.com'}
+                      {userEmail || 'Email not connected'}
                     </p>
                   </div>
 
@@ -3445,7 +3426,7 @@ export default function App() {
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account holder'}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
                 onVerificationSuccess={(newLevel) => {
@@ -3526,7 +3507,7 @@ export default function App() {
                 holdings={holdings}
                 transactions={transactions}
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account holder'}
                 citizenship={citizenship}
                 localcoinPhoneNumber={userPhone}
                 localcoinEmail={userEmail}
@@ -4400,7 +4381,7 @@ export default function App() {
                             exchangeRate: DEFAULT_USD_CAD_RATE,
                             bankName: 'Tangerine Bank / Chequing Account (Connected)',
                             accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
+                            accountHolder: userName || 'Account holder',
                             clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                             stripePrimaryAvailableUsd: stripeAvailable,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
@@ -4573,8 +4554,8 @@ export default function App() {
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
-            userName={userName || 'Marcel Laframboise'}
+            userEmail={userEmail || ''}
+            userName={userName || 'Account holder'}
             showToast={showToast}
           />
         )}
@@ -5030,7 +5011,7 @@ export default function App() {
                   
                       <div className="flex justify-between items-center">
                         <span className="text-gray-500 font-medium">Account Beneficiary:</span>
-                        <span className="font-bold text-gray-800">{userName || 'Marcel Laframboise'}</span>
+                        <span className="font-bold text-gray-800">{userName || 'Account holder'}</span>
                       </div>
 
                   
@@ -5065,7 +5046,7 @@ export default function App() {
                             exchangeRate: DEFAULT_USD_CAD_RATE,
                             bankName: 'Tangerine Bank / Chequing Account (Connected)',
                             accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
+                            accountHolder: userName || 'Account holder',
                             clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                             stripePrimaryAvailableUsd: stripeAvailable,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),

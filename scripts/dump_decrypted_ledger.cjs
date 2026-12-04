@@ -1,7 +1,10 @@
 const crypto = require('crypto');
 const fs = require('fs');
 
-const encryptionKey = "production-encryption-key-32-chars-minimum-value";
+const encryptionKey = process.env.BACKUP_ENCRYPTION_KEY || '';
+if (encryptionKey.length < 32) {
+  throw new Error('BACKUP_ENCRYPTION_KEY_NOT_CONFIGURED');
+}
 const encrypted = fs.readFileSync('ledger_db.json', 'utf-8');
 
 try {
@@ -16,7 +19,12 @@ try {
   decrypted += decipher.final('utf-8');
   
   const data = JSON.parse(decrypted);
-  console.log(JSON.stringify(data, null, 2));
+  console.log(JSON.stringify({
+    entryCount: Array.isArray(data.entries) ? data.entries.length : 0,
+    userCount: Array.isArray(data.users) ? data.users.length : undefined,
+    walletCount: Array.isArray(data.wallets) ? data.wallets.length : undefined,
+    transactionCount: Array.isArray(data.transactions) ? data.transactions.length : undefined
+  }, null, 2));
 } catch (err) {
   console.error('Decryption failed:', err.message);
 }
