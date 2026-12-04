@@ -13,6 +13,18 @@ function positiveNumber(value: unknown): number | null {
   return Number.isFinite(amount) && amount > 0 ? amount : null;
 }
 
+function hasValidCadFxMetadata(metadata: any, amountCad: number | null, amountUsd: number | null): boolean {
+  if (!amountCad || !amountUsd) return false;
+  const fxRate = positiveNumber(metadata?.fxRate);
+  const fxRateSource = String(metadata?.fxRateSource || '').trim().toLowerCase();
+  const fxRateDate = String(metadata?.fxRateDate || '').trim();
+  const parsedDate = Date.parse(`${fxRateDate}T00:00:00Z`);
+  if (!fxRate || fxRate < 1.1 || fxRate > 1.8 || fxRateSource !== 'frankfurter.app' || !Number.isFinite(parsedDate)) return false;
+  if (Math.abs(Date.now() - parsedDate) > 72 * 60 * 60 * 1000) return false;
+  const expectedUsd = Math.round((amountCad / fxRate) * 100) / 100;
+  return Math.abs(expectedUsd - amountUsd) <= 0.02;
+}
+
 function matchesCents(actualCents: number, expectedAmount: number): boolean {
   return Number.isFinite(actualCents) && actualCents > 0 &&
     Math.abs(actualCents / 100 - expectedAmount) <= 0.02;
@@ -42,8 +54,8 @@ export function verifyStripePaymentIntent(
   if (currency === 'usd' && !matchesCents(amountReceived, amountUsd)) {
     return { ok: false, reason: 'PAYMENT_INTENT_AMOUNT_MISMATCH' };
   }
-  if (currency === 'cad' && (!amountCad || !matchesCents(amountReceived, amountCad))) {
-    return { ok: false, reason: 'PAYMENT_INTENT_AMOUNT_MISMATCH' };
+  if (currency === 'cad' && (!amountCad || !matchesCents(amountReceived, amountCad) || !hasValidCadFxMetadata(intent?.metadata, amountCad, amountUsd))) {
+    return { ok: false, reason: 'PAYMENT_INTENT_AMOUNT_OR_FX_MISMATCH' };
   }
   if (currency !== 'usd' && currency !== 'cad') {
     return { ok: false, reason: 'PAYMENT_INTENT_CURRENCY_UNSUPPORTED' };
@@ -76,8 +88,8 @@ export function verifyStripeCheckoutSession(
   if (currency === 'usd' && !matchesCents(amountTotal, amountUsd)) {
     return { ok: false, reason: 'CHECKOUT_SESSION_AMOUNT_MISMATCH' };
   }
-  if (currency === 'cad' && (!amountCad || !matchesCents(amountTotal, amountCad))) {
-    return { ok: false, reason: 'CHECKOUT_SESSION_AMOUNT_MISMATCH' };
+  if (currency === 'cad' && (!amountCad || !matchesCents(amountTotal, amountCad) || !hasValidCadFxMetadata(session?.metadata, amountCad, amountUsd))) {
+    return { ok: false, reason: 'CHECKOUT_SESSION_AMOUNT_OR_FX_MISMATCH' };
   }
   if (currency !== 'usd' && currency !== 'cad') {
     return { ok: false, reason: 'CHECKOUT_SESSION_CURRENCY_UNSUPPORTED' };
