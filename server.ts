@@ -8501,15 +8501,17 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
         ledger: { path: 'Non-Crypto (Fiat Custody Ledger)', status: 'unsupported' }
       },
       crossChainLayers: ['Interac e-Transfer Rail', 'Payments Canada Lynx EFT', 'Wise Borderless CAD Pot'],
-      standards: ['ISO 4217 CAD', 'FINTRAC MSB Compliant']
+      standards: ['ISO 4217 CAD', 'Canadian payment-rail reference']
     }
   ];
 
   res.json({
     success: true,
+    mode: 'REFERENCE_ONLY',
     totalAssetsMapped: assetMappings.length,
-    canonicalTaxonomy: 'Universal ISO & Layer-Tier Normalization Engine',
-    connectedExchanges: ['Coinbase Advanced', 'Kraken Pro', 'Binance', 'Gemini', 'OKX', 'Ledger Live'],
+    canonicalTaxonomy: 'Reference-only ISO & Layer-Tier Normalization Map',
+    connectedExchanges: [],
+    message: 'Asset mappings are reference metadata only; no exchange connections or asset synchronization are asserted.',
     timestamp: new Date().toISOString(),
     mappings: assetMappings
   });
