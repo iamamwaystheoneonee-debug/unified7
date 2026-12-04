@@ -174,7 +174,7 @@ export default function CashTransferModal({
     const action = params.get('action');
     const transferId = params.get('transfer_id') || params.get('state');
     const code = params.get('code');
-    const callbackWarning = params.get('warning');
+    const callbackError = params.get('error');
     const callbackBankKey = params.get('bank_key');
     const sessionId = params.get('session_id');
     const paymentIntentId = params.get('payment_intent') || params.get('payment_intent_client_secret');
@@ -192,6 +192,7 @@ export default function CashTransferModal({
           const res = await fetch(buildApiUrl(endpoint), {
             method: 'POST',
             headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'include',
             body: JSON.stringify(bodyPayload)
           });
           if (!res.ok) {
@@ -220,6 +221,7 @@ export default function CashTransferModal({
               amount: amountUsd,
               fiatAmount: amountUsd,
               timestamp: Date.now(),
+              status: 'completed',
               details: `Stripe Element/Card Deposit (Ref: ${refId.substring(0, 15)}...)`
             });
             onUpdateUsdBalance(usdBalance + amountUsd);
@@ -234,6 +236,22 @@ export default function CashTransferModal({
       finalizeStripeCallback();
     }
 
+    if (action === 'finalize_interac' && callbackError) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      const message = `Bank authorization did not complete: ${callbackError}. No balance was changed.`;
+      setLocalError(message);
+      showToast(message, 'error');
+      return;
+    }
+
+    if (action === 'finalize_interac' && transferId && !code) {
+      window.history.replaceState({}, document.title, window.location.pathname);
+      const message = 'The bank did not return an authorization code. No settlement or balance change was recorded.';
+      setLocalError(message);
+      showToast(message, 'error');
+      return;
+    }
+
     if (action === 'finalize_interac' && transferId && code) {
       if (!isAuthenticated) {
         // App.tsx hook needs to complete its secure code exchange first!
@@ -245,11 +263,7 @@ export default function CashTransferModal({
       const finalizeRedirectionCallback = async () => {
         const bankKey = callbackBankKey || activeSelectedBankKey || localStorage.getItem('cb_active_selected_bank_key') || 'Tangerine';
         const bankName = activeSelectedBankName || localStorage.getItem('cb_active_selected_bank_name') || callbackBankKey || 'Tangerine';
-        if (callbackWarning === 'MISSING_CODE_FALLBACK') {
-          showToast('Bank did not return OAuth code. Continuing settlement using verified callback fallback.', 'info');
-        } else {
-          showToast('Clearing interbank OAuth authorization code...', 'info');
-        }
+        showToast('Checking bank authorization result. No funds will be moved without independent settlement confirmation.', 'info');
         
         try {
           const res = await fetch(buildApiUrl('/api/v1/interac/finalize'), {
@@ -291,6 +305,7 @@ export default function CashTransferModal({
               amount: amountUsd,
               fiatAmount: amountUsd,
               timestamp: Date.now(),
+              status: 'completed',
               details: `Sovereigns Gateway DEPOSIT cleared via ${bankName} redirect callback (Ref: ${clearinghouseHash})`
             });
             onUpdateUsdBalance(usdBalance + amountUsd);
@@ -303,6 +318,7 @@ export default function CashTransferModal({
               amount: amountUsd,
               fiatAmount: amountUsd,
               timestamp: Date.now(),
+              status: 'completed',
               details: `Sovereigns Gateway WITHDRAWAL cleared via ${bankName} redirect callback (Ref: ${clearinghouseHash})`
             });
             onUpdateUsdBalance(usdBalance - amountUsd);
@@ -2851,7 +2867,8 @@ export default function CashTransferModal({
             amount: amountUsd,
             fiatAmount: amountUsd,
             timestamp: Date.now(),
-            details: `Stripe Payment Element Deposit (Ref: ${paymentIntentId.substring(0, 15)}...)`
+            status: 'completed',
+              details: `Stripe Payment Element Deposit (Ref: ${paymentIntentId.substring(0, 15)}...)`
           });
           onUpdateUsdBalance(usdBalance + amountUsd);
           if (onRefreshBalances) {
