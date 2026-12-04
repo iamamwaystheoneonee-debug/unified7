@@ -2941,10 +2941,8 @@ export default function App() {
                 userName={userName || 'Account'}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
-                onVerificationSuccess={(newLevel) => {
-                  setKycLevel(newLevel);
-                  localStorage.setItem('cb_kyc_level', newLevel.toString());
-                  showToast(`Verification level upgraded to Tier ${newLevel}!`, 'success');
+                onVerificationSuccess={() => {
+                  showToast('KYC status is controlled by the authenticated server. No browser-side level change was accepted.', 'info');
                 }}
                 showToast={showToast}
                 onOpenProof={() => setIsProofModalOpen(true)}
