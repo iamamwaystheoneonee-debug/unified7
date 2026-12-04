@@ -3336,7 +3336,7 @@ export default function App() {
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account'}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
                 onVerificationSuccess={(newLevel) => {
@@ -3417,7 +3417,7 @@ export default function App() {
                 holdings={holdings}
                 transactions={transactions}
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account'}
                 citizenship={citizenship}
                 localcoinPhoneNumber={userPhone}
                 localcoinEmail={userEmail}
@@ -4465,7 +4465,7 @@ export default function App() {
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
             userEmail={userEmail || ''}
-            userName={userName || 'Marcel Laframboise'}
+            userName={userName || 'Account'}
             showToast={showToast}
           />
         )}
