@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { 
   User, Landmark, Mail, ShieldCheck, ExternalLink, Plus, Edit2, Trash2, 
   RefreshCw, TrendingUp, TrendingDown, Wallet, DollarSign, ArrowUpRight, 
-  CheckCircle2, Copy, Sliders, PieChart, Shield, Key, Sparkles, Download, 
+  CheckCircle2, Copy, Sliders, PieChart, Shield, Key, Download, 
   Check, AlertCircle, Award, Eye, EyeOff
 } from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
