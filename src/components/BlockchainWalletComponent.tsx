@@ -225,7 +225,6 @@ export interface BlockchainWalletComponentProps {
 
 export default function BlockchainWalletComponent({
   customAddress,
-  privateKey: initialPrivateKey,
   rpcUrl = 'https://ethereum-rpc.publicnode.com',
   onTransactionSuccess,
   onRecordTransaction,
@@ -429,10 +428,10 @@ export default function BlockchainWalletComponent({
 
   // Sync with Global Marshall Address if it changes
   useEffect(() => {
-    if (!browserWalletAccount && !clientPrivateKey) {
+    if (!browserWalletAccount) {
        setWalletAddress(defaultAddress);
     }
-  }, [defaultAddress, browserWalletAccount, clientPrivateKey]);
+  }, [defaultAddress, browserWalletAccount]);
 
   // Automated Network Recognition for Recipient Address
   const recognizedRecipientNetwork: RecognizedNetwork = useMemo(() => {
