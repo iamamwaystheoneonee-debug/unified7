@@ -322,3 +322,34 @@ Every work session must append a dated entry below with links to commits/PRs and
 - This update is a documentation-only commit on PR #171's branch. Rollback: revert that single documentation commit or close PR #171; no production rollback applies.
 - No Render settings, secrets, credentials, keys, database/ledger files, balances, wallet addresses, KYC/profile locks, audit history, DNS, payments, payouts, trades, signing, broadcasts or money movement were changed or attempted. No production merge/deploy was performed.
 - Next safe sequence: resolve CI runner allocation and command parity; coordinate provider/settlement contracts with Core; reconcile adapter PR overlap; build App/QA journeys against the agreed API contracts; reconcile AutoSort PR #138 onto a clean main-based branch only after reviewing its diff; then obtain explicit owner approval before production/paid changes.
+
+
+## Lead Integrator continuation — 2026-12-04 15:18 UTC
+
+### Fresh repository / PR / CI check
+- Repository default branch remains `main`; current main base SHA verified through open PR metadata: `68f8090ed9af0d864a02f93dd0592450c71b5c06`. The repository contents API returns 404 for `ops/agents/STATUS.md`, `README.md`, `AGENT_INTEGRATIONS.md`, `AGENT_APP_QA.md`, and `RUNNER_ARCHITECTURE.md` on main. The governance package is available on the dedicated documentation branch only.
+- PR #171 remains open, draft, unmerged, and based directly on main. No production merge/deploy.
+- Main push workflows at the inspected SHA: Production Deployment Pipeline, Withdrawal Redirect Check, Runner CI, Automated validation, and production-hardening-validation all concluded failure. The inspected Automated validation job `143937080593` has `steps:null` and no logs URL. No tests/build steps executed; this is not a source-test result.
+- Lead Integrator scheduled automation is enabled daily; it is a periodic trigger, not a persistent 24/7 process. Core and Wallet daily tasks are also enabled. One immediate Lead Integrator run was manually triggered in the current conversation.
+
+### Integrations & Infrastructure — fresh Render evidence
+- Workspace `My Workspace` (`tea-daak1pss728c738k7vag`) currently lists UNIFIED7 service `srv-dandh86gekts738k9tpg`: Free plan, Oregon, one instance, branch `main`, auto-deploy on commit, not suspended; URL `https://unified7-wszf.onrender.com`. Service metadata does not report a persistent disk attachment.
+- Workspace inventory explicitly returns no Postgres instances and no Key Value instances. Therefore the proposed durable webhook inbox / durable queue cannot be considered provisioned in this workspace.
+- A separate Free service `unified-ai-integration-hub` exists in Ohio on branch `feature/unified-ai-integration-hub`; it is not the production UNIFIED7 service and is not evidence of provider readiness or durable storage.
+- Main `api/settlementCallback.ts` is appropriately fail-closed: it returns HTTP 503, `PROVIDER_WEBHOOK_VERIFICATION_NOT_CONFIGURED`, `ledgerMutation:false`, and `externalSettlementStatus:NOT_VERIFIED`. Do not weaken this guard.
+- PR #20's adapter/webhook proposal still documents required native Wise/Stripe verifiers and PostgreSQL-backed durable inbox; no Postgres exists in the workspace. PR #176 has material review blockers already recorded in its comments: Interac finalization response is not backed by independent external settlement confirmation; payout dispatch path requires additional gating; webhook owner binding is inconsistent; currency/amount metadata and atomic ledger/audit writes need correction. Keep PR #176 draft and do not merge.
+- No Render settings, disks, databases, services, secrets or paid resources were changed.
+
+### Application & Quality — fresh main-source verification
+- Re-read main `src/components/GoogleDriveFolderHub.tsx`. It initializes `liveStatus` as `LINKED_AND_READY`, displays “Google Drive OAuth Active” and “Live Production Linked”, labels Wise as `VERIFIED_ACTIVE`, substitutes a default `14.2 MB` file size, and reports successful production sync whenever the API returns `success`. The browser request sends the UNIFIED7 JWT, not a Google OAuth bearer token.
+- Main does not contain the authenticated Drive proof needed to support those claims. Treat listed files and sync responses as unverified until the backend proves provider identity and selected-file provenance.
+- PR #138 already proposes replacing the false Drive success UI with an honest AutoSort workspace and disabled Drive import pending a real OAuth-selected file-download/ingestion contract. Its branch is 41 commits ahead / 82 behind main (recorded head `e70798a40f21029c500359d9daaac2676252d556`); it must be reconciled onto a clean main-based branch before merge consideration. Do not create a competing UI implementation.
+- `package.json` scripts confirm `lint` is TypeScript no-emit, `build` is Vite plus server esbuild, and `npm test` is a limited security sequence. No Playwright/Cypress E2E command is declared. Render's configured `bun install` / `bun run start` differs from repository `render-build` / `start`; command parity must be resolved in a reviewed proposal, not by changing production settings.
+- Application test work remains dependent on executable CI and stable Core/Wallet/Integrations API contracts. No code test pass is claimed.
+
+### AutoSort / runner / coordination
+- AutoSort archive remains recovered and SHA-256 verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`. PR #138 is the existing integration proposal; do not overlay its standalone server/database/bootstrap/seed/financial code or merge its divergent history wholesale.
+- Core owns auth/session, ledger, encryption/secrets and durable storage/recovery. Wallet owns address provenance, chain observations and valuation eligibility. Integrations owns provider OAuth, native webhooks and hosting. App/QA owns truthful UI and journey tests. Lead Integrator owns API conflict resolution and release gates. No Wallet/Core code branches were modified.
+- Persistent runner architecture remains a design only. No durable queue, Postgres/Valkey, isolated workers, restart recovery, monitoring or alerting are deployed and verified. The scheduled daily automation is not a substitute for these prerequisites.
+- No ledger/database records, balances, wallet addresses/keys, credentials, secrets, KYC/profile locks, audit history or production settings were changed. No signing, broadcasting, payments, payouts, trading or money movement occurred.
+- Rollback for this update: revert this documentation-only commit on the PR #171 branch. No production rollback applies.
