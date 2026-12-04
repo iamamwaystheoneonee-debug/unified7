@@ -41,6 +41,11 @@ export interface UnifiedAssetSnapshot {
   spendability: 'NOT_ASSERTED';
 }
 
+/** Only authenticated wallet-record observations qualify for portfolio valuation. Imported-only watch candidates remain visible but are not counted. */
+export function isValuationEligibleObservation(item: Pick<UnifiedAssetObservation, 'source' | 'addressEvidence' | 'amount'>): boolean {
+  return item.source === 'ONCHAIN_RPC' && item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED' && /^\\d+(\\.\\d+)?$/.test(item.amount);
+}
+
 function stableId(parts: Array<string | number | null>): string {
   return parts.map((part) => String(part ?? '')).join(':').toLowerCase();
 }
