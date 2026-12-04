@@ -1,16 +1,7 @@
 /**
- * Wire Transfer Details Receipt Generator
- * Generates official PDF/HTML transaction receipts containing ALL Manulife Bank & Payments Canada required parameters:
- * 1. Bank ID code: 00300002
- * 2. Beneficiary bank name: Royal Bank of Canada
- * 3. Beneficiary bank address: MAIN BR-TORONTO 200 BAY ST-MAIN FLR TORONTO ON M5J 2J5
- * 4. Beneficiary credit account: 1183326
- * 5. Beneficiary account name: MANULIFE BANK OF CANADA 500 KING ST N WATERLOO ONTARIO N2J4C6
- * 6. Beneficiary bank Swift code: ROYCCAT2
- * 7. SWIFT UETR & Payments Canada Lynx PCRN
- * 8. Originating & Receiving Bank Confirmation Identifiers
- * 9. Transfer amount & Date of wire
- * 10. Source of funds: Sovereign Treasury Reserve & Cash Vault
+ * Wire Transfer Details Receipt Generator.
+ * Outputs a user-supplied draft only; it is not a bank-issued document or settlement proof.
+ * Bank coordinates are loaded from explicit runtime configuration and are never embedded here.
  */
 import { jsPDF } from 'jspdf';
 import fs from 'fs';
