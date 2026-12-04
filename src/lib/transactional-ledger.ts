@@ -247,7 +247,9 @@ export class TransactionalLedgerEngine {
         } catch (persistenceError: any) {
           // Restore the pre-transaction in-memory database if the durable write fails.
           const SQL = await initSqlJs();
-          this.db = new SQL.Database(preTransactionSnapshot);
+          const restoredDb = new SQL.Database(preTransactionSnapshot);
+          db.close();
+          this.db = restoredDb;
           throw new Error(
             `LEDGER_PERSISTENCE_FAILED_TRANSACTION_ROLLED_BACK: ${persistenceError?.message || persistenceError}`
           );
