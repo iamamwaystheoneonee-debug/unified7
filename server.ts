@@ -14732,20 +14732,13 @@ async function startServer() {
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
+  app.get('/api/gateways/aggregated-sync', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false,
+      status: 'NOT_AGGREGATED',
+      error: 'PROVIDER_AGGREGATION_NOT_IMPLEMENTED',
+      message: 'Cross-provider aggregation is unavailable until each source is independently verified and duplicate balances can be excluded. No combined balance is asserted.'
+    });
   });
 
   // Endpoint to resolve cross-referencing discrepancy with bank proof
