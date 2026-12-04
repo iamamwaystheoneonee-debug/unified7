@@ -55,9 +55,9 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
     networkHeight: number;
     avgBlockTimeSec: number;
   }>({
-    mempoolConnected: true,
-    networkHeight: 894215,
-    avgBlockTimeSec: 10
+    mempoolConnected: false,
+    networkHeight: 0,
+    avgBlockTimeSec: 0
   });
 
   // Identify active / pending transactions
@@ -155,10 +155,10 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
         body: JSON.stringify({ id: txId })
       });
       if (res.ok) {
-        if (showToast) {
-          showToast('Priority fee boosted! Transaction accelerated to final confirmation.', 'success');
-        }
+        if (showToast) showToast('Replacement transaction request accepted. Waiting for independently verified provider confirmation.', 'info');
         await pollTransactionStatus(false);
+      } else {
+        if (showToast) showToast('Transaction acceleration is unavailable until a verified replacement-transaction provider is connected. No replacement was submitted.', 'error');
       }
     } catch {
       if (showToast) showToast('Failed to boost transaction fee.', 'error');
