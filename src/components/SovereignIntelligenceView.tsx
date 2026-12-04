@@ -439,7 +439,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIVE HOLDINGS & VALUATIONS LEDGER', 15, y);
+      doc.text('A. STORED TOKEN RECORDS & INDICATIVE VALUES (UNVERIFIED)', 15, y);
       y += 5;
 
       // Table Columns
@@ -475,7 +475,7 @@ export default function SovereignIntelligenceView({
         doc.setFontSize(8);
         doc.text(token.name || '', 18, y + 4.8);
         doc.text(token.symbol || '', 62, y + 4.8);
-        doc.text(token.chain || 'Ethereum', 88, y + 4.8);
+        doc.text(token.chain || 'Unspecified', 88, y + 4.8);
         doc.text(token.balance.toLocaleString(undefined, { maximumFractionDigits: 4 }), 120, y + 4.8);
         doc.text(`$${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 155, y + 4.8);
 
@@ -559,7 +559,6 @@ export default function SovereignIntelligenceView({
       const xautBal = xautToken ? xautToken.balance : goldOz;
       const paxgToken = sovereignTokens.find(t => t.symbol === 'PAXG');
       const paxgBal = paxgToken ? paxgToken.balance : 0;
-      const totalGoldWeight = xautBal + paxgBal;
       const goldVal = totalGoldWeight * goldPriceEstimate;
 
       const goldReserveText = `Stored gold-token records: XAUT ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz; PAXG ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz. Indicative value from the supplied rate: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD. This export does not verify physical gold, custodians, bar serials, reserves, issuer backing, ownership, or on-chain collateralization.`;
@@ -624,7 +623,7 @@ export default function SovereignIntelligenceView({
       y += 4.5;
       doc.text(`ΓÇó Configuration Status (unverified): ${marshallConfig?.status || 'UNVERIFIED'}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Oracle Last Sync Timestamp: ${lastUpdateStr}`, 15, y);
+      doc.text(`ΓÇó Stored Configuration Timestamp (unverified): ${lastUpdateStr}`, 15, y);
       y += 6;
 
       drawLine(y);
@@ -646,7 +645,7 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(255, 255, 255);
       doc.text('Wallet Name / Label', 18, y + 4.5);
       doc.text('Chain/Type', 68, y + 4.5);
-      doc.text('Cryptographic Address / Public Key', 100, y + 4.5);
+      doc.text('Public Address (ownership unverified)', 100, y + 4.5);
       y += 7;
 
       doc.setFont('Helvetica', 'normal');
