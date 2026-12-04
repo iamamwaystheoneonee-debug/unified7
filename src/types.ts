@@ -191,6 +191,15 @@ export interface ProofOfReserves {
   verifiedStatus?: string;
   assetBreakdown?: any[];
 }
+export interface LedgerLine {
+  accountCode: string;
+  accountName: string;
+  accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+  debit: number;
+  credit: number;
+  currency: string;
+}
+
 export interface JournalEntry {
   id: string;
   timestamp: number;
