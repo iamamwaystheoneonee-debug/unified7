@@ -106,6 +106,8 @@ assert.equal(watchChainObservations.length, 3);
 assert.ok(watchChainObservations.every((item) =>
   item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
 ), 'EVM, Bitcoin, and Solana duplicate records must not upgrade a public watch address to authenticated valuation evidence.');
+assert.ok(watchChainObservations.every((item) => !isValuationEligibleObservation(item)),
+  'Duplicate watch addresses must remain excluded from financial valuation.');
 
 
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
