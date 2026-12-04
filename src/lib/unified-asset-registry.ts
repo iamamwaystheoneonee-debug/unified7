@@ -61,9 +61,15 @@ export function buildUnifiedAssetSnapshot(
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
   const seen = new Set<string>();
-  const unverifiedWatchWalletIds = new Set(ledgerWallets
-    .filter((wallet) => String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').toUpperCase().startsWith('WATCH_'))
-    .map((wallet) => String(wallet.id ?? '')));
+  const unverifiedWatchWallets = ledgerWallets.filter((wallet) =>
+    String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').toUpperCase().startsWith('WATCH_')
+  );
+  const unverifiedWatchWalletIds = new Set(unverifiedWatchWallets.map((wallet) => String(wallet.id ?? '')));
+  const unverifiedWatchAddresses = new Set(unverifiedWatchWallets.flatMap((wallet) => [
+    wallet.publicAddressEthereum, wallet.public_address_ethereum,
+    wallet.publicAddressBitcoin, wallet.public_address_bitcoin,
+    wallet.publicAddressSolana, wallet.public_address_solana
+  ].map((address) => String(address ?? '').trim().toLowerCase()).filter(Boolean)));
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
@@ -94,7 +100,7 @@ export function buildUnifiedAssetSnapshot(
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
         blockNumber: item.blockNumber, blockHash: item.blockHash,
         evidence: item.evidence,
-        addressEvidence: unverifiedWatchWalletIds.has(item.addressId) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
+        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has(item.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
         spendability: 'NOT_ASSERTED'
       });
     }
@@ -111,7 +117,7 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: unverifiedWatchWalletIds.has(walletRecordId) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence: (unverifiedWatchWalletIds.has(walletRecordId) || unverifiedWatchAddresses.has(audit.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
       spendability: 'NOT_ASSERTED'
     });
   }
@@ -127,7 +133,7 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: unverifiedWatchWalletIds.has(item.addressId) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence, spendability: 'NOT_ASSERTED'
+        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has(item.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence, spendability: 'NOT_ASSERTED'
       });
     }
   }
