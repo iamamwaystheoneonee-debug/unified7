@@ -492,67 +492,6 @@ export default function CashTransferModal({
     }
   };
 
-  // Handle Stripe payout execution
-  const handleExecuteStripePayout = async () => {
-    setLocalError(null);
-    const amountCad = parseFloat(withdrawAmount);
-    if (isNaN(amountCad) || amountCad <= 0) {
-      setLocalError('Please enter a valid amount to withdraw.');
-      return;
-    }
-
-    const amountUsd = cadToUsd(amountCad);
-    if (!canCoverWithdrawal(amountUsd, usdBalance)) {
-      setLocalError(`Insufficient USD cash balance. You have US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} available.`);
-      return;
-    }
-
-    setIsWithdrawing(true);
-    setWithdrawProgressStep(1);
-
-    try {
-      const res = await fetch(buildApiUrl('/api/stripe/payout'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ amount: amountCad })
-      });
-
-      const resData = await res.json();
-      if (!res.ok) {
-        const errorMsg = typeof resData.error === 'object' && resData.error !== null
-          ? (resData.error.message || resData.error.code || JSON.stringify(resData.error))
-          : (resData.message || resData.error || 'Failed to dispatch Stripe payout.');
-        throw new Error(errorMsg);
-      }
-
-      setWithdrawProgressStep(3);
-      const settlementVerified = hasVerifiedExternalSettlement(resData);
-      if (settlementVerified) {
-        onUpdateUsdBalance(Math.max(0, usdBalance - amountUsd));
-        showToast(`Stripe payout of CA${amountCad.toFixed(2)} has independent settlement confirmation.`, 'success');
-      } else {
-        showToast(
-          resData.message || 'Payout request recorded. External bank settlement is not verified; no local balance was debited.',
-          'info'
-        );
-      }
-
-      if (onRefreshBalances) {
-        onRefreshBalances();
-      }
-
-      setTimeout(() => {
-        setIsWithdrawing(false);
-        setWithdrawProgressStep(0);
-        onClose();
-      }, 1000);
-    } catch (e: any) {
-      setIsWithdrawing(false);
-      setWithdrawProgressStep(0);
-      setLocalError(e.message || 'Payout failed.');
-    }
-  };
-
   // Handle Interac e-Transfer withdrawal execution
   const handleExecuteEtransferWithdrawal = async () => {
     setLocalError(null);
@@ -1915,129 +1854,13 @@ export default function CashTransferModal({
                           </button>
                         </>
                       ) : withdrawMethod === 'stripe' ? (
-                        /* STRIPE PAYOUT WITHDRAW VIEW */
-                        <div className="space-y-4">
-                          <div className="border border-gray-200 rounded-2xl p-4 bg-gray-50/50">
-                            <div className="flex justify-between items-center mb-1">
-                              <label className="text-[10px] font-bold text-gray-400 uppercase">Enter Payout Amount (CAD)</label>
-                              <span className="text-[10px] font-bold text-gray-500 font-mono">
-                                Limit: CA${usdToCad(usdBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })} (US${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })})
-                              </span>
-                            </div>
-                            <div className="flex items-center">
-                              <span className="text-3xl font-extrabold text-gray-400 mr-1">CA$</span>
-                              <input
-                                type="number"
-                                placeholder="0.00"
-                                value={withdrawAmount}
-                                onChange={(e) => setWithdrawAmount(e.target.value)}
-                                className="w-full bg-transparent text-3xl font-black text-gray-900 border-none outline-none focus:ring-0 p-0 font-mono"
-                              />
-                            </div>
-                            <div className="mt-2 text-right">
-                              <button
-                                onClick={() => setWithdrawAmount(usdToCad(usdBalance).toFixed(2))}
-                                className="text-[10px] font-bold text-[#0052FF] hover:underline cursor-pointer"
-                              >
-                                Maximize Outflow
-                              </button>
-                            </div>
-                            <p className="text-[10px] text-gray-500 mt-2 font-medium">
-                              Approx wallet debit: US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })} at FX {usdCadRate.toFixed(4)}
-                            </p>
-                          </div>
-
-                          {/* Transfer Speed & Clearing Rails Estimator */}
-                          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 space-y-2.5">
-                            <div className="flex justify-between items-center text-[10px] font-bold text-gray-500 uppercase font-mono">
-                              <span>Estimated Settlement Speed</span>
-                              <span className="text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60">
-                                99.8% Success SLA
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                              <div className="bg-white p-2.5 rounded-xl border border-indigo-100 shadow-2xs">
-                                <span className="text-[9px] text-gray-400 font-mono block">Direct Debit / ACH</span>
-                                <span className="text-xs font-black text-indigo-900 block mt-0.5">Instant / Same-Day</span>
-                                <span className="text-[9px] text-emerald-600 font-semibold">$0.00 Rail Fee</span>
-                              </div>
-                              <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs">
-                                <span className="text-[9px] text-gray-400 font-mono block">EFT Canadian Bank</span>
-                                <span className="text-xs font-black text-gray-900 block mt-0.5">1 - 2 Business Days</span>
-                                <span className="text-[9px] text-emerald-600 font-semibold">$0.00 Rail Fee</span>
-                              </div>
-                              <div className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs">
-                                <span className="text-[9px] text-gray-400 font-mono block">Wire Direct Rail</span>
-                                <span className="text-xs font-black text-gray-900 block mt-0.5">Same-Day 1-4 Hrs</span>
-                                <span className="text-[9px] text-gray-500 font-semibold">Standard Rail</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="p-4 bg-emerald-50 border border-emerald-100 rounded-2xl space-y-2">
-                            <h4 className="text-xs font-bold text-emerald-800 flex items-center space-x-1.5">
-                              <Sparkles className="h-4 w-4" />
-                              <span>Direct Stripe Connected Account Payout</span>
-                            </h4>
-                            <p className="text-[10px] text-emerald-700 leading-relaxed font-medium">
-                              This will trigger a manual payout of your Stripe balance directly to your own connected bank account in Canada. The funds will be settled instantly or within 1-2 business days depending on your bank.
-                            </p>
-                          </div>
-
-                          {localError && (
-                            <div className="p-2.5 bg-red-50 border border-red-100 rounded-lg text-red-600 text-xs font-semibold flex items-center space-x-2">
-                              <AlertCircle className="h-4 w-4 shrink-0" />
-                              <span>{localError}</span>
-                            </div>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setLocalError(null);
-                              const amountCad = parseFloat(withdrawAmount);
-                              if (isNaN(amountCad) || amountCad <= 0) {
-                                setLocalError('Please enter a valid amount to withdraw.');
-                                return;
-                              }
-                              const amountUsd = cadToUsd(amountCad);
-                              if (!canCoverWithdrawal(amountUsd, usdBalance)) {
-                                setLocalError(`Insufficient USD cash balance. You have US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} available.`);
-                                return;
-                              }
-                              setShowStripePayoutConfirm(true);
-                            }}
-                            disabled={!withdrawAmount || isWithdrawing}
-                            className="w-full py-3 bg-[#635BFF] hover:bg-[#4E46E5] disabled:bg-gray-300 text-white font-bold rounded-xl text-xs sm:text-sm cursor-pointer transition-colors flex items-center justify-center space-x-2"
-                          >
-                            <span>{isWithdrawing ? 'Dispatching Stripe Payout...' : 'Submit Stripe Payout Request'}</span>
-                          </button>
-
-                          {/* STRIPE SETTLEMENT CONFIRMATION DIALOG WITH REAL-TIME PROGRESS RECONCILIATION */}
-                          <SettlementConfirmationDialog
-                            isOpen={showStripePayoutConfirm}
-                            onClose={() => setShowStripePayoutConfirm(false)}
-                            onConfirm={() => {
-                              handleExecuteStripePayout();
-                            }}
-                            isProcessing={isWithdrawing}
-                            data={{
-                              requestedAmountCad: parseFloat(withdrawAmount) || 0,
-                              requestedAmountUsd: cadToUsd(parseFloat(withdrawAmount) || 0),
-                              exchangeRate: usdCadRate,
-                              bankName: 'Stripe account default payout destination (not verified by this app)',
-                              accountMask: '',
-                              accountHolder: '',
-                              clearingMethod: 'Provider authorization required',
-                              stripePrimaryAvailableUsd: 0,
-                              stripeConnectedAvailableUsd: 0,
-                              treasuryReserveUsd: 0,
-                              payoutId: '',
-                              auditHash: '',
-                              timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-                              status: isWithdrawing ? 'processing' : 'preview'
-                            }}
-                          />
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+                          <div className="text-sm font-bold text-amber-950">Stripe cash-out unavailable</div>
+                          <p className="text-xs leading-relaxed text-amber-900">
+                            Stripe payouts are disabled because the previous flow did not reserve wallet funds before dispatch.
+                            A verified destination, reservation, provider settlement, and failure/refund lifecycle are required.
+                          </p>
+                          <p className="text-xs font-semibold text-amber-900">No payout was submitted and no balance was debited.</p>
                         </div>
                       ) : (
                         /* INTERAC E-TRANSFER WITHDRAW VIEW */
