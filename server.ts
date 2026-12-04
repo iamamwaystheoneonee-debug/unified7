@@ -7595,7 +7595,9 @@ app.post('/api/integrations/test-plaid', requireAuth, requireMfa, async (req: an
 
   return res.json({
     success: true,
-    message: `Plaid credential format verified in ${plaidEnv} mode. Handshake ready for ACH bank link.`,
+    verified: false,
+    status: 'CREDENTIALS_PRESENT_UNVERIFIED',
+    message: `Plaid credential values are present for ${plaidEnv} mode. No live API handshake, bank link, or account ownership verification was performed.`,
     environment: plaidEnv,
     configured: true
   });
