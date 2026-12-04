@@ -562,12 +562,7 @@ export default function SovereignIntelligenceView({
       const totalGoldWeight = xautBal + paxgBal;
       const goldVal = totalGoldWeight * goldPriceEstimate;
 
-      const goldReserveText = `ΓÇó Total Vaulted Assets: ${totalGoldWeight.toLocaleString(undefined, { maximumFractionDigits: 2 })} troy ounces of fine gold physically secured in Z├╝rich private Swiss Alpine bunkers (CH-80029 to CH-83149 bar serial registry).
-ΓÇó Custodian & Auditor: Managed by Z├╝rcher Kantonalbank and audited by Inspectorate International. Proof of Reserves ID: CH-ZH-XAUT-9022.
-ΓÇó Issuer Diversification: Rebalanced target strategy actively splits holdings into:
-  - Tether Gold (XAUT): ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((xautBal / totalGoldWeight) * 100).toFixed(0)}%)
-  - Pax Gold (PAXG): ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz (${((paxgBal / totalGoldWeight) * 100).toFixed(0)}%)
-ΓÇó Aggregate Value: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD fully collateralized on-chain.`;
+      const goldReserveText = `Stored gold-token records: XAUT ${xautBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz; PAXG ${paxgBal.toLocaleString(undefined, { maximumFractionDigits: 2 })} oz. Indicative value from the supplied rate: $${goldVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD. This export does not verify physical gold, custodians, bar serials, reserves, issuer backing, ownership, or on-chain collateralization.`;
 
       const splitGoldText = doc.splitTextToSize(goldReserveText, 180);
       doc.text(splitGoldText, 15, y);
@@ -586,8 +581,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
-      const securityText = `ΓÇó Distributed Signatory Quorum: Operational status: [${sovIntelState.multiSigStatus}]. High-value transfers require 4 out of 7 distributed cryptographic keys. Signatories span Z├╝rich, Singapore, London, Counsel, Principal, and Cayman Trust.
-ΓÇó System Safeguards: Armed with a ${sovIntelState.timelockDelay}-hour execution timelock delay guard. Key recovery operations utilize geographically isolated multisig HSM key shards conforming to FIPS 140-2 Level 3 standards.`;
+      const securityText = `Configured multisignatory status: ${sovIntelState.multiSigStatus}; configured timelock field: ${sovIntelState.timelockDelay} hours. This export does not verify a signing quorum, signatories, HSM hardware, key shards, recovery policy, timelock enforcement, or custody. No private key was accessed and no signing operation was performed.`;
 
       const splitSecText = doc.splitTextToSize(securityText, 180);
       doc.text(splitSecText, 15, y);
@@ -658,21 +652,13 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
 
-      const defaultWalletsList = [
-        { name: 'Sovereign Treasury Vault (Master)', chainType: 'EVM', address: addressVal || 'Unconfigured', balance: 4135384937.92 },
-      { name: 'Zurich Reserve Hot Wallet', chainType: 'EVM', address: 'Unconfigured' },
-      { name: 'Singapore Bullion Multi-Sig', chainType: 'EVM', address: 'Unconfigured' }
-      ];
-
       const userWalletsList = wallets && wallets.length > 0 ? wallets : [];
-      const printableWallets = [...defaultWalletsList];
-      userWalletsList.forEach((w: any) => {
-        if (!printableWallets.some(pw => pw.address.toLowerCase() === w.address.toLowerCase())) {
-          printableWallets.push({
-            name: w.name || 'Sovereign Yield Target',
-            chainType: w.chainType || 'EVM',
-            address: w.address
-          });
+      const printableWallets: Array<{ name: string; chainType: string; address: string }> = [];
+      userWalletsList.forEach((wallet: any) => {
+        const address = String(wallet?.address || wallet?.publicAddressEthereum || wallet?.publicAddressBitcoin || wallet?.publicAddressSolana || '').trim();
+        if (!address) return;
+        if (!printableWallets.some((entry) => entry.address.toLowerCase() === address.toLowerCase())) {
+          printableWallets.push({ name: wallet?.name || 'Wallet record', chainType: wallet?.chainType || 'Unknown', address });
         }
       });
 
