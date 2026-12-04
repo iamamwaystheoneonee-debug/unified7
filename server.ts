@@ -273,87 +273,79 @@ async function finalizeStripeCheckoutSession(params: {
   sessionJson: any;
   expectedUserId?: string;
 }) {
-  const { sessionId, stripeKey, sessionJson, expectedUserId } = params;
-
+  const { sessionId, sessionJson, expectedUserId } = params;
   const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
-  if (existingTx && existingTx.length > 0) {
+  if (existingTx?.length) {
+    if (expectedUserId && String(existingTx[0].user_id) !== expectedUserId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
     return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
   if (sessionJson.payment_status !== 'paid') {
-    throw Object.assign(new Error('This Stripe transaction has not been marked as paid.'), { code: 'PAYMENT_NOT_PAID' });
+    throw Object.assign(new Error('Stripe Checkout session is not paid.'), { code: 'PAYMENT_NOT_PAID' });
   }
 
   const userId = String(sessionJson.metadata?.userId || sessionJson.client_reference_id || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+  if (!userId || (expectedUserId && userId !== expectedUserId)) {
+    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: userId ? 'FORBIDDEN' : 'MISSING_USER_ID' });
   }
 
-  const amountCad = parseFloat(sessionJson.metadata?.amountCad || '0');
-  const amountUsd = parseFloat(sessionJson.metadata?.amountUsd || '0');
-
-  if (amountUsd <= 0) {
-    throw Object.assign(new Error('Session metadata does not contain a valid amount.'), { code: 'INVALID_METADATA_AMOUNT' });
+  const amountCad = Number(sessionJson.metadata?.amountCad);
+  const amountUsd = Number(sessionJson.metadata?.amountUsd);
+  const fxRate = Number(sessionJson.metadata?.fxRate);
+  const paidCad = Number(sessionJson.amount_total) / 100;
+  const currency = String(sessionJson.currency || '').toLowerCase();
+  if (
+    currency !== 'cad' ||
+    !Number.isFinite(amountCad) || amountCad <= 0 ||
+    !Number.isFinite(amountUsd) || amountUsd <= 0 ||
+    !Number.isFinite(fxRate) || fxRate <= 0 ||
+    !Number.isFinite(paidCad) || Math.abs(paidCad - amountCad) > 0.01
+  ) {
+    throw Object.assign(new Error('Stripe payment amount or currency does not match server-generated metadata.'), { code: 'INVALID_METADATA_AMOUNT' });
+  }
+  const expectedUsd = convertCadToUsd(amountCad, fxRate);
+  if (Math.abs(expectedUsd - amountUsd) > 0.02) {
+    throw Object.assign(new Error('Stripe conversion metadata failed validation.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
+  db.execute('BEGIN IMMEDIATE');
+  try {
+    const duplicate = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
+    if (duplicate?.length) {
+      db.execute('ROLLBACK');
+      if (expectedUserId && String(duplicate[0].user_id) !== expectedUserId) {
+        throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+      }
+      return { success: true, alreadyProcessed: true, amountUsd: Number(duplicate[0].amount) };
+    }
+
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (!wallets?.length) {
+      throw Object.assign(new Error('A verified USD wallet must exist before a Stripe deposit can be credited.'), { code: 'WALLET_NOT_FOUND' });
+    }
     const currentBalance = Number(wallets[0].balance || 0);
     const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
     db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [sessionId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), 'Verified Stripe Checkout deposit', sessionId, 'completed', 'stripe_gateway', 'user_wallet']
     );
-    console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    db.execute('COMMIT');
+  } catch (error) {
+    try { db.execute('ROLLBACK'); } catch {}
+    throw error;
   }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      sessionId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
-      sessionId,
-      'completed',
-      'stripe_gateway',
-      'user_wallet'
-    ]
-  );
 
   await recordLedgerEntry({
     type: 'transfer',
     status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Checkout',
-      userId,
-      referenceNotes: `Stripe Checkout Session deposit: ${sessionId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: sessionId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
-    }
+    payload: { action: 'settlement.deposit', method: 'stripe', amount: amountUsd, currency: 'USD', amountCad, bankName: 'Stripe Checkout', userId, referenceNotes: `Stripe Checkout Session deposit: ${sessionId}` },
+    result: { state: 'provider_paid_and_wallet_credited', recordedAt: new Date().toISOString(), trackingReferenceId: sessionId, amountDelta: `+$${amountUsd.toFixed(2)} USD` }
   });
 
-  return { success: true, amountUsd };
+  return { success: true, amountUsd, sessionId };
 }
 
 async function finalizeStripePaymentIntent(params: {
@@ -362,88 +354,76 @@ async function finalizeStripePaymentIntent(params: {
   paymentIntentJson: any;
   expectedUserId?: string;
 }) {
-  const { paymentIntentId, stripeKey, paymentIntentJson, expectedUserId } = params;
-
+  const { paymentIntentId, paymentIntentJson, expectedUserId } = params;
   const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
-  if (existingTx && existingTx.length > 0) {
+  if (existingTx?.length) {
+    if (expectedUserId && String(existingTx[0].user_id) !== expectedUserId) {
+      throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+    }
     return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
   }
 
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
-    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
+  if (paymentIntentJson.status !== 'succeeded') {
+    throw Object.assign(new Error('PaymentIntent must be succeeded before a wallet credit is recorded.'), { code: 'PAYMENT_NOT_SUCCEEDED' });
   }
 
-  const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+  const userId = String(paymentIntentJson.metadata?.userId || '').trim();
+  if (!userId || (expectedUserId && userId !== expectedUserId)) {
+    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: userId ? 'FORBIDDEN' : 'MISSING_USER_ID' });
   }
 
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
-  let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
-  if (amountUsd <= 0 && amountCad > 0) {
-    const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
-    amountUsd = convertCadToUsd(amountCad, activeRate);
+  const amountCad = Number(paymentIntentJson.metadata?.amountCad);
+  const amountUsd = Number(paymentIntentJson.metadata?.amountUsd);
+  const fxRate = Number(paymentIntentJson.metadata?.fxRate);
+  const paidCad = Number(paymentIntentJson.amount) / 100;
+  const currency = String(paymentIntentJson.currency || '').toLowerCase();
+  if (
+    currency !== 'cad' ||
+    !Number.isFinite(amountCad) || amountCad <= 0 ||
+    !Number.isFinite(amountUsd) || amountUsd <= 0 ||
+    !Number.isFinite(fxRate) || fxRate <= 0 ||
+    !Number.isFinite(paidCad) || Math.abs(paidCad - amountCad) > 0.01
+  ) {
+    throw Object.assign(new Error('Stripe PaymentIntent amount or currency does not match server-generated metadata.'), { code: 'INVALID_METADATA_AMOUNT' });
+  }
+  const expectedUsd = convertCadToUsd(amountCad, fxRate);
+  if (Math.abs(expectedUsd - amountUsd) > 0.02) {
+    throw Object.assign(new Error('Stripe PaymentIntent conversion metadata failed validation.'), { code: 'INVALID_METADATA_AMOUNT' });
   }
 
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
-  }
+  db.execute('BEGIN IMMEDIATE');
+  try {
+    const duplicate = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
+    if (duplicate?.length) {
+      db.execute('ROLLBACK');
+      if (expectedUserId && String(duplicate[0].user_id) !== expectedUserId) {
+        throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
+      }
+      return { success: true, alreadyProcessed: true, amountUsd: Number(duplicate[0].amount) };
+    }
 
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
+    if (!wallets?.length) {
+      throw Object.assign(new Error('A verified USD wallet must exist before a Stripe deposit can be credited.'), { code: 'WALLET_NOT_FOUND' });
+    }
     const currentBalance = Number(wallets[0].balance || 0);
     const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
+    db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
     db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [paymentIntentId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), 'Verified Stripe PaymentIntent deposit', paymentIntentId, 'completed', 'stripe_payment_element', 'user_wallet']
     );
-    console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
+    db.execute('COMMIT');
+  } catch (error) {
+    try { db.execute('ROLLBACK'); } catch {}
+    throw error;
   }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      paymentIntentId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
-      paymentIntentId,
-      'completed',
-      'stripe_payment_element',
-      'user_wallet'
-    ]
-  );
 
   await recordLedgerEntry({
     type: 'transfer',
     status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe_payment_element',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Payment Element',
-      userId,
-      referenceNotes: `Stripe Payment Element Intent: ${paymentIntentId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: paymentIntentId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
-    }
+    payload: { action: 'settlement.deposit', method: 'stripe_payment_element', amount: amountUsd, currency: 'USD', amountCad, bankName: 'Stripe Payment Element', userId, referenceNotes: `Stripe PaymentIntent deposit: ${paymentIntentId}` },
+    result: { state: 'provider_paid_and_wallet_credited', recordedAt: new Date().toISOString(), trackingReferenceId: paymentIntentId, amountDelta: `+$${amountUsd.toFixed(2)} USD` }
   });
 
   return { success: true, amountUsd, paymentIntentId };
