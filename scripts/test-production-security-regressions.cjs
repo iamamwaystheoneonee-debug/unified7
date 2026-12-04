@@ -43,6 +43,7 @@ assert(!read('scripts/backup-ledger.ts').includes('fs.unlinkSync'), 'Ledger back
 
 const app = read('src/App.tsx');
 assert(!app.includes('mlaframboisemm@gmail.com') && !app.includes('+19057184275'), 'Profile identity must not fall back to hard-coded personal contact details.');
+assert(!/1815740|05012|ROYCCAT2/.test(app), 'Dashboard must not hard-code personal bank account or routing details.');
 assert(!app.includes('Synced with Stripe & Bank Direct'), 'UI must not claim unverified Stripe/bank synchronization.');
 assert(!app.includes('Claim $12 of Free Educational Crypto'), 'UI must not advertise unverified financial rewards.');
 assert(!app.includes("cb_kyc_level') || '3'"), 'KYC must not default to a verified level when no server/local record exists.');
