@@ -2904,13 +2904,76 @@ app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any)
   }
 });
 
-app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) => {
-  return res.status(503).json({
-    success: false,
-    status: 'ADAPTER_NOT_CONNECTED',
-    balances: [],
-    message: 'No authenticated Coinbase balance adapter is connected; no sample or synthetic balance is served.'
-  });
+app.get('/api/coinbase/balances', requireAuth, async (req: any, res: any) => {
+  const userId = req.user?.id || req.user?.userId;
+  if (!userId) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
+
+  try {
+    const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[]) || [];
+    const transactions = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100', [userId]) as any[]) || [];
+    const usdWallet = wallets.find((wallet: any) => String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'USD');
+    const holdings = wallets
+      .filter((wallet: any) => String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() !== 'USD')
+      .map((wallet: any) => ({
+        symbol: String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase(),
+        amount: Number(wallet.balance || 0)
+      }));
+
+    let coinbaseSnapshot: any = { connected: false, status: 'NOT_CONFIGURED', accounts: [] };
+    const creds = parseCoinbaseCredentials();
+    if (creds.isValid) {
+      try {
+        const result = await coinbaseRequest<{ accounts?: any[] }>({
+          method: 'GET',
+          path: '/api/v3/brokerage/accounts',
+          keyId: creds.apiKeyId,
+          secretRaw: creds.privateKeyPem
+        });
+        if (result.ok) {
+          coinbaseSnapshot = {
+            connected: true,
+            status: 'LIVE_READ_ONLY',
+            accounts: (result.data?.accounts || []).map((account: any) => ({
+              currency: account.currency,
+              availableBalance: Number(account.available_balance?.value || 0),
+              hold: Number(account.hold?.value || 0)
+            })),
+            fetchedAt: new Date().toISOString()
+          };
+        } else {
+          coinbaseSnapshot = { connected: false, status: 'UNAVAILABLE', error: result.error || 'Coinbase API request failed.' };
+        }
+      } catch (error: any) {
+        coinbaseSnapshot = { connected: false, status: 'UNAVAILABLE', error: error?.message || 'Coinbase API unavailable.' };
+      }
+    }
+
+    return res.json({
+      success: true,
+      mode: 'READ_ONLY_SNAPSHOT',
+      message: 'Internal ledger and Coinbase provider balances are shown separately. No provider balances are merged into the internal ledger and no records were changed.',
+      fetchedAt: new Date().toISOString(),
+      usdBalance: usdWallet ? Number(usdWallet.balance || 0) : 0,
+      holdings,
+      transactions: transactions.map((tx: any) => ({
+        id: tx.id,
+        type: tx.type,
+        assetSymbol: tx.assetSymbol || tx.asset_symbol,
+        amount: Number(tx.amount || 0),
+        fiatAmount: Number(tx.fiatAmount || tx.fiat_amount || 0),
+        timestamp: Number(tx.timestamp || 0),
+        details: tx.details || '',
+        status: tx.status || 'unknown',
+        hash: tx.hash || undefined
+      })),
+      internalLedger: { wallets },
+      providerSnapshots: { coinbase: coinbaseSnapshot },
+      totalUnifiedUsd: null,
+      aggregationStatus: 'NOT_AGGREGATED_TO_AVOID_DOUBLE_COUNTING'
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'USER_BALANCE_READ_FAILED', message: error?.message || 'Unable to read account balances.' });
+  }
 });
 
 // Manulife Interac Atomic Direct Deposit Route Handler
@@ -10318,224 +10381,7 @@ app.get('/api/webhooks/events', requireAuth, requireMfa, async (req: any, res: a
   }
 });
 
-app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
-  const creds = parseCoinbaseCredentials();
-  if (!creds.isValid) {
-    try {
-      const holdingsMap = new Map();
-      let externalCash = 0;
-      try {
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-        if (wallets && wallets.length > 0) {
-          externalCash = Number(wallets[0].balance || 0);
-        }
-      } catch (dbErr) {
-        console.warn('Failed to retrieve USD wallet balance from DB:', dbErr);
-      }
-
-      let stripeHeldFunds = 0;
-      const stripeKey = process.env.STRIPE_SECRET_KEY;
-      if (stripeKey) {
-        try {
-          const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
-            method: 'GET',
-            headers: {
-              'Authorization': `Bearer ${stripeKey}`,
-              'Accept': 'application/json'
-            }
-          });
-          if (balanceRes.ok) {
-            const balanceJson = await balanceRes.json() as any;
-            let availableUsd = 0;
-            for (const item of balanceJson.available || []) {
-              const amt = item.amount || 0;
-              const curr = (item.currency || 'usd').toLowerCase();
-              availableUsd += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-            }
-            for (const item of balanceJson.pending || []) {
-              const amt = item.amount || 0;
-              const curr = (item.currency || 'usd').toLowerCase();
-              availableUsd += curr === 'cad' ? (amt / DEFAULT_USD_CAD_RATE) : amt;
-            }
-
-            stripeHeldFunds = availableUsd / 100;
-          } else {
-            stripeHeldFunds = 0;
-          }
-        } catch (stripeErr) {
-          console.warn('Failed to fetch Stripe balance, returning no unverified balance:', stripeErr);
-          stripeHeldFunds = 0;
-        }
-      }
-
-      let cashBalance = externalCash + stripeHeldFunds;
-
-      // Attempt to derive ETH balance from configured Marshall wallet when available
-      let ethBalance = 0;
-      if (process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-        try {
-          const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-          const provider = new (await import('ethers')).ethers.JsonRpcProvider(providerUrl);
-          const wallet = new (await import('ethers')).ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-          const bal = await provider.getBalance(wallet.address);
-          ethBalance = parseFloat((await import('ethers')).ethers.formatEther(bal));
-        } catch (e) {
-          console.warn('Failed to fetch Marshall wallet balance for authoritative portfolio:', e);
-        }
-      }
-
-      if (ethBalance > 0) holdingsMap.set('ETH', ethBalance);
-
-      // Load ALL wallet balances from the real database for this user
-      try {
-        const userWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
-        if (userWallets && userWallets.length > 0) {
-          for (const w of userWallets) {
-            const sym = String(w.asset_symbol || w.assetSymbol || '');
-            const bal = Number(w.balance || 0);
-            if (sym && bal > 0) holdingsMap.set(sym, bal);
-          }
-          logSystemEvent('LEDGER_SYNC', { message: `Loaded ${userWallets.length} sovereign wallet balances from DB for user ${req.user.id}` });
-        }
-      } catch (dbWalletErr) {
-        console.warn('[LEDGER] Failed to load wallet balances from DB:', dbWalletErr);
-      }
-
-      // Apply ledger transactions if present to adjust balances
-      const ledgerPath = path.join(process.cwd(), 'db', 'ledger.json');
-      if (fs.existsSync(ledgerPath)) {
-        try {
-          const content = fs.readFileSync(ledgerPath, 'utf-8');
-          const ledger = decryptLedgerData(content);
-          if (ledger && ledger.entries) {
-            for (const entry of ledger.entries) {
-              const type = entry.type;
-              const status = entry.status;
-              if (status !== 'executed' && status !== 'completed' && status !== 'success') continue;
-              const payload = entry.payload || {};
-              const amount = payload.amount || 0;
-              const currency = payload.currency || payload.symbol || 'USD';
-
-              if (type === 'transfer') {
-                if (payload.action === 'settlement.withdrawal') {
-                  cashBalance -= amount;
-                } else if (payload.action === 'settlement.deposit' || payload.action === 'treasury.deposit') {
-                  if (payload.method === 'learning_reward') {
-                    const sym = payload.rewardSymbol || 'USDC';
-                    holdingsMap.set(sym, (holdingsMap.get(sym) || 0) + payload.amount);
-                  } else {
-                    cashBalance += amount;
-                  }
-                }
-              } else if (type === 'trade' || type === 'exchange_trade' || type === 'convert') {
-                const action = (payload.action || type || '').toLowerCase();
-                const coinAmount = payload.amount || 0;
-                const coinPrice = payload.price || 1;
-                const fiatAmount = payload.fiatAmount || coinAmount * coinPrice;
-                if (action === 'buy') {
-                  cashBalance -= fiatAmount;
-                  holdingsMap.set(currency, (holdingsMap.get(currency) || 0) + coinAmount);
-                } else if (action === 'sell') {
-                  cashBalance += fiatAmount;
-                  holdingsMap.set(currency, Math.max(0, (holdingsMap.get(currency) || 0) - coinAmount));
-                } else if (action === 'convert' || type === 'convert') {
-                  const fromSym = payload.fromSymbol || currency;
-                  const toSym = payload.toSymbol || payload.targetSymbol || 'USDC';
-                  const targetAmount = payload.targetAmount || (toSym === 'USDC' ? fiatAmount : coinAmount);
-                  holdingsMap.set(fromSym, Math.max(0, (holdingsMap.get(fromSym) || 0) - coinAmount));
-                  holdingsMap.set(toSym, (holdingsMap.get(toSym) || 0) + targetAmount);
-                }
-              } else if (type === 'other' && payload.action === 'yield.reward') {
-                const sym = payload.currency || 'ETH';
-                holdingsMap.set(sym, (holdingsMap.get(sym) || 0) + amount);
-              }
-            }
-          }
-        } catch (e) {
-          console.error('Failed to apply ledger adjustments:', e);
-        }
-      }
-
-      const holdings = Array.from(holdingsMap.entries()).map(([symbol, amount]) => ({ symbol, amount }));
-      const adjustment = await getSovereignsGatewayBalanceAdjustment(req.user.id);
-      const usdBalance = (cashBalance || 0) + (adjustment || 0);
-      const transactions = await getTransactionsFromLedger(req.user.id);
-
-      let wiseInfo: any = null;
-      try {
-        const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-        const wiseData = await getWiseTotalCashUSD();
-        if (wiseData) {
-          wiseInfo = wiseData;
-        }
-      } catch (wiseErr: any) {
-        console.warn('[BALANCES] Wise live balance sync note:', wiseErr?.message);
-      }
-
-      return res.json({ mode: 'database_reconciled', usdBalance, holdings, transactions, wise: wiseInfo });
-    } catch (e:any) {
-      return res.status(502).json({ error: 'COINBASE_BALANCE_FETCH_FAILED', message: e?.message || 'Failed to reconcile balances.' });
-    }
-  }
-
-  try {
-    const result = await coinbaseRequest<{ accounts?: any[] }>({
-      method: 'GET',
-      path: '/api/v3/brokerage/accounts',
-      keyId: creds.apiKeyId,
-      secretRaw: creds.privateKeyPem
-    });
-
-    if (!result.ok) {
-      // Coinbase API auth failed - fall back to loading from the sovereign DB ledger
-      console.warn('[COINBASE] API auth failed, falling back to sovereign DB ledger. Status:', result.status, result.error);
-      const holdingsMapFallback = new Map<string, number>();
-      let cashBalanceFallback = 0;
-      try {
-        const userWalletsFb = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
-        if (userWalletsFb && userWalletsFb.length > 0) {
-          for (const w of userWalletsFb) {
-            const sym = String(w.asset_symbol || w.assetSymbol || '');
-            const bal = Number(w.balance || 0);
-            if (sym === 'USD') { cashBalanceFallback += bal; }
-            else if (sym && bal > 0) { holdingsMapFallback.set(sym, bal); }
-          }
-        }
-      } catch (fbErr) {
-        console.warn('[COINBASE] DB fallback also failed:', fbErr);
-      }
-      const holdingsFb = Array.from(holdingsMapFallback.entries()).map(([symbol, amount]) => ({ symbol, amount }));
-      const adjustmentFb = await getSovereignsGatewayBalanceAdjustment(req.user.id);
-      const transactionsFb = await getTransactionsFromLedger(req.user.id);
-      return res.json({ mode: 'sovereign', usdBalance: cashBalanceFallback + (adjustmentFb || 0), holdings: holdingsFb, transactions: transactionsFb });
-    }
-
-    const data = result.data as any;
-    const accounts = data?.accounts || [];
-    const holdings = accounts
-      .filter((acc: any) => parseFloat(acc?.available_balance?.value || '0') > 0)
-      .map((acc: any) => ({
-        symbol: acc.currency,
-        amount: parseFloat(acc.available_balance.value),
-        avgBuyPrice: 0
-      }));
-
-    const usdAccount = accounts.find((acc: any) => acc.currency === 'USD');
-    const cbUsdBalance = usdAccount ? parseFloat(usdAccount.available_balance.value) : 0;
-    const adjustment = await getSovereignsGatewayBalanceAdjustment(req.user.id);
-    const usdBalance = cbUsdBalance + adjustment;
-    const transactions = await getTransactionsFromLedger(req.user.id);
-
-    return res.json({
-      mode: 'real',
-      usdBalance,
-      holdings,
-      transactions
-    });
-  } catch (e: any) {
-    return res.status(502).json({ error: 'COINBASE_BALANCE_FETCH_FAILED', message: e?.message || 'Failed to fetch Coinbase balances.' });
-  }
-});
+// Duplicate legacy Coinbase balance route removed; see the user-scoped read-only route above.
 
 app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, (_req: any, res: any) => {
   return res.status(503).json({
