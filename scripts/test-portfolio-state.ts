@@ -20,7 +20,7 @@ assert.equal(parseStoredUsdBalance(''), 0);
 assert.equal(parseStoredUsdBalance('not-a-number'), 0);
 assert.equal(parseStoredUsdBalance('-10'), 0);
 assert.equal(parseStoredUsdBalance('0'), 0);
-assert.equal(parseStoredUsdBalance('1791100.00'), 1791100,
+assert.equal(parseStoredUsdBalance('1234.56'), 1234.56,
   'An existing persisted cash value is preserved rather than replaced by a default.');
 
 console.log('PASS: portfolio initialization preserves stored values and never seeds static BTC or cash balances.');
