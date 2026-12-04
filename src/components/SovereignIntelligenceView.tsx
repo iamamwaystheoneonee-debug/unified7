@@ -385,15 +385,15 @@ export default function SovereignIntelligenceView({
         doc.setFont('Helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(255, 255, 255);
-        doc.text(`SECURITY REFERENCE ID: MSW-CERT-9022-X`, 15, 7.5);
-        doc.text(`CONFIDENTIAL - EYES ONLY`, 155, 7.5);
+        doc.text(`DOCUMENT TYPE: READ-ONLY SUMMARY`, 15, 7.5);
+        doc.text(`NOT AN AUDIT`, 155, 7.5);
 
         // Page number at bottom
         doc.setFontSize(8);
         doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
         doc.text(`Page ${pageNumber} of 3`, 100, 287, { align: 'center' });
-        doc.text(`MARSHALL SOVEREIGN TERMINAL ΓÇó SWISS CUSTODY GUILD`, 15, 287);
-        doc.text(`AUTHENTICITY SECURED`, 165, 287);
+        doc.text(`UNIFIED7 READ-ONLY INVENTORY`, 15, 287);
+        doc.text(`NOT CRYPTOGRAPHICALLY SIGNED`, 150, 287);
       };
 
       // --- PAGE 1: TITLE & EXECUTIVE ASSET LEDGER ---
@@ -403,20 +403,20 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(18);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('MARSHALL SOVEREIGN WEALTH TERMINAL', 15, 26);
+      doc.text('UNIFIED7 DIGITAL ASSET INVENTORY', 15, 26);
 
       doc.setFontSize(10);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('OFFICIAL CRYPTOGRAPHIC PORTFOLIO AUDIT CERTIFICATE', 15, 32);
+      doc.text('READ-ONLY SUMMARY — NOT AN AUDIT CERTIFICATE', 15, 32);
 
       // Metas
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text(`Audited Principal: Marcel (mlaframboisemm@gmail.com)`, 15, 40);
+      doc.text(`Account Scope: Current application context`, 15, 40);
       doc.text(`Timestamp: ${new Date().toUTCString()} (UTC)`, 15, 45);
-      doc.text(`Verification Authority: Zurich Swiss-Alpine Custody HSM Nodes`, 15, 50);
+      doc.text(`Verification: Not performed by this export`, 15, 50);
 
       // Decorative divider
       drawLine(55);
@@ -425,12 +425,12 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('I. EXECUTIVE PORTFOLIO AUDIT REPORT', 15, 62);
+      doc.text('I. STORED PORTFOLIO SUMMARY (UNVERIFIED)', 15, 62);
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(9);
       doc.setTextColor(15, 23, 42); // Deep text
-      const summaryText = `This document certifies the real-world assets, balances, on-chain yields, and regulatory-grade configurations of the Marshall Sovereign Wealth Treasury. Assets are held under an on-chain distributed multi-sig security architecture combined with ultra-secure HSM hardware modules. There are 0% discrepancies found between the physical vault audits and on-chain ledger entries.`;
+      const summaryText = `This is a local, read-only summary of token records and configuration values supplied to the application. It is not an audit, proof of reserves, proof of ownership, proof of private-key possession, custody attestation, or regulatory certification. Amounts and valuations may reflect persisted user data and are not independently verified by this export. No on-chain scan, provider verification, key operation, signature, or transaction is performed when generating this document.`;
       const splitSummary = doc.splitTextToSize(summaryText, 180);
       doc.text(splitSummary, 15, 68);
 
@@ -452,8 +452,8 @@ export default function SovereignIntelligenceView({
       doc.text('Asset Name', 18, y + 5);
       doc.text('Symbol', 62, y + 5);
       doc.text('Blockchain', 88, y + 5);
-      doc.text('Current Balance', 120, y + 5);
-      doc.text('Aggregate Value (USD)', 155, y + 5);
+      doc.text('Stored Amount', 120, y + 5);
+      doc.text('Indicative Value (USD)', 155, y + 5);
       y += 7.5;
 
       // Table Rows
@@ -487,7 +487,7 @@ export default function SovereignIntelligenceView({
       doc.rect(15, y, 180, 8, 'F');
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9);
-      doc.text('GRAND TOTAL SOVEREIGN TREASURY VALUE:', 18, y + 5.5);
+      doc.text('TOTAL INDICATIVE VALUE OF STORED RECORDS (UNVERIFIED):', 18, y + 5.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
       doc.text(`$${totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`, 145, y + 5.5);
 
@@ -501,11 +501,11 @@ export default function SovereignIntelligenceView({
       doc.setFontSize(8);
       doc.setFont('Helvetica', 'bold');
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('CRYPTOGRAPHIC ACCURACY CERTIFICATION:', 19, y + 5);
+      doc.text('REPORT LIMITATIONS:', 19, y + 5);
 
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
-      const certificationNotice = `The above financial record represents an authentic, real-time snapshot of the on-chain digital asset keys held under Switzerland regulatory compliance frameworks. The total of $${totalValue.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD is 100% matched across Switzerland, Singapore, and New York custody ledgers.`;
+      const certificationNotice = `This export does not query a blockchain or financial provider, verify wallet ownership, inspect private keys, confirm custody, or generate a cryptographic signature. Treat all displayed amounts as unverified local records until independently reconciled.`;
       const splitNotice = doc.splitTextToSize(certificationNotice, 172);
       doc.text(splitNotice, 19, y + 9);
 
@@ -518,20 +518,20 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('II. SECURE CUSTODY & GOVERNANCE AUDIT', 15, y);
+      doc.text('II. CONFIGURATION RECORDS (UNVERIFIED)', 15, y);
       y += 8;
 
       // Section: On-Chain Yield & Staking
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. LIQUID STAKING & INSTITUTIONAL YIELD NETWORKS', 15, y);
+      doc.text('A. STAKING & YIELD RECORDS (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
       const stakedEthText = `ΓÇó Ethereum Liquid Staking: ${sovIntelState.stakedEth.toLocaleString()} ETH actively delegated via ${sovIntelState.stakingProvider} institutional validation nodes. Active validators online: ${sovIntelState.nodesOnline}. Generates dynamic live on-chain compounding yield with direct smart-contract slashing protections.`;
-      const rwaText = `ΓÇó Real-World Assets (RWA): $${sovIntelState.rwaAllocated.toLocaleString()} USDF allocated into ${sovIntelState.rwaInstrument} high-liquidity government-backed yield reserves. Regulated and fully audited under NYDFS supervision.`;
+      const rwaText = `Stored RWA allocation record: ${sovIntelState.rwaAllocated.toLocaleString()} USDF; instrument label: ${sovIntelState.rwaInstrument}. This export does not verify the instrument, allocation, custody, backing, regulatory status, or yield.`;
       
       const splitStakedEth = doc.splitTextToSize(stakedEthText, 180);
       doc.text(splitStakedEth, 15, y);
@@ -548,7 +548,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. SWISS ALPINE GOLD ANCHOR RESERVES', 15, y);
+      doc.text('B. GOLD TOKEN RECORDS (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
@@ -580,7 +580,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('C. MULTI-SIGNATORY QUORUM & HSM SYSTEM METRICS', 15, y);
+      doc.text('C. KEY & CUSTODY CONFIGURATION (UNVERIFIED)', 15, y);
       y += 4;
 
       doc.setFont('Helvetica', 'normal');
@@ -604,13 +604,13 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(12);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('III. DETAILED WALLET DIRECTORY & LEDGER STATUS', 15, y);
+      doc.text('III. WALLET RECORDS & LOCAL CONFIGURATION (UNVERIFIED)', 15, y);
       y += 8;
 
       // Section A: Marshall Sovereign Configuration
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('A. MASTER TREASURY CONFIGURATION', 15, y);
+      doc.text('A. CONFIGURED PUBLIC ADDRESS & LOCAL STATUS', 15, y);
       y += 5;
 
       doc.setFont('Helvetica', 'normal');
@@ -618,17 +618,17 @@ export default function SovereignIntelligenceView({
       doc.setTextColor(15, 23, 42);
 
       const addressVal = marshallConfig?.address || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
-      const balanceValStr = `$${(marshallConfig?.ledgerBalance || totalValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
-      const keyStatusStr = marshallConfig?.hasPrivateKey ? 'Fully Seeded / Encrypted On-Chain Ledger' : 'View-Only Public Address Tracking';
-      const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : new Date().toUTCString();
+      const balanceValStr = `Not independently verified`;
+      const keyStatusStr = 'Private-key possession and control not verified by this report';
+      const lastUpdateStr = marshallConfig?.lastUpdate ? new Date(marshallConfig.lastUpdate).toUTCString() : 'Not verified';
 
-      doc.text(`ΓÇó Master Vault Address: ${addressVal}`, 15, y);
+      doc.text(`ΓÇó Configured Public Address (ownership unverified): ${addressVal || 'Not configured'}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Ledger Asset Valuation: ${balanceValStr}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Private Key Status: ${keyStatusStr}`, 15, y);
       y += 4.5;
-      doc.text(`ΓÇó Vault Health / Status: ${marshallConfig?.status || 'STABLE ACTIVE'}`, 15, y);
+      doc.text(`ΓÇó Configuration Status (unverified): ${marshallConfig?.status || 'UNVERIFIED'}`, 15, y);
       y += 4.5;
       doc.text(`ΓÇó Oracle Last Sync Timestamp: ${lastUpdateStr}`, 15, y);
       y += 6;
@@ -640,7 +640,7 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(9.5);
       doc.setTextColor(accentColor[0], accentColor[1], accentColor[2]);
-      doc.text('B. REGISTERED SELF-CUSTODIAL WALLETS', 15, y);
+      doc.text('B. WALLET RECORDS (OWNERSHIP UNVERIFIED)', 15, y);
       y += 5;
 
       // Header row for Wallets Table
@@ -676,74 +676,68 @@ export default function SovereignIntelligenceView({
         }
       });
 
-      printableWallets.forEach((w: any, index: number) => {
-        if (y > 230) {
-          drawLine(y);
-          y = 240;
-        }
-
-        if (index % 2 === 0) {
-          doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
-          doc.rect(15, y, 180, 6.5, 'F');
-        }
-
-        doc.setFontSize(7.5);
-        doc.text(w.name || 'Unnamed Wallet', 18, y + 4.5);
-        doc.text(w.chainType || 'EVM', 68, y + 4.5);
-        doc.setFontSize(7);
-        doc.text(w.address || 'N/A', 100, y + 4.5);
+      if (printableWallets.length === 0) {
+        doc.text('No wallet records were supplied to this summary.', 18, y + 4.5);
         y += 6.5;
-      });
+      } else {
+        printableWallets.forEach((w: any, index: number) => {
+          if (y > 230) {
+            drawLine(y);
+            y = 240;
+          }
+
+          if (index % 2 === 0) {
+            doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
+            doc.rect(15, y, 180, 6.5, 'F');
+          }
+
+          doc.setFontSize(7.5);
+          doc.text(w.name || 'Unnamed Wallet', 18, y + 4.5);
+          doc.text(w.chainType || 'Unknown', 68, y + 4.5);
+          doc.setFontSize(7);
+          doc.text(w.address || 'N/A', 100, y + 4.5);
+          y += 6.5;
+        });
+      }
 
       y += 4;
       drawLine(y);
       y += 6;
 
-      // Section IV: Attestation and Signatures
+      // Section IV: Scope and Limitations
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(10);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('IV. COMPLIANCE ATTESTATION & OFF-CHAIN GUARANTY', 15, y);
+      doc.text('IV. REPORT SCOPE & LIMITATIONS', 15, y);
       y += 5;
 
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      const complianceNoticeText = `This report has been compiled and cryptographically signed on-chain by the Marshall Sovereign Wealth Swiss Alpine Custody Nodes. It conforms to Z├╝rich Canton financial regulations, Swiss FinSA guidelines, and institutional digital treasury governance guidelines. All registered self-custody wallets and smart contracts listed are certified as verified and owned by the audited principal.`;
+      const complianceNoticeText = `This PDF is a local, read-only summary of values and wallet records supplied to the application. It is not an audit, proof of reserves, custody attestation, regulatory certification, or cryptographic signature. Listing a public address does not establish ownership, private-key control, or spendability. No blockchain/provider verification, key operation, or transaction was performed by this export.`;
       const splitCompliance = doc.splitTextToSize(complianceNoticeText, 180);
       doc.text(splitCompliance, 15, y);
       y += 14;
 
-      // Signature Blocks
+      // This export is intentionally unsigned; no private keys or signing providers are accessed.
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.25);
-      // Zurich Swiss Alpine HSM
-      doc.line(15, y, 90, y);
+      doc.rect(15, y, 180, 18);
       doc.setFont('Helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('Z├╝rich Swiss Alpine HSM Node Signature', 15, y + 4.5);
+      doc.text('NO CRYPTOGRAPHIC SIGNATURE GENERATED', 19, y + 5);
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text('ID: Node-CH-ZH-8002-HSM-Level4', 15, y + 8.5);
-      doc.text('Status: Cryptographically Signed (0x8f2d...b8c)', 15, y + 12.5);
-
-      // Terminal Principal Signature
-      doc.line(120, y, 195, y);
-      doc.setFont('Helvetica', 'bold');
-      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-      doc.text('Terminal Principal Signature', 120, y + 4.5);
-      doc.setFont('Helvetica', 'normal');
-      doc.setTextColor(greyColor[0], greyColor[1], greyColor[2]);
-      doc.text(`Authorized User: Marcel`, 120, y + 8.5);
-      doc.text('Verification: Multi-sig validated', 120, y + 12.5);
+      doc.text('No private keys were accessed. No transaction was signed or broadcast.', 19, y + 11);
+      doc.text('Ownership, custody, and balances remain independently unverified.', 19, y + 15);
 
       // Save PDF file
       const timestampString = new Date().toISOString().split('T')[0];
-      doc.save(`MARSHALL_SOVEREIGN_AUDIT_${timestampString}.pdf`);
-      triggerNotification('Official Audit Certificate generated and downloaded successfully as a PDF!', 'success');
+      doc.save(`UNIFIED7_READ_ONLY_INVENTORY_${timestampString}.pdf`);
+      triggerNotification('Read-only inventory summary exported. It is not an audit certificate and contains no signature or ownership attestation.', 'info');
       
-      saveAuditLog(user?.uid || 'anonymous', 'PDF_REPORT_GENERATED', `Generated and downloaded highly detailed sovereign custody audit certificate PDF.`);
+      saveAuditLog(user?.uid || 'anonymous', 'READ_ONLY_INVENTORY_SUMMARY_EXPORTED', `Exported a local summary; no signing or chain verification was performed.`);
     } catch (error) {
       console.error(error);
       triggerNotification('Failed to generate PDF. Check terminal logs.', 'error');
