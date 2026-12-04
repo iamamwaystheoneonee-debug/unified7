@@ -51,6 +51,7 @@ assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: '1.25' }), true);
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY', amount: '2.5' }), true);
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED', amount: '999' }), false);
+assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED', amount: '999' }), false);
 assert.equal(isValuationEligibleObservation({ source: 'INTERNAL_LEDGER', addressEvidence: 'NOT_APPLICABLE', amount: '1000' }), false);
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: 'NaN' }), false);
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
