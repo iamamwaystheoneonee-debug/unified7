@@ -54,7 +54,6 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
-import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
 import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
@@ -13954,16 +13953,14 @@ async function startServer() {
 });
 
   // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
-  app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
-    try {
-      const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
-    }
+  app.post('/api/v1/interac/webhook', (req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INTERAC_WEBHOOK_NOT_CONFIGURED',
+    message: 'Incoming Interac auto-deposit processing is disabled until a provider-signed webhook adapter and verified recipient mapping are configured. No wallet balance or transaction was changed.'
   });
+});
 
-  // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
   app.post('/api/sovereign/autopilot/evaluate', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   return res.status(501).json({ success: false, error: 'TREASURY_AUTOPILOT_NOT_IMPLEMENTED', message: 'No provider transaction, settlement, wallet balance, or confirmation record was created.' });
 });
