@@ -3045,9 +3045,9 @@ export default function App() {
                   
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Marcel Laframboise'}</span>
+                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Account'}</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
-                        Tier {kycLevel} Verified
+                        KYC Level {kycLevel} · status not verified
                       </span>
                     </div>
 
@@ -4287,8 +4287,8 @@ export default function App() {
                             accountHolder: 'Not independently verified',
                             clearingMethod: 'Provider authorization required',
                             stripePrimaryAvailableUsd: 0,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
+                            stripeConnectedAvailableUsd: 0,
+                            treasuryReserveUsd: 0,
                             status: 'preview'
                           });
                           setShowSettlementSummaryDialog(true);
@@ -4457,7 +4457,7 @@ export default function App() {
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userEmail={userEmail || ''}
             userName={userName || 'Marcel Laframboise'}
             showToast={showToast}
           />
@@ -4884,7 +4884,7 @@ export default function App() {
                     <div>
                       <span className="text-gray-400 font-medium block text-[10px] uppercase">FX Settlement Rate</span>
                       <span className="font-bold text-gray-700 font-mono">
-                        1.00 USD = {DEFAULT_USD_CAD_RATE} CAD
+                        Indicative only: 1 USD ≈ {DEFAULT_USD_CAD_RATE} CAD
                       </span>
                     </div>
 
@@ -4893,122 +4893,43 @@ export default function App() {
 
                   
 
-                  {/* Destination Account Verification Details */}
                   <div className="pt-1 space-y-2">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Destination Account Details</span>
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Payout destination</span>
                     <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Bank Institution:</span>
-                        <span className="font-bold text-gray-900 flex items-center space-x-1">
-                          <Building className="h-3.5 w-3.5 text-[#635BFF]" />
-                          <span>Tangerine Bank / Chequing Account (Connected)</span>
-                        </span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Routing / Transit:</span>
-                        <span className="font-mono text-gray-800 font-semibold">•••••••• 6812</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Beneficiary:</span>
-                        <span className="font-bold text-gray-800">{userName || 'Marcel Laframboise'}</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Transfer Speed / Fee:</span>
-                        <span className="font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 text-[10px]">
-                          Provider timing and fees not verified
-                        </span>
-                      </div>
-
-                  
+                      <div className="font-bold text-gray-900">Stripe account default external destination</div>
+                      <p className="text-gray-600">
+                        The app has not independently verified the bank institution, account holder, or account number configured in Stripe.
+                      </p>
+                      <p className="text-gray-600">Arrival time and fees are determined by the provider and are not confirmed here.</p>
                     </div>
-
-                  
                   </div>
 
-                  
-
-                  {/* Visual Stripe Balance Allocation Card */}
                   <div className="pt-1 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
-                        Stripe Balance Fulfillment Breakdown
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const amtCad = parseFloat(stripePayoutAmount) || 0;
-                          setSettlementSummaryData({
-                            requestedAmountCad: amtCad,
-                            requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
-                            exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Stripe account default payout destination (not verified by this app)',
-                            accountMask: '',
-                            accountHolder: 'Not independently verified',
-                            clearingMethod: 'Provider authorization required',
-                            stripePrimaryAvailableUsd: 0,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                            status: 'preview'
-                          });
-                          setShowSettlementSummaryDialog(true);
-                        }}
-                        className="text-[10px] font-bold text-[#635BFF] hover:text-[#4E46E5] underline cursor-pointer"
-                      >
-                        Detailed Summary Dialog →
-                      </button>
+                    <div className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
+                      Provider balance check
                     </div>
-
-                  
-
                     <div className="bg-indigo-50/60 p-3 rounded-xl border border-indigo-100/80 space-y-2 text-xs">
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-[#635BFF]" />
-                          Primary Stripe Available:
-                        </span>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-600">Latest provider-reported available balance</span>
                         <span className="font-mono font-bold text-slate-900">
-                          US${Math.min(stripeAvailable, (parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          {stripeBalanceFresh ? `US$${stripeAvailable.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Not recently verified'}
                         </span>
                       </div>
-
-                  
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          Sovereign Vault Reserve Lock:
-                        </span>
-                        <span className="font-mono font-bold text-emerald-700">
-                          US${Math.max(0, ((parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE) - stripeAvailable).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
+                      <p className="text-[11px] text-slate-600">
+                        Cached browser values and internal reserve estimates are not treated as payout liquidity. The server rechecks provider availability when the request is submitted.
+                      </p>
+                      <div className="pt-1 border-t border-indigo-100 text-[10px] text-indigo-800 font-semibold">
+                        Bank settlement remains pending until independent provider confirmation is received.
                       </div>
-
-                  
-                      <div className="pt-1 border-t border-indigo-100 flex justify-between items-center text-[10px] text-indigo-700 font-semibold">
-                        <span>Total Fulfillment Coverage:</span>
-                        <span className="bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-extrabold">100% Backed</span>
-                      </div>
-
-                  
                     </div>
-
-                  
                   </div>
 
-                  
-                </div>
-
-                <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-start space-x-2.5">
-                  <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
-                    Please verify that the amount and destination account details above are accurate. Upon confirmation, funds will be immediately dispatched from your live Stripe balance.
-                  </p>
-                </div>
+                  <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-start space-x-2.5">
+                    <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
+                      This submits a payout request to the external destination configured in Stripe. The destination, fees, arrival time, and final bank settlement are not verified by this preview.
+                    </p>
+                  </div>
 
                 <div className="flex items-center space-x-3 pt-1">
                   <button
@@ -5027,7 +4948,7 @@ export default function App() {
                     className="w-1/2 py-3 bg-[#635BFF] hover:bg-[#4E46E5] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-indigo-500/20 cursor-pointer flex items-center justify-center space-x-1.5"
                   >
                     <Check className="h-4 w-4" />
-                    <span>Confirm & Dispatch Payout</span>
+                    <span>Submit payout request</span>
                   </button>
                 </div>
               </>
@@ -5215,13 +5136,13 @@ export default function App() {
                         payoutId: stripePayoutReceipt.payoutId,
                         auditHash: stripePayoutReceipt.auditHash,
                         timestamp: stripePayoutReceipt.timestamp,
-                        status: 'confirmed'
+                        status: 'preview'
                       });
                       setShowSettlementSummaryDialog(true);
                     }}
                     className="w-1/2 py-3 bg-indigo-50 hover:bg-indigo-100 text-[#635BFF] font-bold text-xs rounded-xl transition-all border border-indigo-200 cursor-pointer"
                   >
-                    View Balance Proof
+                    View payout request preview
                   </button>
                 </div>
                 
