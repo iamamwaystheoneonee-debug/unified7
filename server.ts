@@ -6335,12 +6335,12 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
         hash: tx.hash,
         status,
         stage: failed ? 'FAILED' : settled ? 'SETTLED' : 'CONFIRMING',
-        stageLabel: failed ? 'Provider or ledger marked this transaction failed' : settled ? 'Recorded as completed in the user ledger' : 'Awaiting independently verified external confirmation',
+        stageLabel: failed ? 'Recorded as failed in the user ledger' : settled ? 'Ledger status is completed; external settlement proof is not rechecked here' : 'Awaiting independently verified external confirmation',
         progressPercent: settled || failed ? 100 : 0,
         confirmations: 0,
         requiredConfirmations: null,
         estimatedCompletionTime: null,
-        providerProofVerified: settled,
+        providerProofVerified: false,
         lastPolledAt: Date.now()
       };
     });
