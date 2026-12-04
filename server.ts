@@ -2686,7 +2686,7 @@ app.get('/api/bitcoin-rpc/info', async (req: any, res: any) => {
   res.json({ success: true, ...info });
 });
 
-app.get('/api/shakepay/status', async (req: any, res: any) => {
+app.get('/api/shakepay/status', requireAuth, requireMfa, async (req: any, res: any) => {
   try {
     const status = await fetchShakepayStatus();
     const readiness = verifyShakepayIntegrationReady();
