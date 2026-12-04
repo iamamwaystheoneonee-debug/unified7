@@ -65,14 +65,17 @@ export default function UserProfileHub({
       } catch (error) { console.warn('[PROFILE ASSET SYNC]', error); }
     };
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 5 * 60 * 1000);
+    const timer = window.setInterval(() => { void refresh(); }, 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
   const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
   const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED');
   const pricedAssets = valuationEligibleAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
-  const liveTotalUsd = unifiedSnapshot?.valuation?.status === 'LIVE' && unifiedSnapshot?.valuation?.complete === true && Number.isFinite(Number(unifiedSnapshot?.valuation?.total))
+  const snapshotTimestamp = Date.parse(String(unifiedSnapshot?.generatedAt || unifiedSnapshot?.cache?.generatedAt || ''));
+  const snapshotAgeMs = Number.isFinite(snapshotTimestamp) ? Math.max(0, Date.now() - snapshotTimestamp) : Infinity;
+  const snapshotFresh = snapshotAgeMs <= 120 * 1000;
+  const liveTotalUsd = snapshotFresh && unifiedSnapshot?.valuation?.status === 'LIVE' && unifiedSnapshot?.valuation?.complete === true && Number.isFinite(Number(unifiedSnapshot?.valuation?.total))
     ? Number(unifiedSnapshot.valuation.total) : null;
   const unpricedEligibleCount = Math.max(0, valuationEligibleAssets.length - pricedAssets.length);
 
@@ -327,7 +330,7 @@ export default function UserProfileHub({
               <span className="text-blue-400 font-mono">{unifiedSnapshot?.pricing?.status || unifiedSnapshot?.valuation?.status || 'SYNC PENDING'}</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
-              {privacyMode ? '$••••••••••' : liveTotalUsd !== null ? '$' + liveTotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' partial' : '—'}
+              {privacyMode ? '$••••••••••' : liveTotalUsd !== null ? '$' + liveTotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (snapshotFresh ? ' partial' : ' stale subtotal') : '—'}
             </div>
             <div className="text-[10px] text-slate-400 mt-1">{liveTotalUsd !== null ? 'Complete live valuation · ' + pricedAssets.length + ' verified assets priced' : unifiedSnapshot ? 'Partial valuation: ' + pricedAssets.length + ' priced, ' + unpricedEligibleCount + ' unpriced · subtotal only' : 'Waiting for authenticated wallet snapshot'}</div>
             <div className="flex items-center gap-2 mt-2">
