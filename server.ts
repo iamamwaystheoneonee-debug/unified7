@@ -2931,7 +2931,7 @@ app.get('/verify-wire/:ref', (req: any, res: any) => {
 });
 
 // Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
-app.get('/api/wise/balances', enforceTransactionAuth, async (req: any, res: any) => {
+app.get('/api/wise/balances', enforceTransactionAuth, requireOwner, async (req: any, res: any) => {
   const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
   const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
   const isBoundOwner = Boolean(
@@ -6994,65 +6994,8 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 });
 
-app.post('/api/auth/auto-login', async (req, res) => {
-  if (!ENABLE_DEV_AUTO_LOGIN) {
-    return res.status(404).json({ success: false, error: 'NOT_FOUND' });
-  }
+// Automatic owner login route removed. Explicit authentication is required.
 
-  try {
-    const email = 'mlaframboisemm@gmail.com';
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [email]) as any[];
-    let user = users && users[0];
-
-    if (!user) {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', email, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, email]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users && users[0];
-
-      // Ensure default wallets exist for the newly provisioned user
-      const walletSymbols = ['USD', 'USDC', 'ETH', 'BTC'];
-      for (const sym of walletSymbols) {
-        db.execute(
-          'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-${sym.toLowerCase()}`, userId, sym, 0, '', '', true, 'live', true, email]
-        );
-      }
-    }
-
-    if (Number(user.kycLevel || 0) < 3) {
-      user.kycLevel = 3;
-      db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', user.id]);
-    }
-
-    const { token, sessionId, expiresIn } = issueSessionForUser({
-      id: user.id,
-      email: user.email,
-      name: user.name
-    }, true);
-
-    const secureCookie = 'Secure; ';
-    res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-
-    return res.json({
-      success: true,
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
-      }
-    });
-  } catch (err: any) {
-    console.error('[Auto Login Error]', err);
-    return res.status(500).json({ error: 'AUTO_LOGIN_FAILED', message: err?.message || String(err) });
-  }
-});
 
 app.post('/api/auth/google', async (req, res) => {
   const { idToken } = req.body || {};
@@ -9063,7 +9006,7 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
 });
 
 // Cross-Exchange Asset Synchronization Dispatcher
-app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
+app.post('/api/integrations/sync-exchange-assets', requireAuth, requireOwner, async (req: any, res) => {
   const { exchangeIds = ['coinbase', 'kraken'], assetSymbols = ['BTC', 'ETH', 'SOL', 'USDC', 'CAD'] } = req.body || {};
 
   const syncResults = exchangeIds.map((exId: string) => {
@@ -9086,7 +9029,7 @@ app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
 });
 
 // 1-Click Authentication & Handshake Dispatcher API
-app.post('/api/integrations/initiate-auth', async (req: any, res) => {
+app.post('/api/integrations/initiate-auth', requireAuth, requireOwner, async (req: any, res) => {
   const { appId, environment = 'production', credentials = {} } = req.body || {};
 
   if (!appId) {
@@ -12553,7 +12496,7 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 }
 
 // Plaid Link & Stripe Integration Endpoints
-app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
+app.post('/api/plaid/create-link-token', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
   const plaidClientId = process.env.PLAID_CLIENT_ID;
   const plaidSecret = process.env.PLAID_SECRET;
   const plaidEnv = process.env.PLAID_ENV || 'sandbox';
@@ -12596,7 +12539,7 @@ app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
   });
 });
 
-app.post('/api/plaid/link', async (req: any, res: any) => {
+app.post('/api/plaid/link', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
   const { public_token, account_id } = req.body || {};
   return res.json({
     success: true,
@@ -12607,7 +12550,7 @@ app.post('/api/plaid/link', async (req: any, res: any) => {
   });
 });
 
-app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
+app.post('/api/plaid/stripe-connect', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
     const { public_token, access_token, account_id, bank_name, last_four, currency, user_email } = req.body || {};
 
@@ -12664,7 +12607,7 @@ app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
   }
 });
 
-app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
+app.get('/api/plaid/stripe-status', requireAuth, requireOwner, async (req: any, res: any) => {
   return res.json({
     success: true,
     connectedSources: PLAID_STRIPE_CONNECTED_BANKS,
@@ -12674,7 +12617,7 @@ app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
   });
 });
 
-app.post('/api/stripe/plaid-ach-payment', async (req: any, res: any) => {
+app.post('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
     const { amount, currency = 'USD', bankAccountId, description = 'ACH Bank Transfer via Plaid & Stripe' } = req.body || {};
     const amountNum = parseFloat(amount);
@@ -14795,7 +14738,7 @@ async function startServer() {
   // ═══════════════════════════════════════════════════════════════════
 
   // GET /api/wise/balances — Fetch live CAD + USD balances from Marcel's real Wise account
-  app.get('/api/wise/balances', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/balances', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const result = await getWiseTotalCashUSD();
@@ -14838,7 +14781,7 @@ async function startServer() {
   });
 
   // POST /api/wise/balances/create — Phase 2 Step 1: Instantiate multi-currency ledger account
-  app.post('/api/wise/balances/create', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/balances/create', requireAuth, requireMfa, requireKyc(2), requireOwner, async (req: any, res: any) => {
     try {
       const { createWiseBalanceNode } = await import('./src/lib/wise-live-integration.js');
       const { profileId, currency = 'USD', type = 'STANDARD' } = req.body || {};
@@ -14853,7 +14796,7 @@ async function startServer() {
   });
 
   // POST /api/wise/convert — conversion requires a verified live Wise conversion adapter
-  app.post('/api/wise/convert', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/convert', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
     return res.status(501).json({
       success: false,
       error: 'WISE_CONVERSION_ADAPTER_NOT_CONNECTED',
@@ -14862,7 +14805,7 @@ async function startServer() {
   });
 
   // GET /api/wise/account-details — Phase 2 Step 2: Fetch account allocation & routing details
-  app.get('/api/wise/account-details', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/account-details', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseAccountAllocationDetails } = await import('./src/lib/wise-live-integration.js');
       const profileId = req.query.profileId;
@@ -14877,7 +14820,7 @@ async function startServer() {
   });
 
   // POST /api/wise/verification-documents — Phase 1 Step 2: Submit KYC document payload
-  app.post('/api/wise/verification-documents', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/verification-documents', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { submitWiseVerificationDocument } = await import('./src/lib/wise-live-integration.js');
       const { profileId, documentType, fileData } = req.body || {};
@@ -14892,7 +14835,7 @@ async function startServer() {
   });
 
   // POST /api/wise/cards/provision-sca — Phase 1 Step 6: Native SCA Handshake for Google Wallet binding
-  app.post('/api/wise/cards/provision-sca', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/cards/provision-sca', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { initiateWiseCardScaHandshake } = await import('./src/lib/wise-live-integration.js');
       const { profileId, cardId } = req.body || {};
@@ -14907,7 +14850,7 @@ async function startServer() {
   });
 
   // POST /api/wise/card-orders — Step 1: Programmatically Issue & Activate Free Virtual Card
-  app.post('/api/wise/card-orders', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/card-orders', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { issueWiseVirtualCard } = await import('./src/lib/wise-live-integration.js');
       const { profileId, cardProgramId } = req.body || {};
@@ -14922,7 +14865,7 @@ async function startServer() {
   });
 
   // POST /api/wise/cards/:cardToken/digital-wallet-tokens — Step 2: Request Push Provisioning Payload for Google Wallet
-  app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { createWiseDigitalWalletToken } = await import('./src/lib/wise-live-integration.js');
       const { cardToken } = req.params;
@@ -14938,7 +14881,7 @@ async function startServer() {
   });
 
   // POST /api/wise/token/refresh — Live Token Exchange Transition: Refresh OAuth 2.0 Access Token
-  app.post('/api/wise/token/refresh', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/token/refresh', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { refreshWiseAccessToken } = await import('./src/lib/wise-live-integration.js');
       const refreshResult = await refreshWiseAccessToken();
@@ -14949,7 +14892,7 @@ async function startServer() {
   });
 
   // GET /api/wise/google-pay/config — Fetch Google Pay TapAndPay Whitelisting and SHA-256 Fingerprint metadata
-  app.get('/api/wise/google-pay/config', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/google-pay/config', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getGooglePayWhitelistingConfig } = await import('./src/lib/wise-live-integration.js');
       return res.json(getGooglePayWhitelistingConfig());
@@ -14959,7 +14902,7 @@ async function startServer() {
   });
 
   // GET /api/wise/google-pay/sha-status — Check Google Pay Business Console SHA-256 approval status
-  app.get('/api/wise/google-pay/sha-status', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/google-pay/sha-status', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { checkGooglePayShaApprovalStatus } = await import('./src/lib/wise-live-integration.js');
       return res.json(checkGooglePayShaApprovalStatus());
@@ -15010,7 +14953,7 @@ async function startServer() {
 
   // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
-  app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/mtls/status', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseMtlsStatus } = await import('./src/lib/wise-live-integration.js');
       return res.json(getWiseMtlsStatus());
@@ -15020,7 +14963,7 @@ async function startServer() {
   });
 
   // GET /api/wise/reconciliation — Run live transaction reconciliation report against database ledgers
-  app.get('/api/wise/reconciliation', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/reconciliation', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { reconcileWiseWithLedger } = await import('./reconcile-wise-ledger.js');
       const report = await reconcileWiseWithLedger();
@@ -15031,7 +14974,7 @@ async function startServer() {
   });
 
   // GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
-  app.get('/api/wise/telemetry/rate-limits', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/telemetry/rate-limits', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseRateLimitTelemetry } = await import('./src/lib/wise-live-integration.js');
       return res.json(getWiseRateLimitTelemetry());
@@ -15243,7 +15186,7 @@ async function startServer() {
 
   // POST /api/wise/payout — Send real money from app sovereign ledger → Wise account
   // Deducts from app USD wallet, creates real Wise transfer to Marcel's Wise balance
-  app.post('/api/wise/payout', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/payout', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
     try {
       const { executeWisePayout, getWiseExchangeRate } = await import('./src/lib/wise-live-integration.js');
       const { amount, sourceCurrency = 'USD', targetCurrency = 'CAD', reference } = req.body;
@@ -15313,7 +15256,7 @@ async function startServer() {
   });
 
   // POST /api/wise/reconcile — Sync app USD wallet balance with live Wise account balance
-  app.post('/api/wise/reconcile', requireAuth, async (req: any, res: any) => {
+  app.post('/api/wise/reconcile', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const userId = req.user?.id || req.user?.userId;
@@ -15489,7 +15432,7 @@ async function startServer() {
   app.all(['/api/balance-verification', '/api/wise/balance-verification', '/api/withdrawal/wise/balance-verification'], requireAuth, handleBalanceVerification);
 
   // GET /api/wise/transfer/:id — Get status of a Wise transfer
-  app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
+  app.get('/api/wise/transfer/:id', requireAuth, requireOwner, async (req: any, res: any) => {
     try {
       const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
       const result = await getWiseTransferStatus(Number(req.params.id));
