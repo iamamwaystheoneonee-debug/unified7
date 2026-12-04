@@ -2696,7 +2696,8 @@ app.get('/api/shakepay/status', async (req: any, res: any) => {
   }
 });
 
-app.get('/api/render/status', (req: any, res: any) => {
+app.get('/api/render/status', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
   const deployHookKey = process.env.RENDER_DEPLOY_HOOK_KEY || '';
   const baseDeployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
