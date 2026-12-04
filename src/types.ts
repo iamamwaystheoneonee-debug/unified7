@@ -194,6 +194,8 @@ export interface ProofOfReserves {
 export interface JournalEntry {
   id: string;
   timestamp: number;
+  transactionId?: string;
+  balanced?: boolean;
   accountDebit?: string;
   accountCredit?: string;
   amountUsd?: number;
