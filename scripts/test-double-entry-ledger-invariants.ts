@@ -65,4 +65,16 @@ assert.throws(() => ledger.recordTransaction({
 }), /LEDGER_INVALID_LINES/);
 assert.equal(ledger.getJournal().length, initialCount + 1);
 
-console.log('PASS: balanced postings accepted; malformed and unbalanced synthetic postings rejected without journal mutation.');
+const nextAccepted = ledger.recordTransaction({
+  ...validEntry,
+  transactionId: 'synthetic-balanced-after-rejections'
+});
+assert.equal(nextAccepted.blockHeight, accepted.blockHeight! + 1, 'Rejected entries must not advance the ledger block height');
+
+assert.throws(() => ledger.recordTransaction({
+  transactionId: ' ',
+  memo: 'Must be rejected',
+  lines: validEntry.lines
+}), /LEDGER_INVALID_TRANSACTION_ID/);
+
+console.log('PASS: balanced postings accepted; invalid postings rejected without journal or block-height mutation.');
