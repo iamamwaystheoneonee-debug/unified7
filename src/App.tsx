@@ -2632,23 +2632,8 @@ export default function App() {
                 />
               </ErrorBoundary>
 
-              {/* Learning Reward Banner preview */}
-              <div className="bg-gradient-to-r from-amber-400 via-yellow-500 to-amber-500 rounded-2xl p-5 text-gray-900 flex flex-col sm:flex-row items-center justify-between shadow-xs gap-4 border border-yellow-300">
-                <div className="flex items-center space-x-3 text-center sm:text-left flex-col sm:flex-row">
-                  <Award className="h-10 w-10 text-white shrink-0 mb-2 sm:mb-0" />
-                  <div>
-                    <h4 className="font-extrabold text-sm sm:text-base">Claim $12 of Free Educational Crypto!</h4>
-                    <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling and oracles to claim free token rewards.</p>
-                  </div>
-
-                  
-                </div>
-                <button
-                  onClick={() => setCurrentTab('learn')}
-                  className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm rounded-xl cursor-pointer shadow-sm"
-                >
-                  Start Claiming
-                </button>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600">
+                Learning rewards are not configured. No token reward, bonus balance, or claimable amount is available.
               </div>
 
             </div>
