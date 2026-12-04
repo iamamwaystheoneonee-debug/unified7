@@ -47,7 +47,7 @@ export function useTransactionExecutor(refetchBalancesNow: () => Promise<void>) 
         signer.estimateGas({ to: params.toAddress, value })
       ]);
       const maxFeePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
-      if (maxFeePerGas === null) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
+      if (maxFeePerGas === null || maxFeePerGas <= 0n) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
       const estimatedFee = gasLimit * maxFeePerGas;
       if (liveBalance < value + estimatedFee) {
         throw new Error('INSUFFICIENT_FUNDS_FOR_TRANSFER_AND_ESTIMATED_GAS');
@@ -62,8 +62,9 @@ export function useTransactionExecutor(refetchBalancesNow: () => Promise<void>) 
 
       setActiveTxHash(txResponse.hash);
 
-      // Await network block confirmation 
-      await txResponse.wait(1);
+      // Require an explicit successful receipt before refreshing portfolio state.
+      const receipt = await txResponse.wait(1);
+      if (!receipt || receipt.status !== 1) throw new Error('TRANSFER_CONFIRMATION_FAILED');
 
       // Trigger instant app-wide data refresh to reflect new balances
       await refetchBalancesNow();
