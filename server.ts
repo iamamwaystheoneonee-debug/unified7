@@ -7562,7 +7562,7 @@ app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any
   }
 });
 
-app.get('/api/wise/health', async (req: any, res: any) => {
+app.get('/api/wise/health', requireAuth, async (req: any, res: any) => {
   try {
     const { getSystemHealthReport } = await import('./src/lib/system-health.js');
     return await getSystemHealthReport(req, res);
