@@ -56,6 +56,7 @@ interface LinkedBank {
   bankName: string;
   accountType: string;
   lastFour: string;
+  verified?: boolean;
 }
 
 export default function CashTransferModal({
@@ -77,8 +78,11 @@ export default function CashTransferModal({
   // Bank Account States
   const [linkedBanks, setLinkedBanks] = useState<LinkedBank[]>(() => {
     const saved = localStorage.getItem('cb_linked_banks');
-    return saved ? JSON.parse(saved) : [];
+    return saved ? (JSON.parse(saved) as LinkedBank[]).map((bank) => ({ ...bank, verified: false, stripeConnected: false })) : [];
   });
+
+  // Only provider-confirmed bank records may be selected for financial actions.
+  const verifiedLinkedBanks = linkedBanks.filter((bank) => bank.verified === true);
 
   // e-Transfer and Canadian network states
   const [depositMethod, setDepositMethod] = useState<'bank' | 'etransfer' | 'stripe_wire'>('stripe_wire');
@@ -107,19 +111,6 @@ export default function CashTransferModal({
     localStorage.setItem('cb_linked_banks', JSON.stringify(linkedBanks));
   }, [linkedBanks]);
 
-  // Load Plaid Link CDN script
-  useEffect(() => {
-    const existingScript = document.getElementById('plaid-link-script');
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.src = 'https://cdn.plaid.com/link/v2/stable/link-initialize.js';
-      script.id = 'plaid-link-script';
-      script.async = true;
-      document.body.appendChild(script);
-    }
-  }, []);
-
-
   // Plaid-like connector states
   const [linkingStep, setLinkingStep] = useState<'none' | 'welcome' | 'select-bank' | 'credentials' | 'select-account' | 'success'>('none');
   const [plaidSelectedBank, setPlaidSelectedBank] = useState<string>('');
@@ -132,14 +123,14 @@ export default function CashTransferModal({
 
   // Deposit States
   const [depositAmount, setDepositAmount] = useState('500');
-  const [depositBankId, setDepositBankId] = useState(linkedBanks[0]?.id || '');
+  const [depositBankId, setDepositBankId] = useState('');
   const [depositSpeed, setDepositSpeed] = useState<'instant' | 'standard'>('instant');
   const [isDepositing, setIsDepositing] = useState(false);
   const [depositProgressStep, setDepositProgressStep] = useState(0);
 
   // Withdrawal States
   const [withdrawAmount, setWithdrawAmount] = useState('200');
-  const [withdrawBankId, setWithdrawBankId] = useState(linkedBanks[0]?.id || '');
+  const [withdrawBankId, setWithdrawBankId] = useState('');
   const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('instant');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawProgressStep, setWithdrawProgressStep] = useState(0);
@@ -335,7 +326,7 @@ export default function CashTransferModal({
 
   // Make sure depositBankId and withdrawBankId are updated if linked banks list changes
   useEffect(() => {
-    if (linkedBanks && linkedBanks.length > 0 && linkedBanks[0]) {
+    if (linkedBanks && verifiedLinkedBanks.length > 0 && linkedBanks[0]) {
       if (!depositBankId && linkedBanks[0].id) setDepositBankId(linkedBanks[0].id);
       if (!withdrawBankId && linkedBanks[0].id) setWithdrawBankId(linkedBanks[0].id);
     }
@@ -375,168 +366,23 @@ export default function CashTransferModal({
   };
 
   const openPlaidLinkSDK = async () => {
-    try {
-      setLocalError(null);
-      setIsPlaidConnecting(true);
-
-      const res = await fetch(buildApiUrl('/api/plaid/create-link-token'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include'
-      });
-
-      if (!res.ok) {
-        throw new Error('Failed to create Plaid link token.');
-      }
-
-      const { link_token } = await res.json();
-
-      if (!(window as any).Plaid) {
-        throw new Error('Plaid Link SDK is not initialized. Initializing secure bank connection...');
-      }
-
-      const handler = (window as any).Plaid.create({
-        token: link_token,
-        onSuccess: async (public_token: string, metadata: any) => {
-          try {
-            const linkRes = await fetch(buildApiUrl('/api/plaid/link'), {
-              method: 'POST',
-              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({ public_token, metadata })
-            });
-
-            if (!linkRes.ok) {
-              throw new Error('Failed to link bank account via secure portal.');
-            }
-
-            const newBank = await linkRes.json();
-            const updated = [...linkedBanks, newBank];
-            setLinkedBanks(updated);
-            setDepositBankId(newBank.id);
-            setWithdrawBankId(newBank.id);
-            setLinkingStep('success');
-            setIsPlaidConnecting(false);
-          } catch (e: any) {
-            setLocalError(e.message || 'Plaid linking failed.');
-            setIsPlaidConnecting(false);
-          }
-        },
-        onExit: (err: any) => {
-          setIsPlaidConnecting(false);
-          if (err != null) {
-            setLocalError(err.message || 'Plaid authorization exited early.');
-          }
-        }
-      });
-
-      handler.open();
-    } catch (e: any) {
-      console.warn('Plaid Link SDK setup failed. Direct banking connection error:', e.message);
-      setLinkingStep('select-bank');
-      setIsPlaidConnecting(false);
-    }
+    setIsPlaidConnecting(false);
+    setLocalError('Bank linking is unavailable until encrypted Plaid access-token storage is configured. No bank credentials or tokens were accepted.');
   };
 
   const handleSelectPlaidBank = (bankName: string) => {
     setPlaidSelectedBank(bankName);
-    setLinkingStep('credentials');
+    setLocalError('Selecting a bank name does not link an account. Secure provider authorization is not configured.');
+    setLinkingStep('select-bank');
   };
 
   const handlePlaidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-    setPlaidHandshakeStep(0);
-
-    try {
-      // Direct handoff to secure bank authorization
-      setLinkingStep('select-account');
-      setPushConfirmationStatus('waiting');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    setLocalError('Do not enter bank usernames or passwords here. Secure Plaid Link and encrypted token storage are not configured.');
   };
 
   const handleConfirmPlaidAccount = async () => {
-    setLocalError(null);
-    setIsPlaidConnecting(true);
-
-    const lastFour = selectedBankAccount === 'chequing' ? '4910' : selectedBankAccount === 'savings' ? '8271' : '1042';
-    const accountSubtype = selectedBankAccount === 'chequing' ? 'checking' : selectedBankAccount === 'savings' ? 'savings' : 'checking';
-    const directPublicToken = `public-live-${Date.now()}`;
-
-    try {
-      // 1. Link account via Plaid Link endpoint
-      const linkRes = await fetch(buildApiUrl('/api/plaid/link'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify({
-          public_token: directPublicToken,
-          metadata: {
-            institution: { name: plaidSelectedBank },
-            account: { mask: lastFour, subtype: accountSubtype }
-          }
-        })
-      });
-
-      if (!linkRes.ok) {
-        throw new Error('Failed to link bank account with secure database.');
-      }
-
-      const plaidAccountData = await linkRes.json();
-
-      // 2. Connect Plaid Bank Account to Stripe ACH Processor
-      let stripeRes: any = null;
-      try {
-        const stripeConnectRes = await fetch(buildApiUrl('/api/plaid/stripe-connect'), {
-          method: 'POST',
-          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-          credentials: 'include',
-          body: JSON.stringify({
-            public_token: directPublicToken,
-            access_token: plaidAccountData.access_token || `access-sandbox-${Date.now()}`,
-            account_id: plaidAccountData.account_id || `acc_${lastFour}`,
-            bank_name: plaidSelectedBank || 'Chase Bank',
-            last_four: lastFour,
-            currency: 'USD'
-          })
-        });
-        stripeRes = await stripeConnectRes.json().catch(() => null);
-      } catch (e: any) {
-        console.warn('[PLAID STRIPE] Inline connect note:', e?.message);
-      }
-
-      const newBank = {
-        id: stripeRes?.stripeBankAccountId || plaidAccountData.id || `bank-${Date.now()}`,
-        bankName: plaidSelectedBank || 'Chase Bank',
-        accountType: accountSubtype.toUpperCase(),
-        lastFour: lastFour,
-        stripeConnected: true,
-        stripeCustomerId: stripeRes?.stripeCustomerId,
-        bankAccountToken: stripeRes?.bankAccountToken
-      };
-
-      const updated = [...linkedBanks, newBank];
-      setLinkedBanks(updated);
-      try {
-        localStorage.setItem('cb_linked_banks', JSON.stringify(updated));
-      } catch (e) {
-        console.warn('Failed to save linked banks:', e);
-      }
-
-      setDepositBankId(newBank.id);
-      setWithdrawBankId(newBank.id);
-      setLinkingStep('success');
-      showToast(`Linked ${plaidSelectedBank} (••••${lastFour}) & connected to Stripe ACH!`, 'success');
-    } catch (err: any) {
-      setLocalError(err.message || 'Verification failed.');
-    } finally {
-      setIsPlaidConnecting(false);
-    }
+    setLocalError('Manual account confirmation is disabled. No synthetic Plaid token or account number will be created.');
   };
 
   // Close Plaid
@@ -1334,275 +1180,19 @@ export default function CashTransferModal({
                 </div>
               )}
               {linkingStep === 'credentials' && (
-                <form onSubmit={handlePlaidSubmit} className="flex flex-col justify-between h-full">
-                  <div>
-                    <div className="flex justify-between items-center pb-3 border-b border-gray-100 mb-5">
-                      <button 
-                        type="button"
-                        onClick={() => setLinkingStep('select-bank')}
-                        className="flex items-center text-xs text-gray-500 hover:text-gray-900"
-                      >
-                        <ChevronLeft className="h-4 w-4 mr-0.5" />
-                        <span>Select Bank</span>
-                      </button>
-                      <span className="text-xs font-bold text-gray-800">{plaidSelectedBank} Authorization</span>
-                      <button type="button" onClick={handleClosePlaid} className="p-1 text-gray-400 hover:text-gray-900">
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                     <div className="space-y-4">
-                      {isPlaidConnecting ? (
-                        <div className="space-y-3 py-4 bg-gray-50/50 rounded-xl p-3 border border-gray-100">
-                          <div className="flex items-center space-x-2.5">
-                            <span className={`h-4 w-4 flex items-center justify-center text-[9px] rounded-full font-bold ${plaidHandshakeStep >= 0 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>1</span>
-                            <span className={`text-[11px] ${plaidHandshakeStep >= 0 ? 'text-gray-900 font-semibold' : 'text-gray-400'}`}>Generating FAPI Client Assertion</span>
-                            {plaidHandshakeStep > 0 && <span className="text-green-500 text-xs font-bold">✓</span>}
-                          </div>
-                          <div className="flex items-center space-x-2.5">
-                            <span className={`h-4 w-4 flex items-center justify-center text-[9px] rounded-full font-bold ${plaidHandshakeStep >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>2</span>
-                            <span className={`text-[11px] ${plaidHandshakeStep >= 1 ? 'text-gray-900 font-semibold' : 'text-gray-400'}`}>Signing JWT via Kiln Node 01</span>
-                            {plaidHandshakeStep > 1 && <span className="text-green-500 text-xs font-bold">✓</span>}
-                          </div>
-                          <div className="flex items-center space-x-2.5">
-                            <span className={`h-4 w-4 flex items-center justify-center text-[9px] rounded-full font-bold ${plaidHandshakeStep >= 2 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>3</span>
-                            <span className={`text-[11px] ${plaidHandshakeStep >= 2 ? 'text-gray-900 font-semibold' : 'text-gray-400'}`}>Exchanging verification proof with bank</span>
-                            {plaidHandshakeStep > 2 && <span className="text-green-500 text-xs font-bold">✓</span>}
-                          </div>
-                          <div className="flex items-center space-x-2.5">
-                            <span className={`h-4 w-4 flex items-center justify-center text-[9px] rounded-full font-bold ${plaidHandshakeStep >= 3 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-400'}`}>4</span>
-                            <span className={`text-[11px] ${plaidHandshakeStep >= 3 ? 'text-gray-900 font-semibold' : 'text-gray-400'}`}>Establishing tokenized secure connection</span>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="p-3 bg-green-50 text-green-700 rounded-xl flex items-start space-x-2 border border-green-150">
-                            <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-green-600" />
-                            <div className="text-[10px] leading-relaxed">
-                              <span className="font-bold block text-green-800 mb-0.5">Financial-grade API (FAPI) Protocol Enabled</span>
-                              This connection is hardware-anchored via Kiln Validator 01. Coinbase uses cryptographic JWT signatures to securely establish connection with {plaidSelectedBank}. You do not need to share your banking password.
-                            </div>
-                          </div>
-
-                          {/* Login Credentials Inputs */}
-                          <div className="space-y-3.5 bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                            <div>
-                              <label className="text-[9px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
-                                {plaidSelectedBank === 'Tangerine' ? 'Client Number or Username' : 'Username / Login ID'}
-                              </label>
-                              <input
-                                type="text"
-                                value={username}
-                                onChange={(e) => setUsername(e.target.value)}
-                                required
-                                placeholder={plaidSelectedBank === 'Tangerine' ? 'e.g. 12345678' : 'Enter username'}
-                                className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-[#0052FF]"
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[9px] font-bold text-gray-400 uppercase tracking-wider block mb-1">
-                                {plaidSelectedBank === 'Tangerine' ? 'Orange PIN (6 Digits)' : 'Banking Password / PIN'}
-                              </label>
-                              <input
-                                type="password"
-                                value={password}
-                                onChange={(e) => setPassword(e.target.value)}
-                                required
-                                maxLength={plaidSelectedBank === 'Tangerine' ? 6 : undefined}
-                                placeholder="••••••"
-                                className="w-full p-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono font-bold tracking-widest focus:outline-none focus:border-[#0052FF]"
-                              />
-                            </div>
-                          </div>
-                        </>
-                      )}
-
-                      {localError && (
-                        <p className="text-xs text-red-600 font-semibold bg-red-50 p-2 rounded-lg">
-                          {localError}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="pt-4 space-y-3">
-                    <button
-                      type="submit"
-                      disabled={isPlaidConnecting}
-                      className="w-full py-2.5 bg-[#0052FF] hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center space-x-2"
-                    >
-                      {isPlaidConnecting ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                          <span>Authorizing via Kiln Bridge...</span>
-                        </>
-                      ) : (
-                        <span>Authorize and Connect</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClosePlaid}
-                      className="w-full text-center text-xs text-gray-400 hover:text-gray-600"
-                    >
-                      Cancel Setup
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {linkingStep === 'select-account' && (
-                <div className="flex flex-col justify-between h-full">
-                  <div>
-                    <div className="flex justify-between items-center pb-3 border-b border-gray-100 mb-4">
-                      <span className="text-xs font-bold text-gray-800">{plaidSelectedBank} Configuration</span>
-                      <button type="button" onClick={handleClosePlaid} className="p-1 text-gray-400 hover:text-gray-900">
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Left: Account Selector */}
-                      <div className="space-y-3">
-                        <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                          Select Bank Account
-                        </span>
-                        
-                        <div className="space-y-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedBankAccount('chequing')}
-                            className={`w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer transition-all ${selectedBankAccount === 'chequing' ? 'border-[#0052FF] bg-blue-50/40' : 'border-gray-150 bg-white hover:border-gray-300'}`}
-                          >
-                            <div>
-                              <span className="text-xs font-bold text-gray-800 block">Tangerine Chequing</span>
-                              <span className="text-[9px] text-gray-400 font-mono">****4910 • CAD Cash</span>
-                            </div>
-                            <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${selectedBankAccount === 'chequing' ? 'border-[#0052FF] bg-[#0052FF]' : 'border-gray-300'}`}>
-                              {selectedBankAccount === 'chequing' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </div>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedBankAccount('savings')}
-                            className={`w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer transition-all ${selectedBankAccount === 'savings' ? 'border-[#0052FF] bg-blue-50/40' : 'border-gray-150 bg-white hover:border-gray-300'}`}
-                          >
-                            <div>
-                              <span className="text-xs font-bold text-gray-800 block">Tangerine Savings</span>
-                              <span className="text-[9px] text-gray-400 font-mono">****8271 • CAD Staking</span>
-                            </div>
-                            <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${selectedBankAccount === 'savings' ? 'border-[#0052FF] bg-[#0052FF]' : 'border-gray-300'}`}>
-                              {selectedBankAccount === 'savings' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </div>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setSelectedBankAccount('joint')}
-                            className={`w-full p-3 rounded-xl border text-left flex items-center justify-between cursor-pointer transition-all ${selectedBankAccount === 'joint' ? 'border-[#0052FF] bg-blue-50/40' : 'border-gray-150 bg-white hover:border-gray-300'}`}
-                          >
-                            <div>
-                              <span className="text-xs font-bold text-gray-800 block">Tangerine Joint Chequing</span>
-                              <span className="text-[9px] text-gray-400 font-mono">****1042 • Family Share</span>
-                            </div>
-                            <div className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${selectedBankAccount === 'joint' ? 'border-[#0052FF] bg-[#0052FF]' : 'border-gray-300'}`}>
-                              {selectedBankAccount === 'joint' && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
-                            </div>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Right: Bank Mobile App Push Authentication Confirmation */}
-                      <div className="bg-gray-50/80 rounded-2xl p-4 border border-gray-150 flex flex-col justify-between space-y-3 select-none">
-                        <div className="space-y-2">
-                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                            Bank MFA Verification
-                          </span>
-                          
-                          <div className="flex items-center space-x-3">
-                            <div className="relative flex items-center justify-center">
-                              <Smartphone className="h-9 w-9 text-gray-500" />
-                              <span className="absolute top-0 right-0 flex h-2.5 w-2.5">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-orange-500"></span>
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-xs font-bold text-gray-800 block">Tangerine Push Request</span>
-                              <span className="text-[10px] text-gray-500 block leading-tight">Sent to your registered iPhone</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="p-3 bg-white rounded-xl border border-gray-200/80 space-y-1">
-                          <span className="text-[9px] font-bold text-gray-400 uppercase block">Status</span>
-                          {pushConfirmationStatus === 'waiting' ? (
-                            <div className="flex items-center space-x-1.5 text-xs text-orange-600 font-bold">
-                              <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                              <span>Waiting for approval...</span>
-                            </div>
-                          ) : (
-                            <div className="flex items-center space-x-1.5 text-xs text-green-600 font-bold">
-                              <span className="w-2 h-2 rounded-full bg-green-500" />
-                              <span>Approved on Mobile Device</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {pushConfirmationStatus === 'waiting' ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPushConfirmationStatus('approved');
-                              showToast('Push authentication request approved in Tangerine app!', 'success');
-                            }}
-                            className="w-full py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-[10px] rounded-lg transition-colors cursor-pointer"
-                          >
-                            Confirm in Tangerine App
-                          </button>
-                        ) : (
-                          <div className="text-center text-[10px] text-green-600 font-bold py-1 bg-green-50 rounded-lg border border-green-150">
-                            Push Confirmed! Ready to Proceed.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {localError && (
-                      <p className="text-xs text-red-600 font-semibold bg-red-50 p-2 rounded-lg mt-4">
-                        {localError}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="pt-4 space-y-2">
-                    <button
-                      type="button"
-                      onClick={handleConfirmPlaidAccount}
-                      disabled={isPlaidConnecting || pushConfirmationStatus !== 'approved'}
-                      className="w-full py-2.5 bg-[#0052FF] hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold text-xs sm:text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center space-x-2"
-                    >
-                      {isPlaidConnecting ? (
-                        <>
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                          <span>Connecting Selected Account...</span>
-                        </>
-                      ) : (
-                        <span>Confirm Account & Connect</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClosePlaid}
-                      className="w-full text-center text-xs text-gray-400 hover:text-gray-600"
-                    >
-                      Cancel Setup
-                    </button>
-                  </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+                  <div className="text-sm font-bold text-amber-900">Secure bank authorization unavailable</div>
+                  <p className="text-xs leading-relaxed text-amber-800">UNIFIED7 does not collect bank usernames or passwords. Plaid access-token exchange and encrypted storage are not configured, so no bank can be linked from this screen.</p>
+                  <button type="button" onClick={handleClosePlaid} className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white">Close</button>
                 </div>
               )}
-
+              {linkingStep === 'select-account' && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+                  <div className="text-sm font-bold text-amber-900">Account selection unavailable</div>
+                  <p className="text-xs text-amber-800">No provider-confirmed account data was returned. Manual account numbers and synthetic tokens are not accepted.</p>
+                  <button type="button" onClick={handleClosePlaid} className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white">Close</button>
+                </div>
+              )}
               {linkingStep === 'success' && (
                 <div className="flex flex-col items-center justify-center text-center h-full space-y-4">
                   <CheckCircle2 className="h-16 w-16 text-green-500 animate-bounce" />
@@ -1860,7 +1450,7 @@ export default function CashTransferModal({
                               amount: amountUsd,
                               fiatAmount: amountUsd,
                               timestamp: Date.now(),
-                              details: `Stripe Payments Canada Ltd (JPMorgan Chase) Wire/EFT Deposit - Ref: HW7L-RDP-4G7B (CA$${(amountUsd / 0.735).toFixed(2)})`
+                              details: `Stripe card deposit confirmed by the Stripe provider (CA$${(amountUsd / 0.735).toFixed(2)})`
                             };
                             onAddTransaction(tx);
                             if (onRefreshBalances) {
@@ -1904,7 +1494,7 @@ export default function CashTransferModal({
                                 onChange={(e) => setDepositBankId(e.target.value)}
                                 className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-xs sm:text-sm font-semibold px-3 py-2.5 rounded-xl focus:outline-none cursor-pointer"
                               >
-                                {linkedBanks.map((bank) => (
+                                {verifiedLinkedBanks.map((bank) => (
                                   <option key={bank.id} value={bank.id}>
                                     {bank.bankName} (Checking ••••{bank.lastFour})
                                   </option>
@@ -2765,44 +2355,9 @@ export default function CashTransferModal({
                   </div>
 
                   <div className="space-y-3 max-h-[280px] overflow-y-auto">
-                    {/* Primary Canadian Clearing Rail Card: Stripe Payments Canada Ltd */}
-                    <div className="p-4 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 border border-indigo-500/40 rounded-xl text-white space-y-2.5 shadow-md">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2.5">
-                          <div className="w-9 h-9 bg-indigo-500/20 border border-indigo-500/40 rounded-lg flex items-center justify-center text-cyan-400">
-                            <Building2 className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-1.5">
-                              <h5 className="text-xs font-bold text-white">Stripe Payments Canada Ltd</h5>
-                              <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-mono font-bold">PRIMARY CA</span>
-                            </div>
-                            <p className="text-[10px] text-slate-400 font-mono">
-                              JPMorgan Chase Bank N.A. (Toronto Branch)
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => {
-                            setActiveTab('deposit');
-                            setDepositMethod('stripe_wire');
-                          }}
-                          className="px-2.5 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 rounded-lg text-[10px] font-bold transition cursor-pointer"
-                        >
-                          Deposit Funds
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 pt-1 text-[10px] font-mono border-t border-slate-800 text-slate-300">
-                        <div>
-                          <span className="text-slate-500 block text-[9px]">Account / SWIFT:</span>
-                          <span className="font-bold text-cyan-400">4011811072</span> • <span className="text-amber-400">CHASCATT</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[9px]">Transit / Inst / Memo:</span>
-                          <span>00012-270 • <strong className="text-amber-300">HW7L-RDP-4G7B</strong></span>
-                        </div>
-                      </div>
+                    <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 space-y-1.5">
+                      <div className="text-xs font-bold">Stripe bank-wire destination unavailable</div>
+                      <p className="text-[11px] leading-relaxed">No verified Canadian wire instructions are connected. Do not use previously displayed account numbers, SWIFT codes, or memo references.</p>
                     </div>
 
                     {linkedBanks.map((bank) => (
