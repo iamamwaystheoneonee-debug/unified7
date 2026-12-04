@@ -185,7 +185,7 @@ export default function UnifiedRepoHub({
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0 && saved.includes('0x742d35Cc6634C0532925a3b844Bc454e4438f44e')) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       } catch (e) { /* fallback */ }
