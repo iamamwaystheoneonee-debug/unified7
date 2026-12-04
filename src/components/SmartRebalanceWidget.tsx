@@ -31,7 +31,7 @@ export interface SmartRebalanceWidgetProps {
       fiatAmount: number;
       targetSymbol?: string;
     }
-  ) => void;
+  ) => Promise<boolean> | boolean;
   className?: string;
   unifiedAssetSnapshot?: any;
 }
@@ -239,19 +239,21 @@ export default function SmartRebalanceWidget({
       const buys = actionable.filter((s) => s.action === 'BUY_WITH_CASH');
 
       for (const sell of sells) {
-        await onExecuteTrade('SELL', {
+        const submitted = await onExecuteTrade('SELL', {
           symbol: sell.symbol,
           amount: parseFloat(sell.cryptoDiffAmount.toFixed(6)),
           fiatAmount: parseFloat(sell.fiatDiffUsd.toFixed(2))
         });
+        if (submitted !== true) throw new Error(`Coinbase did not confirm submission of the SELL order for ${sell.symbol}.`);
       }
 
       for (const buy of buys) {
-        await onExecuteTrade('BUY', {
+        const submitted = await onExecuteTrade('BUY', {
           symbol: buy.symbol,
           amount: parseFloat(buy.cryptoDiffAmount.toFixed(6)),
           fiatAmount: parseFloat(buy.fiatDiffUsd.toFixed(2))
         });
+        if (submitted !== true) throw new Error(`Coinbase did not confirm submission of the BUY order for ${buy.symbol}.`);
       }
 
       setExecutionSuccess(
