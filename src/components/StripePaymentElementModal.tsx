@@ -1,10 +1,11 @@
 import React from 'react';
 
 interface StripePaymentElementModalProps {
-  amountCad: number;
-  usdCadRate: number;
-  onPaymentComplete: (result: { paymentIntentId: string; amountUsd: number; amountCad: number }) => void;
+  isOpen: boolean;
   onClose: () => void;
+  initialAmountCad: number;
+  usdCadRate: number;
+  onPaymentComplete: (paymentIntentId: string, amountUsd: number, amountCad: number) => void;
   userEmail?: string;
   buildAuthHeaders?: () => Record<string, string>;
 }
@@ -13,7 +14,8 @@ interface StripePaymentElementModalProps {
  * Card deposits remain disabled until the application has a verified
  * pending-credit, refund, chargeback, and release lifecycle.
  */
-export default function StripePaymentElementModal({ onClose }: StripePaymentElementModalProps) {
+export default function StripePaymentElementModal({ isOpen, onClose }: StripePaymentElementModalProps) {
+  if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
       <div className="w-full max-w-md space-y-4 rounded-2xl border border-amber-500/30 bg-slate-950 p-6 text-slate-100 shadow-2xl">
