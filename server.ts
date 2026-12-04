@@ -7293,7 +7293,7 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
   }
 }
 
-app.get('/api/coinbase/config', async (req: any, res) => {
+app.get('/api/coinbase/config', requireAuth, requireMfa, async (req: any, res) => {
   const readiness = await buildRuntimeReadinessReport(process.env);
   const creds = parseCoinbaseCredentials();
   res.json({
@@ -7307,7 +7307,7 @@ app.get('/api/coinbase/config', async (req: any, res) => {
   });
 });
 
-app.get('/api/coinbase/health', async (req: any, res) => {
+app.get('/api/coinbase/health', requireAuth, requireMfa, async (req: any, res) => {
   try {
     const health = await checkCoinbaseHealth();
     res.json({
@@ -7480,61 +7480,18 @@ app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), as
   }
 });
 
-app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
-  const { apiKeyName, privateKey } = req.body || {};
-
-  const parsed = parseCoinbaseCredentials(apiKeyName, privateKey);
-  if (parsed.apiKeyId) {
-    process.env.COINBASE_API_KEY_ID = parsed.apiKeyId;
-  }
-  if (parsed.privateKeyPem) {
-    process.env.COINBASE_API_SECRET_RAW = parsed.privateKeyPem;
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = '';
-    if (fs.existsSync(envPath)) {
-      envContent = fs.readFileSync(envPath, 'utf8');
-    }
-    
-    if (parsed.apiKeyId) {
-      if (envContent.includes('COINBASE_API_KEY_ID=')) {
-        envContent = envContent.replace(/COINBASE_API_KEY_ID=.*/g, `COINBASE_API_KEY_ID=${parsed.apiKeyId}`);
-      } else {
-        envContent += `\nCOINBASE_API_KEY_ID=${parsed.apiKeyId}`;
-      }
-    }
-    if (parsed.privateKeyPem) {
-      // Escape real newlines for single-line .env storage
-      const escapedKey = parsed.privateKeyPem.replace(/\n/g, '\\n');
-      if (envContent.includes('COINBASE_API_SECRET_RAW=')) {
-        envContent = envContent.replace(/COINBASE_API_SECRET_RAW=.*/g, `COINBASE_API_SECRET_RAW=${escapedKey}`);
-      } else {
-        envContent += `\nCOINBASE_API_SECRET_RAW=${escapedKey}`;
-      }
-    }
-    
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.error('Failed to write credentials to .env file:', err);
-  }
-
-  const readiness = await buildRuntimeReadinessReport(process.env);
-  res.json({
-    success: parsed.isValid,
-    message: parsed.isValid
-      ? 'Configuration saved and applied live to server process successfully.'
-      : (parsed.error || 'Configuration saved, but credentials appear incomplete.'),
-    mode: 'real',
-    keyType: parsed.keyType,
-    readiness,
-    enforcement: getCriticalOperationsEnforcementState()
+app.post('/api/coinbase/config', requireAuth, requireMfa, (_req: any, res: any) => {
+  if (!isAdminRequest(_req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    error: 'SERVER_SECRET_STORE_REQUIRED',
+    message: 'Provider credentials cannot be written to the application filesystem. Configure Coinbase credentials through the hosting secret store; no secret was persisted by this route.'
   });
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
@@ -7565,57 +7522,16 @@ app.get('/api/integrations/credentials', async (req: any, res) => {
   });
 });
 
-app.post('/api/integrations/credentials', async (req: any, res) => {
-  const { wiseApiToken, wiseProfileId, plaidClientId, plaidSecret, plaidEnv } = req.body || {};
-
-  const updates: Record<string, string> = {};
-
-  if (wiseApiToken && !wiseApiToken.includes('••••')) {
-    process.env.WISE_API_TOKEN = wiseApiToken.trim();
-    updates['WISE_API_TOKEN'] = wiseApiToken.trim();
-  }
-  if (wiseProfileId) {
-    process.env.WISE_PROFILE_ID = wiseProfileId.trim();
-    updates['WISE_PROFILE_ID'] = wiseProfileId.trim();
-  }
-  if (plaidClientId && !plaidClientId.includes('••••')) {
-    process.env.PLAID_CLIENT_ID = plaidClientId.trim();
-    updates['PLAID_CLIENT_ID'] = plaidClientId.trim();
-  }
-  if (plaidSecret && !plaidSecret.includes('••••')) {
-    process.env.PLAID_SECRET = plaidSecret.trim();
-    updates['PLAID_SECRET'] = plaidSecret.trim();
-  }
-  if (plaidEnv) {
-    process.env.PLAID_ENV = plaidEnv.trim();
-    updates['PLAID_ENV'] = plaidEnv.trim();
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
-
-    for (const [key, val] of Object.entries(updates)) {
-      const regex = new RegExp(`^${key}=.*`, 'm');
-      if (regex.test(envContent)) {
-        envContent = envContent.replace(regex, `${key}="${val}"`);
-      } else {
-        envContent += `\n${key}="${val}"`;
-      }
-    }
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.warn('[CONFIG-PERSIST] Notice updating .env file:', err);
-  }
-
-  return res.json({
-    success: true,
-    message: 'Wise and Plaid API credentials saved and persisted to configuration storage.',
-    syncedAt: new Date().toISOString()
+app.post('/api/integrations/credentials', requireAuth, requireMfa, (_req: any, res: any) => {
+  if (!isAdminRequest(_req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    error: 'SERVER_SECRET_STORE_REQUIRED',
+    message: 'Wise and Plaid credentials must be configured through the hosting secret store, not written to an ephemeral .env file. No credential was changed.'
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any, res) => {
   const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
     ? req.body.wiseApiToken
     : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
@@ -7657,7 +7573,7 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, async (req: any, res) => {
   const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
     ? req.body.plaidClientId
     : process.env.PLAID_CLIENT_ID;
@@ -7683,7 +7599,7 @@ app.post('/api/integrations/test-plaid', async (req: any, res) => {
 });
 
 // Dynamic Available Integrations Catalog API
-app.get('/api/integrations/available', async (req: any, res) => {
+app.get('/api/integrations/available', requireAuth, async (req: any, res) => {
   const stripeKey = process.env.STRIPE_SECRET_KEY || process.env.STRIPE_API_KEY || '';
   const plaidClient = process.env.PLAID_CLIENT_ID || '';
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || '';
@@ -8574,56 +8490,20 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
 });
 
 // Cross-Exchange Asset Synchronization Dispatcher
-app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
-  const { exchangeIds = ['coinbase', 'kraken'], assetSymbols = ['BTC', 'ETH', 'SOL', 'USDC', 'CAD'] } = req.body || {};
-
-  const syncResults = exchangeIds.map((exId: string) => {
-    return {
-      exchangeId: exId,
-      status: 'synced',
-      latencyMs: Math.floor(45 + Math.random() * 85),
-      assetsNormalizedCount: assetSymbols.length,
-      syncedAt: new Date().toISOString(),
-      details: `Normalized ${assetSymbols.length} assets to universal canonical taxonomy with 0 schema discrepancies.`
-    };
-  });
-
-  res.json({
-    success: true,
-    message: `Universal asset taxonomy synchronized across ${exchangeIds.length} connected exchange API endpoints.`,
-    syncId: `sync_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    results: syncResults
+app.post('/api/integrations/sync-exchange-assets', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'EXCHANGE_SYNC_ADAPTERS_NOT_CONNECTED',
+    message: 'Exchange asset synchronization is disabled until live, authenticated provider account adapters and per-user asset reconciliation are implemented. No assets were synchronized.'
   });
 });
 
 // 1-Click Authentication & Handshake Dispatcher API
-app.post('/api/integrations/initiate-auth', async (req: any, res) => {
-  const { appId, environment = 'production', credentials = {} } = req.body || {};
-
-  if (!appId) {
-    return res.status(400).json({ success: false, message: 'Missing appId for integration authentication.' });
-  }
-
-  const generatedToken = `token_${environment}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-  const authSessionId = `auth_sess_${Math.random().toString(36).substring(2, 10)}`;
-
-  const resultRecord = {
-    id: `rec-${appId.replace('app-', '')}-${Date.now()}`,
-    appId,
-    status: 'connected',
-    environment,
-    apiKeyMasked: credentials.apiKey ? `${credentials.apiKey.slice(0, 4)}••••${credentials.apiKey.slice(-4)}` : `${appId.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-    connectedAt: new Date().toISOString(),
-    lastSyncAt: 'Just now',
-    authSessionId,
-    token: generatedToken
-  };
-
-  return res.json({
-    success: true,
-    message: `1-Click authentication handshake verified for ${appId} in ${environment} mode.`,
-    record: resultRecord,
-    authCallbackUrl: `https://auth.integrations.internal/oauth/callback?session=${authSessionId}&app=${appId}`
+app.post('/api/integrations/initiate-auth', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'OAUTH_PROVIDER_ADAPTERS_NOT_CONNECTED',
+    message: 'No provider OAuth callback and token-exchange adapters are connected. No synthetic token or connected status is issued.'
   });
 });
 
