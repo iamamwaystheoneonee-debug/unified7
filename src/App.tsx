@@ -1925,9 +1925,14 @@ export default function App() {
   ) => {
     const coin = coins.find((c) => c && c.symbol === symbol);
     if (!coin) return false;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showToast('Enter a positive transfer amount.', 'error');
+      return false;
+    }
 
     let broadcastSuccess = false;
     let txHash = '';
+    let signerAddress = '';
 
     if (type === 'SEND') {
       if (symbol !== 'BTC') {
@@ -1957,6 +1962,8 @@ export default function App() {
             return false;
           }
           const signer = await provider.getSigner();
+          signerAddress = await signer.getAddress();
+          showToast(`Signing from ${signerAddress}. Review the recipient and amount in your wallet before approving.`, 'info');
           let txResponse: ethers.TransactionResponse;
           if (symbol === 'ETH') {
             txResponse = await signer.sendTransaction({
@@ -2012,11 +2019,12 @@ export default function App() {
         confirmations: 1,
         requiredConfirmations: 3,
         hash: txHash,
-        details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
+        details: `Signed from ${signerAddress} to ${recipientAddress || details}` ,
         ledgerDebit: `Self-Custody Account (${symbol})`,
         ledgerCredit: `External Network Node (${recipientAddress || details || 'Mempool'})`
       };
       recordNewTransaction(newTx);
+      void syncCoinbaseBalances();
 
       return true;
     } else if (type === 'RECEIVE') {
