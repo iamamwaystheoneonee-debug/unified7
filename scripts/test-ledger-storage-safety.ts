@@ -32,15 +32,16 @@ async function main() {
     try {
       await importLedger('production-missing-ledger');
     } catch (error: any) {
-      blocked = String(error?.message || error).includes('PRODUCTION_LEDGER_MISSING');
+      blocked = String(error?.message || error).includes('PRODUCTION_LEDGER_PATH_NOT_PERSISTENT');
     }
 
     const ledgerPath = path.join(tempRoot, 'src', 'db', 'database.json');
-    assert(blocked, 'Production startup must reject a missing ledger without explicit bootstrap approval.');
-    assert(!fs.existsSync(ledgerPath), 'Missing-ledger protection must not create an empty database file.');
+    assert(blocked, 'Production startup must reject a project-local ledger path.');
+    assert(!fs.existsSync(ledgerPath), 'Production storage protection must not create an empty database file.');
 
+    process.env.NODE_ENV = 'test';
     process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP = 'true';
-    await importLedger('explicit-production-bootstrap');
+    await importLedger('isolated-test-bootstrap');
     assert(fs.existsSync(ledgerPath), 'Explicit first-time bootstrap should initialize the isolated test ledger.');
 
     console.log('Ledger storage safety tests passed.');
