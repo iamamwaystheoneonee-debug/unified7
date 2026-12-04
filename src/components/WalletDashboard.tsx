@@ -53,7 +53,7 @@ export const WalletDashboard: React.FC = () => {
         <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
           <div>
             <h2 className="text-xl font-bold tracking-tight">Live Multi-Chain Wallet Portfolio</h2>
-            <p className="text-xs text-slate-400 mt-1">Authenticated wallet-record balances · live market prices · no seeded balances</p>
+            <p className="text-xs text-slate-400 mt-1">Wallet-record balances · live market prices · ownership is not cryptographically asserted</p>
             <p className="text-[10px] text-amber-300 mt-1">Spendability is separate: this send panel currently broadcasts native ETH only from the authorized browser signer. Other observed assets are not marked spendable.</p>
           </div>
           <button type="button" onClick={() => void refreshSnapshot()} disabled={refreshing}
@@ -63,7 +63,7 @@ export const WalletDashboard: React.FC = () => {
         </div>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
           <div>
-            <span className="text-[11px] uppercase font-semibold text-slate-400 block">Complete Verified On-Chain Total</span>
+            <span className="text-[11px] uppercase font-semibold text-slate-400 block">Complete Wallet-Record On-Chain Total</span>
             <span className="text-2xl sm:text-3xl font-mono font-bold text-emerald-400">
               {completeTotal !== null ? '$' + completeTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
                 pricedAssets.length ? '$' + pricedSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' partial' : '—'}
@@ -76,7 +76,7 @@ export const WalletDashboard: React.FC = () => {
             </p>
           </div>
           <div className="text-xs text-slate-400 sm:text-right">
-            <div>{eligibleAssets.length} verified wallet observations · {chainAssets.length - eligibleAssets.length} imported-only excluded</div>
+            <div>{eligibleAssets.length} eligible wallet-record observations · {chainAssets.length - eligibleAssets.length} imported-only excluded</div>
             <div>{snapshot?.generatedAt ? 'Observed ' + new Date(snapshot.generatedAt).toLocaleString() : 'No observation timestamp'}</div>
             {snapshot && <div>Observation age: {Number.isFinite(snapshotAgeMs) ? Math.round(snapshotAgeMs / 1000) + 's' : 'unknown'}</div>}
             {!isSnapshotFresh && snapshot && <div className="text-amber-300">Snapshot is stale; no fresh total is asserted.</div>}
