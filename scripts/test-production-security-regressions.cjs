@@ -17,6 +17,12 @@ assert(wireRoute.includes('status(503)'), 'Wire verification must fail closed un
 assert(!/HMAC INTEGRITY SEAL VERIFIED|RECONCILED ON LEDGER|5000000/.test(wireRoute), 'Wire verification must not synthesize proof or amounts.');
 assert(!server.includes('sovereign-production-master-secret-seed'), 'Production must not contain a deterministic secret seed.');
 assert(server.includes('Secret-dependent operations remain disabled'), 'Missing production secrets must disable dependent operations.');
+const tradeStart = server.indexOf("app.post('/api/coinbase/trade'");
+const tradeEnd = server.indexOf("app.post('/api/coinbase/send'", tradeStart);
+const tradeRoute = server.slice(tradeStart, tradeEnd);
+assert(tradeRoute.includes("status(503)") && tradeRoute.includes("TRADE_RECONCILIATION_REQUIRED"), 'Coinbase trades must remain blocked until fills and ledger balances reconcile.');
+assert(!tradeRoute.includes('executeCoinbaseOrder'), 'Blocked trade route must not submit a provider order.');
+
 
 const receipt = read('src/lib/wire-receipt-generator.ts');
 assert(receipt.includes('WIRE_RECEIPT_HMAC_SECRET_NOT_CONFIGURED'), 'Wire receipts must require a dedicated HMAC secret.');
