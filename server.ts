@@ -6350,84 +6350,40 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   }
 });
 
-app.post('/api/transactions/track', async (req: any, res: any) => {
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
+  const userId = req.user?.id || req.user?.userId;
+  const { id, type, assetSymbol, amount, fiatAmount, details, hash } = req.body || {};
+  if (!userId) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
+  if (!assetSymbol || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !hash || typeof hash !== 'string') {
+    return res.status(400).json({ success: false, error: 'ACTUAL_TRANSACTION_PROOF_REQUIRED', message: 'A positive amount, asset symbol, and actual provider/network transaction hash are required. Synthetic hashes are not accepted.' });
+  }
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
+    const existing = db.execute('SELECT * FROM transactions WHERE id = ? OR hash = ?', [id || '', hash]) as any[];
+    if (existing?.length) {
+      if (String(existing[0].user_id) !== String(userId)) return res.status(403).json({ success: false, error: 'TRANSACTION_OWNERSHIP_MISMATCH' });
+      return res.json({ success: true, alreadyTracked: true, transaction: existing[0] });
     }
-    const txId = id || `tx-${Date.now()}`;
+    const txId = id || `tx_${crypto.randomUUID()}`;
     const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
-
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
-
-    return res.json({
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [txId, userId, type || 'SEND', assetSymbol, Number(amount), Number(fiatAmount || 0), timestamp, details || `Observed ${type || 'transaction'} ${assetSymbol}`, hash, 'pending', 'pending_external_proof', 'pending_external_proof']
+    );
+    return res.status(202).json({
       success: true,
-      transaction: {
-        id: txId,
-        type: type || 'SEND',
-        assetSymbol,
-        amount,
-        fiatAmount: fiatAmount || 0,
-        timestamp,
-        details: details || `Tracked ${type} ${assetSymbol}`,
-        hash: txHash,
-        status,
-        stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
-        confirmations: 0,
-        requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
-        lastPolledAt: timestamp
-      }
+      transaction: { id: txId, type: type || 'SEND', assetSymbol, amount: Number(amount), fiatAmount: Number(fiatAmount || 0), timestamp, details: details || `Observed ${type || 'transaction'} ${assetSymbol}`, hash, status: 'pending', stage: 'INITIATED', stageLabel: 'Awaiting independent network/provider confirmation', progressPercent: 0, confirmations: 0, requiredConfirmations: null, providerProofVerified: false }
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'TRANSACTION_TRACK_ERROR', message: err?.message || 'Failed to track transaction.' });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'TRANSACTION_TRACK_ERROR', message: error?.message || 'Failed to record transaction observation.' });
   }
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+app.post('/api/transactions/speed-up', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'PROVIDER_REPLACEMENT_TX_NOT_IMPLEMENTED',
+    message: 'Transaction acceleration is disabled until a provider-specific replacement transaction is broadcast and independently confirmed. No transaction status was changed.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
@@ -9090,21 +9046,11 @@ app.post('/api/virtual-cards/:id/push-to-wallet', requireAuth, async (req: any, 
 });
 
 // Card Transaction History
-app.get('/api/virtual-cards/:id/transactions', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  const txs = virtualCardTxStore[id] || [];
-  res.json({
-    success: true,
-    cardId: id,
-    totalTransactions: txs.length,
-    transactions: txs
-  });
+app.get('/api/virtual-cards/:id/transactions', requireAuth, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'VIRTUAL_CARD_PROVIDER_NOT_CONNECTED', message: 'Virtual-card transaction history is unavailable until a verified provider account mapping is connected.' });
 });
 
-// Real-time Virtual Card Authorization & JIT Settlement Engine
+
 app.post('/api/virtual-cards/authorize', async (req: any, res) => {
   const {
     cardId,
