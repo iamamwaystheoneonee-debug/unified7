@@ -1243,6 +1243,7 @@ export default function SovereignIntelligenceView({
                 </div>
                 <input 
                   type="range"
+                  disabled
                   min="0"
                   max="50"
                   step="5"
@@ -1258,19 +1259,17 @@ export default function SovereignIntelligenceView({
               </div>
 
               <button 
-                onClick={executeGoldRebalance}
-                disabled={isActionExecuting}
+                disabled
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-3 rounded-lg text-[10px] font-mono uppercase tracking-wider flex items-center justify-center gap-1 transition cursor-pointer"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
-                DIVERSIFY RESERVE TO {goldRebalancePercent}% PAXG
+                REBALANCING DISABLED (READ-ONLY)
               </button>
             </div>
           </div>
 
           <button 
-            onClick={executeVaultAudit}
-            disabled={isActionExecuting}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
@@ -1303,49 +1302,48 @@ export default function SovereignIntelligenceView({
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-emerald-400 font-bold shrink-0">SECURED ACTIVE</span>
+                <span className="text-amber-400 font-bold shrink-0">NOT VERIFIED</span>
               </div>
               <div className="flex items-center justify-between p-2 bg-slate-950 rounded-lg border border-slate-900">
                 <span className="text-slate-400 flex items-center gap-1.5 truncate">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
                   SIGNATORY RECORD NOT PROVIDED
                 </span>
-                <span className="text-amber-500 font-bold uppercase shrink-0">{sovIntelState.multiSigStatus}</span>
+                <span className="text-amber-500 font-bold uppercase shrink-0">NOT VERIFIED</span>
               </div>
             </div>
           </div>
 
           <button 
-            onClick={executeKeyRotation}
-            disabled={isActionExecuting}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-semibold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer mt-2"
           >
             <RefreshCw className="w-4 h-4 text-amber-500 animate-spin-slow" />
@@ -1373,6 +1371,7 @@ export default function SovereignIntelligenceView({
               
               <input 
                 type="range"
+                disabled
                 min={24}
                 max={168}
                 step={24}
@@ -1389,12 +1388,11 @@ export default function SovereignIntelligenceView({
           </div>
 
           <button 
-            onClick={handleTimelockChange}
-            disabled={isActionExecuting || timelockVal === sovIntelState.timelockDelay}
+            disabled
             className="w-full bg-slate-800 hover:bg-slate-700 text-white font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition border border-slate-750 cursor-pointer disabled:opacity-50 mt-4"
           >
             <Sliders className="w-4 h-4 text-amber-500" />
-            UPDATE TIMELOCK DELAY
+            TIMELOCK CHANGES DISABLED (READ-ONLY)
           </button>
         </div>
 
