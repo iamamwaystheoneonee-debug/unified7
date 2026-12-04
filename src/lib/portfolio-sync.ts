@@ -75,13 +75,13 @@ export function computeUnifiedPortfolioState(
       network: 'EVM'
     };
 
-    const priceUsd = customPrices && customPrices[symbol] !== undefined 
-      ? customPrices[symbol] 
-      : meta.priceUsd;
+    const priceUsd = customPrices && customPrices[symbol] !== undefined
+      ? customPrices[symbol]
+      : 0;
 
     const rawAmount = holding && holding.amount !== undefined ? holding.amount : 0;
     const amountNum = typeof rawAmount === 'string' ? parseFloat(rawAmount) || 0 : (Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : 0);
-    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 1.0;
+    const safePrice = Number.isFinite(Number(priceUsd)) && Number(priceUsd) > 0 ? Number(priceUsd) : 0;
     const fiatVal = amountNum * safePrice;
 
     const safeDecimals = Math.max(0, Math.min(Number(meta.decimals) || 18, 6));
