@@ -83,6 +83,7 @@ export default function UserProfileHub({
     snapshotFreshTimestamp(item?.observedAt)
   );
   const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY');
+  const providerUsdBalances = providerBalances.filter((item: any) => String(item.symbol || '').toUpperCase() === 'USD');
   const pricedAssets = valuationEligibleAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
   const snapshotTimestamp = Date.parse(String(unifiedSnapshot?.generatedAt || unifiedSnapshot?.cache?.generatedAt || ''));
@@ -90,6 +91,9 @@ export default function UserProfileHub({
   const snapshotFresh = snapshotAgeMs <= 120 * 1000;
   const liveTotalUsd = snapshotFresh && unifiedSnapshot?.valuation?.status === 'LIVE' && unifiedSnapshot?.valuation?.complete === true && Number.isFinite(Number(unifiedSnapshot?.valuation?.total))
     ? Number(unifiedSnapshot.valuation.total) : null;
+  const providerUsdTotal = providerUsdBalances.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
+  const combinedUsdSubtotal = (liveTotalUsd ?? pricedSubtotalUsd) + providerUsdTotal;
+  const combinedUsdComplete = liveTotalUsd !== null;
   const unpricedEligibleCount = Math.max(0, valuationEligibleAssets.length - pricedAssets.length);
 
   // Add/Edit Asset Modal states
@@ -347,6 +351,11 @@ export default function UserProfileHub({
             <div className="text-right text-xs font-mono tabular-nums">{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
           </div>)}
         </div>
+        {providerUsdBalances.length > 0 && <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-800">USD-denominated subtotal</div>
+          <div className="text-xl font-bold font-mono text-slate-900">{combinedUsdSubtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }){'}'}</div>
+          <p className="text-[10px] text-slate-600 mt-1">{combinedUsdComplete ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual portfolio records are excluded.' : 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual portfolio records are excluded.'}</p>
+        </div>}
       </section>}
 
       {/* Asset Allocation & Quick Sync Action Bar */}
