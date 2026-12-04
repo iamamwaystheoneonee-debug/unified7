@@ -59,10 +59,10 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
   [
     { id: 'watch-evm-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' },
     { id: 'watch-btc-1', assetSymbol: 'WATCH_BITCOIN_ABC123', balance: 0, publicAddressBitcoin: 'bc1qexample' },
-    { id: 'watch-sol-1', assetSymbol: 'WATCH_SOLANA_DEF456', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+    { id: 'watch-sol-1', assetSymbol: 'WATCH_SOLANA_DEF456', balance: 0, publicAddressSolana: 'Abcdefghijkmnpqrstuvwxyz123456789' },
     { id: 'authenticated-evm-duplicate', assetSymbol: 'ETH', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' },
     { id: 'authenticated-btc-duplicate', assetSymbol: 'BTC', balance: 0, publicAddressBitcoin: 'bc1qexample' },
-    { id: 'authenticated-sol-duplicate', assetSymbol: 'SOL', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+    { id: 'authenticated-sol-duplicate', assetSymbol: 'SOL', balance: 0, publicAddressSolana: 'Abcdefghijkmnpqrstuvwxyz123456789' },
     { id: 'authenticated-sol-case-distinct', assetSymbol: 'SOL', balance: 0, publicAddressSolana: 'aBcdefghijkmnpqrstuvwxyz123456789' },
   ],
   [{
@@ -88,11 +88,11 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
     } as any
   }],
   [{
-    addressId: 'authenticated-sol-duplicate', address: '11111111111111111111111111111111',
+    addressId: 'authenticated-sol-duplicate', address: 'Abcdefghijkmnpqrstuvwxyz123456789',
     status: 'SUCCESS', slot: 100, errors: [],
     observations: [{
       network: 'mainnet-beta', addressId: 'authenticated-sol-duplicate',
-      address: '11111111111111111111111111111111', asset: 'SOL', mint: null,
+      address: 'Abcdefghijkmnpqrstuvwxyz123456789', asset: 'SOL', mint: null,
       decimals: 9, rawAmount: '1000000000', formattedAmount: '1', slot: 100,
       observedAt: '2026-11-26T00:00:00.000Z',
       evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
