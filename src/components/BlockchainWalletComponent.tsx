@@ -3,7 +3,6 @@ import { ethers } from 'ethers';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
-import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
 import {
   UNIVERSAL_TOKEN_REGISTRY,
   calculateAutomatedGas,
@@ -245,23 +244,12 @@ export default function BlockchainWalletComponent({
   const [walletAddress, setWalletAddress] = useState<string>(defaultAddress);
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
-  // Signing is opt-in: use a supplied key or legacy local value, never a seeded development key.
-  const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
-    const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
-    return existing || '';
-  });
-  const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
-  const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
-  const [copiedKey, setCopiedKey] = useState<boolean>(false);
+  // Private-key material is never read from or written to browser storage. Use an injected wallet only.
 
   // Browser Web3 Wallet (MetaMask / Coinbase Wallet / injected EIP-1193 provider)
   const [isBrowserWalletConnected, setIsBrowserWalletConnected] = useState<boolean>(false);
   const [browserWalletAccount, setBrowserWalletAccount] = useState<string | null>(null);
   const [isConnectingBrowser, setIsConnectingBrowser] = useState<boolean>(false);
-
-  // Key Backup Wizard
-  const [isBackupWizardOpen, setIsBackupWizardOpen] = useState<boolean>(false);
-  const [backupWalletData, setBackupWalletData] = useState<BackupWallet | null>(null);
 
   // Balances State
   const [ethBalance, setEthBalance] = useState<string>('0.0000');
@@ -517,56 +505,6 @@ export default function BlockchainWalletComponent({
     }
   };
 
-  // Generate a brand new local Web3 Wallet Key pair
-  const handleGenerateNewKeypair = () => {
-    try {
-      const randomWallet = ethers.Wallet.createRandom();
-      setClientPrivateKey(randomWallet.privateKey);
-      setWalletAddress(randomWallet.address);
-      if (onAddressChange) onAddressChange(randomWallet.address);
-      localStorage.setItem('web3_active_private_key', randomWallet.privateKey);
-      setShowPrivateKeyInput(true);
-      setIsKeyRevealed(true);
-
-      // Persist newly generated address into Address Hub repository permanently
-      try {
-        const savedAddrs = localStorage.getItem('cb_addresses');
-        let parsedAddrs: any[] = [];
-        if (savedAddrs) {
-          try { parsedAddrs = JSON.parse(savedAddrs); } catch {}
-        }
-        if (!parsedAddrs.some((a: any) => a.address?.toLowerCase() === randomWallet.address.toLowerCase())) {
-          parsedAddrs.push({
-            id: `addr-${Date.now()}`,
-            coinSymbol: selectedNetwork.symbol || 'ETH',
-            address: randomWallet.address,
-            label: 'Web3 Self-Custody Account',
-            createdAt: Date.now(),
-            isGenerated: true,
-            balance: 0
-          });
-          localStorage.setItem('cb_addresses', JSON.stringify(parsedAddrs));
-        }
-      } catch (e) {
-        console.warn('Address persistence notice:', e);
-      }
-
-      // Setup backup wizard
-      setBackupWalletData({
-        id: `wallet_${Date.now()}`,
-        coinSymbol: selectedNetwork.symbol,
-        address: randomWallet.address,
-        label: 'Generated Web3 Self-Custody Account',
-        privateKey: randomWallet.privateKey,
-        seedPhrase: randomWallet.mnemonic?.phrase,
-        createdAt: Date.now()
-      });
-      setIsBackupWizardOpen(true);
-    } catch (err: any) {
-      alert('Error generating keypair: ' + err.message);
-    }
-  };
-
   // Fetch On-Chain Balances
   const fetchBlockchainBalances = async () => {
     if (!walletAddress || !ethers.isAddress(walletAddress)) return;
@@ -744,15 +682,7 @@ export default function BlockchainWalletComponent({
           throw new Error(`Wallet network mismatch: connected chain ${network.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}). Switch the wallet network and retry.`);
         }
       } else {
-        const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
-        if (!keyToUse) {
-          throw new Error('No signer available. Connect an external wallet or explicitly provide an authorized signing key. No fallback key is used.');
-        }
-        const explicitSigner = new ethers.Wallet(keyToUse, provider);
-        if (explicitSigner.address.toLowerCase() !== walletAddress.toLowerCase()) {
-          throw new Error('The supplied signing key does not match the displayed wallet address. Transaction blocked.');
-        }
-        signer = explicitSigner;
+        throw new Error('Private-key signing is disabled in this application. Connect MetaMask, Coinbase Wallet, Rabby, or another injected wallet to sign locally.');
       }
 
       let txHash = '';
@@ -884,54 +814,14 @@ export default function BlockchainWalletComponent({
           </div>
         </div>
 
-        {/* Private Key & Key Authority Controls Bar */}
-        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Key className="h-4 w-4 text-amber-400 shrink-0" />
-              <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">Internal Signer Authority</span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowPrivateKeyInput(!showPrivateKeyInput)}
-                className="text-[10px] text-slate-400 hover:text-white font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                {showPrivateKeyInput ? 'Close Signer' : 'Import Private Key'}
-              </button>
-              <div className="w-1 h-1 rounded-full bg-slate-700" />
-              <button
-                onClick={handleGenerateNewKeypair}
-                className="text-[10px] text-blue-400 hover:text-blue-300 font-bold transition flex items-center gap-1 cursor-pointer"
-              >
-                <PlusCircle className="h-3 w-3" />
-                <span>Generate New Secure Identity</span>
-              </button>
-            </div>
+        <div className="mt-4 p-3 bg-slate-950/90 border border-slate-800 rounded-xl space-y-2">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
+            <span className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">External wallet signing only</span>
           </div>
-
-          {showPrivateKeyInput && (
-            <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 p-2 rounded-lg">
-              <input
-                type={isKeyRevealed ? 'text' : 'password'}
-                value={clientPrivateKey}
-                onChange={(e) => {
-                  setClientPrivateKey(e.target.value);
-                  if (ethers.isHexString(e.target.value, 32)) {
-                    const wallet = new ethers.Wallet(e.target.value);
-                    setWalletAddress(wallet.address);
-                    if (onAddressChange) onAddressChange(wallet.address);
-                    // Do not persist newly entered private keys in browser storage.
-                  }
-                }}
-                placeholder="Enter 0x... Private Key for client-side signing"
-                className="bg-transparent border-none focus:ring-0 text-xs text-white flex-1 font-mono"
-              />
-              <button onClick={() => setIsKeyRevealed(!isKeyRevealed)} className="p-1 hover:bg-slate-800 rounded text-slate-400 cursor-pointer">
-                {isKeyRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          )}
+          <p className="text-xs leading-relaxed text-slate-400">
+            UNIFIED7 does not import, generate, reveal, or store private keys or seed phrases in the browser. Connect an external wallet to sign transactions; the wallet extension displays the sender, network, recipient, and amount before approval.
+          </p>
         </div>
       </div>
 
@@ -1400,14 +1290,6 @@ export default function BlockchainWalletComponent({
          </div>
       </div>
 
-      {/* Backup Wizard Overlay */}
-      {isBackupWizardOpen && backupWalletData && (
-        <RecoveryKeyBackupWizard
-           isOpen={isBackupWizardOpen}
-           wallet={backupWalletData}
-           onClose={() => setIsBackupWizardOpen(false)}
-        />
-      )}
     </div>
   );
 }
