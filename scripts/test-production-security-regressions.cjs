@@ -49,7 +49,7 @@ assert(!app.includes("cb_kyc_level') || '3'"), 'KYC must not default to a verifi
 
 const rebalance = read('src/components/SmartRebalanceWidget.tsx');
 assert(rebalance.includes('window.confirm'), 'Batch trade submission must require explicit review and confirmation.');
-assert(rebalance.includes('Review & Confirm Trades'), 'Batch trade action must communicate the confirmation step.');
+assert(rebalance.includes('Review &amp; Confirm Trades'), 'Batch trade action must communicate the confirmation step.');
 assert(rebalance.includes('submitted !== true'), 'Batch trade must stop when the backend does not confirm an order.');
 assert(!rebalance.includes('One-Click Execution'), 'Batch trade UI must not advertise unconfirmed one-click execution.');
 
