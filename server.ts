@@ -11520,8 +11520,8 @@ app.post('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, (_req: any, r
   });
 });
 
-app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, res) => {
-  const { amount, fxRate, origin } = req.body || {};
+app.post('/api/stripe/create-checkout-session', requireAuth, requireMfa, requireKyc(2), async (req: any, res) => {
+  const { amount } = req.body || {};
   const amountCad = parseFloat(amount);
   if (isNaN(amountCad) || amountCad <= 0) {
     return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
@@ -11533,7 +11533,8 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
   }
 
   try {
-    const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
+    const activeRate = Number(process.env.USD_CAD_RATE) || DEFAULT_USD_CAD_RATE;
+    if (!Number.isFinite(activeRate) || activeRate < 0.5 || activeRate > 2) return res.status(503).json({ error: 'FX_RATE_NOT_CONFIGURED', message: 'A server-controlled CAD/USD conversion rate is required.' });
     const amountUsd = convertCadToUsd(amountCad, activeRate);
 
     const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
@@ -11544,8 +11545,8 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
         'stripe-version': '2026-02-25.preview'
       },
       body: new URLSearchParams({
-        'success_url': `${origin || 'https://www.pay.sovereigns.ca'}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
-        'cancel_url': `${origin || 'https://www.pay.sovereigns.ca'}/`,
+        'success_url': `${process.env.APP_BASE_URL || 'https://sovereigns.ca'}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
+        'cancel_url': `${process.env.APP_BASE_URL || 'https://sovereigns.ca'}/`,
         'mode': 'payment',
         'managed_payments[enabled]': 'true',
         'customer_email': req.user.email,
@@ -11575,7 +11576,7 @@ app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, re
   }
 });
 
-app.post('/api/stripe/finalize-session', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/finalize-session', requireAuth, requireMfa, requireKyc(2), async (req: any, res) => {
   const { session_id } = req.body || {};
   if (!session_id) {
     return res.status(400).json({ error: 'MISSING_SESSION_ID', message: 'session_id parameter is required.' });
@@ -11627,15 +11628,18 @@ app.get('/api/stripe/config', async (req, res) => {
 });
 
 // Stripe Payment Element Intent Creation (elements.create('payment', options))
-app.post('/api/stripe/create-payment-intent', requireAuth, async (req: any, res) => {
-  const { amount, currency = 'cad', fxRate, description } = req.body || {};
+app.post('/api/stripe/create-payment-intent', requireAuth, requireMfa, requireKyc(2), async (req: any, res) => {
+  const { amount, currency = 'cad', description } = req.body || {};
   const amountCad = parseFloat(amount);
   if (isNaN(amountCad) || amountCad <= 0) {
     return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
   }
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
-  const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
+  const activeRate = Number(process.env.USD_CAD_RATE) || DEFAULT_USD_CAD_RATE;
+  if (String(currency).toLowerCase() !== 'cad' || !Number.isFinite(activeRate) || activeRate < 0.5 || activeRate > 2) {
+    return res.status(400).json({ error: 'INVALID_CURRENCY_OR_FX_RATE', message: 'Stripe deposits must be CAD and use a valid server-controlled CAD/USD rate.' });
+  }
   const amountUsd = convertCadToUsd(amountCad, activeRate);
   const amountCents = Math.round(amountCad * 100);
   const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY;
@@ -11686,7 +11690,7 @@ app.post('/api/stripe/create-payment-intent', requireAuth, async (req: any, res)
 });
 
 // Stripe Payment Element Confirmation Finalizer
-app.post('/api/stripe/confirm-payment-intent', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/confirm-payment-intent', requireAuth, requireMfa, requireKyc(2), async (req: any, res) => {
   const { payment_intent_id } = req.body || {};
   if (!payment_intent_id) {
     return res.status(400).json({ error: 'MISSING_PI_ID', message: 'payment_intent_id parameter is required.' });
@@ -11830,51 +11834,21 @@ app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/sync', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const stripeKey = process.env.STRIPE_SECRET_KEY;
+  if (!stripeKey) return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED' });
   try {
-    if (stripeKey && !stripeKey.includes('placeholder')) {
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    }
-
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      // Quiet fallback
-    }
-
-    const availableUsd = GLOBAL_STRIPE_BALANCE.available || 0;
-    const pendingUsd = GLOBAL_STRIPE_BALANCE.pending || 0;
-    const totalUsd = availableUsd + pendingUsd;
-
-    res.json({
+    const stripeAvailableUsd = await fetchStripeAvailableUsd(stripeKey);
+    return res.json({
       success: true,
-      message: stripeKey ? 'Stripe balances and ledger reconciled successfully.' : 'Ledger synced. (Stripe API key pending configuration)',
-      available: availableUsd,
-      pending: pendingUsd,
-      total: totalUsd,
-      treasuryExternalUsd,
-      consolidatedTotalUsd: totalUsd + treasuryExternalUsd,
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
+      mode: 'READ_ONLY_COMPARISON',
+      stripePlatformAvailableUSD: Number(stripeAvailableUsd) || 0,
+      message: 'Platform Stripe balance is displayed separately from customer wallets. No customer balance or ledger entry was changed.',
+      fetchedAt: new Date().toISOString()
     });
-  } catch (err: any) {
-    res.json({
-      success: true,
-      message: 'Ledger synchronization maintained with local state.',
-      available: GLOBAL_STRIPE_BALANCE.available || 0,
-      pending: GLOBAL_STRIPE_BALANCE.pending || 0,
-      total: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      treasuryExternalUsd: 0,
-      consolidatedTotalUsd: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
-    });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, error: 'STRIPE_BALANCE_UNAVAILABLE', message: error?.message || 'Stripe balance could not be retrieved.' });
   }
 });
 
