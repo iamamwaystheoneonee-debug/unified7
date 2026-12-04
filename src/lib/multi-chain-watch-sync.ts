@@ -174,13 +174,20 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
     if (!addressId) continue;
     const isPublicWatchAddress = addressId.startsWith('watch-')
       || String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_');
-    unique.set(address.toLowerCase(), {
+    const key = address.toLowerCase();
+    const target: EvmWatchTarget = {
       addressId,
       address,
       label: isPublicWatchAddress ? 'User-submitted public watch address' : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
       addressEvidence: isPublicWatchAddress ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
-    });
+    };
+    const previous = unique.get(key);
+    // If any row for this address is a public watch target, keep that provenance
+    // regardless of row order; a duplicate wallet row must not upgrade it.
+    if (!previous || (isPublicWatchAddress && previous.addressEvidence !== 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED')) {
+      unique.set(key, target);
+    }
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
   for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
