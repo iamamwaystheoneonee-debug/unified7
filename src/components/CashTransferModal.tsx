@@ -326,9 +326,9 @@ export default function CashTransferModal({
 
   // Make sure depositBankId and withdrawBankId are updated if linked banks list changes
   useEffect(() => {
-    if (linkedBanks && verifiedLinkedBanks.length > 0 && linkedBanks[0]) {
-      if (!depositBankId && linkedBanks[0].id) setDepositBankId(linkedBanks[0].id);
-      if (!withdrawBankId && linkedBanks[0].id) setWithdrawBankId(linkedBanks[0].id);
+    if (verifiedLinkedBanks.length > 0 && verifiedLinkedBanks[0]) {
+      if (!depositBankId && verifiedLinkedBanks[0].id) setDepositBankId(verifiedLinkedBanks[0].id);
+      if (!withdrawBankId && verifiedLinkedBanks[0].id) setWithdrawBankId(verifiedLinkedBanks[0].id);
     }
   }, [linkedBanks, depositBankId, withdrawBankId]);
 
@@ -717,7 +717,7 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: netAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Instant Credit' : 'Pending provider confirmation'),
+          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Pending provider confirmation' : 'Pending provider confirmation'),
           pendingExternal,
           requestId: resData.txId
         });
@@ -2246,7 +2246,7 @@ export default function CashTransferModal({
                           <div>
                             <h5 className="text-xs sm:text-sm font-extrabold text-gray-900">{bank.bankName}</h5>
                             <p className="text-[11px] text-gray-400 font-medium font-mono">
-                              {bank.accountType} •••• {bank.lastFour} · saved reference only
+                              {bank.accountType} •••• {bank.lastFour} · saved local reference (not verified) · saved reference only
                             </p>
                           </div>
                         </div>
@@ -2254,7 +2254,7 @@ export default function CashTransferModal({
                           onClick={() => {
                             const updated = linkedBanks.filter((b) => b.id !== bank.id);
                             setLinkedBanks(updated);
-                            showToast(`Unlinked ${bank.bankName} checking account.`, 'info');
+                            showToast(`Remove saved referenceed ${bank.bankName} checking account.`, 'info');
                           }}
                           className="text-[10px] text-red-500 hover:text-red-700 hover:underline font-bold cursor-pointer"
                         >
