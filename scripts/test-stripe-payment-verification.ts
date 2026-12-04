@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { verifyStripePaymentIntent, verifyStripeCheckoutSession } from '../src/lib/stripe-payment-verification.js';
+import { verifyStripePaymentIntent, verifyStripeCheckoutSession, hasVerifiedExternalSettlement } from '../src/lib/stripe-payment-verification.js';
 
 const expectedUserId = 'user-owner-1';
 
@@ -72,3 +72,14 @@ assert.equal(verifiedSession.ok, true);
 assert.equal(verifiedSession.amountUsd, 100);
 
 console.log('PASS: Stripe credits require succeeded/paid provider status, owner match, exact amount metadata, and supported currency.');
+
+assert.equal(hasVerifiedExternalSettlement({ status: 'PENDING_EXTERNAL_SETTLEMENT', amountUsd: 25 }), false);
+assert.equal(hasVerifiedExternalSettlement({ status: 'SETTLED', amountUsd: 25, externalConfirmationId: 'bank-confirm-1' }), false);
+assert.equal(hasVerifiedExternalSettlement({ status: 'SETTLED', amountUsd: 25, externalSettlementVerified: true }), false);
+assert.equal(hasVerifiedExternalSettlement({
+  status: 'SETTLED',
+  amountUsd: 25,
+  externalSettlementVerified: true,
+  externalConfirmationId: 'bank-confirm-1'
+}), true);
+
