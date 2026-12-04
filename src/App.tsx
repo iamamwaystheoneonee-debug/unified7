@@ -1441,7 +1441,7 @@ export default function App() {
           amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
           bankName: 'TD Canada Trust / Connected Checking',
           accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
+          beneficiary: userName || 'Account',
           timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
           status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
           clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
@@ -2743,27 +2743,23 @@ export default function App() {
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                           Total Net Worth ({getCurrencySymbol(citizenship)})
                         </span>
-                        <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
+                        <span className="px-2.5 py-0.5 bg-slate-50 text-slate-700 text-[10px] font-black rounded-full border border-slate-200">
+                          {verifiedPortfolio.status === 'LIVE' ? 'VERIFIED ON-CHAIN' : verifiedPortfolio.status === 'STALE' ? 'STALE SNAPSHOT' : 'AWAITING VERIFICATION'}
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
                       <div className="mt-2 flex items-baseline space-x-3 select-none">
                         <span className="text-3xl sm:text-5xl font-black text-gray-900 tracking-tight font-mono">
-                          ${formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {hasVerifiedNetWorth ? formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
                         </span>
                       </div>
 
-                      {/* Manulife Bank Interbank Routing Status */}
                       <div className="mt-3 flex items-center gap-2 flex-wrap">
-                        <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
-                          <Landmark className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Primary Clearing Bank: <strong>Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)</strong></span>
+                        <span className="text-[11px] font-bold text-slate-600 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
+                          Bank payout connection: <strong>Not verified</strong>
                         </span>
-                        <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
-                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Intermediary SWIFT: <strong>ROYCCAT2 (RBC 200 Bay St)</strong></span>
+                        <span className="text-[11px] font-bold text-slate-600 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
+                          Routing details: <strong>Withheld until provider verification</strong>
                         </span>
                       </div>
                     </div>
@@ -2832,30 +2828,22 @@ export default function App() {
                       {netWorthChangeUSD >= 0 ? <TrendingUp className="w-4 h-4 mr-1 text-emerald-600" /> : <TrendingDown className="w-4 h-4 mr-1 text-rose-600" />}
                       <span>{netWorthChangeUSD >= 0 ? '+' : ''}${formatBalanceByCurrency(netWorthChangeUSD, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                       <span className="mx-1 text-gray-400">|</span>
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span>
+                      <span>Historical performance: Not verified</span>
                     </div>
                     <span className="text-xs text-gray-400 font-semibold">
-                      All-Time Yield: <strong className="text-emerald-600">+14.2%</strong>
+                      Yield history: <strong className="text-slate-600">Unavailable</strong>
                     </span>
                   </div>
 
 
-                  {/* 24h Daily Performance Progress Indicator Bar */}
                   <div className="pt-4 border-t border-gray-100 space-y-1.5">
                     <div className="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                      <span>24h Range Indicator</span>
-                      <span className="text-gray-700 font-mono">
-                        Low: ${formatBalanceByCurrency(netWorth * 0.982, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        {' — '}
-                        High: ${formatBalanceByCurrency(netWorth * 1.018, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                      </span>
+                      <span>Performance history</span>
+                      <span className="text-slate-600">Not available</span>
                     </div>
-                    <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden relative">
-                      <div
-                        className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 rounded-full transition-all duration-500"
-                        style={{ width: `${Math.min(100, Math.max(15, 50 + netWorthChangePercent * 10))}%` }}
-                      />
-                    </div>
+                    <p className="text-xs text-gray-500">
+                      Historical portfolio prices and returns have not been verified. No estimated 24-hour range is displayed.
+                    </p>
                   </div>
                 </div>
 
@@ -2865,14 +2853,14 @@ export default function App() {
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Fiat Cash & Payouts</span>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className="w-2 h-2 rounded-full bg-slate-400" />
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {verifiedPortfolio.providerBalances.length > 0 ? `${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}` : '—'} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
-                        Synced with Stripe & Bank Direct
+                        {verifiedPortfolio.providerBalances.length > 0 ? 'Live authenticated provider balance' : 'No verified provider balance response'}
                       </p>
                     </div>
                     <button
@@ -2889,7 +2877,7 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Crypto Backing</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-md border border-emerald-200">
-                        {holdings.length} Assets
+                        {verifiedPortfolio.eligibleOnChainObservations.length} Verified Assets
                       </span>
                     </div>
                     <div>
@@ -2897,7 +2885,7 @@ export default function App() {
                         ${(netWorth - liveCashBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium truncate">
-                        Top Holding: <strong className="text-gray-700">{selectedAssetSymbol}</strong>
+                        Top verified holding: <strong className="text-gray-700">{sortedHoldingsForPills[0]?.symbol || 'None verified'}</strong>
                       </p>
                     </div>
                     <button
@@ -3098,7 +3086,7 @@ export default function App() {
 
                   
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {userEmail || 'mlaframboisemm@gmail.com'}
+                      {userEmail || 'Not signed in'}
                     </p>
                   </div>
 
