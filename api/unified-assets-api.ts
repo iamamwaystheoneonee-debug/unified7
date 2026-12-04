@@ -47,7 +47,7 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
 unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
-    const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id));
+    const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id), 2 * 60 * 1000);
     if (cached) {
       return res.status(200).json({
         success: true,
