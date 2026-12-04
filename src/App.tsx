@@ -44,6 +44,7 @@ import BitcoinAtmHub from './components/BitcoinAtmHub';
 import CameraQrScannerModal from './components/CameraQrScannerModal';
 import AtmOrderRecoveryModal from './components/AtmOrderRecoveryModal';
 import { parseQrOrDeepLink, ParsedQrResult } from './lib/qrProtocolParser';
+import { buildVerifiedPortfolioView } from './lib/verified-portfolio-view';
 import { SettlementConfirmationDialog, SettlementConfirmationData } from './components/SettlementConfirmationDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
@@ -1963,22 +1964,15 @@ export default function App() {
     setDeferredPrompt(null);
   };
 
-  // --- Calculations for Portfolio Sums ---
-  const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
-    return activeHoldings.reduce((sum, hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
-        DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
-      return sum + (hold.amount * coinPrice);
-    }, 0);
-  }, [holdings, coins]);
+  // --- Verified Portfolio Display ---
+  // Only a fresh, complete server valuation contributes to the displayed total.
+  // Browser-local holdings remain preserved as records but are not treated as live balances.
+  const verifiedPortfolio = buildVerifiedPortfolioView(unifiedAssetSnapshot);
+  const cryptoTotalValue = verifiedPortfolio.onChainTotalUsd ?? 0;
+  const liveCashBalance = verifiedPortfolio.providerTotalUsd;
+  const hasVerifiedNetWorth = verifiedPortfolio.totalUsd !== null;
+  const netWorth = verifiedPortfolio.totalUsd ?? 0;
 
-  const liveCashBalance = usdBalance;
-
-  const netWorth = cryptoTotalValue + liveCashBalance;
-
-  // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
     const list: Array<{
       id: string;
@@ -1995,98 +1989,77 @@ export default function App() {
       coinObj?: Coin;
     }> = [];
 
-    // 1. Fiat Cash Asset
-    const cashAllocation = netWorth === 0 ? 0 : (liveCashBalance / netWorth) * 100;
-    list.push({
-      id: 'fiat-usd',
-      isCash: true,
-      symbol: 'USD',
-      name: 'USD Cash',
-      sublabel: 'Fiat Cash Balance',
-      color: '#16a34a',
-      amountFormatted: `$${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-      amountNum: liveCashBalance,
-      fiatValue: liveCashBalance,
-      allocation: cashAllocation,
-      priceFormatted: '$1.00',
-    });
-
-    // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
-    const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
-    rawActiveHoldings.forEach((h) => {
-      if (!h) return;
-      const sym = (h.symbol || '').toUpperCase().trim();
-      if (!sym || sym === 'USD') return;
-      const amtNum = Number.isFinite(Number(h.amount)) ? Number(h.amount) : 0;
-      const existing = consolidatedMap.get(sym);
-      if (existing) {
-        existing.amount += amtNum;
-      } else {
-        consolidatedMap.set(sym, { symbol: sym, amount: amtNum });
-      }
-    });
-
-    Array.from(consolidatedMap.values()).forEach((hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol) || 
-        DEFAULT_COIN_LIST.find((c) => c && c.symbol === hold.symbol) ||
-        buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
-      
-      const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
-      const assetVal = assetAmount * coinPrice;
-      const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
+    for (const item of verifiedPortfolio.onChainObservations) {
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      const eligible = verifiedPortfolio.eligibleOnChainObservations.some((candidate: any) => candidate.id === item.id);
+      const coin = coins.find((candidate) => candidate && candidate.symbol === item.symbol) ||
+        DEFAULT_COIN_LIST.find((candidate) => candidate && candidate.symbol === item.symbol) ||
+        buildCoinFromLive(item.symbol, 0, 1, item.symbol, '#64748b');
+      const price = Number(item.priceUsd);
+      const hasPrice = eligible && Number.isFinite(price) && price > 0;
+      const fiatValue = hasPrice ? amount * price : 0;
+      const address = String(item.address || '');
+      const addressLabel = address ? `${address.slice(0, 7)}…${address.slice(-5)}` : 'Address not supplied';
+      const evidenceLabel = eligible
+        ? `Authenticated wallet record · ${item.network}`
+        : `Watch-only / ownership not verified · ${item.network}`;
       list.push({
-        id: `crypto-${hold.symbol}`,
+        id: String(item.id),
         isCash: false,
-        symbol: hold.symbol,
-        name: coin?.name || (hold.symbol === 'BTC' ? 'Bitcoin' : hold.symbol),
-        sublabel: hold.symbol === 'BTC' ? PUBLISHED_BTC_ADDRESS : (coin?.name || hold.symbol),
-        color: coin?.color || (hold.symbol === 'BTC' ? '#F7931A' : '#0052FF'),
-        amountFormatted: `${assetAmount.toFixed(hold.symbol === 'BTC' ? 5 : 2)} ${hold.symbol}`,
-        amountNum: assetAmount,
-        fiatValue: assetVal,
-        allocation: isNaN(allocation) ? 0 : allocation,
-        priceFormatted: `$${coinPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}`,
-        coinObj: coin,
+        symbol: String(item.symbol || 'UNKNOWN').toUpperCase(),
+        name: coin?.name || String(item.symbol || 'Unknown asset'),
+        sublabel: `${evidenceLabel} · ${addressLabel}`,
+        color: coin?.color || '#64748b',
+        amountFormatted: `${amount.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${String(item.symbol || '').toUpperCase()}`,
+        amountNum: amount,
+        fiatValue,
+        allocation: hasVerifiedNetWorth && hasPrice ? (fiatValue / netWorth) * 100 : 0,
+        priceFormatted: hasPrice ? `$${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}` : 'Not valued',
+        coinObj: coin
       });
-    });
+    }
 
-    // Sort strictly from Best to Least (highest fiatValue to lowest fiatValue)
+    for (const item of verifiedPortfolio.providerBalances) {
+      const amount = Number(item.amount);
+      if (!Number.isFinite(amount) || amount < 0) continue;
+      const price = Number(item.priceUsd);
+      const hasPrice = Number.isFinite(price) && price > 0;
+      const fiatValue = hasPrice ? amount * price : 0;
+      list.push({
+        id: String(item.id),
+        isCash: true,
+        symbol: String(item.symbol || 'CASH').toUpperCase(),
+        name: `${item.network} ${String(item.symbol || '').toUpperCase()}`,
+        sublabel: `Authenticated provider API response · ${String(item.observedAt || '')}`,
+        color: '#16a34a',
+        amountFormatted: `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} ${String(item.symbol || '').toUpperCase()}`,
+        amountNum: amount,
+        fiatValue,
+        allocation: hasVerifiedNetWorth && hasPrice ? (fiatValue / netWorth) * 100 : 0,
+        priceFormatted: hasPrice ? `$${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}` : 'Not valued'
+      });
+    }
+
     return list.sort((a, b) => b.fiatValue - a.fiatValue);
-  }, [liveCashBalance, holdings, coins, netWorth]);
+  }, [verifiedPortfolio, coins, netWorth, hasVerifiedNetWorth]);
 
-  // Quick Asset indicator pills sorted from Best to Least
   const sortedHoldingsForPills = useMemo(() => {
-    const seen = new Set<string>();
-    return holdings
-      .filter((h) => {
-        const sym = (h.symbol || '').toUpperCase().trim();
-        if (!sym || sym === 'USD' || seen.has(sym)) return false;
-        seen.add(sym);
-        return true;
-      })
+    return verifiedPortfolio.eligibleOnChainObservations
+      .filter((item: any) => Number(item.amount) > 0)
       .slice()
-      .sort((a, b) => {
-        const coinA = coins.find((c) => c && c.symbol === a.symbol);
-        const coinB = coins.find((c) => c && c.symbol === b.symbol);
-        const valA = a.amount * (coinA?.price || 0);
-        const valB = b.amount * (coinB?.price || 0);
-        return valB - valA;
-      });
-  }, [holdings, coins]);
+      .sort((a: any, b: any) => (Number(b.amount) * Number(b.priceUsd || 0)) - (Number(a.amount) * Number(a.priceUsd || 0)))
+      .map((item: any) => ({
+        symbol: String(item.symbol || '').toUpperCase(),
+        amount: Number(item.amount),
+        avgBuyPrice: 0
+      } as Holding));
+  }, [verifiedPortfolio]);
 
-  const previousNetWorth = useMemo(() => {
-    // Computes previous value based on 24h change ratios for portfolio items
-    return holdings.reduce((sum, hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol);
-      const coinPrevPrice = coin ? coin.price / (1 + coin.change24h / 100) : 0;
-      return sum + (hold.amount * coinPrevPrice);
-    }, 0) + liveCashBalance;
-  }, [holdings, coins, liveCashBalance]);
-
-  const netWorthChangeUSD = netWorth - previousNetWorth;
-  const netWorthChangePercent = previousNetWorth === 0 ? 0 : (netWorthChangeUSD / previousNetWorth) * 100;
+  // No verified historical series is currently available, so do not infer performance from cached holdings.
+  const previousNetWorth = netWorth;
+  const netWorthChangeUSD = 0;
+  const netWorthChangePercent = 0;
 
   // --- Custom interactive aggregations for the core portfolio area chart ---
   const currentCoin = coins.find((c) => c && c.symbol === selectedAssetSymbol) || null;
