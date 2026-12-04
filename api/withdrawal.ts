@@ -1429,10 +1429,10 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
 
   try {
     const txRecord = db.getTransaction(txId);
-    if (!txRecord) {
+    if (!txRecord || String(txRecord.userId || '') !== String(req.user.id || '')) {
       return res.status(404).json({
         error: 'NOT_FOUND',
-        message: 'Transaction not found in ledger'
+        message: 'Transaction not found in this account ledger'
       });
     }
 
