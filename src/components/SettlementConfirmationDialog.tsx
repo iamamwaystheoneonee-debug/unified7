@@ -122,7 +122,7 @@ export const SettlementConfirmationDialog: React.FC<SettlementConfirmationDialog
           <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Provider destination</div>
           <div className="text-sm font-semibold text-slate-900">{bankName}</div>
           <p className="text-xs text-slate-600">
-            Account details are withheld from this preview. This payout uses the external destination configured in the Stripe account. The app has not independently verified the bank account or its ownership.
+            No verified external payout destination is available. No bank account or recipient has been authorized for cash-out.
           </p>
         </div>
 
@@ -140,12 +140,10 @@ export const SettlementConfirmationDialog: React.FC<SettlementConfirmationDialog
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            disabled={isProcessing || !onConfirm}
-            className="flex-1 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+            disabled
+            className="flex-1 py-3 rounded-xl bg-slate-300 text-slate-600 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed"
           >
-            {isProcessing ? 'Submitting request…' : 'Continue to provider'}
-            {!isProcessing && <ExternalLink className="h-4 w-4" />}
+            Cash-out unavailable
           </button>
         </div>
 
