@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Copy, ExternalLink, ShieldCheck, X } from 'lucide-react';
+import { Copy, ShieldCheck, X } from 'lucide-react';
 
 export interface SettlementConfirmationData {
   requestedAmountCad: number;
@@ -29,7 +29,6 @@ interface SettlementConfirmationDialogProps {
 export const SettlementConfirmationDialog: React.FC<SettlementConfirmationDialogProps> = ({
   isOpen,
   onClose,
-  onConfirm,
   isProcessing = false,
   data
 }) => {
