@@ -2316,25 +2316,19 @@ app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, requireK
 // POST-QUANTUM RESISTANCE (PQR) SHIELD & DEAD MAN'S SWITCH
 // ============================================================================
 
-app.get('/api/sovereign/security/quantum-status', requireAuth, (req: any, res: any) => {
-  res.json({
-    pqrStatus: 'ACTIVE',
-    algorithm: 'Dilithium-5 / SPHINCS+',
-    entropySource: 'TRNG (Thermal Noise)',
-    shieldStrength: 'Level 7 (State-Grade)',
-    lastRotation: new Date().toISOString()
+app.get('/api/sovereign/security/quantum-status', requireAuth, (_req: any, res: any) => {
+  res.status(503).json({
+    pqrStatus: 'NOT_VERIFIED',
+    enabled: false,
+    message: 'No post-quantum cryptographic module or hardware entropy source has been independently configured and verified.'
   });
 });
 
-app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, async (req: any, res: any) => {
-  const { inactivityPeriodDays, backupVaultAddress } = req.body;
-  // This records the "Dead Man's Switch" logic in the encrypted ledger
-  console.log(`[SOVEREIGN HEIR] Inheritance protocol set to ${inactivityPeriodDays} days. Backup: ${backupVaultAddress}`);
-  return res.json({
-    success: true,
-    protocol: 'SOVEREIGN_HEIR_PROTOCOL_V1',
-    status: 'ARMED',
-    message: `Inheritance protocol ARMED. Authority will automatically transfer to ${backupVaultAddress} after ${inactivityPeriodDays} days of Principal inactivity.`
+app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'INHERITANCE_EXECUTION_NOT_IMPLEMENTED',
+    message: 'No enforceable inheritance or dead-man-switch automation is configured. No authority transfer has been armed.'
   });
 });
 
