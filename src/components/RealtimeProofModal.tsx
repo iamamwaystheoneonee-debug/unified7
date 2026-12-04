@@ -224,12 +224,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     if (!signatureResult) return;
     const proofText = JSON.stringify(
       {
-        accountHolder: userName || 'Marcel Laframboise',
-        userEmail: userEmail || 'mlaframboisemm@gmail.com',
+        recordType: 'LOCAL_MESSAGE_SIGNATURE_ONLY_NOT_PROOF_OF_FUNDS',
+        accountHolder: userName || '',
+        userEmail: userEmail || '',
         primaryAddress,
-        netWorthUSD: netWorth,
-        liquidCashUSD: liveCashBalance,
-        wiseProfileId: '10248812',
+        displayedNetWorthUSD_unverifiedInput: netWorth,
+        displayedCashBalanceUSD_unverifiedInput: liveCashBalance,
         challengeMessage: challengeText,
         keccak256Hash: signatureResult.hash,
         ecdsaSignature: signatureResult.signature,
@@ -237,7 +237,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         ecdsaRecoveredKey: signatureResult.recoveredAddress,
         isSignatureValid: signatureResult.isRecoveredValid,
         timestamp: signatureResult.timestamp,
-        merkleRootHash: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba1d82e778aa8a53641fe00172'
+        merkleRootHash: null,
+        note: 'A message signature proves control of the signing key for this message only. It does not prove ownership of assets, bank balances, reserves, or a ledger Merkle root.'
       },
       null,
       2
@@ -258,8 +259,8 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
   const handleDownloadAttestation = () => {
     const proofData = {
       attestationHeader: {
-        documentTitle: 'OFFICIAL SOVEREIGN FUNDS & OWNERSHIP ATTESTATION CERTIFICATE',
-        issuer: 'Sovereign Multi-Chain Settlement Registry & Wise Vault',
+        documentTitle: 'LOCAL MESSAGE SIGNATURE RECORD — NOT PROOF OF FUNDS OR OWNERSHIP',
+        issuer: 'UNIFIED7 client-side signature utility (self-generated; not an independent attestation)',
         generatedAt: new Date().toISOString(),
         serialNumber: `ATT-${Date.now()}-SOV`
       },
@@ -269,19 +270,18 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         ethereumMainnetAddress: primaryAddress,
         wiseBankingProfile: '10248812 (Wise Business / Sovereign Vault)'
       },
-      verifiedFinancialBalances: {
-        consolidatedNetWorthUSD: `$${netWorth.toLocaleString()} USD`,
-        liquidBankCashUSD: `$${liveCashBalance.toLocaleString()} USD`,
-        cryptoReserveUSD: `$${Math.max(0, netWorth - liveCashBalance).toLocaleString()} USD`
+      displayedValuesNotIndependentlyVerified: {
+        netWorthUSD: netWorth,
+        cashBalanceUSD: liveCashBalance
       },
       cryptographicValidation: {
         keccak256MessageHash: signatureResult?.hash,
         ecdsaSignature: signatureResult?.signature,
         verifiedSignerPublicKey: signatureResult?.signer,
         ecdsaRecoveredAddress: signatureResult?.recoveredAddress,
-        doubleEntryLedgerMerkleRoot:
-          marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle-root')) : '0xe640ac2f5e0541e46c4c478eec1ebe8f9c9725ba1d82e778aa8a53641fe00172',
-        verificationStatus: 'MATHEMATICALLY_VERIFIED_AND_SIGNED'
+        doubleEntryLedgerMerkleRoot: null,
+        verificationStatus: signatureResult?.isRecoveredValid ? 'LOCAL_MESSAGE_SIGNATURE_RECOVERED' : 'NOT_VERIFIED',
+        scopeLimit: 'Does not establish asset ownership, bank balances, reserves, or ledger integrity.'
       }
     };
 
