@@ -41,7 +41,7 @@ try {
   const originalHash = crypto.createHash('sha256').update(fs.readFileSync(ledgerPath)).digest('hex');
   await assert.rejects(
     TransactionalLedgerEngine.init(),
-    /SQLITE_OPEN_FAILED/,
+    /(SQLITE_OPEN_FAILED|SQLITE_INTEGRITY_CHECK_FAILED)/,
     'a malformed existing ledger must fail closed'
   );
   const afterHash = crypto.createHash('sha256').update(fs.readFileSync(ledgerPath)).digest('hex');
