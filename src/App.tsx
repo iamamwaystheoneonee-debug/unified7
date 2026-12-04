@@ -2272,162 +2272,134 @@ export default function App() {
     details: string,
     recipientAddress?: string
   ) => {
-    const coin = coins.find((c) => c && c.symbol === symbol);
+    const coin = coins.find((item) => item && item.symbol === symbol);
     if (!coin) return false;
 
-    let broadcastSuccess = false;
-    let txHash = '';
+    if (type === 'RECEIVE') {
+      showToast('Incoming deposits cannot be manually credited. Wait for independently verified network or provider confirmation.', 'error');
+      return false;
+    }
 
-    if (type === 'SEND') {
-      if (symbol !== 'BTC') {
-        // EVM sends must be signed by the user's connected wallet on-device.
-        // Never read a private key from localStorage or silently fall back to
-        // the server's treasury signer for an ordinary user send.
-        const recipient = String(recipientAddress || details || '').trim();
-        if (!['ETH', 'USDC'].includes(symbol)) {
-          showToast(`Sending ${symbol} is not enabled on this Ethereum-only wallet path. No transaction was submitted.`, 'error');
-          return false;
-        }
-        if (!ethers.isAddress(recipient)) {
-          showToast('Enter a valid Ethereum recipient address.', 'error');
-          return false;
-        }
-        const win = window as any;
-        if (!win.ethereum) {
-          showToast('Connect your wallet to sign this transfer locally. No server-side private-key fallback is used.', 'error');
-          return false;
-        }
+    if (symbol === 'BTC') {
+      showToast('Bitcoin sending is unavailable until a user-controlled Bitcoin signer is configured. No transfer was submitted.', 'error');
+      return false;
+    }
 
-        try {
-          const provider = new ethers.BrowserProvider(win.ethereum);
-          const network = await provider.getNetwork();
-          if (network.chainId !== 1n) {
-            showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
-            return false;
-          }
-          const signer = await provider.getSigner();
-          let txResponse: ethers.TransactionResponse;
-          if (symbol === 'ETH') {
-            txResponse = await signer.sendTransaction({
-              to: recipient,
-              value: ethers.parseEther(String(amount))
-            });
-          } else {
-            const usdc = new ethers.Contract(
-              '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
-              ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
-              signer
-            );
-            const decimals = Number(await usdc.decimals());
-            txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
-          }
+    if (!['ETH', 'USDC'].includes(symbol)) {
+      showToast(`Sending ${symbol} is not enabled on this Ethereum wallet path. No transaction was submitted.`, 'error');
+      return false;
+    }
 
-          txHash = txResponse.hash;
-          showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for one Ethereum confirmation.`, 'info');
-          const receipt = await txResponse.wait(1);
-          if (!receipt || receipt.status !== 1) {
-            showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
-            return false;
-          }
-          broadcastSuccess = true;
-          showToast(`Confirmed ${amount} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
-        } catch (err: any) {
-          console.error('[Local wallet send failed]:', err);
-          showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');
-          return false;
-        }
-      } else {
-        // Bitcoin continues through its existing dedicated UTXO signer route.
-        try {
-          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-          const response = await fetch(buildApiUrl('/api/wallet/send'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            credentials: 'include',
-            body: JSON.stringify({
-              assetSymbol: 'BTC',
-              amount,
-              recipientAddress: String(recipientAddress || '').trim()
-            })
-          });
-          const data = await response.json().catch(() => ({}));
-          if (response.ok && data.success) {
-            broadcastSuccess = true;
-            txHash = data.txHash || data.hash;
-            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-            syncCoinbaseBalances();
-          } else {
-            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
-            return false;
-          }
-        } catch (err: any) {
-          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
-          return false;
-        }
-      }
+    const recipient = String(recipientAddress || '').trim();
+    if (!ethers.isAddress(recipient)) {
+      showToast('Enter a valid Ethereum recipient address.', 'error');
+      return false;
+    }
 
-      if (!broadcastSuccess) {
-        showToast(`Failed to broadcast ${symbol} transaction. Please check your network, wallet configuration, and signing authority.`, 'error');
+    const win = window as any;
+    if (!win.ethereum) {
+      showToast('Connect your own wallet to sign this transfer locally. No server-side treasury signer is used.', 'error');
+      return false;
+    }
+
+    try {
+      const provider = new ethers.BrowserProvider(win.ethereum);
+      const network = await provider.getNetwork();
+      if (network.chainId !== 1n) {
+        showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
         return false;
       }
 
-      // Record in local ledger
+      const signer = await provider.getSigner();
+      const fromAddress = await signer.getAddress();
+      let txResponse: ethers.TransactionResponse;
+      if (symbol === 'ETH') {
+        txResponse = await signer.sendTransaction({
+          to: recipient,
+          value: ethers.parseEther(String(amount))
+        });
+      } else {
+        const usdc = new ethers.Contract(
+          '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
+          signer
+        );
+        const decimals = Number(await usdc.decimals());
+        txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
+      }
+
+      const txHash = txResponse.hash;
+      showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for Ethereum confirmation.`, 'info');
+      const receipt = await txResponse.wait(1);
+      if (!receipt || receipt.status !== 1) {
+        showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
+        return false;
+      }
+
+      const txId = `tx-send-${txHash}`;
+      const transactionDetails = `Sent ${amount} ${symbol} to ${recipient}`;
+      try {
+        const trackingResponse = await fetch(buildApiUrl('/api/transactions/track'), {
+          method: 'POST',
+          headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+          credentials: 'include',
+          body: JSON.stringify({
+            id: txId,
+            type: 'SEND',
+            assetSymbol: symbol,
+            amount,
+            fiatAmount,
+            details: transactionDetails,
+            hash: txHash,
+            network: 'ethereum',
+            fromAddress,
+            toAddress: recipient
+          })
+        });
+        if (!trackingResponse.ok) {
+          showToast('The transfer has one on-chain confirmation, but the server ledger could not save its tracking record.', 'error');
+        }
+      } catch {
+        showToast('The transfer has one on-chain confirmation, but server-side transaction tracking is unavailable.', 'error');
+      }
+
       const newTx: Transaction = {
-        id: `tx-send-${Date.now()}`,
+        id: txId,
         type: 'SEND',
         assetSymbol: symbol,
-        amount: amount,
-        fiatAmount: fiatAmount,
+        amount,
+        fiatAmount,
         timestamp: Date.now(),
         status: 'pending',
-        stage: 'INITIATED',
-        stageLabel: 'One On-Chain Confirmation Received',
+        stage: 'CONFIRMING',
+        stageLabel: 'One Ethereum confirmation received; awaiting additional confirmations',
         progressPercent: 33,
         confirmations: 1,
         requiredConfirmations: 3,
         hash: txHash,
-        details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
+        details: transactionDetails,
         ledgerDebit: `Self-Custody Account (${symbol})`,
-        ledgerCredit: `External Network Node (${recipientAddress || details || 'Mempool'})`
+        ledgerCredit: 'Ethereum Network'
       };
       recordNewTransaction(newTx);
-
+      showToast(`One Ethereum confirmation received for ${amount} ${symbol}. Tx: ${txHash}`, 'success');
       return true;
-    } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+    } catch (error: any) {
+      console.error('[Local wallet send failed]:', error);
+      showToast(`Wallet send failed: ${error?.shortMessage || error?.message || 'Transaction was not confirmed'}`, 'error');
+      return false;
     }
-    return false;
   };
 
   const handleConfirmedBtcInvoiceCredit = async (
-    amountReceived: number,
-    orderId?: string,
-    address?: string
+    _amountReceived: number,
+    _orderId?: string,
+    _address?: string
   ) => {
-    const btcAmount = Number(amountReceived || 0);
-    if (!Number.isFinite(btcAmount) || btcAmount <= 0) {
-      return false;
-    }
-
-    const btcPrice = coins.find((coin) => coin.symbol === 'BTC')?.price || 0;
-    const success = await handleExecuteSendReceive(
-      'RECEIVE',
-      'BTC',
-      btcAmount,
-      btcAmount * btcPrice,
-      `BTC invoice payment received${address ? ` from ${address}` : ''}${orderId ? ` (order ${orderId})` : ''}`,
-      address
-    );
-
-    if (success) {
-      showToast(`Confirmed BTC invoice credit: ${btcAmount.toFixed(8)} BTC added to spendable balance.`, 'success');
-    }
-
-    return success;
+    showToast('BTC invoice credits are disabled until a signed provider webhook and verified wallet-credit reconciliation are connected.', 'error');
+    return false;
   };
 
-  // --- QR Pay direct settlement handler ---
   const handleExecuteQrPayment = async (
     amount: number,
     recipient: string,
