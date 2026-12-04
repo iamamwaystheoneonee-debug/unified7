@@ -455,7 +455,8 @@ export const VaultSecurityPanel: React.FC = () => {
       if (vaultSendReview.asset === 'ETH') {
         const value = ethers.parseEther(vaultSendReview.amount);
         const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice;
+        if (!gasPrice || gasPrice <= 0n) throw new Error('Ethereum fee data is unavailable; refusing to estimate an unsafe fee.');
         const gasLimit = await rpc.estimateGas({ from: signerAddress, to: vaultSendReview.recipient, value });
         const balance = await rpc.getBalance(signerAddress);
         if (balance < value + gasLimit * gasPrice) {
