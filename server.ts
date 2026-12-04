@@ -12478,7 +12478,7 @@ async function startServer() {
   });
 };
 
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, requireMfa, requireKyc(2), handleLivePosCardPurchase);
 
   // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
   app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
@@ -13273,7 +13273,7 @@ app.get('/api/coinbase55/transactions', requireAuth, (_req: any, res: any) => {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/freeze', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/freeze', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
@@ -13281,7 +13281,7 @@ app.get('/api/coinbase55/transactions', requireAuth, (_req: any, res: any) => {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/limits', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/limits', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
@@ -13289,7 +13289,7 @@ app.get('/api/coinbase55/transactions', requireAuth, (_req: any, res: any) => {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
     return res.status(501).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
