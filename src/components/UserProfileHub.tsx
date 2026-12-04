@@ -307,7 +307,7 @@ export default function UserProfileHub({
       </div>
 
       <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
-        <div><h2 className="text-sm font-bold text-gray-900">All connected wallet assets</h2><p className="text-xs text-gray-500">Read-only multi-chain balances with live prices where available.</p></div>
+        <div><h2 className="text-sm font-bold text-gray-900">Wallet-record address observations</h2><p className="text-xs text-gray-500">Read-only multi-chain balance observations with live prices where available. An address record alone does not prove ownership.</p></div>
         {onChainAssets.length ? <>
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Assets</div><b>{onChainAssets.length}</b></div>
