@@ -1199,15 +1199,14 @@ function requireStrongSecret(name: string, minLength = 32): string {
     }
   }
 
-  // Self-bootstrapping secure enclave fallback secret generation for zero-crash production startup
-  const seed = process.env.SOVEREIGN_DEV_SECRET_SEED || 'sovereign-production-master-secret-seed-#ML2026';
-  const generated = crypto
-    .createHash('sha512')
-    .update(`${name}:${process.cwd()}:${seed}:${process.env.PORT || '3000'}`)
-    .digest('hex');
-  process.env[name] = generated;
-  logSystemEvent('WARNING', { message: `${name} is missing/weak. Using secure self-bootstrapped enclave fallback secret.`, name, environment: process.env.NODE_ENV || 'production' });
-  return generated;
+  // Never synthesize authentication or encryption keys in production.
+  // Deterministic fallback secrets make sessions and encrypted financial data guessable.
+  logSystemEvent('WARNING', {
+    message: `${name} is missing/weak. Secret-dependent operations remain disabled until an operator configures the original secret.`,
+    name,
+    environment: process.env.NODE_ENV || 'production'
+  });
+  return '';
 }
 
 function enforceProductionSecretHardening(operation?: 'wallet' | 'exchange' | 'email' | 'sms' | 'settlement' | 'withdrawal' | 'atm') {
