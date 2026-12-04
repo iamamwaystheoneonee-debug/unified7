@@ -46,6 +46,17 @@ export const WalletDashboard: React.FC = () => {
   const isSnapshotFresh = Boolean(snapshot) && snapshotAgeMs <= 120_000;
   const completeTotal = isSnapshotFresh && snapshot?.valuation?.status === 'LIVE' && snapshot?.valuation?.complete === true &&
     Number.isFinite(Number(snapshot?.valuation?.total)) ? Number(snapshot.valuation.total) : null;
+  const providerBalances = useMemo(() => (Array.isArray(snapshot?.observations) ? snapshot.observations : []).filter((item: any) => {
+    const observedAt = Date.parse(String(item?.observedAt || ''));
+    return item?.source === 'PROVIDER_API' &&
+      item?.addressEvidence === 'AUTHENTICATED_PROVIDER_CONNECTION' &&
+      String(item?.evidence || '').endsWith('_LIVE_BALANCE_API') &&
+      Number.isFinite(Number(item?.amount)) && Number(item.amount) >= 0 &&
+      Number.isFinite(observedAt) && observedAt <= Date.now() && Date.now() - observedAt <= 120_000;
+  }), [snapshot]);
+  const providerUsdBalances = providerBalances.filter((item: any) => String(item.symbol || '').toUpperCase() === 'USD');
+  const providerUsdTotal = providerUsdBalances.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
+  const combinedUsdSubtotal = (completeTotal ?? pricedSubtotal) + providerUsdTotal;
 
   return (
     <div className="space-y-6 text-white max-w-7xl mx-auto">
@@ -88,6 +99,23 @@ export const WalletDashboard: React.FC = () => {
             <div className="min-w-0"><b>{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Unknown network')} · {String(item.address || '')}</div></div>
             <div className="text-right tabular-nums"><div>{String(item.amount)}</div><div className="text-[10px] text-slate-400">{Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0 ? '$' + (Number(item.amount) * Number(item.priceUsd)).toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div>
           </div>)}
+        </div>}
+        {providerBalances.length > 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-3 space-y-2">
+          <div>
+            <div className="text-xs font-bold text-slate-100">Connected provider cash balances</div>
+            <p className="text-[10px] text-slate-400">Live provider-reported amounts in original currencies. CAD is not converted into USD.</p>
+          </div>
+          <div className="divide-y divide-slate-700">
+            {providerBalances.map((item: any, index: number) => <div key={String(item.id || item.network + ':' + item.symbol + ':' + index)} className="py-2 flex justify-between gap-3 text-xs">
+              <div className="min-w-0"><b>{String(item.symbol || 'Unknown currency')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Connected provider')}</div></div>
+              <div className="font-mono tabular-nums">{Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
+            </div>)}
+          </div>
+          {providerUsdBalances.length > 0 && <div className="rounded-lg border border-blue-900 bg-blue-950/50 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">USD-denominated subtotal</div>
+            <div className="text-xl font-bold font-mono text-white">${combinedUsdSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <p className="text-[10px] text-slate-400">{completeTotal !== null ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual records excluded.' : 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual records excluded.'}</p>
+          </div>}
         </div>}
         {snapshot?.limitations?.length > 0 && <p className="text-[10px] text-slate-500">{snapshot.limitations.join(' ')}</p>}
         {snapshotError && !snapshot && <p className="text-xs text-rose-300">{snapshotError}</p>}
