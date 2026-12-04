@@ -54,4 +54,7 @@ assert(rebalance.includes('Review &amp; Confirm Trades'), 'Batch trade action mu
 assert(rebalance.includes('submitted !== true'), 'Batch trade must stop when the backend does not confirm an order.');
 assert(!rebalance.includes('One-Click Execution'), 'Batch trade UI must not advertise unconfirmed one-click execution.');
 
+const gitignore = read('.gitignore');
+assert(gitignore.includes('*.db') && gitignore.includes('*.enc') && gitignore.includes('*.backup'), 'Local financial database and backup artifacts must be ignored by Git.');
+
 console.log('Production security regression checks passed.');
