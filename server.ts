@@ -3429,9 +3429,17 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         recipientAddress: String(recipientAddress || toAddress || '').trim(),
         requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
       });
+      const btcVerification = await verifyFinancialOperation({
+        network: 'bitcoin',
+        asset: 'BTC',
+        amount: btcResult.amountBtc,
+        txHash: btcResult.txid,
+        toAddress: btcResult.recipientAddress
+      });
+      const btcVerified = isFinancialOperationVerified(btcVerification);
       await recordLedgerEntry({
         type: 'transfer',
-        status: 'executed',
+        status: btcVerified ? 'executed' : 'pending',
         payload: {
           action: 'wallet_send',
           method: 'bitcoin_native',
@@ -3448,9 +3456,27 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         result: {
           txHash: btcResult.txid,
           network: btcResult.network,
-          feeSats: btcResult.feeSats
+          feeSats: btcResult.feeSats,
+          verified: btcVerified,
+          externalProof: btcVerification.externalProof || null
         }
       });
+      if (!btcVerified) {
+        return res.status(202).json({
+          success: false,
+          pending: true,
+          hash: btcResult.txid,
+          asset: 'BTC',
+          amount: btcResult.amountBtc,
+          from: btcResult.sourceAddress,
+          to: btcResult.recipientAddress,
+          feeSats: btcResult.feeSats,
+          network: btcResult.network,
+          message: 'Bitcoin transaction was broadcast; independent network confirmation is still pending.',
+          verification: btcVerification.externalProof || null,
+          timestamp: new Date().toISOString()
+        });
+      }
       return res.json({
         success: true,
         hash: btcResult.txid,
@@ -3460,7 +3486,8 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         to: btcResult.recipientAddress,
         feeSats: btcResult.feeSats,
         network: btcResult.network,
-        message: 'Bitcoin transaction broadcast successfully.',
+        verification: btcVerification.externalProof || null,
+        message: 'Bitcoin transaction broadcast and independently verified.',
         timestamp: new Date().toISOString()
       });
     } catch (error: any) {
@@ -3522,8 +3549,19 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       toAddress,
       req.user.id
     );
+    const ethVerified = isFinancialOperationVerified(verificationResult);
+    try {
+      await recordLedgerEntry({
+        type: 'transfer',
+        status: ethVerified ? 'executed' : 'pending',
+        payload: { action: 'wallet_send', method: 'ethereum_native', asset: 'ETH', amount: amountVal, fromAddress: wallet.address, toAddress, txHash, network: 'ethereum', userId: req.user.id },
+        result: { txHash, verified: ethVerified, externalProof: verificationResult.externalProof || null, recordedAt: new Date().toISOString() }
+      });
+    } catch (auditError: any) {
+      console.error('[ETH_SEND] Broadcast occurred but ledger audit persistence failed:', auditError?.message || auditError);
+    }
 
-    if (isFinancialOperationVerified(verificationResult)) {
+    if (ethVerified) {
       res.json({
         success: true,
         hash: txHash,
