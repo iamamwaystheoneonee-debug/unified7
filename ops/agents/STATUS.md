@@ -373,3 +373,9 @@ Every work session must append a dated entry below with links to commits/PRs and
 - `saveIndex()` uses temp-file + rename but does not fsync the containing directory. Atomic rename alone is not sufficient evidence of crash/power-loss durability. Requires file/directory fsync where supported plus restart/restore evidence.
 - Posted these findings to PR #138 comment `7415763484`; prior audit truncation/tamper-evidence, mount-vs-durability and stale-lock findings are in comment `7415748888`. Both are source review only; no production code/data or wallet state changed.
 - Rollback: documentation-only update can be reverted as a single commit; no production rollback.
+
+
+### Provider adapter PR topology — 2026-12-04 15:27 UTC
+- Rechecked open integration proposals. PR #18 is based on `fix/production-integrity-2026-11-23` (not main); PR #20 and #80 both target main and overlap on `server.ts`, `package.json`, `src/lib/integration-adapters.ts`, `src/lib/integration-adapters.test.ts`, and `src/lib/treasury-autopilot.ts`. PR #20 additionally changes deployment/withdrawal workflows and Secrets Manager; PR #80 adds integration-environment module/tests and automated-validation workflow. These are competing overlapping implementations, not three independent merge candidates.
+- Safe integration plan: select one canonical adapter API only after comparing exact current-main diffs, reconcile the desired provider contracts into one main-based branch, preserve environment/sandbox/live separation and secret metadata-only behavior, then add native signature/replay/idempotency and external settlement tests. Keep all three PRs open/draft or otherwise unmerged pending that reconciliation; no cherry-picks or code changes made in this run.
+- PR #145 remains the separate fail-closed Plaid/synthetic-success proposal. PR #149/#150 remain based on a feature branch rather than main; they are not evidence of deployable runner/cloud infrastructure.
