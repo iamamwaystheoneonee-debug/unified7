@@ -209,7 +209,6 @@ export default function AddressHub({ showToast }: AddressHubProps) {
           </form>
           <div className="divide-y divide-slate-800">
             {filteredAddresses.length === 0 ? <p className="py-6 text-center text-xs text-slate-500">No public address records found.</p> : filteredAddresses.map((record) => (
-              <>
                 <div key={record.id} className="flex items-center justify-between gap-3 py-3">
                   <button type="button" onClick={() => setSelectedAddressId(record.id)} className="min-w-0 flex-1 text-left">
                     <div className="flex items-center gap-2"><span className="rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold">{record.coinSymbol}</span><span className="truncate text-xs font-bold text-slate-200">{record.label}</span></div>
@@ -221,7 +220,6 @@ export default function AddressHub({ showToast }: AddressHubProps) {
                     <button type="button" onClick={() => removeWatchRecord(record)} className="rounded-lg border border-slate-700 p-2 text-slate-400 hover:bg-red-950 hover:text-red-300" title="Remove from watch list"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
-              </>
             ))}
           </div>
         </section>
