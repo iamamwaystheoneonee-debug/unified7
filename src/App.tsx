@@ -2836,11 +2836,11 @@ export default function App() {
                       <div className="mt-3 flex items-center gap-2 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 bg-slate-50 px-3 py-1 rounded-full border border-slate-200">
                           <Landmark className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Primary Clearing Bank: <strong>Manulife Bank (*5740 / Transit 05012 / Inst 540 / Acct 1815740)</strong></span>
+                          <span>Receiving bank: <strong>Not independently verified</strong></span>
                         </span>
                         <span className="text-[11px] font-bold text-blue-700 flex items-center gap-1 bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
                           <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Intermediary SWIFT: <strong>ROYCCAT2 (RBC 200 Bay St)</strong></span>
+                          <span>Intermediary bank routing: <strong>Not configured or verified</strong></span>
                         </span>
                       </div>
                     </div>
