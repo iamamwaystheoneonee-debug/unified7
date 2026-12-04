@@ -85,3 +85,16 @@ export function verifyStripeCheckoutSession(
 
   return { ok: true, userId, confirmationId, amountUsd, amountCad: amountCad || 0, currency };
 }
+
+/** Require an independent provider/bank settlement confirmation before debiting or crediting a local cash balance. */
+export function hasVerifiedExternalSettlement(result: any): boolean {
+  if (!result || typeof result !== 'object') return false;
+  const confirmationId = String(result.externalConfirmationId || result.external_confirmation_id || '').trim();
+  const status = String(result.status || '').trim().toUpperCase();
+  const amountUsd = Number(result.amountUsd ?? result.amount_usd);
+  return result.externalSettlementVerified === true &&
+    confirmationId.length > 0 &&
+    Number.isFinite(amountUsd) &&
+    amountUsd > 0 &&
+    ['SETTLED', 'COMPLETED', 'DEPOSITED', 'DISPATCHED_SETTLED', 'PAYOUT_PAID'].includes(status);
+}
