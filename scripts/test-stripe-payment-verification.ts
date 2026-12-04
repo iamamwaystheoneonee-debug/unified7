@@ -86,6 +86,12 @@ assert.equal(verifyStripePaymentIntent({
   metadata: { ...validCadMetadata, fxRateDate: '2020-01-01' }
 }, expectedUserId).ok, false);
 
+const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+assert.equal(verifyStripePaymentIntent({
+  id: 'pi_cad_future_fx', status: 'succeeded', amount_received: 13650, currency: 'cad',
+  metadata: { ...validCadMetadata, fxRateDate: tomorrow }
+}, expectedUserId).ok, false);
+
 const verifiedWebhookSession = verifyStripeCheckoutSession({
   id: 'cs_webhook_verified',
   payment_status: 'paid',
