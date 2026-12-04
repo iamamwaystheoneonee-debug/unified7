@@ -4019,7 +4019,7 @@ export default function App() {
             usdBalance={usdBalance}
             portfolioValue={netWorth}
             unifiedAssetSnapshot={unifiedAssetSnapshot}
-            onRefreshBalance={() => fetchStripeBalance(true)}
+            onRefreshBalance={syncCoinbaseBalances}
             showToast={showToast}
           />
         )}
@@ -4029,7 +4029,7 @@ export default function App() {
           <WiseCardDashboard
             userName={userName || ''}
             userEmail={userEmail || ''}
-            onRefreshGlobalState={() => fetchStripeBalance(true)}
+            onRefreshGlobalState={syncCoinbaseBalances}
             showToast={showToast}
             unifiedAssetSnapshot={unifiedAssetSnapshot}
           />
