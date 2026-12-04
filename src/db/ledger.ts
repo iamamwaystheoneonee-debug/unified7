@@ -320,7 +320,10 @@ class RelationalLedgerDatabase {
       targetState.wallets.push(wallet);
       inserted++;
     }
-    if (inserted > 0 && !this.transactionSnapshot) this.save();
+    if (inserted > 0 && !this.transactionSnapshot && !this.save()) {
+      targetState.wallets.splice(targetState.wallets.length - inserted, inserted);
+      throw new Error('WALLET_ADDRESS_REGISTRATION_NOT_PERSISTED');
+    }
     return inserted;
   }
 
@@ -334,7 +337,7 @@ class RelationalLedgerDatabase {
   }
 
   // Save state to disk
-  private save() {
+  private save(): boolean {
     try {
       const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) {
@@ -355,8 +358,10 @@ class RelationalLedgerDatabase {
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
+      return true;
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      return false;
     }
   }
 
