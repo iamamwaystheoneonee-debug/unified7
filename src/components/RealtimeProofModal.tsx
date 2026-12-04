@@ -591,7 +591,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                           Wise Multi-Currency Banking API
                         </h4>
                         <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 rounded">
-                          Profile #10248812
+                          Banking provider (not connected by this check)
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">
