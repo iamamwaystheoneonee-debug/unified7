@@ -8,9 +8,8 @@ import {
 import { Transaction } from '../types';
 import { fetchLiveExchangeRates } from '../lib/blockchain';
 import { canCoverWithdrawal, convertCadToUsd, convertUsdToCad } from '../lib/financial-hardening';
-import { StripePaymentElementModal } from './StripePaymentElementModal';
+import StripePaymentElementModal from './StripePaymentElementModal';
 import { StripeCanadaWireDeposit } from './StripeCanadaWireDeposit';
-import { SettlementConfirmationDialog, SettlementConfirmationData } from './SettlementConfirmationDialog';
 
 const bankUrls: Record<string, string> = {
   'Manulife Bank': 'https://www.manulifebank.ca',
@@ -134,7 +133,6 @@ export default function CashTransferModal({
   const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('standard');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawProgressStep, setWithdrawProgressStep] = useState(0);
-  const [showStripePayoutConfirm, setShowStripePayoutConfirm] = useState<boolean>(false);
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [usdCadRate, setUsdCadRate] = useState<number>(1.365);
