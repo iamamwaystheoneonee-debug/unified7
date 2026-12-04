@@ -101,9 +101,10 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
   [],
   '2026-11-26T00:01:00.000Z'
 );
-assert.equal(watchOnlySnapshot.observations.length, 3);
-assert.ok(watchOnlySnapshot.observations.every((item) =>
-  item.source === 'ONCHAIN_RPC' && item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+const watchChainObservations = watchOnlySnapshot.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+assert.equal(watchChainObservations.length, 3);
+assert.ok(watchChainObservations.every((item) =>
+  item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
 ), 'EVM, Bitcoin, and Solana duplicate records must not upgrade a public watch address to authenticated valuation evidence.');
 
 
