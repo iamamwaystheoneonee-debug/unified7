@@ -63,6 +63,7 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
     { id: 'authenticated-evm-duplicate', assetSymbol: 'ETH', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' },
     { id: 'authenticated-btc-duplicate', assetSymbol: 'BTC', balance: 0, publicAddressBitcoin: 'bc1qexample' },
     { id: 'authenticated-sol-duplicate', assetSymbol: 'SOL', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+    { id: 'authenticated-sol-case-distinct', assetSymbol: 'SOL', balance: 0, publicAddressSolana: 'aBcdefghijkmnpqrstuvwxyz123456789' },
   ],
   [{
     chainId: 1, chainName: 'Ethereum', status: 'SUCCESS',
@@ -97,17 +98,33 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
       evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
       addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
     }]
+  } as any, {
+    addressId: 'authenticated-sol-case-distinct', address: 'aBcdefghijkmnpqrstuvwxyz123456789',
+    status: 'SUCCESS', slot: 101, errors: [],
+    observations: [{
+      network: 'mainnet-beta', addressId: 'authenticated-sol-case-distinct',
+      address: 'aBcdefghijkmnpqrstuvwxyz123456789', asset: 'SOL', mint: null,
+      decimals: 9, rawAmount: '2000000000', formattedAmount: '2', slot: 101,
+      observedAt: '2026-11-26T00:00:00.000Z',
+      evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    }]
   } as any],
   [],
   '2026-11-26T00:01:00.000Z'
 );
 const watchChainObservations = watchOnlySnapshot.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-assert.equal(watchChainObservations.length, 3);
-assert.ok(watchChainObservations.every((item) =>
+assert.equal(watchChainObservations.length, 4, 'Case-distinct Solana addresses must remain separate observations.');
+const unverifiedChainObservations = watchChainObservations.filter((item) =>
   item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-), 'EVM, Bitcoin, and Solana duplicate records must not upgrade a public watch address to authenticated valuation evidence.');
-assert.ok(watchChainObservations.every((item) => !isValuationEligibleObservation(item)),
+);
+assert.equal(unverifiedChainObservations.length, 3,
+  'EVM, Bitcoin, and Solana duplicate records must not upgrade a public watch address to authenticated valuation evidence.');
+assert.ok(unverifiedChainObservations.every((item) => !isValuationEligibleObservation(item)),
   'Duplicate watch addresses must remain excluded from financial valuation.');
+const caseDistinctSolana = watchChainObservations.find((item) => item.address === 'aBcdefghijkmnpqrstuvwxyz123456789');
+assert.ok(caseDistinctSolana && caseDistinctSolana.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD',
+  'Case-sensitive Solana addresses must not be collapsed into a different watch address.');
 
 
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
