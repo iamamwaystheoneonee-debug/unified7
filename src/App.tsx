@@ -2378,6 +2378,9 @@ export default function App() {
         requiredConfirmations: 3,
         hash: txHash,
         details: transactionDetails,
+        fromAddress,
+        toAddress: recipient,
+        network: 'ethereum',
         ledgerDebit: `Self-Custody Account (${symbol})`,
         ledgerCredit: 'Ethereum Network'
       };
