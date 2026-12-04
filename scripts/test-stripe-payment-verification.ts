@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { verifyStripePaymentIntent, verifyStripeCheckoutSession, hasVerifiedExternalSettlement } from '../src/lib/stripe-payment-verification.js';
 
 const expectedUserId = 'user-owner-1';
@@ -80,6 +81,23 @@ const verifiedWebhookSession = verifyStripeCheckoutSession({
 }, '');
 assert.equal(verifiedWebhookSession.ok, true);
 
+
+
+const serverSource = fs.readFileSync('server.ts', 'utf8');
+const cashTransferSource = fs.readFileSync('src/components/CashTransferModal.tsx', 'utf8');
+const settlementDialogSource = fs.readFileSync('src/components/SettlementConfirmationDialog.tsx', 'utf8');
+const paymentElementSource = fs.readFileSync('src/components/StripePaymentElementModal.tsx', 'utf8');
+
+assert.equal(serverSource.includes("paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing'"), false);
+assert.equal(serverSource.includes("Math.max(1, (paymentIntentJson.amount || 100) / 100)"), false);
+assert.equal(cashTransferSource.includes('amountUsd || 100'), false);
+assert.equal(cashTransferSource.includes('110.12'), false);
+assert.equal(cashTransferSource.includes('36.71'), false);
+assert.equal(cashTransferSource.includes('bank-stripe-ca'), false);
+assert.equal(paymentElementSource.includes('providerPaymentVerified !== true'), true);
+assert.equal(settlementDialogSource.includes('100% Backed'), false);
+assert.equal(settlementDialogSource.includes('VERIFIED LIQUIDITY'), false);
+assert.equal(settlementDialogSource.includes('READY_FOR_DISPATCH'), false);
 
 console.log('PASS: Stripe credits require succeeded/paid provider status, owner match, exact amount metadata, and supported currency.');
 
