@@ -3421,6 +3421,14 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     return res.status(400).json({ success: false, error: 'UNSUPPORTED_TREASURY_ASSET', message: 'This treasury endpoint supports only native BTC and ETH. ERC-20 assets require the separate asset-specific wallet signer.' });
   }
 
+  const requestedAmount = Number(amount);
+  if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    return res.status(400).json({ success: false, error: 'INVALID_TRANSFER_AMOUNT' });
+  }
+  if (activeAsset === 'ETH' && (!activeToAddress || !ethers.isAddress(activeToAddress))) {
+    return res.status(400).json({ success: false, error: 'INVALID_DESTINATION_ADDRESS' });
+  }
+
   const requestId = String(req.headers['idempotency-key'] || req.headers['x-request-id'] || '').trim();
   if (!requestId) return res.status(400).json({ success: false, error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Provide an Idempotency-Key or X-Request-Id header before submitting a treasury send.' });
   const transactionId = `wallet_send_${crypto.createHash('sha256').update(`${req.user.id}:${requestId}`).digest('hex')}`;
@@ -3530,7 +3538,14 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     } catch (error: any) {
       console.error('[BTC_SEND] Bitcoin transaction rejected:', error?.message || error);
       const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
-      return res.status(400).json(sanitized);
+      return res.status(202).json({
+        success: false,
+        pending: true,
+        error: 'BITCOIN_BROADCAST_OUTCOME_UNKNOWN',
+        requestId,
+        message: 'The Bitcoin send did not return a definitive provider result. The request is held in processing state to prevent a duplicate submission. Verify the request before retrying.',
+        details: sanitized
+      });
     }
   }
 
@@ -7020,7 +7035,7 @@ async function getTransactionsFromLedger(userId: string) {
   try {
     const dbTxs = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100', [userId]) as any[]) || [];
     for (const dbtx of dbTxs) {
-      if (list.some((existing) => existing.id === dbtx.id)) continue;
+      if (list.some((existing) => existing.id === dbtx.id || (existing.hash && dbtx.hash && existing.hash === dbtx.hash))) continue;
       list.push({
         id: dbtx.id,
         type: dbtx.type,
