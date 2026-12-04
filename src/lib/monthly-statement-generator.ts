@@ -134,7 +134,10 @@ export function generateMonthlyBankStatementPdf(data: MonthlyStatementData): str
 
   // Section 3: HMAC Integrity Seal
   const signaturePayload = `${data.accountNumber}:${data.periodEnd}:${data.closingBalanceCad}:${data.transactions.length}`;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || '';
+  if (hmacSecret.trim().length < 32) {
+    throw new Error('WIRE_RECEIPT_HMAC_SECRET_NOT_CONFIGURED: refusing to generate a statement integrity seal.');
+  }
   const hmacSeal = crypto.createHmac('sha256', hmacSecret).update(signaturePayload).digest('hex');
 
   doc.setFont('helvetica', 'bold');
