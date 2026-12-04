@@ -11778,236 +11778,73 @@ app.post('/api/stripe/payout', requireAuth, withdrawalRateLimiter, requireMfa, r
 // Reusable Stripe Webhook Processing Function
 async function handleStripeWebhookRequest(req: any, res: any) {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED' });
-  }
+  if (!stripeKey) return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED' });
 
-  const sig = req.headers['stripe-signature'];
+  const signature = req.headers['stripe-signature'];
   const endpointSecrets = getStripeWebhookSecrets();
+  if (!signature) return res.status(400).json({ error: 'STRIPE_WEBHOOK_SIGNATURE_MISSING' });
+  if (endpointSecrets.length === 0) return res.status(503).json({ error: 'STRIPE_WEBHOOK_SECRET_NOT_CONFIGURED' });
 
   let event: any;
-
   try {
     const payload = req.rawBody || (typeof req.body === 'string' ? Buffer.from(req.body) : Buffer.from(JSON.stringify(req.body || {})));
-    if (!payload || payload.length === 0) {
-      throw new Error('Missing raw request body for Stripe webhook verification.');
-    }
-    if (!sig) {
-      return res.status(400).json({ error: 'STRIPE_WEBHOOK_SIGNATURE_MISSING' });
-    }
-    if (endpointSecrets.length === 0) {
-      return res.status(503).json({ error: 'STRIPE_WEBHOOK_SECRET_NOT_CONFIGURED' });
-    }
+    if (!payload?.length) return res.status(400).json({ error: 'STRIPE_WEBHOOK_BODY_MISSING' });
 
     const stripeInstance = require('stripe')(stripeKey);
-    let verifiedEvent: any;
     for (const endpointSecret of endpointSecrets) {
       try {
-        verifiedEvent = stripeInstance.webhooks.constructEvent(payload, sig, endpointSecret);
+        event = stripeInstance.webhooks.constructEvent(payload, signature, endpointSecret);
         break;
       } catch {
         continue;
       }
     }
-
-    if (!verifiedEvent) {
-      return res.status(400).json({ error: 'STRIPE_WEBHOOK_SIGNATURE_INVALID' });
-    }
-
-    event = verifiedEvent;
-  } catch (err: any) {
-    console.error(`[STRIPE WEBHOOK ERROR] Payload parse failed: ${err.message}`);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    if (!event) return res.status(400).json({ error: 'STRIPE_WEBHOOK_SIGNATURE_INVALID' });
+  } catch (error: any) {
+    console.error('[STRIPE WEBHOOK] Signature verification failed:', error?.message || error);
+    return res.status(400).json({ error: 'STRIPE_WEBHOOK_VERIFICATION_FAILED' });
   }
-
-  console.log(`[STRIPE WEBHOOK] Received verified event: ${event.type} (ID: ${event.id || 'N/A'})`);
 
   try {
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-      const sessionId = String(event.data?.object?.id || '').trim();
-      if (sessionId) {
-        await finalizeStripeCheckoutSession({
-          sessionId,
-          stripeKey,
-          sessionJson: event.data.object
-        });
-      }
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    } else if (event.type === 'payment_intent.succeeded') {
-      const pi = event.data?.object;
-      const piId = String(pi?.id || '').trim();
-      const amountUsd = Number((pi?.amount_received || pi?.amount || 0) / 100);
-      const currency = String(pi?.currency || 'usd').toUpperCase();
-      const userId = String(pi?.metadata?.userId || pi?.metadata?.ledger_user_id || 'system_stripe_client').trim();
-
-      console.log(`[STRIPE WEBHOOK] PaymentIntent succeeded: ${piId} ($${amountUsd} ${currency}) for user ${userId}`);
-      
-      // Update transaction status if exists
-      if (piId) {
-        const txRows = db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ?', [piId, piId]) as any[];
-        if (txRows.length > 0) {
-          db.execute("UPDATE transactions SET status = 'completed' WHERE hash = ? OR id = ?", [piId, piId]);
-        }
-      }
-
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    } else if (event.type === 'charge.succeeded') {
-      const charge = event.data?.object;
-      const chargeId = String(charge?.id || '').trim();
-      console.log(`[STRIPE WEBHOOK] Charge succeeded: ${chargeId}`);
-      await syncAllStripeBalances();
-    } else if (event.type === 'charge.refunded') {
-      const charge = event.data?.object;
-      const refundAmount = Number((charge?.amount_refunded || 0) / 100);
-      console.log(`[STRIPE WEBHOOK] Charge refunded: ${charge?.id}, Amount: $${refundAmount}`);
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    } else if (event.type === 'balance.available') {
-      console.log('[STRIPE WEBHOOK] balance.available triggered. Initiating background balance aggregation...');
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    } else if (event.type === 'payout.paid') {
-      const payout = event.data?.object;
-      if (payout) {
-        const amountNum = Number((payout.amount || 0) / 100);
-        const currency = String(payout.currency || 'usd').toUpperCase();
-        const payoutId = String(payout.id || '').trim();
-        console.log(`[STRIPE WEBHOOK] payout.paid event received. Payout ID: ${payoutId}, Amount: $${amountNum} ${currency}`);
-
-        // 1. Sync live Stripe balances
-        await syncAllStripeBalances();
-
-        let userId = String(payout.metadata?.userId || '').trim();
-
-        // 2. Mark pending database transaction as completed
-        if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
-          const matchedTx = txRows.find((t: any) => {
-            try {
-              const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
-            } catch {
-              return false;
-            }
-          });
-
-          if (matchedTx) {
-            try {
-              if (!userId) {
-                userId = String(matchedTx.user_id || matchedTx.userId || '').trim();
-              }
-              const details = JSON.parse(matchedTx.details || '{}');
-              const settledDetails = {
-                ...details,
-                payout_status: 'PAYOUT_EXECUTED',
-                settledAt: new Date().toISOString(),
-                stripeEventType: 'payout.paid'
-              };
-              db.execute("UPDATE transactions SET status = 'completed', details = ? WHERE id = ?", [JSON.stringify(settledDetails), matchedTx.id]);
-            } catch (parseErr) {
-              console.warn('[STRIPE WEBHOOK] Could not update pending payout status:', parseErr);
-            }
-          }
-        }
-
-        // 3. Record verified payout entry in sovereign encrypted ledger
-        try {
-          await recordLedgerEntry({
-            type: 'transfer',
-            status: 'executed',
-            payload: {
-              action: 'stripe.payout.settled',
-              stripePayoutId: payoutId,
-              amount: amountNum,
-              currency,
-              destination: payout.destination || 'bank_account',
-              userId: userId || 'system_stripe_payout',
-              arrivalDate: payout.arrival_date ? new Date(payout.arrival_date * 1000).toISOString() : new Date().toISOString()
-            },
-            result: {
-              success: true,
-              stripePayoutId: payoutId,
-              settledAt: new Date().toISOString(),
-              stripeAvailableBalanceUsd: GLOBAL_STRIPE_BALANCE.available
-            }
-          });
-          console.log(`[STRIPE WEBHOOK] Internal ledger updated successfully for payout ${payoutId}.`);
-        } catch (ledgerErr: any) {
-          console.warn('[STRIPE WEBHOOK] Ledger entry record note:', ledgerErr?.message);
-        }
-      }
-    } else if (event.type === 'payout.failed') {
-      const payout = event.data?.object;
-      if (payout) {
-        const payoutId = String(payout.id || '').trim();
-        const amountNum = Number((payout.amount || 0) / 100);
-        const metaUserId = String(payout.metadata?.userId || '').trim();
-
-        console.warn(`[STRIPE WEBHOOK] payout.failed detected for payout ${payoutId}. Returning funds to ledger wallet.`);
-
-        if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
-          const matchedTx = txRows.find((t: any) => {
-            try {
-              const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
-            } catch {
-              return false;
-            }
-          });
-
-          if (matchedTx) {
-            const txAmount = Number(matchedTx.amount || 0);
-            const refundUserId = String(matchedTx.user_id || matchedTx.userId || metaUserId).trim();
-
-            db.beginTransaction();
-            try {
-              const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [refundUserId, 'USD']) as any[];
-              if (walletRows && walletRows.length > 0) {
-                const current = Number(walletRows[0].balance || 0);
-                const refunded = Number((current + txAmount).toFixed(2));
-              }
-
-              const details = JSON.parse(matchedTx.details || '{}');
-              const failedDetails = {
-                ...details,
-                payout_status: 'PAYOUT_FAILED',
-                failedAt: new Date().toISOString(),
-                stripeEventType: 'payout.failed',
-                failureCode: String(payout.failure_code || ''),
-                failureMessage: String(payout.failure_message || '')
-              };
-              db.execute("UPDATE transactions SET status = 'failed', details = ? WHERE id = ?", [JSON.stringify(failedDetails), matchedTx.id]);
-
-              db.commit();
-            } catch (failureErr) {
-              try {
-                db.rollback();
-              } catch (rollbackErr) {
-                console.error('[STRIPE WEBHOOK] Failed to rollback payout.failed reconciliation:', rollbackErr);
-              }
-              throw failureErr;
-            }
-          }
-        }
-      }
-    } else if (event.type.startsWith('customer.subscription.') || event.type.startsWith('invoice.')) {
-      console.log(`[STRIPE WEBHOOK] Subscription/Invoice lifecycle event: ${event.type}`);
-      await syncAllStripeBalances();
-    } else if (event.type.startsWith('account.') || event.type.startsWith('capability.')) {
-      console.log(`[STRIPE WEBHOOK] Account/Capability lifecycle event: ${event.type}`);
-      await syncAllStripeBalances();
+      const session = event.data?.object;
+      const sessionId = String(session?.id || '').trim();
+      if (!sessionId) return res.status(400).json({ error: 'STRIPE_SESSION_ID_MISSING' });
+      const result = await finalizeStripeCheckoutSession({ sessionId, stripeKey, sessionJson: session });
+      return res.json({ received: true, processed: true, eventId: event.id, result });
     }
-  } catch (err: any) {
-    console.error(`[STRIPE WEBHOOK] Error processing webhook event ${event.type}:`, err);
-  }
 
-  res.json({ received: true });
+    if (event.type === 'payment_intent.succeeded') {
+      const paymentIntent = event.data?.object;
+      const paymentIntentId = String(paymentIntent?.id || '').trim();
+      if (!paymentIntentId) return res.status(400).json({ error: 'STRIPE_PAYMENT_INTENT_ID_MISSING' });
+      const result = await finalizeStripePaymentIntent({ paymentIntentId, stripeKey, paymentIntentJson: paymentIntent });
+      return res.json({ received: true, processed: true, eventId: event.id, result });
+    }
+
+    if (event.type === 'charge.refunded') {
+      return res.status(503).json({
+        received: false,
+        error: 'STRIPE_REFUND_RECONCILIATION_REQUIRED',
+        message: 'Refund events are not acknowledged until a verified, idempotent wallet-debit and refund ledger handler is deployed.'
+      });
+    }
+
+    if (event.type === 'payout.paid' || event.type === 'payout.failed') {
+      return res.status(503).json({
+        received: false,
+        error: 'STRIPE_PAYOUT_RECONCILIATION_REQUIRED',
+        message: 'Payout webhook events are not acknowledged until the corresponding wallet reservation and settlement/refund state can be reconciled.'
+      });
+    }
+
+    return res.json({ received: true, processed: false, ignored: true, eventId: event.id, eventType: event.type });
+  } catch (error: any) {
+    console.error('[STRIPE WEBHOOK] Verified event could not be reconciled:', error?.message || error);
+    return res.status(500).json({ received: false, error: 'STRIPE_EVENT_RECONCILIATION_FAILED', message: error?.message || 'Stripe event could not be reconciled.' });
+  }
 }
 
-// Mount Stripe webhook handlers on standard and multi-path routes
 app.post(['/api/webhooks/stripe', '/webhook/stripe', '/webhooks/stripe', '/api/stripe/webhook'], handleStripeWebhookRequest);
 
 // --- NEW: Transak Webhook Receiver ---
