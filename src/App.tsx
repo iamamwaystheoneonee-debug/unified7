@@ -2172,7 +2172,10 @@ export default function App() {
     }
   ) => {
     const coin = coins.find((c) => c && c.symbol === params.symbol);
-    if (!coin) return;
+    if (!coin) {
+      showToast(`Cannot execute trade: asset ${params.symbol} is unavailable.`, 'error');
+      return false;
+    }
 
     let backendSuccess = false;
     try {
@@ -2244,17 +2247,20 @@ export default function App() {
           console.warn('[Trade] Backend returned success but no transaction record.');
         }
 
-        showToast(data.message || `Successfully executed ${type} trade!`, 'success');
+        showToast(data.message || `Coinbase accepted the ${type} order.`, 'success');
         syncCoinbaseBalances();
-        return;
+        return true;
       }
     } catch (e: any) {
-      // Fallthrough to local trade state execution
+      showToast(e?.message || `Failed to execute ${type} trade.`, 'error');
+      return false;
     }
 
     if (!backendSuccess) {
       showToast(`Failed to execute ${type} trade. Please check your connectivity and exchange configuration.`, 'error');
+      return false;
     }
+    return true;
   };
 
   // --- Send Receive transactions handler ---
