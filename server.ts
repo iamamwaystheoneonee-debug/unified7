@@ -4790,9 +4790,8 @@ async function sendETransferEmail(email: string, subject: string, htmlContent: s
     try {
       logProviderEvent('mailersend', 'CONNECTED', { message: 'Initiating email transmission', recipient: targetEmail });
       
-      const senderEmail = process.env.SMTP_USER && process.env.SMTP_USER.includes('@')
-        ? process.env.SMTP_USER
-        : "MS_eiFCqE@test-51ndgwv9235lzqx8.mlsender.net";
+      const senderEmail = String(process.env.SMTP_USER || '').trim();
+      if (!senderEmail.includes('@')) throw new Error('EMAIL_SENDER_NOT_CONFIGURED');
 
       const sentFrom = new Sender(senderEmail, "Sovereign Wealth Portal");
       const recipients = [new Recipient(targetEmail, targetEmail.split('@')[0] || "Sovereign Client")];
@@ -4876,7 +4875,8 @@ async function sendSMSAlert(toPhone: string, message: string) {
 
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
   const twilioAuth = process.env.TWILIO_AUTH_TOKEN;
-  const twilioFrom = process.env.TWILIO_PHONE_NUMBER || '+19057184275';
+  const twilioFrom = process.env.TWILIO_PHONE_NUMBER || '';
+  if (!twilioFrom) throw new Error('TWILIO_PHONE_NUMBER_NOT_CONFIGURED');
 
   if (twilioSid && twilioAuth) {
     try {
@@ -4934,7 +4934,7 @@ async function sendSMSAlert(toPhone: string, message: string) {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          from: process.env.MAILERSEND_SMS_FROM || '+19057184275',
+          from: process.env.MAILERSEND_SMS_FROM || '',
           to: [toPhone],
           text: message
         })
@@ -5134,17 +5134,13 @@ app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, asy
   }
 });
 
-// Check if an email has Auto-Deposit enabled
-app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (req: any, res: any) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: 'Email is required' });
-  
-  const cleanedInput = String(email).toLowerCase().replace(/[^a-z0-9@\.]/g, '');
-  const isAuto = cleanedInput.includes('auto') || 
-                 cleanedInput === 'mlaframboisemm@gmail.com' || 
-                 cleanedInput === 'marcel-auto@sovereign.com' || 
-                 cleanedInput.replace(/[^0-9]/g, '') === '9057184275';
-  res.json({ success: true, email, autodeposit: isAuto });
+// Auto-deposit status must come from the receiving bank; never infer it from an email or phone number.
+app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'AUTODEPOSIT_STATUS_NOT_VERIFIED',
+    message: 'No receiving-bank auto-deposit status API is connected. The recipient auto-deposit status is unknown.'
+  });
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
@@ -7089,7 +7085,7 @@ app.post('/api/auth/exchange-code', (_req: any, res: any) => {
 
 if (!IS_PRODUCTION && ENABLE_DEV_TEST_TOKEN) {
   app.post('/api/auth/test-token', (req, res) => {
-    const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, true);
+    const { token } = issueSessionForUser({ id: process.env.DEV_TEST_TOKEN_USER_ID || 'user_dev_test', email: process.env.DEV_TEST_TOKEN_EMAIL || 'dev@example.invalid', name: 'Development Test User' }, true);
     return res.json({ success: true, token });
   });
 }
@@ -9926,7 +9922,7 @@ app.post('/api/github/config', async (req: any, res) => {
   if (repo) gitRepoConfig.repo = repo.trim();
   if (defaultBranch) gitRepoConfig.defaultBranch = defaultBranch.trim();
 
-  gitRepoConfig.remoteUrl = `git@github.com:${gitRepoConfig.owner}/${gitRepoConfig.repo}.git`;
+  gitRepoConfig.remoteUrl = process.env.GIT_REMOTE_URL || '';
   gitRepoConfig.httpsRemoteUrl = `https://github.com/mlaframboisemm/${gitRepoConfig.repo}.git`;
 
   res.json({
@@ -12662,7 +12658,7 @@ async function startServer() {
       const result = await sendServerlessEmail({
         category: 'SYSTEM_NOTIFICATION',
         recipientEmail: req.user.email || '',
-        recipientName: req.user.name || 'Marcel Laframboise',
+        recipientName: req.user.name || 'Account holder',
         subject: 'Aegis Sovereign Serverless Email Dispatch Test',
         title: 'Serverless Email Engine Online',
         bodyText: 'Your serverless email dispatch engine is operational and authenticated via Secrets Manager.',
@@ -13401,7 +13397,7 @@ async function startServer() {
         if (wallets.length > 0) {
           db.execute(
             'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${targetUserId}-${currency.toLowerCase()}`, targetUserId, currency, newBal, getMarshallAddress(), process.env.MARSHALL_BITCOIN_ADDRESS || '', true, 'live', true, 'mlaframboisemm@gmail.com']
+            [`wallet-${targetUserId}-${currency.toLowerCase()}`, targetUserId, currency, newBal, getMarshallAddress(), process.env.MARSHALL_BITCOIN_ADDRESS || '', true, 'live', true, '']
           );
         }
 
