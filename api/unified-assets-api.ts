@@ -123,7 +123,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
     const valuationEligible = pricing.observations.filter(isValuationEligibleObservation);
-    const onChainPriced = valuationEligible.filter((item) => item.priceUsd !== null && Number.isFinite(Number(item.priceUsd)));
+    const onChainPriced = valuationEligible.filter((item) => item.priceUsd !== null && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
     const unpricedEligibleCount = valuationEligible.length - onChainPriced.length;
     const pricedSubtotalUsd = onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0);
     const valuationComplete = valuationEligible.length > 0 && unpricedEligibleCount === 0;
