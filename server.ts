@@ -3534,6 +3534,9 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     const { asset, amount, toAddress, note, assetSymbol, recipientAddress, memo } = req.body;
   const activeToAddress = toAddress || recipientAddress;
   const activeAsset = String(asset || assetSymbol || '').toUpperCase();
+  if (!['BTC', 'ETH'].includes(activeAsset)) {
+    return res.status(400).json({ success: false, error: 'UNSUPPORTED_TREASURY_ASSET', message: 'This treasury endpoint supports only native BTC and ETH. ERC-20 assets require the separate asset-specific wallet signer.' });
+  }
 
   if (activeAsset === 'BTC') {
     try {
