@@ -2558,7 +2558,7 @@ export default function CashTransferModal({
                               requestedAmountCad: parseFloat(withdrawAmount) || 0,
                               requestedAmountUsd: cadToUsd(parseFloat(withdrawAmount) || 0),
                               exchangeRate: usdCadRate,
-                              bankName: activeSelectedBankName || 'No bank selected',
+                              bankName: 'Stripe account default payout destination (not verified by this app)',
                               accountMask: '',
                               accountHolder: '',
                               clearingMethod: 'Provider authorization required',
