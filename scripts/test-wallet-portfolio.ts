@@ -24,6 +24,15 @@ assert.equal(usePortfolioStore.getState().rawHoldings.WISE_USD.amount, 1250);
 assert.equal(usePortfolioStore.getState().rawHoldings.WISE_CAD.amount, 900);
 assert.equal(usePortfolioStore.getState().rawHoldings.ETH.amount, 2.5);
 
+usePortfolioStore.getState().ingestGatewayPayload({ stripe: { balanceUsd: 75 } });
+assert.equal(usePortfolioStore.getState().rawHoldings.STRIPE_USD.amount, 75);
+usePortfolioStore.getState().ingestGatewayPayload({ stripe: { balanceUsd: -10 } });
+assert.equal(usePortfolioStore.getState().rawHoldings.STRIPE_USD.amount, 75,
+  'Invalid negative provider values must not overwrite a prior valid Stripe balance.');
+usePortfolioStore.getState().ingestGatewayPayload({ stripe: { balanceUsd: 0 } });
+assert.equal(usePortfolioStore.getState().rawHoldings.STRIPE_USD.amount, 0,
+  'A confirmed live Stripe zero must clear a stale cached balance.');
+
 usePortfolioStore.getState().ingestGatewayPayload({
   wise: { usdBalance: 0, cadBalance: 0 },
   coinbase: { ETH: { amount: 0 } }
