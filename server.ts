@@ -6293,22 +6293,12 @@ function requireKyc(minLevel = 2) {
     try {
       const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
       const user = users && users[0];
-      
-      if (user) {
-        const userEmail = String(user.email || '').toLowerCase().trim();
-        const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-        if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-          if (Number(user.kycLevel || 0) < 3) {
-            user.kycLevel = 3;
-            db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', req.user.id]);
-            console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3.`);
-          }
-        }
-      }
-
       const userKyc = Number(user?.kycLevel || 0);
       if (Number.isFinite(userKyc) && userKyc >= minLevel) return next();
-      return res.status(403).json({ error: 'KYC_REQUIRED', message: `KYC level ${minLevel} is required to perform this operation.` });
+      return res.status(403).json({
+        error: 'KYC_REQUIRED',
+        message: `KYC level ${minLevel} is required. KYC levels are never auto-upgraded by an API request.`
+      });
     } catch (err: any) {
       return res.status(500).json({ error: 'KYC_CHECK_FAILED', message: err?.message || 'Failed to verify KYC status.' });
     }
@@ -6316,16 +6306,40 @@ function requireKyc(minLevel = 2) {
 }
 
 function isAdminRequest(req: any): boolean {
+  const userId = String(req.user?.id || '').trim();
   const email = String(req.user?.email || '').trim().toLowerCase();
-  if (email === 'mlaframboisemm@gmail.com' || email === 'whenwerisee@gmail.com' || email === 'iamamwaystheoneone@gmail.com') {
-    return true;
+  const ownerId = String(process.env.OWNER_OPEN_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  const configuredAdmins = String(process.env.SOVEREIGN_ADMIN_EMAILS || '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (!IS_PRODUCTION) return true;
+  return Boolean(
+    (ownerId && userId === ownerId) ||
+    (ownerEmail && email === ownerEmail) ||
+    (email && configuredAdmins.includes(email))
+  );
+}
+
+function requireOwner(req: any, res: any, next: any) {
+  const hasOwnerBinding = Boolean(
+    String(process.env.OWNER_OPEN_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim() ||
+    String(process.env.OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim() ||
+    String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim()
+  );
+  if (IS_PRODUCTION && !hasOwnerBinding) {
+    return res.status(503).json({
+      success: false,
+      error: 'OWNER_BINDING_REQUIRED',
+      message: 'Sensitive account administration is disabled until an explicit owner/admin identity binding is configured.'
+    });
   }
-  const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
-  if (configured.length > 0) {
-    const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
-    return allowed.includes(email);
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'OWNER_ACCESS_REQUIRED', message: 'This operation is restricted to the configured owner/admin.' });
   }
-  return !IS_PRODUCTION;
+  next();
 }
 
 app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, async (req: any, res) => {
