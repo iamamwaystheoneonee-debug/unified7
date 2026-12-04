@@ -215,6 +215,20 @@ export default function SmartRebalanceWidget({
     const actionable = portfolioAnalysis.suggestions.filter((s) => s.action !== 'BALANCED' && s.fiatDiffUsd >= 1.0);
     if (actionable.length === 0) return;
 
+    const sellTotal = actionable
+      .filter((item) => item.action === 'SELL_TO_CASH')
+      .reduce((sum, item) => sum + item.fiatDiffUsd, 0);
+    const buyTotal = actionable
+      .filter((item) => item.action === 'BUY_WITH_CASH')
+      .reduce((sum, item) => sum + item.fiatDiffUsd, 0);
+    const orderSummary = actionable
+      .map((item) => `${item.action === 'SELL_TO_CASH' ? 'SELL' : 'BUY'} ${item.symbol}: ${item.cryptoDiffAmount.toFixed(6)} (approx. ${item.fiatDiffUsd.toFixed(2)} USD)`)
+      .join('\\n');
+    const confirmed = typeof window !== 'undefined' && window.confirm(
+      `Review ${actionable.length} live Coinbase order(s) before submission.\\n\\n${orderSummary}\\n\\nSell total: ${sellTotal.toFixed(2)} USD\\nBuy total: ${buyTotal.toFixed(2)} USD\\n\\nCoinbase fees, fills, and final execution prices may differ. Continue?`
+    );
+    if (!confirmed) return;
+
     setIsExecuting('ALL');
     setExecutionError(null);
     setExecutionSuccess(null);
@@ -267,7 +281,7 @@ export default function SmartRebalanceWidget({
             <div className="flex items-center gap-2">
               <h3 className="text-base font-bold text-gray-900">Smart Portfolio Rebalance</h3>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-600 border border-blue-100 flex items-center gap-1">
-                <Zap className="w-3 h-3" /> One-Click Execution
+                <Zap className="w-3 h-3" /> Confirmation Required
               </span>
             </div>
             <p className="text-xs text-gray-500">
@@ -423,7 +437,7 @@ export default function SmartRebalanceWidget({
                   ) : (
                     <Zap className="w-3.5 h-3.5" />
                   )}
-                  <span>Execute All Suggested Trades</span>
+                  <span>Review &amp; Confirm Trades</span>
                 </button>
               )}
             </div>
