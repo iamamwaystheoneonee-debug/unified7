@@ -68,7 +68,21 @@ export default function UserProfileHub({
     const timer = window.setInterval(() => { void refresh(); }, 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
-  const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
+  const snapshotFreshTimestamp = (value: unknown) => {
+    const observedAt = Date.parse(String(value || ''));
+    return Number.isFinite(observedAt) && observedAt <= Date.now() && Date.now() - observedAt <= 120 * 1000;
+  };
+  const allObservations = Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : [];
+  const onChainAssets = allObservations.filter((item: any) => item?.source === 'ONCHAIN_RPC');
+  const providerBalances = allObservations.filter((item: any) =>
+    item?.source === 'PROVIDER_API' &&
+    item?.addressEvidence === 'AUTHENTICATED_PROVIDER_CONNECTION' &&
+    String(item?.evidence || '').endsWith('_LIVE_BALANCE_API') &&
+    Number.isFinite(Number(item?.amount)) &&
+    Number(item.amount) >= 0 &&
+    snapshotFreshTimestamp(item?.observedAt)
+  );
+  const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY');
   const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY');
   const pricedAssets = valuationEligibleAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
@@ -324,6 +338,19 @@ export default function UserProfileHub({
           <p className="text-[10px] text-slate-500">{valuationEligibleAssets.length > 0 && pricedAssets.length === valuationEligibleAssets.length ? 'All eligible wallet-record on-chain assets are priced.' : valuationEligibleAssets.length > 0 ? 'Subtotal includes priced assets only; unpriced balances are shown separately and are not assigned estimated values.' : 'No authenticated wallet-record balances qualify for valuation; imported-only addresses are excluded.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
         </> : <p className="text-xs text-slate-500">{unifiedSnapshot ? 'No on-chain observations returned. Wallet-record coverage needs investigation.' : 'Waiting for wallet snapshot; no balances or prices are fabricated.'}</p>}
       </section>
+
+      {providerBalances.length > 0 && <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-gray-900">Connected provider cash balances</h2>
+          <p className="text-xs text-gray-500">Live provider-reported amounts, kept in their original currencies. These are not converted or added to the on-chain USD total.</p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {providerBalances.map((item: any, index: number) => <div key={String(item.id || item.network + ':' + item.symbol + ':' + index)} className="py-2 flex justify-between gap-3">
+            <div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown currency')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Connected provider')}</div></div>
+            <div className="text-right text-xs font-mono tabular-nums">{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
+          </div>)}
+        </div>
+      </section>}
 
       {/* Asset Allocation & Quick Sync Action Bar */}
       <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-6">
