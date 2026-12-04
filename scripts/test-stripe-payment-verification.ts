@@ -72,6 +72,20 @@ const verifiedSession = verifyStripeCheckoutSession({
 assert.equal(verifiedSession.ok, true);
 assert.equal(verifiedSession.amountUsd, 100);
 
+const today = new Date().toISOString().slice(0, 10);
+const validCadMetadata = { userId: expectedUserId, amountUsd: '100', amountCad: '136.50', fxRate: '1.365', fxRateSource: 'frankfurter.app', fxRateDate: today };
+assert.equal(verifyStripePaymentIntent({
+  id: 'pi_cad_valid', status: 'succeeded', amount_received: 13650, currency: 'cad', metadata: validCadMetadata
+}, expectedUserId).ok, true);
+assert.equal(verifyStripePaymentIntent({
+  id: 'pi_cad_forged_fx', status: 'succeeded', amount_received: 13650, currency: 'cad',
+  metadata: { ...validCadMetadata, amountUsd: '200' }
+}, expectedUserId).ok, false);
+assert.equal(verifyStripePaymentIntent({
+  id: 'pi_cad_stale_fx', status: 'succeeded', amount_received: 13650, currency: 'cad',
+  metadata: { ...validCadMetadata, fxRateDate: '2020-01-01' }
+}, expectedUserId).ok, false);
+
 const verifiedWebhookSession = verifyStripeCheckoutSession({
   id: 'cs_webhook_verified',
   payment_status: 'paid',
