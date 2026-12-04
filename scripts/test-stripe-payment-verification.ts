@@ -108,12 +108,15 @@ assert.equal(cashTransferSource.includes('amountUsd || 100'), false);
 assert.equal(cashTransferSource.includes('110.12'), false);
 assert.equal(cashTransferSource.includes('36.71'), false);
 assert.equal(cashTransferSource.includes('bank-stripe-ca'), false);
-assert.equal(paymentElementSource.includes('providerPaymentVerified !== true'), true);
+assert.equal(paymentElementSource.includes('Card deposits unavailable'), true);
+assert.equal(paymentElementSource.includes('No PaymentIntent was created'), true);
 assert.equal(settlementDialogSource.includes('100% Backed'), false);
 assert.equal(settlementDialogSource.includes('VERIFIED LIQUIDITY'), false);
 assert.equal(settlementDialogSource.includes('READY_FOR_DISPATCH'), false);
 
-console.log('PASS: Stripe credits require succeeded/paid provider status, owner match, exact amount metadata, and supported currency.');
+assert.equal(serverSource.includes('STRIPE_DEPOSITS_DISABLED_PENDING_SETTLEMENT_LIFECYCLE'), true);
+assert.equal(serverSource.includes('STRIPE_SETTLEMENT_DISABLED'), true);
+console.log('PASS: Stripe CAD FX metadata is validated and money movement remains disabled until the settlement lifecycle is complete.');
 
 assert.equal(hasVerifiedExternalSettlement({ status: 'PENDING_EXTERNAL_SETTLEMENT', amountUsd: 25 }), false);
 assert.equal(hasVerifiedExternalSettlement({ status: 'SETTLED', amountUsd: 25, externalConfirmationId: 'bank-confirm-1' }), false);
