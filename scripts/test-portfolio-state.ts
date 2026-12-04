@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, parseStoredUsdBalance, preserveStoredHoldings } from '../src/lib/portfolio-state';
+import { usePortfolioStore } from '../src/store/portfolio-store';
 
 const savedHoldings = [
   { symbol: 'BTC', amount: 0.25, avgBuyPrice: 41000 },
@@ -22,5 +23,10 @@ assert.equal(parseStoredUsdBalance('-10'), 0);
 assert.equal(parseStoredUsdBalance('0'), 0);
 assert.equal(parseStoredUsdBalance('1234.56'), 1234.56,
   'An existing persisted cash value is preserved rather than replaced by a default.');
+
+const storeState = usePortfolioStore.getState();
+assert.deepEqual(storeState.rawHoldings, {}, 'The centralized portfolio store must start without synthetic asset balances.');
+assert.deepEqual(storeState.balances, {}, 'The centralized portfolio store must not derive balances from static baseline holdings.');
+assert.equal(storeState.totalNetWorthFiat, 0, 'An uninitialized portfolio must not claim a synthetic net worth.');
 
 console.log('PASS: portfolio initialization preserves stored values and never seeds static BTC or cash balances.');
