@@ -1901,6 +1901,13 @@ export default function App() {
   // Only a fresh, complete server valuation contributes to the displayed total.
   // Browser-local holdings remain preserved as records but are not treated as live balances.
   const verifiedPortfolio = buildVerifiedPortfolioView(unifiedAssetSnapshot);
+  const stripeSyncTimestamp = lastStripeSyncTime ? new Date(lastStripeSyncTime as any).getTime() : NaN;
+  const stripeBalanceFresh = Boolean(
+    hasStripeBalanceSnapshot &&
+    Number.isFinite(stripeSyncTimestamp) &&
+    Date.now() - stripeSyncTimestamp >= 0 &&
+    Date.now() - stripeSyncTimestamp <= 120_000
+  );
   const cryptoTotalValue = verifiedPortfolio.onChainTotalUsd ?? 0;
   const liveCashBalance = verifiedPortfolio.providerTotalUsd;
   const hasVerifiedNetWorth = verifiedPortfolio.totalUsd !== null;
