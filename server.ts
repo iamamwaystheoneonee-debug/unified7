@@ -9799,7 +9799,7 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
   });
 });
 
-app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res) => {
+app.post('/api/coinbase/deposit', requireAuth, requireMfa, requireKyc(2), async (req: any, res) => {
   const { amount, method, bankName, speed, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
