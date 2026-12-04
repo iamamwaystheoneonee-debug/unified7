@@ -3439,7 +3439,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
           toAddress: btcResult.recipientAddress
         });
       } catch (verificationError: any) {
-        btcVerification = { status: 'pending', externalProof: null, error: verificationError?.message || 'Independent Bitcoin verification unavailable.' };
+        btcVerification = { internalResult: { success: false }, externalProof: { status: 'unavailable' }, error: verificationError?.message || 'Independent Bitcoin verification unavailable.' };
       }
       const btcVerified = isFinancialOperationVerified(btcVerification);
       await recordLedgerEntry({
@@ -3557,7 +3557,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         req.user.id
       );
     } catch (verificationError: any) {
-      verificationResult = { status: 'pending', externalProof: null, error: verificationError?.message || 'Independent Ethereum verification unavailable.' };
+      verificationResult = { internalResult: { success: false }, externalProof: { status: 'unavailable' }, error: verificationError?.message || 'Independent Ethereum verification unavailable.' };
     }
     const ethVerified = isFinancialOperationVerified(verificationResult);
     try {
