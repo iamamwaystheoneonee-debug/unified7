@@ -9,8 +9,6 @@ import { usePortfolioStore } from '../store/portfolio-store';
 export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncBalances = usePortfolioStore((state) => state.syncBalances);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
-  const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
-  const rawHoldings = usePortfolioStore((state) => state.rawHoldings);
   const bootFromLocalDiskCache = usePortfolioStore((state) => state.bootFromLocalDiskCache);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -42,11 +40,8 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
           'function decimals() view returns (uint8)'
         ];
 
-        const tokensToSync = [
-          { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
-          { symbol: 'USDF', address: '0x32F7159c940E20D5aD0C92233f001716962A562B' }, // USDF Placeholder
-          { symbol: 'XAUT', address: '0x68749665e9333944b33c378e9060000000000000' } // XAUT Placeholder
-        ];
+        // Only scan the verified Ethereum USDC contract here. Other tokens are
+        // discovered by the server-side multi-chain inventory using configured RPCs.
 
         const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
           ETH: {
@@ -55,7 +50,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
           }
         };
 
-        for (const token of tokensToSync) {
+        for (const token of [{ symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' }]) {
           try {
             const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
             const [balance, decimals] = await Promise.all([
@@ -79,7 +74,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
     } finally {
       setSyncing(false);
     }
-  }, [activeAddresses.connectedWallet, activeAddresses.selectedVault, setSyncing, syncBalances]);
+  }, [setSyncing, syncBalances]);
 
   useEffect(() => {
     fetchLiveBalances();
