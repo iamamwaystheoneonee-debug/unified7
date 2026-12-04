@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import { normalizePublicWatchAddress } from '../lib/wallet-address-normalization.js';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -294,9 +295,12 @@ class RelationalLedgerDatabase {
       const chain = item.chain;
       const address = String(item.address || '').trim();
       const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
-      const exists = targetState.wallets.some((wallet) => wallet.userId === userId && String(wallet[field] || '').toLowerCase() === address.toLowerCase());
+      const canonicalAddress = normalizePublicWatchAddress(chain, address);
+      const exists = targetState.wallets.some((wallet) =>
+        wallet.userId === userId && normalizePublicWatchAddress(chain, wallet[field]) === canonicalAddress
+      );
       if (exists) continue;
-      const digest = crypto.createHash('sha256').update(chain + ':' + address.toLowerCase()).digest('hex').slice(0, 16);
+      const digest = crypto.createHash('sha256').update(chain + ':' + canonicalAddress).digest('hex').slice(0, 16);
       const wallet: DBWallet = {
         id: 'watch-' + userId + '-' + digest,
         userId,
