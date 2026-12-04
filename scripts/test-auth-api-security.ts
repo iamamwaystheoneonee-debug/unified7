@@ -84,9 +84,30 @@ async function main() {
   try {
     const testPort = await getAvailablePort();
 
+    const seededAt = Date.now();
     fs.writeFileSync(
       dbPath,
-      JSON.stringify({ users: [], wallets: [], transactions: [], auditLogs: [] }, null, 2),
+      JSON.stringify({
+        users: [{
+          id: 'other-user', name: 'Other Test User', email: 'other@secure.local',
+          passwordHash: '', salt: '', twoFactorSecret: '', twoFactorEnabled: false,
+          kycLevel: 1, citizenship: 'CA', identityLocked: true, productionMode: 'live',
+          blockchainLinked: false, lockedToEmail: 'other@secure.local',
+          lockedAt: new Date(seededAt).toISOString()
+        }],
+        wallets: [{
+          id: 'other-user-wallet', userId: 'other-user', assetSymbol: 'USD', balance: 98765,
+          publicAddressEthereum: '', publicAddressBitcoin: '', publicAddressSolana: '',
+          identityLocked: true, productionMode: 'live', blockchainLinked: false,
+          lockedToEmail: 'other@secure.local', lockedAt: new Date(seededAt).toISOString()
+        }],
+        transactions: [{
+          id: 'other-user-transaction', userId: 'other-user', type: 'WISE_WITHDRAWAL',
+          assetSymbol: 'USD', amount: 100, fiatAmount: 100, timestamp: seededAt,
+          details: '{}', hash: '', status: 'pending', ledgerDebit: '', ledgerCredit: ''
+        }],
+        auditLogs: []
+      }, null, 2),
       'utf-8'
     );
     if (fs.existsSync(lockPath)) {
@@ -119,6 +140,21 @@ async function main() {
     const base = `http://localhost:${testPort}`;
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
+    const unverifiedBankCodeRes = await fetch(`${base}/api/auth/exchange-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'attacker-controlled-code' })
+    });
+    const unverifiedBankCodeBody = await unverifiedBankCodeRes.json();
+    assert(unverifiedBankCodeRes.status === 501, 'Unverified bank codes must not create application sessions.');
+    assert(unverifiedBankCodeBody?.success === false && !unverifiedBankCodeBody?.token,
+      'Unverified bank-code exchange must not return a session token.');
+    assert(!unverifiedBankCodeRes.headers.get('set-cookie'),
+      'Unverified bank-code exchange must not set an application session cookie.');
+
+    const publicLedgerRes = await fetch(`${base}/api/withdrawal/ledger/balance`);
+    assert(publicLedgerRes.status === 401, `Expected unauthenticated ledger balance request to be rejected, got ${publicLedgerRes.status}`);
+
     const loginRes = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -133,6 +169,16 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+
+    const ownLedgerRes = await fetch(`${base}/api/withdrawal/ledger/balance`, { headers: { cookie } });
+    const ownLedgerBody = await ownLedgerRes.json();
+    assert(ownLedgerRes.status === 200 && ownLedgerBody?.success === true, 'Expected authenticated ledger balance request to succeed.');
+    assert(ownLedgerBody?.walletCount === 0, 'Expected authenticated user to see only their own wallet rows.');
+    assert(ownLedgerBody?.balances?.USD === undefined, 'A different user\'s USD wallet balance must not leak into this account.');
+    assert(ownLedgerBody?.watchAddressCount === 0, 'A different user\'s watch addresses must not leak into this account.');
+
+    const foreignTransactionRes = await fetch(`${base}/api/withdrawal/ledger/transaction/other-user-transaction`, { headers: { cookie } });
+    assert(foreignTransactionRes.status === 404, `Expected cross-account transaction lookup to return 404, got ${foreignTransactionRes.status}`);
 
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',

@@ -9,8 +9,6 @@ import { usePortfolioStore } from '../store/portfolio-store';
 export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   const syncBalances = usePortfolioStore((state) => state.syncBalances);
   const setSyncing = usePortfolioStore((state) => state.setSyncing);
-  const activeAddresses = usePortfolioStore((state) => state.activeAddresses);
-  const rawHoldings = usePortfolioStore((state) => state.rawHoldings);
   const bootFromLocalDiskCache = usePortfolioStore((state) => state.bootFromLocalDiskCache);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
@@ -21,16 +19,25 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   }, [bootFromLocalDiskCache]);
 
   const fetchLiveBalances = useCallback(async () => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) {
+    if (typeof window === 'undefined') return;
+    if (!(window as any).ethereum) {
+      syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
       return;
     }
 
     try {
       setSyncing(true);
       const provider = new ethers.BrowserProvider((window as any).ethereum);
-
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
-      if (targetAddress && ethers.isAddress(targetAddress)) {
+      // Never silently substitute a hardcoded authority or a vault address for the
+      // account currently authorized in the injected browser wallet.
+      const authorizedAccounts = await provider.send('eth_accounts', []);
+      const targetAddress = Array.isArray(authorizedAccounts) && authorizedAccounts.length
+        ? ethers.getAddress(String(authorizedAccounts[0])) : null;
+      if (!targetAddress) {
+        syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
+        return;
+      }
+      if (ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));
 
@@ -39,20 +46,15 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
           'function decimals() view returns (uint8)'
         ];
 
-        const tokensToSync = [
-          { symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' },
-          { symbol: 'USDF', address: '0x32F7159c940E20D5aD0C92233f001716962A562B' }, // USDF Placeholder
-          { symbol: 'XAUT', address: '0x68749665e9333944b33c378e9060000000000000' } // XAUT Placeholder
-        ];
+        // Only scan the verified Ethereum USDC contract here. Other tokens are
+        // discovered by the server-side multi-chain inventory using configured RPCs.
 
         const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
-          ETH: {
-            amount: ethFormatted,
-            depositAddress: targetAddress
-          }
+          ETH: { amount: ethFormatted, depositAddress: targetAddress },
+          USDC: { amount: 0, depositAddress: targetAddress }
         };
 
-        for (const token of tokensToSync) {
+        for (const token of [{ symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' }]) {
           try {
             const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
             const [balance, decimals] = await Promise.all([
@@ -72,11 +74,13 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         syncBalances(tokenResults);
       }
     } catch (err) {
-      console.warn('Silent live portfolio balance sync skip:', err);
+      // Do not leave an old account balance displayed as currently spendable.
+      syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
+      console.warn('Live browser-wallet balance refresh failed; spendable display cleared:', err);
     } finally {
       setSyncing(false);
     }
-  }, [activeAddresses.connectedWallet, activeAddresses.selectedVault, setSyncing, syncBalances]);
+  }, [setSyncing, syncBalances]);
 
   useEffect(() => {
     fetchLiveBalances();

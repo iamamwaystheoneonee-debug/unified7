@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { 
   User, Landmark, Mail, ShieldCheck, ExternalLink, Plus, Edit2, Trash2, 
   RefreshCw, TrendingUp, TrendingDown, Wallet, DollarSign, ArrowUpRight, 
-  CheckCircle2, Copy, Sliders, PieChart, Shield, Key, Sparkles, Download, 
+  CheckCircle2, Copy, Sliders, PieChart, Shield, Key, Download, 
   Check, AlertCircle, Award, Eye, EyeOff
 } from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
@@ -65,12 +65,36 @@ export default function UserProfileHub({
       } catch (error) { console.warn('[PROFILE ASSET SYNC]', error); }
     };
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 5 * 60 * 1000);
+    const timer = window.setInterval(() => { void refresh(); }, 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
-  const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
-  const pricedAssets = onChainAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
+  const snapshotFreshTimestamp = (value: unknown) => {
+    const observedAt = Date.parse(String(value || ''));
+    return Number.isFinite(observedAt) && observedAt <= Date.now() && Date.now() - observedAt <= 120 * 1000;
+  };
+  const allObservations = Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : [];
+  const onChainAssets = allObservations.filter((item: any) => item?.source === 'ONCHAIN_RPC');
+  const providerBalances = allObservations.filter((item: any) =>
+    item?.source === 'PROVIDER_API' &&
+    item?.addressEvidence === 'AUTHENTICATED_PROVIDER_CONNECTION' &&
+    String(item?.evidence || '').endsWith('_LIVE_BALANCE_API') &&
+    Number.isFinite(Number(item?.amount)) &&
+    Number(item.amount) >= 0 &&
+    snapshotFreshTimestamp(item?.observedAt)
+  );
+  const valuationEligibleAssets = onChainAssets.filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY');
+  const providerUsdBalances = providerBalances.filter((item: any) => String(item.symbol || '').toUpperCase() === 'USD');
+  const pricedAssets = valuationEligibleAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
+  const snapshotTimestamp = Date.parse(String(unifiedSnapshot?.generatedAt || unifiedSnapshot?.cache?.generatedAt || ''));
+  const snapshotAgeMs = Number.isFinite(snapshotTimestamp) ? Math.max(0, Date.now() - snapshotTimestamp) : Infinity;
+  const snapshotFresh = snapshotAgeMs <= 120 * 1000;
+  const liveTotalUsd = snapshotFresh && unifiedSnapshot?.valuation?.status === 'LIVE' && unifiedSnapshot?.valuation?.complete === true && Number.isFinite(Number(unifiedSnapshot?.valuation?.total))
+    ? Number(unifiedSnapshot.valuation.total) : null;
+  const providerUsdTotal = providerUsdBalances.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
+  const combinedUsdSubtotal = (liveTotalUsd ?? (snapshotFresh ? pricedSubtotalUsd : 0)) + providerUsdTotal;
+  const combinedUsdComplete = liveTotalUsd !== null;
+  const unpricedEligibleCount = Math.max(0, valuationEligibleAssets.length - pricedAssets.length);
 
   // Add/Edit Asset Modal states
   const [isAddAssetOpen, setIsAddAssetOpen] = useState(false);
@@ -178,46 +202,6 @@ export default function UserProfileHub({
     setEditingSymbol(null);
   };
 
-  // Presets for quick syncing of user's actual assets
-  const applyPresetPortfolio = (presetType: 'diversified' | 'highConviction' | 'reset') => {
-    if (presetType === 'diversified') {
-      const newHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.15, avgBuyPrice: 61500.00 },
-        { symbol: 'ETH', amount: 2.50, avgBuyPrice: 3200.00 },
-        { symbol: 'SOL', amount: 18.00, avgBuyPrice: 138.50 },
-        { symbol: 'AVAX', amount: 35.00, avgBuyPrice: 26.80 },
-        { symbol: 'SUI', amount: 450.00, avgBuyPrice: 1.65 },
-        { symbol: 'LINK', amount: 65.00, avgBuyPrice: 12.80 },
-        { symbol: 'POL', amount: 1200.00, avgBuyPrice: 0.39 },
-        { symbol: 'NEAR', amount: 120.00, avgBuyPrice: 4.60 },
-        { symbol: 'USDC', amount: 1500.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(newHoldings);
-      onUpdateUsdBalance(6500.00);
-      showToast('Synced Full Multi-Chain Diversified Asset Portfolio!', 'success');
-    } else if (presetType === 'highConviction') {
-      const newHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.45, avgBuyPrice: 58500.00 },
-        { symbol: 'ETH', amount: 4.80, avgBuyPrice: 3050.00 },
-        { symbol: 'SOL', amount: 35.00, avgBuyPrice: 132.00 },
-        { symbol: 'USDC', amount: 3000.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(newHoldings);
-      onUpdateUsdBalance(8000.00);
-      showToast('Synced High-Conviction Core Portfolio!', 'success');
-    } else {
-      const defaultHoldings: Holding[] = [
-        { symbol: 'BTC', amount: 0.082, avgBuyPrice: 59000.00 },
-        { symbol: 'ETH', amount: 1.15, avgBuyPrice: 3100.00 },
-        { symbol: 'SOL', amount: 12.5, avgBuyPrice: 135.00 },
-        { symbol: 'USDC', amount: 500.00, avgBuyPrice: 1.00 }
-      ];
-      onUpdateHoldings(defaultHoldings);
-      onUpdateUsdBalance(4200.00);
-      showToast('Reset assets to base portfolio allocation', 'info');
-    }
-  };
-
   // Export holdings to JSON / CSV
   const handleExportHoldings = () => {
     const csvContent = [
@@ -240,7 +224,7 @@ export default function UserProfileHub({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `whenwerisee_coinbase_assets_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `unified7_asset_inventory_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -263,36 +247,34 @@ export default function UserProfileHub({
                   <span className="text-[10px] font-black tracking-widest uppercase mt-0.5 text-blue-200">SOV</span>
                 </div>
               </div>
-              <div className="absolute -bottom-2 -right-2 p-1.5 bg-emerald-500 text-white rounded-full ring-2 ring-slate-900 shadow-md" title="Sovereign Verified Account">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
+              
             </div>
 
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  whenwerisee
+                  {userName || "Account profile"}
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold border border-blue-400/30 flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Sovereign Vault VIP
+                  UNIFIED7 account
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 uppercase tracking-wider">
-                  Tier 3 Institutional
+                  KYC status: server check required
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5 font-mono">
                   <Mail className="w-3.5 h-3.5 text-blue-400" />
-                  whenwerisee@gmail.com
+                  {userEmail || "Email not supplied"}
                 </span>
                 <span className="flex items-center gap-1.5 font-mono">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  UID: 253248747
+                  Account ID not displayed
                 </span>
                 <span className="text-slate-400">
-                  Member since Jan 2026
+                  Membership date not verified
                 </span>
               </div>
 
@@ -305,13 +287,9 @@ export default function UserProfileHub({
                   <span>Open Banking Hub</span>
                 </button>
 
-                <button
-                  onClick={() => copyToClipboard('253248747', 'Account UID')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors cursor-pointer"
-                >
-                  {copiedField === 'Account UID' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedField === 'Account UID' ? 'Copied!' : 'Copy UID: 253248747'}</span>
-                </button>
+                <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/5 text-slate-400 text-xs font-medium">
+                  Account ID not displayed
+                </span>
               </div>
             </div>
           </div>
@@ -319,13 +297,13 @@ export default function UserProfileHub({
           {/* Quick Portfolio Stat Chips in Header */}
           <div className="bg-white/5 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col justify-center min-w-[240px]">
             <div className="flex items-center justify-between text-2xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              <span>Priced On-Chain Assets (USD)</span>
+              <span>Live Wallet-Record On-Chain Total (USD)</span>
               <span className="text-blue-400 font-mono">{unifiedSnapshot?.pricing?.status || unifiedSnapshot?.valuation?.status || 'SYNC PENDING'}</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
-              {privacyMode ? '$••••••••••' : pricedAssets.length ? `$${pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
+              {privacyMode ? '$••••••••••' : liveTotalUsd !== null ? '$' + liveTotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (snapshotFresh ? ' partial' : ' stale subtotal') : '—'}
             </div>
-            <div className="text-[10px] text-slate-400 mt-1">{unifiedSnapshot ? `Priced ${pricedAssets.length} of ${onChainAssets.length} on-chain assets` : 'Waiting for authenticated wallet snapshot'}</div>
+            <div className="text-[10px] text-slate-400 mt-1">{liveTotalUsd !== null ? 'Complete live valuation · ' + pricedAssets.length + ' eligible wallet-record assets priced' : unifiedSnapshot ? 'Partial valuation: ' + pricedAssets.length + ' priced, ' + unpricedEligibleCount + ' unpriced · subtotal only' : 'Waiting for authenticated wallet snapshot'}</div>
             <div className="flex items-center gap-2 mt-2">
               <span className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                 overallPnlUsd >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
@@ -340,12 +318,12 @@ export default function UserProfileHub({
       </div>
 
       <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
-        <div><h2 className="text-sm font-bold text-gray-900">All connected wallet assets</h2><p className="text-xs text-gray-500">Read-only multi-chain balances with live prices where available.</p></div>
+        <div><h2 className="text-sm font-bold text-gray-900">Wallet-record address observations</h2><p className="text-xs text-gray-500">Read-only multi-chain balance observations with live prices where available. An address record alone does not prove ownership.</p></div>
         {onChainAssets.length ? <>
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Assets</div><b>{onChainAssets.length}</b></div>
             <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Priced</div><b>{pricedAssets.length}</b></div>
-            <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Priced subtotal USD</div><b>{pricedAssets.length ? '$' + pricedSubtotalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Unavailable'}</b></div>
+            <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Live total USD</div><b>{liveTotalUsd !== null ? '$' + liveTotalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Incomplete'}</b></div>
           </div>
           <div className="max-h-80 overflow-auto divide-y divide-slate-100">
             {onChainAssets.map((item: any) => {
@@ -354,9 +332,27 @@ export default function UserProfileHub({
               return <div key={String(item.id)} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Unknown network')} · {item.contractAddress ? String(item.contractAddress) : 'Native'}</div></div><div className="text-right"><div className="text-xs tabular-nums">{String(item.amount)}</div><div className="text-[10px] text-slate-500">{valued ? '$' + (amount * price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div></div>;
             })}
           </div>
-          <p className="text-[10px] text-slate-500">{pricedAssets.length === onChainAssets.length ? 'All returned on-chain assets are priced.' : 'Subtotal includes priced assets only; unpriced balances are shown separately and are not assigned estimated values.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
+          <p className="text-[10px] text-slate-500">{valuationEligibleAssets.length > 0 && pricedAssets.length === valuationEligibleAssets.length ? 'All eligible wallet-record on-chain assets are priced.' : valuationEligibleAssets.length > 0 ? 'Subtotal includes priced assets only; unpriced balances are shown separately and are not assigned estimated values.' : 'No authenticated wallet-record balances qualify for valuation; imported-only addresses are excluded.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
         </> : <p className="text-xs text-slate-500">{unifiedSnapshot ? 'No on-chain observations returned. Wallet-record coverage needs investigation.' : 'Waiting for wallet snapshot; no balances or prices are fabricated.'}</p>}
       </section>
+
+      {providerBalances.length > 0 && <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-gray-900">Connected provider cash balances</h2>
+          <p className="text-xs text-gray-500">Live provider-reported amounts, kept in their original currencies. These are not converted or added to the on-chain USD total.</p>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {providerBalances.map((item: any, index: number) => <div key={String(item.id || item.network + ':' + item.symbol + ':' + index)} className="py-2 flex justify-between gap-3">
+            <div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown currency')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Connected provider')}</div></div>
+            <div className="text-right text-xs font-mono tabular-nums">{Number(item.amount).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
+          </div>)}
+        </div>
+        {providerUsdBalances.length > 0 && <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-800">USD-denominated subtotal</div>
+          <div className="text-xl font-bold font-mono text-slate-900">${combinedUsdSubtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+          <p className="text-[10px] text-slate-600 mt-1">{combinedUsdComplete ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual portfolio records are excluded.' : snapshotFresh ? 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual portfolio records are excluded.' : 'On-chain snapshot is stale; this subtotal includes only fresh provider USD cash. On-chain assets, CAD, and manual portfolio records are excluded.'}</p>
+        </div>}
+      </section>}
 
       {/* Asset Allocation & Quick Sync Action Bar */}
       <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-6">
@@ -364,10 +360,10 @@ export default function UserProfileHub({
           <div>
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Wallet className="w-5 h-5 text-[#0052FF]" />
-              <span>Asset Management & Live Holdings</span>
+              <span>Manual Portfolio Records</span>
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Add, adjust, or sync your actual crypto assets, cost basis, and balances.
+              Edit manually tracked holdings and cost basis. These entries do not change on-chain wallet records or the on-chain wallet-record total above.
             </p>
           </div>
 
@@ -392,35 +388,9 @@ export default function UserProfileHub({
           </div>
         </div>
 
-        {/* Preset Sync Buttons */}
-        <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-blue-600 shrink-0" />
-            <div>
-              <div className="text-xs font-bold text-blue-900">One-Click Portfolio Sync Presets</div>
-              <div className="text-2xs text-blue-700">Quickly apply your diversified asset positions or restore standard allocations</div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => applyPresetPortfolio('diversified')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-800 text-xs font-bold hover:bg-blue-100 transition-colors shadow-2xs cursor-pointer"
-            >
-              Multi-Chain Diversified (9 Assets)
-            </button>
-            <button
-              onClick={() => applyPresetPortfolio('highConviction')}
-              className="px-3 py-1.5 rounded-lg bg-white border border-blue-200 text-blue-800 text-xs font-bold hover:bg-blue-100 transition-colors shadow-2xs cursor-pointer"
-            >
-              High-Conviction (BTC+ETH+SOL)
-            </button>
-            <button
-              onClick={() => applyPresetPortfolio('reset')}
-              className="px-2.5 py-1.5 rounded-lg text-gray-500 hover:text-gray-800 text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div className="text-xs font-semibold text-slate-800">Manual portfolio records</div>
+          <p className="text-2xs text-slate-600 mt-1">These editable holdings and cost-basis estimates are kept separate from the read-only on-chain wallet-record total above. They are not proof of on-chain ownership or current balances.</p>
         </div>
 
         {/* Visual Allocation Bar */}
@@ -667,30 +637,30 @@ export default function UserProfileHub({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Landmark className="w-4 h-4 text-[#0052FF]" />
-              <span>Sovereign Vault & Interbank Identity</span>
+              <span>Account and wallet records</span>
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-2xs font-bold border border-emerald-200 flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3" />
-              Active Link
+              Not provider-verified
             </span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-gray-500 font-medium">Sovereign Vault UID</span>
-              <span className="font-bold text-gray-900 font-mono">253248747</span>
+              <span className="text-gray-500 font-medium">Account identifier</span>
+              <span className="font-bold text-gray-900 font-mono">Not displayed</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500 font-medium">Verified Sovereign Email</span>
-              <span className="font-bold text-gray-900 font-mono">whenwerisee@gmail.com</span>
+              <span className="text-gray-500 font-medium">Account email</span>
+              <span className="font-bold text-gray-900 font-mono">{userEmail || "Not supplied"}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Banking Hub Status</span>
-              <span className="text-emerald-700 font-semibold">Port 10000 Connected & Operational</span>
+              <span className="text-emerald-700 font-semibold">No verified banking provider</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Authentication Method</span>
-              <span className="text-gray-700 font-mono text-2xs">FIDO2 WebAuthn + SOV_PIN (849201)</span>
+              <span className="text-gray-700 font-mono text-2xs">Server-managed MFA; browser-local PIN is not accepted</span>
             </div>
           </div>
         </div>
@@ -700,29 +670,29 @@ export default function UserProfileHub({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Key className="w-4 h-4 text-[#0052FF]" />
-              <span>Coinbase Advanced Trade API</span>
+              <span>Coinbase integration</span>
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
-              Read / Write
+              Disabled / not verified
             </span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Production Endpoint</span>
-              <span className="font-mono text-2xs text-gray-800">https://api.coinbase.com/v2</span>
+              <span className="font-mono text-2xs text-gray-800">Not configured</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">API Key ID</span>
-              <span className="font-mono text-2xs text-gray-800">cb_live_whenwerisee_8829a</span>
+              <span className="font-mono text-2xs text-gray-800">Not configured</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Rate Limit Tier</span>
-              <span className="text-emerald-700 font-semibold">Tier 3 (100 req/sec)</span>
+              <span className="text-emerald-700 font-semibold">Not verified</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Mempool RPC Provider</span>
-              <span className="text-blue-700 font-semibold">Base Node + Infura ETH</span>
+              <span className="text-blue-700 font-semibold">Environment-configured; not independently verified</span>
             </div>
           </div>
         </div>

@@ -2,9 +2,7 @@ import { create } from 'zustand';
 import { 
   AssetBalance, 
   PortfolioState, 
-  computeUnifiedPortfolioState, 
-  DEFAULT_ORACLE_PRICES,
-  OracleMeta
+  computeUnifiedPortfolioState
 } from '../lib/portfolio-sync';
 
 export interface InFlightBridgeTx {
@@ -55,29 +53,14 @@ export interface OptimizedStore extends PortfolioState {
 }
 
 // Initial baseline holdings (Live data will override these on first sync)
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
-  ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  SOL: { amount: 0, depositAddress: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' },
-  USDC: { amount: 422611769.18, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  USDF: { amount: 260668051.49, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  XAUT: { amount: 31045.29, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  LEO: { amount: 8981561.45, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  POL: { amount: 4715975.07, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  WISE_CAD: { amount: 0, depositAddress: 'Wise Balance (CAD)' },
-  WISE_USD: { amount: 1791100.00, depositAddress: 'Wise Cash (USD)' },
-};
+const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {};
 
-const initialPrices: Record<string, number> = Object.fromEntries(
-  Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
-);
+// Prices enter only from live market-data responses; no seeded oracle values.
 
 const initialUnified = computeUnifiedPortfolioState(
   INITIAL_HOLDINGS,
   { connectedWallet: null, selectedVault: null, monitoredAddresses: [] },
-  initialPrices
+  {}
 );
 
 // Instantiate background web worker safely in browser context
@@ -107,7 +90,7 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     isSyncing: false,
     isFetchingInBackground: false,
     rawHoldings: INITIAL_HOLDINGS,
-    oraclePrices: initialPrices,
+    oraclePrices: {},
     inFlightBridges: [],
     optimisticBridges: {},
 
@@ -151,26 +134,30 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       if (!payloads) return;
       set((state) => {
         const nextHoldings = { ...state.rawHoldings };
+        const parseLiveAmount = (value: unknown): number | null => {
+          if (typeof value !== 'number' && typeof value !== 'string') return null;
+          if (typeof value === 'string' && value.trim() === '') return null;
+          const amount = Number(value);
+          return Number.isFinite(amount) && amount >= 0 ? amount : null;
+        };
         if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
+          const liveAmount = parseLiveAmount(payloads.stripe.balanceUsd);
+          if (liveAmount !== null) nextHoldings.STRIPE_USD = { amount: liveAmount };
         }
         if (payloads.wise?.cadBalance !== undefined) {
-          nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
+          const liveAmount = parseLiveAmount(payloads.wise.cadBalance);
+          if (liveAmount !== null) nextHoldings.WISE_CAD = { amount: liveAmount };
         }
         if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
-          if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
-          }
+          const liveAmount = parseLiveAmount(payloads.wise.usdBalance);
+          // A confirmed live zero is authoritative; never retain a stale cached balance.
+          if (liveAmount !== null) nextHoldings.WISE_USD = { amount: liveAmount };
         }
         if (payloads.coinbase) {
           Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data.amount) || 0;
-            // Truth-Preserving Merger
-            if (liveAmt > 0 || (nextHoldings[sym] && Number(nextHoldings[sym].amount) < 1)) {
-              nextHoldings[sym] = data;
-            }
+            const liveAmount = parseLiveAmount(data?.amount);
+            // Replace stale holdings only when the provider supplied a valid live amount.
+            if (liveAmount !== null) nextHoldings[sym] = { ...data, amount: liveAmount };
           });
         }
 

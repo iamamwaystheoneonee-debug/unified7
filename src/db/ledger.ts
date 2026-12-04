@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import { normalizePublicWatchAddress } from '../lib/wallet-address-normalization.js';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -286,6 +287,8 @@ class RelationalLedgerDatabase {
 
   /** Store authenticated, user-submitted public watch addresses without asserting ownership or changing balances. */
   public registerWatchAddresses(userId: string, addresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>): number {
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    if (!encryptionKey) throw new Error('LEDGER_ENCRYPTION_KEY_UNAVAILABLE');
     const targetState = this.transactionSnapshot || this.state;
     const user = targetState.users.find((candidate) => candidate.id === userId);
     if (!user) throw new Error('AUTHENTICATED_WALLET_OWNER_NOT_FOUND');
@@ -294,9 +297,12 @@ class RelationalLedgerDatabase {
       const chain = item.chain;
       const address = String(item.address || '').trim();
       const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
-      const exists = targetState.wallets.some((wallet) => wallet.userId === userId && String(wallet[field] || '').toLowerCase() === address.toLowerCase());
+      const canonicalAddress = normalizePublicWatchAddress(chain, address);
+      const exists = targetState.wallets.some((wallet) =>
+        wallet.userId === userId && normalizePublicWatchAddress(chain, wallet[field]) === canonicalAddress
+      );
       if (exists) continue;
-      const digest = crypto.createHash('sha256').update(chain + ':' + address.toLowerCase()).digest('hex').slice(0, 16);
+      const digest = crypto.createHash('sha256').update(chain + ':' + canonicalAddress).digest('hex').slice(0, 16);
       const wallet: DBWallet = {
         id: 'watch-' + userId + '-' + digest,
         userId,
@@ -314,7 +320,10 @@ class RelationalLedgerDatabase {
       targetState.wallets.push(wallet);
       inserted++;
     }
-    if (inserted > 0 && !this.transactionSnapshot) this.save();
+    if (inserted > 0 && !this.transactionSnapshot && !this.save()) {
+      targetState.wallets.splice(targetState.wallets.length - inserted, inserted);
+      throw new Error('WALLET_ADDRESS_REGISTRATION_NOT_PERSISTED');
+    }
     return inserted;
   }
 
@@ -328,7 +337,7 @@ class RelationalLedgerDatabase {
   }
 
   // Save state to disk
-  private save() {
+  private save(): boolean {
     try {
       const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) {
@@ -349,8 +358,10 @@ class RelationalLedgerDatabase {
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
+      return true;
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      return false;
     }
   }
 

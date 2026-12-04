@@ -34,17 +34,37 @@ export function useTransactionExecutor(refetchBalancesNow: () => Promise<void>) 
     try {
       const provider = new ethers.BrowserProvider((window as any).ethereum);
       const signer = await provider.getSigner();
+      if (!ethers.isAddress(params.toAddress)) throw new Error('INVALID_RECIPIENT_ADDRESS');
+      const value = ethers.parseEther(params.amountEth);
+      if (value <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
 
-      // Submit native standard transfer transaction payload
+      // Re-read the actual signer balance and fee immediately before signing.
+      // The dashboard balance is informational and may have changed since its last poll.
+      const signerAddress = ethers.getAddress(await signer.getAddress());
+      const [liveBalance, feeData, gasLimit] = await Promise.all([
+        provider.getBalance(signerAddress),
+        provider.getFeeData(),
+        signer.estimateGas({ to: params.toAddress, value })
+      ]);
+      const maxFeePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
+      if (maxFeePerGas === null || maxFeePerGas <= 0n) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
+      const estimatedFee = gasLimit * maxFeePerGas;
+      if (liveBalance < value + estimatedFee) {
+        throw new Error('INSUFFICIENT_FUNDS_FOR_TRANSFER_AND_ESTIMATED_GAS');
+      }
+
+      // Submit only after the live chain balance covers amount plus estimated gas.
       const txResponse = await signer.sendTransaction({
         to: params.toAddress,
-        value: ethers.parseEther(params.amountEth),
+        value,
+        gasLimit
       });
 
       setActiveTxHash(txResponse.hash);
 
-      // Await network block confirmation 
-      await txResponse.wait(1);
+      // Require an explicit successful receipt before refreshing portfolio state.
+      const receipt = await txResponse.wait(1);
+      if (!receipt || receipt.status !== 1) throw new Error('TRANSFER_CONFIRMATION_FAILED');
 
       // Trigger instant app-wide data refresh to reflect new balances
       await refetchBalancesNow();
