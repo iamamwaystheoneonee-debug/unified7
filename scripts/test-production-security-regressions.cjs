@@ -41,4 +41,15 @@ for (const file of [
 assert(read('scripts/finalize-stuck-transaction.ts').includes('LEGACY_FINALIZER_DISABLED'), 'Unsafe one-off payout finalizer must remain disabled.');
 assert(!read('scripts/backup-ledger.ts').includes('fs.unlinkSync'), 'Ledger backup retention must not automatically delete historical backups.');
 
+const app = read('src/App.tsx');
+assert(!app.includes('mlaframboisemm@gmail.com') && !app.includes('+19057184275'), 'Profile identity must not fall back to hard-coded personal contact details.');
+assert(!app.includes('Synced with Stripe & Bank Direct'), 'UI must not claim unverified Stripe/bank synchronization.');
+assert(!app.includes('Claim $12 of Free Educational Crypto'), 'UI must not advertise unverified financial rewards.');
+assert(!app.includes("cb_kyc_level') || '3'"), 'KYC must not default to a verified level when no server/local record exists.');
+
+const rebalance = read('src/components/SmartRebalanceWidget.tsx');
+assert(rebalance.includes('window.confirm'), 'Batch trade submission must require explicit review and confirmation.');
+assert(rebalance.includes('Review & Confirm Trades'), 'Batch trade action must communicate the confirmation step.');
+assert(!rebalance.includes('One-Click Execution'), 'Batch trade UI must not advertise unconfirmed one-click execution.');
+
 console.log('Production security regression checks passed.');
