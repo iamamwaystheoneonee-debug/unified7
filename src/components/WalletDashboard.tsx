@@ -54,6 +54,7 @@ export const WalletDashboard: React.FC = () => {
           <div>
             <h2 className="text-xl font-bold tracking-tight">Live Multi-Chain Wallet Portfolio</h2>
             <p className="text-xs text-slate-400 mt-1">Authenticated wallet-record balances · live market prices · no seeded balances</p>
+            <p className="text-[10px] text-amber-300 mt-1">Spendability is separate: this send panel currently broadcasts native ETH only from the authorized browser signer. Other observed assets are not marked spendable.</p>
           </div>
           <button type="button" onClick={() => void refreshSnapshot()} disabled={refreshing}
             className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 disabled:opacity-50">
