@@ -7970,19 +7970,11 @@ async function recordLedgerEntry(entryPayload: { type: string; status: string; p
   }
 }
 
-app.get('/api/coinbase/config', async (req: any, res) => {
-  const readiness = await buildRuntimeReadinessReport(process.env);
-  const creds = parseCoinbaseCredentials();
-  res.json({
-    mode: 'real',
-    readiness,
-    isConfigured: creds.isValid,
-    keyType: creds.keyType,
-    apiKeyIdPreview: creds.apiKeyId ? `${creds.apiKeyId.slice(0, 8)}...${creds.apiKeyId.slice(-4)}` : undefined,
-    stripeConfigured: !!process.env.STRIPE_SECRET_KEY,
-    enforcement: getCriticalOperationsEnforcementState()
-  });
+app.get('/api/coinbase/config', requireAuth, requireOwner, (req: any, res: any) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY && process.env.COINBASE_API_SECRET);
+  return res.json({ success: true, configured, status: configured ? 'CONFIGURED_NOT_VERIFIED' : 'NOT_CONFIGURED' });
 });
+
 
 app.get('/api/coinbase/health', async (req: any, res) => {
   try {
@@ -8124,60 +8116,10 @@ app.post('/api/yield/claim', requireAuth, requireMfa, requireKyc(3), requireOwne
 });
 
 
-app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
-  const { apiKeyName, privateKey } = req.body || {};
-
-  const parsed = parseCoinbaseCredentials(apiKeyName, privateKey);
-  if (parsed.apiKeyId) {
-    process.env.COINBASE_API_KEY_ID = parsed.apiKeyId;
-  }
-  if (parsed.privateKeyPem) {
-    process.env.COINBASE_API_SECRET_RAW = parsed.privateKeyPem;
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = '';
-    if (fs.existsSync(envPath)) {
-      envContent = fs.readFileSync(envPath, 'utf8');
-    }
-    
-    if (parsed.apiKeyId) {
-      if (envContent.includes('COINBASE_API_KEY_ID=')) {
-        envContent = envContent.replace(/COINBASE_API_KEY_ID=.*/g, `COINBASE_API_KEY_ID=${parsed.apiKeyId}`);
-      } else {
-        envContent += `\nCOINBASE_API_KEY_ID=${parsed.apiKeyId}`;
-      }
-    }
-    if (parsed.privateKeyPem) {
-      // Escape real newlines for single-line .env storage
-      const escapedKey = parsed.privateKeyPem.replace(/\n/g, '\\n');
-      if (envContent.includes('COINBASE_API_SECRET_RAW=')) {
-        envContent = envContent.replace(/COINBASE_API_SECRET_RAW=.*/g, `COINBASE_API_SECRET_RAW=${escapedKey}`);
-      } else {
-        envContent += `\nCOINBASE_API_SECRET_RAW=${escapedKey}`;
-      }
-    }
-    
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.error('Failed to write credentials to .env file:', err);
-  }
-
-  const readiness = await buildRuntimeReadinessReport(process.env);
-  res.json({
-    success: parsed.isValid,
-    message: parsed.isValid
-      ? 'Configuration saved and applied live to server process successfully.'
-      : (parsed.error || 'Configuration saved, but credentials appear incomplete.'),
-    mode: 'real',
-    keyType: parsed.keyType,
-    readiness,
-    enforcement: getCriticalOperationsEnforcementState()
-  });
+app.post('/api/coinbase/config', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'RUNTIME_CREDENTIAL_WRITE_DISABLED', message: 'Exchange credentials cannot be written to a project .env file at runtime. Use an approved encrypted secret manager or deployment secret store.' });
 });
 
-// Integrations Credentials (Wise & Plaid) Config API
 app.get('/api/integrations/credentials', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
@@ -15888,8 +15830,14 @@ async function startServer() {
     }
   }
 
-  app.post('/api/sync/unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sync/unified', requireAuth, handleUnifiedSync);
+  app.post('/api/sync/unified', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEGACY_RECONCILIATION_DISABLED', scope: 'READ_ONLY_ASSET_INVENTORY_ONLY', message: 'The legacy unified reconciliation endpoint used unverified fallback prices and synthetic bank feeds. No ledger reconciliation was performed. Use /api/unified-assets for read-only observations.' });
+});
+
+  app.get('/api/sync/unified', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEGACY_RECONCILIATION_DISABLED', scope: 'READ_ONLY_ASSET_INVENTORY_ONLY', message: 'Use /api/unified-assets for read-only observations. No ledger reconciliation was performed.' });
+});
+
   app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
