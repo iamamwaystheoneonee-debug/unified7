@@ -1185,8 +1185,8 @@ export default function CashTransferModal({
                   <span className="font-bold text-gray-900 font-mono">${successScreenData.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">Coinbase Route Fee</span>
-                  <span className="font-bold text-gray-800 font-mono">${successScreenData.fee.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="text-gray-400">Provider fee</span>
+                  <span className="font-bold text-gray-800 font-mono">{successScreenData.pendingExternal ? 'Not confirmed' : Number.isFinite(Number(successScreenData.fee)) ? `${Number(successScreenData.fee).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Unavailable'}</span>
                 </div>
                 <div className="flex justify-between border-t border-gray-200/60 pt-2 font-semibold">
                   <span className="text-gray-800">{successScreenData.pendingExternal ? 'Pending Amount' : 'Net Settled'}</span>
@@ -2069,7 +2069,7 @@ export default function CashTransferModal({
                           <div>
                             <h5 className="text-xs sm:text-sm font-extrabold text-gray-900">{bank.bankName}</h5>
                             <p className="text-[11px] text-gray-400 font-medium font-mono">
-                              {bank.accountType} •••• {bank.lastFour} · saved local reference (not verified) · saved reference only
+                              {bank.accountType} •••• {bank.lastFour} · saved local reference (not verified)
                             </p>
                           </div>
                         </div>
@@ -2077,7 +2077,7 @@ export default function CashTransferModal({
                           onClick={() => {
                             const updated = linkedBanks.filter((b) => b.id !== bank.id);
                             setLinkedBanks(updated);
-                            showToast(`Remove saved referenceed ${bank.bankName} checking account.`, 'info');
+                            showToast(`Removed saved local reference for ${bank.bankName} checking account.`, 'info');
                           }}
                           className="text-[10px] text-red-500 hover:text-red-700 hover:underline font-bold cursor-pointer"
                         >
