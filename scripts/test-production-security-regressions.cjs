@@ -17,6 +17,18 @@ assert(wireRoute.includes('status(503)'), 'Wire verification must fail closed un
 assert(!/HMAC INTEGRITY SEAL VERIFIED|RECONCILED ON LEDGER|5000000/.test(wireRoute), 'Wire verification must not synthesize proof or amounts.');
 assert(!server.includes('sovereign-production-master-secret-seed'), 'Production must not contain a deterministic secret seed.');
 assert(server.includes('Secret-dependent operations remain disabled'), 'Missing production secrets must disable dependent operations.');
+assert(!server.includes('mlaframboisemm@gmail.com') && !server.includes('+19057184275') && !server.includes('bc1q9057184275marcel001'), 'Server source must not contain hard-coded owner contact or wallet identifiers.');
+assert(!server.includes('W5UGWC7OEGZ44N4Q6APIAPLI'), 'Server source must not contain a hard-coded MFA seed.');
+assert(!server.includes('Auto-upgraded sovereign operator'), 'Admin status must never auto-upgrade KYC.');
+assert(server.includes('SECURE_PASSWORD_RESET_NOT_CONFIGURED'), 'Password reset must fail closed until recovery tokens are verified.');
+assert(server.includes('AUTHORIZATION_CODE_EXCHANGE_NOT_CONFIGURED'), 'OAuth session exchange must not issue sessions from unverified codes.');
+assert(server.includes('if (!IS_PRODUCTION && ENABLE_DEV_TEST_TOKEN)'), 'Development test-token route must be disabled in production.');
+assert(server.includes('WISE_WEBHOOK_RECONCILIATION_DISABLED'), 'Wise webhook processing must fail closed until signature and user mapping checks exist.');
+assert(server.includes('PLAID_ADAPTER_NOT_CONNECTED'), 'Plaid linking must fail closed until per-user token storage is implemented.');
+assert(server.includes('LEGACY_COINBASE55_ADAPTER_DISABLED'), 'Legacy Coinbase55 endpoints must not expose global account data.');
+assert(server.includes('SOVEREIGN_TRADE_PROVIDER_REQUIRED') && server.includes('SOVEREIGN_CONVERSION_PROVIDER_REQUIRED'), 'Synthetic sovereign trade and conversion routes must be disabled.');
+assert(server.includes('securityAnswerHash') && server.includes('crypto.scryptSync') && server.includes('bankAccountLast4'), 'E-transfer security answers must be hashed and full account numbers must not be stored in new records.');
+
 const tradeStart = server.indexOf("app.post('/api/coinbase/trade'");
 const tradeEnd = server.indexOf("app.post('/api/coinbase/send'", tradeStart);
 const tradeRoute = server.slice(tradeStart, tradeEnd);
