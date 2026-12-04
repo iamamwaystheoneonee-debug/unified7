@@ -88,8 +88,7 @@ export default function SovereignIntelligenceView({
   onUpdateTokens = async () => {},
   wallets = [],
   marshallConfig = null,
-  onCreateYieldWallet,
-  onAddTransaction
+  onCreateYieldWallet
 }: SovereignIntelligenceViewProps) {
   // Input fields
   const [stakeAmount, setStakeAmount] = useState<string>('');
@@ -109,49 +108,17 @@ export default function SovereignIntelligenceView({
 
   // Live Yield Engine State
   const [selectedYieldSymbol, setSelectedYieldSymbol] = useState<string>('ETH');
-  const [isClaimingYield, setIsClaimingYield] = useState(false);
 
-  // Derive yield candidates from sovereignTokens
+  // Only display provider-supplied pending yield. Never synthesize yield amounts.
   const yieldCandidates = useMemo(() => {
-    return sovereignTokens.map(t => ({
-      symbol: t.symbol,
-      name: t.name,
-      // Simulate pending yield if not present (Institutional baseline)
-      pending: t.symbol === 'ETH' ? 1.4582 : t.symbol === 'USDF' ? 24500.00 : (Number(t.balance.replace(/,/g, '')) * 0.00012)
-    })).filter(y => y.pending > 0);
+    return sovereignTokens.map((token) => ({
+      symbol: token.symbol,
+      name: token.name,
+      pending: Number(token.pendingYield ?? token.pending_yield ?? 0),
+    })).filter((candidate) => Number.isFinite(candidate.pending) && candidate.pending > 0);
   }, [sovereignTokens]);
 
-  const activeYield = yieldCandidates.find(y => y.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
-
-  const handleClaimYield = async (asset: string, amount: number) => {
-    setIsClaimingYield(true);
-    try {
-      const res = await fetch('/api/yield/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceId: asset === 'ETH' ? 'KILN_LIDO' : asset === 'USDF' ? 'BLACKROCK_BUIDL' : `GENERIC_${asset}`,
-          asset,
-          amount,
-          destinationAddress: sovIntelState.targetYieldAddress
-        })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        triggerNotification(`Successfully claimed ${amount.toFixed(4)} ${asset} to your Sovereign Yield Hub! Hash: ${data.txHash.slice(0, 10)}...`, 'success');
-        if (onAddTransaction && data.transaction) {
-          onAddTransaction(data.transaction);
-        }
-        // Update local state if needed (simulated)
-      } else {
-        triggerNotification(`Yield claim failed: ${data.message || 'Unknown error'}`, 'error');
-      }
-    } catch (e: any) {
-      triggerNotification(`Network error during yield claim: ${e.message}`, 'error');
-    } finally {
-      setIsClaimingYield(false);
-    }
-  };
+  const activeYield = yieldCandidates.find((candidate) => candidate.symbol === selectedYieldSymbol) || yieldCandidates[0] || null;
 
   const handleRunUnifiedSync = async () => {
     setIsSyncingUnified(true);
@@ -2128,11 +2095,13 @@ export default function SovereignIntelligenceView({
                         </span>
                       </div>
                       <button
-                        onClick={() => handleClaimYield(activeYield?.symbol, activeYield?.pending)}
-                        disabled={!activeYield || activeYield.pending === 0 || isClaimingYield}
-                        className="px-4 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-black border border-emerald-500/40 transition disabled:opacity-30 cursor-pointer shadow-lg shadow-emerald-500/5"
+                        type="button"
+                        disabled
+                        aria-disabled="true"
+                        title="Read-only wallet review: reward claims are disabled."
+                        className="px-4 py-2 bg-slate-700/20 text-slate-400 rounded-lg text-[10px] font-black border border-slate-500/30 opacity-60 cursor-not-allowed"
                       >
-                        {isClaimingYield ? 'CLAIMING...' : 'CLAIM REWARDS'}
+                        CLAIMS DISABLED (READ-ONLY)
                       </button>
                     </div>
                   </div>
