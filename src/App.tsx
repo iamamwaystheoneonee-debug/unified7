@@ -2761,6 +2761,9 @@ export default function App() {
         {/* --- Tab 2: Trade marketplace --- */}
         {currentTab === 'trade' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-12 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
+              Live order execution is disabled. Market information may be displayed, but no buy, sell, swap, or rebalance order can be submitted and no wallet balance is changed.
+            </div>
             
             {/* Wide Marketplace Table */}
             <div className="lg:col-span-8 space-y-6">
