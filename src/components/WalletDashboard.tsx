@@ -36,7 +36,7 @@ export const WalletDashboard: React.FC = () => {
   const chainAssets = useMemo(() => (Array.isArray(snapshot?.observations) ? snapshot.observations : [])
     .filter((item: any) => item?.source === 'ONCHAIN_RPC'), [snapshot]);
   const eligibleAssets = useMemo(() => chainAssets
-    .filter((item: any) => item.addressEvidence !== 'IMPORTED_REGISTRY_UNVERIFIED'), [chainAssets]);
+    .filter((item: any) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY'), [chainAssets]);
   const pricedAssets = useMemo(() => eligibleAssets
     .filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0), [eligibleAssets]);
   const pricedSubtotal = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
