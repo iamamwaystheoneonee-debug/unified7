@@ -27,5 +27,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:ledger-encryption-guard
+      - run: npm run test:transactional-ledger-guard
       - run: npm run lint
       - run: npm run build
