@@ -6548,8 +6548,8 @@ app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
           console.error('[TRANSACTION TRACK] Confirmed existing EVM transaction but ledger mirror failed:', ledgerError?.message || ledgerError);
         }
       }
-      return res.status(verification.status === 'completed' ? 200 : 202).json({
-        success: true,
+      return res.status(verification.status === 'completed' ? 200 : verification.status === 'failed' ? 422 : 202).json({
+        success: verification.status !== 'failed',
         alreadyTracked: true,
         transaction: { id: existing[0].id, hash, status: verification.status || existing[0].status, ...verification }
       });
@@ -6593,7 +6593,7 @@ app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
       network: normalizedNetwork,
       ...verification
     };
-    return res.status(verification.status === 'completed' ? 200 : 202).json({ success: true, transaction: responseTx });
+    return res.status(verification.status === 'completed' ? 200 : verification.status === 'failed' ? 422 : 202).json({ success: verification.status !== 'failed', transaction: responseTx });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: 'TRANSACTION_TRACK_ERROR', message: error?.message || 'Failed to record transaction observation.' });
   }
