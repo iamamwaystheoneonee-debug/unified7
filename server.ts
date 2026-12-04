@@ -2251,59 +2251,41 @@ app.get('/api/health', (req, res) => {
 // SOVEREIGN SHADOW LAYERS: JURISDICTIONAL FAILOVER & PRIVATE RPC
 // ============================================================================
 
-app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
-  const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-  res.json({
-    primary: { provider: 'Render', region: 'Oregon, US', status: 'ACTIVE' },
-    secondary: { provider: 'CloudSigma', region: 'Zurich, CH', status: 'STANDBY', latency: '6ms' },
-    tertiary: { provider: 'Exoscale', region: 'Singapore, SG', status: 'STANDBY', latency: '14ms' },
-    rpcNodes: {
-      ethereum: process.env.PRIVATE_RPC_ETH ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)',
-      bitcoin: process.env.PRIVATE_RPC_BTC ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)'
-    },
-    otcDesk: { provider: 'B2C2 / Cumberland', status: 'CONNECTED', activeRails: ['USD', 'CAD', 'ETH', 'BTC'] }
-  });
+app.get('/api/sovereign/failover/status', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.json({ success: true, status: 'NOT_CONFIGURED', activeFailover: false, message: 'No external failover provider or independent disaster-recovery attestation is configured.' });
 });
+
 
 app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   return res.status(501).json({ success: false, error: 'OTC_TRADE_NOT_IMPLEMENTED', message: 'No provider transaction, settlement, wallet balance, or confirmation record was created.' });
 });
 
 
-app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
-  res.json({ success: true, banks: INTERAC_BANKS });
+app.get('/api/sovereign/interac/banks', requireAuth, requireOwner, (req: any, res: any) => {
+  const banks = Array.isArray(INTERAC_BANKS) ? INTERAC_BANKS.map((bank: any) => ({
+    bankId: String(bank.bankId || bank.id || ''),
+    bankName: String(bank.bankName || bank.name || ''),
+    institutionNumber: bank.institutionNumber || null,
+    connected: false
+  })) : [];
+  return res.json({ success: true, scope: 'INSTITUTION_DIRECTORY_ONLY', banks, message: 'Institution listings are not linked bank accounts or payment instructions.' });
 });
+
 
 app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   return res.status(501).json({ success: false, error: 'INTERAC_ATOMIC_SEND_NOT_IMPLEMENTED', message: 'No provider transaction, settlement, wallet balance, or confirmation record was created.' });
 });
 
 
-app.get('/api/sovereign/security/quantum-status', requireAuth, (req: any, res: any) => {
-  res.json({
-    pqrStatus: 'ACTIVE',
-    algorithm: 'Dilithium-5 / SPHINCS+',
-    entropySource: 'TRNG (Thermal Noise)',
-    shieldStrength: 'Level 7 (State-Grade)',
-    lastRotation: new Date().toISOString()
-  });
+app.get('/api/sovereign/security/quantum-status', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.json({ success: true, status: 'NOT_CONFIGURED', algorithm: null, entropySource: null, shieldStrength: null, message: 'No post-quantum HSM or hardware entropy attestation is connected to this service.' });
 });
 
-app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, async (req: any, res: any) => {
-  const { inactivityPeriodDays, backupVaultAddress } = req.body;
-  // This records the "Dead Man's Switch" logic in the encrypted ledger
-  console.log(`[SOVEREIGN HEIR] Inheritance protocol set to ${inactivityPeriodDays} days. Backup: ${backupVaultAddress}`);
-  return res.json({
-    success: true,
-    protocol: 'SOVEREIGN_HEIR_PROTOCOL_V1',
-    status: 'ARMED',
-    message: `Inheritance protocol ARMED. Authority will automatically transfer to ${backupVaultAddress} after ${inactivityPeriodDays} days of Principal inactivity.`
-  });
+
+app.post('/api/sovereign/security/inheritance-setup', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'INHERITANCE_AUTOMATION_NOT_IMPLEMENTED', message: 'No dead-man switch or beneficiary transfer was armed. No authority or wallet records were changed.' });
 });
 
-/**
- * reCAPTCHA Verification endpoint for Authentication flows.
- */
 app.post('/api/auth/verify-recaptcha', async (req, res) => {
   const { token, action } = req.body;
 
@@ -15182,10 +15164,14 @@ async function startServer() {
   return res.status(503).json({ success: false, error: 'LEGACY_RECONCILIATION_DISABLED', scope: 'READ_ONLY_ASSET_INVENTORY_ONLY', message: 'Use /api/unified-assets for read-only observations. No ledger reconciliation was performed.' });
 });
 
-  app.post('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
-  app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
+  app.post('/api/sovereign/sync-unified', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEGACY_RECONCILIATION_DISABLED', scope: 'READ_ONLY_ASSET_INVENTORY_ONLY', message: 'Use /api/unified-assets for read-only observations. No ledger reconciliation was performed.' });
+});
 
-  // Aggregated sync for high-speed frontend synchronization
+  app.get('/api/sovereign/sync-unified', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEGACY_RECONCILIATION_DISABLED', scope: 'READ_ONLY_ASSET_INVENTORY_ONLY', message: 'Use /api/unified-assets for read-only observations. No ledger reconciliation was performed.' });
+});
+
   app.get('/api/gateways/aggregated-sync', requireAuth, requireOwner, (req: any, res: any) => {
   return res.status(503).json({ success: false, error: 'GATEWAY_AGGREGATION_NOT_CONFIGURED', message: 'No gateway synchronization was asserted.' });
 });
