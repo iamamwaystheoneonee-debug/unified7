@@ -93,6 +93,9 @@ import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
 import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, parseStoredUsdBalance, preserveStoredHoldings } from './lib/portfolio-state';
 
+// Public watch address only; this configuration does not prove ownership or balance.
+const CONFIGURED_BTC_WATCH_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
+
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
   return {
@@ -2033,7 +2036,7 @@ export default function App() {
         isCash: false,
         symbol: hold.symbol,
         name: coin?.name || (hold.symbol === 'BTC' ? 'Bitcoin' : hold.symbol),
-        sublabel: hold.symbol === 'BTC' ? PUBLISHED_BTC_ADDRESS : (coin?.name || hold.symbol),
+        sublabel: hold.symbol === 'BTC' ? (CONFIGURED_BTC_WATCH_ADDRESS ? `${CONFIGURED_BTC_WATCH_ADDRESS} · ownership unverified` : 'No configured watch address') : (coin?.name || hold.symbol),
         color: coin?.color || (hold.symbol === 'BTC' ? '#F7931A' : '#0052FF'),
         amountFormatted: `${assetAmount.toFixed(hold.symbol === 'BTC' ? 5 : 2)} ${hold.symbol}`,
         amountNum: assetAmount,
@@ -3502,8 +3505,8 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
-                btcAddress={PUBLISHED_BTC_ADDRESS}
+                btcBalance={Number(holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0)}
+                btcAddress={CONFIGURED_BTC_WATCH_ADDRESS}
                 coins={coins}
                 holdings={holdings}
                 transactions={transactions}
