@@ -6496,7 +6496,7 @@ app.get('/api/admin/ledger/entries', requireAuth, requireMfa, async (req: any, r
   }
 });
 
-app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req: any, res) => {
+app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, requireOwner, async (req: any, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
   }
@@ -11185,7 +11185,7 @@ app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res)
   }
 });
 
-app.post('/api/coinbase/withdraw', requireAuth, withdrawalRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
+app.post('/api/coinbase/withdraw', requireAuth, withdrawalRateLimiter, requireMfa, requireKyc(3), requireOwner, async (req: any, res) => {
   const { amount, method, bankName, speed, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -13032,7 +13032,10 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/payout', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res) => {
+  if (String(process.env.STRIPE_PAYOUTS_ENABLED || 'false').toLowerCase() !== 'true') {
+    return res.status(503).json({ success: false, error: 'STRIPE_PAYOUTS_DISABLED', message: 'Stripe payouts remain disabled until the live payout destination and provider settlement lifecycle are explicitly configured.' });
+  }
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
@@ -13052,39 +13055,7 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
     }
     let externalCash = Number(wallets[0].balance || 0);
 
-    // Reconcile legacy drift: infer cleared USD from completed tx ledger and raise wallet balance if it is lower.
-    try {
-      const userTxs = db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC', [req.user.id]) as any[];
-      let derivedClearedUsd = 0;
-
-      for (const tx of userTxs) {
-        const symbol = String(tx.assetSymbol || tx.asset_symbol || '').toUpperCase();
-        const status = String(tx.status || '').toLowerCase();
-        if (symbol !== 'USD' || status !== 'completed') {
-          continue;
-        }
-
-        const amountValue = Number(tx.amount || 0);
-        if (!Number.isFinite(amountValue) || amountValue <= 0) {
-          continue;
-        }
-
-        const type = String(tx.type || '').toUpperCase();
-        if (type === 'RECEIVE') {
-          derivedClearedUsd += amountValue;
-        } else if (type === 'SEND') {
-          derivedClearedUsd -= amountValue;
-        }
-      }
-
-      derivedClearedUsd = Math.max(0, Number(derivedClearedUsd.toFixed(2)));
-      if (derivedClearedUsd > externalCash + 0.009) {
-        externalCash = derivedClearedUsd;
-        console.log(`[PAYOUT ROUTER] Reconciled USD wallet to cleared ledger amount: $${externalCash.toFixed(2)}.`);
-      }
-    } catch (reconcileErr) {
-      console.warn('[PAYOUT ROUTER] Failed to run pre-payout wallet reconciliation:', reconcileErr);
-    }
+    // The wallet's current available balance is authoritative here. Completed transaction history is not used to synthesize or increase spendable funds.
 
     if (amountNum > externalCash) {
       return res.status(400).json({
@@ -13105,8 +13076,8 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
     try {
       stripeAvailable = await fetchStripeAvailableUsd(stripeKey);
     } catch (e) {
-      console.warn('[PAYOUT ROUTER] Failed to fetch fresh Stripe balance, using cache:', e);
-      stripeAvailable = GLOBAL_STRIPE_BALANCE.available;
+      console.warn('[PAYOUT ROUTER] Live Stripe balance unavailable; payout is not submitted:', e);
+      return res.status(503).json({ error: 'STRIPE_BALANCE_UNAVAILABLE', message: 'A fresh Stripe available balance could not be verified. No payout was submitted.' });
     }
 
     let stripeAccountCountry = '';
@@ -13122,7 +13093,7 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
     // Payouts must be backed by currently available Stripe funds only.
     if (stripeAvailable < amountNum) {
       const refillNeeded = Number((amountNum - stripeAvailable).toFixed(2));
-      const autoTopupEnabled = String(process.env.STRIPE_AUTO_TOPUP_ENABLED || 'true').toLowerCase() !== 'false';
+      const autoTopupEnabled = String(process.env.STRIPE_AUTO_TOPUP_ENABLED || 'false').toLowerCase() === 'true';
       let topupsSupported = false;
       let topupRequested = false;
       let topupStatus = '';
@@ -13185,7 +13156,7 @@ app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
       }
 
       if (stripeAvailable < amountNum) {
-        const fallbackEnabled = String(process.env.LEDGER_PAYOUT_EXTERNAL_FALLBACK_ENABLED || 'true').toLowerCase() !== 'false';
+        const fallbackEnabled = String(process.env.LEDGER_PAYOUT_EXTERNAL_FALLBACK_ENABLED || 'false').toLowerCase() === 'true';
         const shouldAttemptExternalFallback = fallbackEnabled && (!topupRequested || Boolean(topupError));
 
         if (shouldAttemptExternalFallback) {
@@ -16004,7 +15975,7 @@ async function startServer() {
   }
 
   function startManualPayoutQueueWorker(intervalMs = 60 * 1000) {
-    if (String(process.env.PAYOUT_QUEUE_WORKER_ENABLED || 'true').toLowerCase() === 'false') {
+    if (String(process.env.PAYOUT_QUEUE_WORKER_ENABLED || 'false').toLowerCase() !== 'true') {
       return;
     }
 
