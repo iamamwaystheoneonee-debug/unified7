@@ -6865,7 +6865,7 @@ async function getSovereignsGatewayBalanceAdjustment(userId?: string) {
       if (String(payload.userId || payload.createdBy || '') !== userId) continue;
       if (!['executed', 'completed', 'success'].includes(String(entry.status || ''))) continue;
       const amount = Number(payload.amount || 0);
-      if (entry.type === 'transfer' && (payload.method === 'bank' || payload.method === 'wallet_send')) {
+      if (entry.type === 'transfer' && payload.method === 'bank') {
         if (payload.action === 'settlement.withdrawal') adjustment -= amount;
         else if (payload.action === 'settlement.deposit') adjustment += amount;
       }
@@ -6898,7 +6898,7 @@ async function getTransactionsFromLedger(userId: string) {
         if (type === 'transfer') {
           const action = payload.action || '';
           const method = payload.method || '';
-          if (action === 'settlement.withdrawal' || method === 'bank_withdraw' || method === 'atm_cashout' || method === 'etransfer_withdraw') {
+          if (action === 'settlement.withdrawal' || action === 'wallet_send' || method === 'bank_withdraw' || method === 'atm_cashout' || method === 'etransfer_withdraw') {
             list.push({
               id: entry.id,
               type: 'SEND',
