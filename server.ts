@@ -266,187 +266,46 @@ function getStripeWebhookSecrets(): string[] {
   return [...secrets];
 }
 
-async function finalizeStripeCheckoutSession(params: {
-  sessionId: string;
-  stripeKey: string;
-  sessionJson: any;
-  expectedUserId?: string;
-}) {
-  const { sessionId, stripeKey, sessionJson, expectedUserId } = params;
-
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [sessionId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
+async function handleStripeWebhookRequest(req: any, res: any) {
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  const signature = String(req.headers['stripe-signature'] || '').trim();
+  const secrets = getStripeWebhookSecrets();
+  if (!stripeKey || !signature || secrets.length === 0) {
+    return res.status(503).json({ success: false, error: 'STRIPE_WEBHOOK_NOT_CONFIGURED' });
   }
-
-  if (sessionJson.payment_status !== 'paid') {
-    throw Object.assign(new Error('This Stripe transaction has not been marked as paid.'), { code: 'PAYMENT_NOT_PAID' });
-  }
-
-  const userId = String(sessionJson.metadata?.userId || sessionJson.client_reference_id || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
-  }
-
-  const amountCad = parseFloat(sessionJson.metadata?.amountCad || '0');
-  const amountUsd = parseFloat(sessionJson.metadata?.amountUsd || '0');
-
-  if (amountUsd <= 0) {
-    throw Object.assign(new Error('Session metadata does not contain a valid amount.'), { code: 'INVALID_METADATA_AMOUNT' });
-  }
-
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized checkout session. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized checkout session. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      sessionId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Card/Apple Pay Deposit (Session: ${sessionId.substring(0, 15)}...)`,
-      sessionId,
-      'completed',
-      'stripe_gateway',
-      'user_wallet'
-    ]
-  );
-
-  await recordLedgerEntry({
-    type: 'transfer',
-    status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Checkout',
-      userId,
-      referenceNotes: `Stripe Checkout Session deposit: ${sessionId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: sessionId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
+  try {
+    const payload = Buffer.isBuffer(req.body)
+      ? req.body
+      : (req.rawBody ? Buffer.from(req.rawBody) : Buffer.from(JSON.stringify(req.body || {})));
+    if (!payload.length) return res.status(400).json({ success: false, error: 'STRIPE_WEBHOOK_BODY_MISSING' });
+    const stripeInstance = require('stripe')(stripeKey);
+    let verifiedEvent: any = null;
+    for (const secret of secrets) {
+      try {
+        verifiedEvent = stripeInstance.webhooks.constructEvent(payload, signature, secret);
+        break;
+      } catch { /* Try each configured endpoint secret. */ }
     }
-  });
-
-  return { success: true, amountUsd };
+    if (!verifiedEvent) return res.status(400).json({ success: false, error: 'STRIPE_WEBHOOK_SIGNATURE_INVALID' });
+    console.info('[STRIPE WEBHOOK] Signature verified; event recorded as received only.', {
+      eventType: String(verifiedEvent.type || 'unknown'),
+      eventId: String(verifiedEvent.id || '')
+    });
+    return res.status(202).json({
+      success: true,
+      received: true,
+      processed: false,
+      settlementEnabled: false,
+      eventType: String(verifiedEvent.type || 'unknown'),
+      message: 'Webhook signature verified. Automated balance credit, payout settlement, and refund processing remain disabled pending a reviewed lifecycle.'
+    });
+  } catch (error: any) {
+    console.error('[STRIPE WEBHOOK] Verification failed:', error?.message || error);
+    return res.status(400).json({ success: false, error: 'STRIPE_WEBHOOK_VERIFICATION_FAILED' });
+  }
 }
 
-async function finalizeStripePaymentIntent(params: {
-  paymentIntentId: string;
-  stripeKey: string;
-  paymentIntentJson: any;
-  expectedUserId?: string;
-}) {
-  const { paymentIntentId, stripeKey, paymentIntentJson, expectedUserId } = params;
-
-  const existingTx = db.execute('SELECT * FROM transactions WHERE id = ?', [paymentIntentId]) as any[];
-  if (existingTx && existingTx.length > 0) {
-    return { success: true, alreadyProcessed: true, amountUsd: Number(existingTx[0].amount) };
-  }
-
-  if (paymentIntentJson.status !== 'succeeded' && paymentIntentJson.status !== 'processing') {
-    throw Object.assign(new Error(`PaymentIntent status is ${paymentIntentJson.status}, expected 'succeeded'.`), { code: 'PAYMENT_NOT_SUCCEEDED' });
-  }
-
-  const userId = String(paymentIntentJson.metadata?.userId || expectedUserId || '').trim();
-  if (!userId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'MISSING_USER_ID' });
-  }
-  if (expectedUserId && userId !== expectedUserId) {
-    throw Object.assign(new Error('Transaction ownership verification failed.'), { code: 'FORBIDDEN' });
-  }
-
-  const amountCad = parseFloat(paymentIntentJson.metadata?.amountCad || (paymentIntentJson.amount ? (paymentIntentJson.amount / 100).toString() : '0'));
-  let amountUsd = parseFloat(paymentIntentJson.metadata?.amountUsd || '0');
-  if (amountUsd <= 0 && amountCad > 0) {
-    const activeRate = parseFloat(paymentIntentJson.metadata?.fxRate) || DEFAULT_USD_CAD_RATE;
-    amountUsd = convertCadToUsd(amountCad, activeRate);
-  }
-
-  if (amountUsd <= 0) {
-    amountUsd = Math.max(1, (paymentIntentJson.amount || 100) / 100);
-  }
-
-  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-  if (wallets && wallets.length > 0) {
-    const currentBalance = Number(wallets[0].balance || 0);
-    const nextBalance = Number((currentBalance + amountUsd).toFixed(2));
-    console.log(`[STRIPE] Finalized PaymentIntent. Credited USD wallet from $${currentBalance.toFixed(2)} to $${nextBalance.toFixed(2)}.`);
-  } else {
-    const publicAddressEth = '0x' + crypto.randomBytes(20).toString('hex');
-    const publicAddressBtc = 'bc1' + crypto.randomBytes(20).toString('hex');
-    db.execute(
-      'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [`wallet_${crypto.randomUUID()}`, userId, 'USD', Number(amountUsd.toFixed(2)), publicAddressEth, publicAddressBtc, 0, 'live', 0, '']
-    );
-    console.log(`[STRIPE] Finalized PaymentIntent. Created USD wallet with initial credited balance $${Number(amountUsd).toFixed(2)}.`);
-  }
-
-  db.execute(
-    `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      paymentIntentId,
-      userId,
-      'RECEIVE',
-      'USD',
-      amountUsd,
-      amountUsd,
-      Date.now(),
-      `Stripe Payment Element Deposit (${paymentIntentId.substring(0, 15)}...)`,
-      paymentIntentId,
-      'completed',
-      'stripe_payment_element',
-      'user_wallet'
-    ]
-  );
-
-  await recordLedgerEntry({
-    type: 'transfer',
-    status: 'executed',
-    payload: {
-      action: 'settlement.deposit',
-      method: 'stripe_payment_element',
-      amount: amountUsd,
-      currency: 'USD',
-      amountCad: amountCad,
-      bankName: 'Stripe Payment Element',
-      userId,
-      referenceNotes: `Stripe Payment Element Intent: ${paymentIntentId}`
-    },
-    result: {
-      state: 'reconciled',
-      recordedAt: new Date().toISOString(),
-      trackingReferenceId: paymentIntentId,
-      amountDelta: `+$${amountCad.toFixed(2)} CAD`
-    }
-  });
-
-  return { success: true, amountUsd, paymentIntentId };
-}
+// Stripe deposit finalizers removed until verified settlement, reserve, refund, and chargeback lifecycle is implemented.
 
 const CANADIAN_BANK_PORTAL_URLS: Record<string, string> = {
   manulife: 'https://www.manulifebank.ca',
@@ -11856,363 +11715,69 @@ app.post('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, requireKyc(3)
 });
 
 
-app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, res) => {
-  const { amount, fxRate, origin } = req.body || {};
-  const amountCad = parseFloat(amount);
-  if (isNaN(amountCad) || amountCad <= 0) {
-    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
-  }
-
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
-  }
-
-  try {
-    const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
-    const amountUsd = convertCadToUsd(amountCad, activeRate);
-
-    const sessionRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'stripe-version': '2026-02-25.preview'
-      },
-      body: new URLSearchParams({
-        'success_url': `${origin || 'https://www.pay.sovereigns.ca'}/?action=stripe_success&session_id={CHECKOUT_SESSION_ID}`,
-        'cancel_url': `${origin || 'https://www.pay.sovereigns.ca'}/`,
-        'mode': 'payment',
-        'managed_payments[enabled]': 'true',
-        'customer_email': req.user.email,
-        'client_reference_id': req.user.id,
-        'payment_method_types[0]': 'card',
-        'line_items[0][price_data][currency]': 'cad',
-        'line_items[0][price_data][product_data][name]': 'Sovereign Wallet Fund Deposit',
-        'line_items[0][price_data][unit_amount]': String(Math.round(amountCad * 100)),
-        'line_items[0][quantity]': '1',
-        'metadata[userId]': req.user.id,
-        'metadata[amountCad]': String(amountCad),
-        'metadata[amountUsd]': String(amountUsd),
-        'metadata[fxRate]': String(activeRate)
-      }).toString()
-    });
-
-    if (!sessionRes.ok) {
-      const errText = await sessionRes.text();
-      throw new Error(errText || 'Stripe Checkout API request failed');
-    }
-
-    const sessionJson = await sessionRes.json() as any;
-    res.json({ success: true, url: sessionJson.url });
-  } catch (err: any) {
-    console.error('Stripe session creation error:', err);
-    res.status(500).json({ error: 'STRIPE_SESSION_FAILED', message: err.message || String(err) });
-  }
+app.post('/api/stripe/create-checkout-session', requireAuth, requireMfa, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'STRIPE_DEPOSITS_DISABLED_PENDING_SETTLEMENT_LIFECYCLE', message: 'No Checkout Session was created. Card deposits remain disabled until chargeback, refund, pending-credit, and release handling are implemented.' });
 });
 
-app.post('/api/stripe/finalize-session', requireAuth, async (req: any, res) => {
-  const { session_id } = req.body || {};
-  if (!session_id) {
-    return res.status(400).json({ error: 'MISSING_SESSION_ID', message: 'session_id parameter is required.' });
-  }
 
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
-  }
-
-  try {
-    // Retrieve session from Stripe
-    const sessionRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${session_id}`, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${stripeKey}`,
-        'stripe-version': '2026-02-25.preview'
-      }
-    });
-
-    if (!sessionRes.ok) {
-      const errText = await sessionRes.text();
-      throw new Error(errText || 'Failed to retrieve Stripe session details');
-    }
-
-    const sessionJson = await sessionRes.json() as any;
-    const result = await finalizeStripeCheckoutSession({
-      sessionId: session_id,
-      stripeKey,
-      sessionJson,
-      expectedUserId: req.user.id
-    });
-
-    res.json(result);
-  } catch (err: any) {
-    console.error('Stripe finalization error:', err);
-    const status = Number(err?.status || err?.code === 'FORBIDDEN' ? 403 : err?.code === 'PAYMENT_NOT_PAID' ? 400 : err?.code === 'INVALID_METADATA_AMOUNT' ? 400 : err?.code === 'MISSING_USER_ID' ? 400 : 500);
-    res.status(status).json({ error: 'STRIPE_FINALIZATION_FAILED', message: err.message || String(err) });
-  }
+app.post('/api/stripe/finalize-session', requireAuth, requireMfa, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'STRIPE_SETTLEMENT_DISABLED', message: 'No wallet credit was applied. Stripe settlement finalization is disabled pending a reviewed deposit lifecycle.' });
 });
 
-// Read-only Stripe configuration endpoint (No MFA required as per Eager GET guidelines)
-app.get('/api/stripe/config', async (req, res) => {
-  const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY;
-  res.json({
-    publishableKey,
-    configured: !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.trim() !== '')
+app.get('/api/stripe/config', (req: any, res: any) => {
+  const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || null;
+  const configured = Boolean(String(process.env.STRIPE_SECRET_KEY || '').trim() && publishableKey);
+  return res.json({
+    publishableKey, configured,
+    depositsEnabled: false,
+    payoutsEnabled: false,
+    status: configured ? 'CONFIGURED_BUT_DISABLED_PENDING_SETTLEMENT_REVIEW' : 'NOT_CONFIGURED'
   });
 });
 
-// Stripe Payment Element Intent Creation (elements.create('payment', options))
-app.post('/api/stripe/create-payment-intent', requireAuth, async (req: any, res) => {
-  const { amount, currency = 'cad', fxRate, description } = req.body || {};
-  const amountCad = parseFloat(amount);
-  if (isNaN(amountCad) || amountCad <= 0) {
-    return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Please enter a valid deposit amount.' });
-  }
+app.post('/api/stripe/create-payment-intent', requireAuth, requireMfa, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'STRIPE_DEPOSITS_DISABLED_PENDING_SETTLEMENT_LIFECYCLE', message: 'No PaymentIntent was created. Card deposits remain disabled until server-sourced FX, pending-credit, refund, and chargeback handling are fully enabled.' });
+});
 
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  const activeRate = parseFloat(fxRate) || DEFAULT_USD_CAD_RATE;
-  const amountUsd = convertCadToUsd(amountCad, activeRate);
-  const amountCents = Math.round(amountCad * 100);
-  const publishableKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY;
+app.post('/api/stripe/confirm-payment-intent', requireAuth, requireMfa, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'STRIPE_SETTLEMENT_DISABLED', message: 'No wallet credit was applied. Payment confirmation is disabled pending a reviewed deposit lifecycle.' });
+});
 
-  if (!stripeKey || !publishableKey) {
-    return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe credentials are required; no simulated PaymentIntent is created.' });
-  }
 
+app.get('/api/stripe/balance', requireAuth, requireOwner, async (req: any, res: any) => {
+  const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
+  if (!stripeKey) return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', status: 'UNAVAILABLE' });
   try {
-    const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'stripe-version': '2026-02-25.preview'
-      },
-      body: new URLSearchParams({
-        'amount': String(amountCents),
-        'currency': currency.toLowerCase(),
-        'automatic_payment_methods[enabled]': 'true',
-        'description': description || `Sovereign Deposit - ${req.user.email || req.user.id}`,
-        'metadata[userId]': req.user.id,
-        'metadata[amountCad]': String(amountCad),
-        'metadata[amountUsd]': String(amountUsd),
-        'metadata[fxRate]': String(activeRate),
-        'metadata[userEmail]': req.user.email || ''
-      }).toString()
+    const response = await fetch('https://api.stripe.com/v1/balance', {
+      headers: { Authorization: `Bearer ${stripeKey}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000)
     });
-
-    if (!piRes.ok) {
-      const errText = await piRes.text();
-      throw new Error(errText || 'Stripe PaymentIntent request failed');
-    }
-
-    const piJson = await piRes.json() as any;
+    if (!response.ok) return res.status(502).json({ success: false, error: 'STRIPE_BALANCE_PROVIDER_ERROR', providerStatus: response.status });
+    const data = await response.json() as any;
+    const sum = (items: any[], currency: string) => (items || [])
+      .filter((item: any) => String(item.currency || '').toLowerCase() === currency)
+      .reduce((total: number, item: any) => total + Number(item.amount || 0) / 100, 0);
+    const availableUsd = sum(data.available, 'usd');
+    const pendingUsd = sum(data.pending, 'usd');
+    const availableCad = sum(data.available, 'cad');
+    const pendingCad = sum(data.pending, 'cad');
     return res.json({
-      clientSecret: piJson.client_secret,
-      paymentIntentId: piJson.id,
-      amountCad,
-      amountUsd,
-      currency: currency.toLowerCase(),
-      publishableKey
+      success: true, status: 'LIVE', source: 'STRIPE_API',
+      available: availableUsd, pending: pendingUsd, total: availableUsd + pendingUsd,
+      availableCad, pendingCad, observedAt: new Date().toISOString(),
+      scope: 'STRIPE_PLATFORM_BALANCE_ONLY',
+      excludesInternalLedger: true
     });
-  } catch (err: any) {
-    console.error('Stripe PaymentIntent creation error:', err);
-    return res.status(500).json({ error: 'PAYMENT_INTENT_CREATION_FAILED', message: err.message || String(err) });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, error: 'STRIPE_BALANCE_UNAVAILABLE', message: error?.message || 'Live Stripe balance unavailable.' });
   }
 });
 
-// Stripe Payment Element Confirmation Finalizer
-app.post('/api/stripe/confirm-payment-intent', requireAuth, async (req: any, res) => {
-  const { payment_intent_id } = req.body || {};
-  if (!payment_intent_id) {
-    return res.status(400).json({ error: 'MISSING_PI_ID', message: 'payment_intent_id parameter is required.' });
-  }
 
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe credentials are required; no simulated confirmation is returned.' });
-  }
-
-  try {
-    const piRes = await fetch(`https://api.stripe.com/v1/payment_intents/${payment_intent_id}`, {
-      method: 'GET',
-      headers: {
-        'Authorization': `Bearer ${stripeKey}`,
-        'stripe-version': '2026-02-25.preview'
-      }
-    });
-
-    if (!piRes.ok) {
-      const errText = await piRes.text();
-      throw new Error(errText || 'Failed to retrieve PaymentIntent from Stripe');
-    }
-
-    const piJson = await piRes.json() as any;
-    const result = await finalizeStripePaymentIntent({
-      paymentIntentId: payment_intent_id,
-      stripeKey,
-      paymentIntentJson: piJson,
-      expectedUserId: req.user.id
-    });
-
-    return res.json(result);
-  } catch (err: any) {
-    console.error('Stripe PaymentIntent confirmation error:', err);
-    return res.status(500).json({ error: 'PAYMENT_INTENT_CONFIRMATION_FAILED', message: err.message || String(err) });
-  }
+app.post('/api/stripe/sync', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEGACY_STRIPE_SYNC_DISABLED', message: 'No cached Stripe balance or internal ledger amount was presented as reconciled. Use the live Stripe balance endpoint only.' });
 });
 
-app.get('/api/stripe/balance', requireAuth, async (req: any, res) => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      console.warn('[STRIPE BALANCE] Failed to read treasury USD wallet:', walletErr);
-    }
-    return res.status(501).json({
-      error: 'STRIPE_NOT_CONFIGURED',
-      message: 'Stripe is not configured on this server.',
-      available: 0,
-      pending: 0,
-      total: 0,
-      treasuryExternalUsd,
-      consolidatedTotalUsd: treasuryExternalUsd
-    });
-  }
-
-  try {
-    // Trigger aggregated sync across primary & connected accounts
-    await syncAllStripeBalances();
-
-    let primaryAvailable = 0;
-    let primaryPending = 0;
-
-    try {
-      const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${stripeKey}`,
-          'Accept': 'application/json'
-        },
-        signal: AbortSignal.timeout(3500)
-      });
-
-      if (balanceRes.ok) {
-        const balanceJson = await balanceRes.json() as any;
-        for (const item of balanceJson.available || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          primaryAvailable += curr === 'cad' ? (amt / 100 / DEFAULT_USD_CAD_RATE) : (amt / 100);
-        }
-
-        for (const item of balanceJson.pending || []) {
-          const amt = item.amount || 0;
-          const curr = (item.currency || 'usd').toLowerCase();
-          primaryPending += curr === 'cad' ? (amt / 100 / DEFAULT_USD_CAD_RATE) : (amt / 100);
-        }
-      }
-    } catch (netErr) {
-      // Offline/timeout fallback: proceed with aggregated cached balance
-    }
-
-    let availableUsd = Math.max(GLOBAL_STRIPE_BALANCE.available || 0, primaryAvailable);
-    let pendingUsd = Math.max(GLOBAL_STRIPE_BALANCE.pending || 0, primaryPending);
-
-    // Include internal treasury USD wallet so UI can show a single reconciled total.
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      // Quiet fallback
-    }
-
-    const stripeTotalUsd = availableUsd + pendingUsd;
-    const consolidatedTotalUsd = stripeTotalUsd + treasuryExternalUsd;
-
-    res.json({
-      available: availableUsd,
-      pending: pendingUsd,
-      total: stripeTotalUsd,
-      treasuryExternalUsd,
-      consolidatedTotalUsd,
-      stripeConfigured: true,
-      lastSyncedAt: new Date().toISOString()
-    });
-  } catch (err: any) {
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (e) {}
-    res.json({
-      available: GLOBAL_STRIPE_BALANCE.available || 0,
-      pending: GLOBAL_STRIPE_BALANCE.pending || 0,
-      total: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      treasuryExternalUsd,
-      consolidatedTotalUsd: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0) + treasuryExternalUsd,
-      stripeConfigured: true,
-      lastSyncedAt: new Date().toISOString()
-    });
-  }
-});
-
-app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  try {
-    if (stripeKey && !stripeKey.includes('placeholder')) {
-      await syncAllStripeBalances();
-      await runAsymmetricForensicAudit();
-    }
-
-    let treasuryExternalUsd = 0;
-    try {
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-      if (wallets && wallets.length > 0) {
-        treasuryExternalUsd = Number(wallets[0].balance || 0);
-      }
-    } catch (walletErr) {
-      // Quiet fallback
-    }
-
-    const availableUsd = GLOBAL_STRIPE_BALANCE.available || 0;
-    const pendingUsd = GLOBAL_STRIPE_BALANCE.pending || 0;
-    const totalUsd = availableUsd + pendingUsd;
-
-    res.json({
-      success: true,
-      message: stripeKey ? 'Stripe balances and ledger reconciled successfully.' : 'Ledger synced. (Stripe API key pending configuration)',
-      available: availableUsd,
-      pending: pendingUsd,
-      total: totalUsd,
-      treasuryExternalUsd,
-      consolidatedTotalUsd: totalUsd + treasuryExternalUsd,
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
-    });
-  } catch (err: any) {
-    res.json({
-      success: true,
-      message: 'Ledger synchronization maintained with local state.',
-      available: GLOBAL_STRIPE_BALANCE.available || 0,
-      pending: GLOBAL_STRIPE_BALANCE.pending || 0,
-      total: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      treasuryExternalUsd: 0,
-      consolidatedTotalUsd: (GLOBAL_STRIPE_BALANCE.available || 0) + (GLOBAL_STRIPE_BALANCE.pending || 0),
-      stripeConfigured: Boolean(stripeKey),
-      lastSyncedAt: new Date().toISOString()
-    });
-  }
-});
 
 app.post('/api/stripe/payout', requireAuth, requireMfa, requireKyc(3), requireOwner, (req: any, res: any) => {
   return res.status(501).json({ success: false, error: 'STRIPE_PAYOUT_DISABLED_PENDING_LEDGER_RESERVATION', message: 'No Stripe payout was submitted. The legacy flow did not reserve the user wallet balance before dispatch, so production cash-out remains disabled until reservation, webhook settlement, and refund handling are verified.' });
