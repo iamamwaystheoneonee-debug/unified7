@@ -40,12 +40,12 @@ export const WalletDashboard: React.FC = () => {
   const pricedAssets = useMemo(() => eligibleAssets
     .filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0), [eligibleAssets]);
   const pricedSubtotal = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
-  const completeTotal = snapshot?.valuation?.status === 'LIVE' && snapshot?.valuation?.complete === true &&
-    Number.isFinite(Number(snapshot?.valuation?.total)) ? Number(snapshot.valuation.total) : null;
   const unpricedCount = Math.max(0, eligibleAssets.length - pricedAssets.length);
   const observedAtMs = Date.parse(String(snapshot?.generatedAt || snapshot?.cache?.generatedAt || ''));
   const snapshotAgeMs = Number.isFinite(observedAtMs) ? Math.max(0, Date.now() - observedAtMs) : Infinity;
   const isSnapshotFresh = Boolean(snapshot) && snapshotAgeMs <= 120_000;
+  const completeTotal = isSnapshotFresh && snapshot?.valuation?.status === 'LIVE' && snapshot?.valuation?.complete === true &&
+    Number.isFinite(Number(snapshot?.valuation?.total)) ? Number(snapshot.valuation.total) : null;
 
   return (
     <div className="space-y-6 text-white max-w-7xl mx-auto">
