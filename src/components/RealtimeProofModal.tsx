@@ -245,7 +245,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     );
 
     navigator.clipboard.writeText(proofText);
-    showToast('Cryptographic Proof JSON copied to clipboard!', 'success');
+    showToast('Local message-signature record copied. It is not proof of funds.', 'success');
   };
 
   const handleCopyShareableUrl = () => {
@@ -297,7 +297,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    showToast('Downloaded Official Cryptographic Proof Attestation Certificate (.json)', 'success');
+    showToast('Downloaded local signature record. It is not an ownership or funds attestation.', 'success');
   };
 
   if (!isOpen) return null;
@@ -314,7 +314,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
             <div>
               <div className="flex items-center space-x-2">
                 <h2 className="text-lg font-black text-slate-900 tracking-tight">
-                  Cryptographic Proof of Funds & Ownership
+                  Local Signature & Endpoint Checks
                 </h2>
                 <span className="bg-emerald-50 text-emerald-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-emerald-200 flex items-center space-x-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>
@@ -322,7 +322,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                Verify with ECDSA cryptography, live Wise API handshakes, and Merkle tree roots that funds belong exclusively to you.
+                A local message signature verifies its signing key only. Endpoint checks do not establish bank connectivity, asset ownership, or ledger balances.
               </p>
             </div>
           </div>
@@ -404,7 +404,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 <div className="grid grid-cols-2 gap-3 bg-slate-950/80 p-3 rounded-xl border border-slate-800">
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Total Verified Net Worth
+                      Displayed Net Worth (Unverified)
                     </span>
                     <p className="text-lg font-black text-emerald-400 font-mono">
                       ${netWorth.toLocaleString()} USD
@@ -412,7 +412,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] font-extrabold text-slate-400 uppercase">
-                      Liquid Bank Cash (Wise)
+                      Displayed Cash Balance (Unverified)
                     </span>
                     <p className="text-lg font-black text-blue-400 font-mono">
                       ${liveCashBalance.toLocaleString()} USD
@@ -421,7 +421,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                  This signature certifies that <strong className="text-white">{userName || 'Marcel Laframboise'}</strong> (<code className="text-emerald-300 font-mono">{userEmail || 'mlaframboisemm@gmail.com'}</code>) holds sole control over address <code className="text-blue-300 font-mono text-[11px]">{primaryAddress}</code> and its associated liquid/crypto reserves.
+                  This signature demonstrates control of the key that signed the exact message below. It does not certify asset ownership, reserves, bank balances, or exclusive control of related accounts.
                 </p>
 
                 {/* Challenge text editor */}
