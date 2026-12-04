@@ -260,7 +260,7 @@ export default function SmartRebalanceWidget({
         `All ${actionable.length} Smart Rebalance trade orders submitted successfully! Target ${targetCashPercent}% Cash reached.`
       );
     } catch (err: any) {
-      setExecutionError(err.message || 'Error during portfolio batch rebalance.');
+      setExecutionError(`${err.message || 'Error during portfolio batch rebalance.'} Earlier orders in this batch may already have been submitted; check Coinbase order history before retrying.`);
     } finally {
       setIsExecuting(null);
     }
