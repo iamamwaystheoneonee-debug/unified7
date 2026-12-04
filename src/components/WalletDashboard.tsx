@@ -76,8 +76,116 @@ export const WalletDashboard: React.FC = () => {
           <div>
             <span className="text-[11px] uppercase font-semibold text-slate-400 block">Complete Wallet-Record On-Chain Total</span>
             <span className="text-2xl sm:text-3xl font-mono font-bold text-emerald-400">
-              {completeTotal !== null ? '$' + completeTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
-                pricedAssets.length ? '$' + pricedSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' partial' : '—'}
+              {completeTotal !== null ? '
+              <span className="text-xs text-slate-400 font-sans"> USD</span>
+            </span>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {completeTotal !== null ? 'Complete: every eligible on-chain balance has a current price.' :
+                snapshot ? 'Incomplete: ' + pricedAssets.length + ' priced, ' + unpricedCount + ' unpriced eligible assets. Subtotal is not the total.' :
+                'Waiting for authenticated live wallet observations.'}
+            </p>
+          </div>
+          <div className="text-xs text-slate-400 sm:text-right">
+            <div>{eligibleAssets.length} eligible wallet-record observations · {chainAssets.length - eligibleAssets.length} imported-only excluded</div>
+            <div>{snapshot?.generatedAt ? 'Observed ' + new Date(snapshot.generatedAt).toLocaleString() : 'No observation timestamp'}</div>
+            {snapshot && <div>Observation age: {Number.isFinite(snapshotAgeMs) ? Math.round(snapshotAgeMs / 1000) + 's' : 'unknown'}</div>}
+            {!isSnapshotFresh && snapshot && <div className="text-amber-300">Snapshot is stale; no fresh total is asserted.</div>}
+            {snapshotError && <div className="text-rose-300">{snapshotError}</div>}
+          </div>
+        </div>
+        {eligibleAssets.length > 0 && <div className="max-h-64 overflow-auto divide-y divide-slate-800">
+          {eligibleAssets.map((item: any) => <div key={String(item.id)} className="py-2 flex justify-between gap-3 text-xs">
+            <div className="min-w-0"><b>{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Unknown network')} · {String(item.address || '')}</div></div>
+            <div className="text-right tabular-nums"><div>{String(item.amount)}</div><div className="text-[10px] text-slate-400">{Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0 ? '$' + (Number(item.amount) * Number(item.priceUsd)).toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div>
+          </div>)}
+        </div>}
+        {providerBalances.length > 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-3 space-y-2">
+          <div>
+            <div className="text-xs font-bold text-slate-100">Connected provider cash balances</div>
+            <p className="text-[10px] text-slate-400">Live provider-reported amounts in original currencies. CAD is not converted into USD.</p>
+          </div>
+          <div className="divide-y divide-slate-700">
+            {providerBalances.map((item: any, index: number) => <div key={String(item.id || item.network + ':' + item.symbol + ':' + index)} className="py-2 flex justify-between gap-3 text-xs">
+              <div className="min-w-0"><b>{String(item.symbol || 'Unknown currency')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Connected provider')}</div></div>
+              <div className="font-mono tabular-nums">{Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
+            </div>)}
+          </div>
+          {providerUsdBalances.length > 0 && <div className="rounded-lg border border-blue-900 bg-blue-950/50 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">USD-denominated subtotal</div>
+            <div className="text-xl font-bold font-mono text-white">${combinedUsdSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <p className="text-[10px] text-slate-400">{completeTotal !== null ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual records excluded.' : isSnapshotFresh ? 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual records excluded.' : 'On-chain snapshot is stale; this subtotal includes only fresh provider USD cash. On-chain assets, CAD, and manual records excluded.'}</p>
+          </div>}
+        </div>}
+        {snapshot?.limitations?.length > 0 && <p className="text-[10px] text-slate-500">{snapshot.limitations.join(' ')}</p>}
+        {snapshotError && !snapshot && <p className="text-xs text-rose-300">{snapshotError}</p>}
+      </div>
+
+      {/* Browser-wallet table remains separate from the authenticated multi-chain valuation. */}
+      <LiveMarketPortfolioTable />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <SendMoveAssetsPanel refetchBalancesNow={refetchNow} />
+        <WormholeL2BridgePanel refetchBalancesNow={refetchNow} />
+      </div>
+    </div>
+  );
+};
+ + completeTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) :
+                isSnapshotFresh && pricedAssets.length ? '
+              <span className="text-xs text-slate-400 font-sans"> USD</span>
+            </span>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {completeTotal !== null ? 'Complete: every eligible on-chain balance has a current price.' :
+                snapshot ? 'Incomplete: ' + pricedAssets.length + ' priced, ' + unpricedCount + ' unpriced eligible assets. Subtotal is not the total.' :
+                'Waiting for authenticated live wallet observations.'}
+            </p>
+          </div>
+          <div className="text-xs text-slate-400 sm:text-right">
+            <div>{eligibleAssets.length} eligible wallet-record observations · {chainAssets.length - eligibleAssets.length} imported-only excluded</div>
+            <div>{snapshot?.generatedAt ? 'Observed ' + new Date(snapshot.generatedAt).toLocaleString() : 'No observation timestamp'}</div>
+            {snapshot && <div>Observation age: {Number.isFinite(snapshotAgeMs) ? Math.round(snapshotAgeMs / 1000) + 's' : 'unknown'}</div>}
+            {!isSnapshotFresh && snapshot && <div className="text-amber-300">Snapshot is stale; no fresh total is asserted.</div>}
+            {snapshotError && <div className="text-rose-300">{snapshotError}</div>}
+          </div>
+        </div>
+        {eligibleAssets.length > 0 && <div className="max-h-64 overflow-auto divide-y divide-slate-800">
+          {eligibleAssets.map((item: any) => <div key={String(item.id)} className="py-2 flex justify-between gap-3 text-xs">
+            <div className="min-w-0"><b>{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Unknown network')} · {String(item.address || '')}</div></div>
+            <div className="text-right tabular-nums"><div>{String(item.amount)}</div><div className="text-[10px] text-slate-400">{Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0 ? '$' + (Number(item.amount) * Number(item.priceUsd)).toLocaleString('en-US', { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div>
+          </div>)}
+        </div>}
+        {providerBalances.length > 0 && <div className="rounded-xl border border-slate-700 bg-slate-800/70 p-3 space-y-2">
+          <div>
+            <div className="text-xs font-bold text-slate-100">Connected provider cash balances</div>
+            <p className="text-[10px] text-slate-400">Live provider-reported amounts in original currencies. CAD is not converted into USD.</p>
+          </div>
+          <div className="divide-y divide-slate-700">
+            {providerBalances.map((item: any, index: number) => <div key={String(item.id || item.network + ':' + item.symbol + ':' + index)} className="py-2 flex justify-between gap-3 text-xs">
+              <div className="min-w-0"><b>{String(item.symbol || 'Unknown currency')}</b><div className="text-[10px] text-slate-400 truncate">{String(item.network || 'Connected provider')}</div></div>
+              <div className="font-mono tabular-nums">{Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {String(item.symbol || '')}</div>
+            </div>)}
+          </div>
+          {providerUsdBalances.length > 0 && <div className="rounded-lg border border-blue-900 bg-blue-950/50 p-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">USD-denominated subtotal</div>
+            <div className="text-xl font-bold font-mono text-white">${combinedUsdSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+            <p className="text-[10px] text-slate-400">{completeTotal !== null ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual records excluded.' : isSnapshotFresh ? 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual records excluded.' : 'On-chain snapshot is stale; this subtotal includes only fresh provider USD cash. On-chain assets, CAD, and manual records excluded.'}</p>
+          </div>}
+        </div>}
+        {snapshot?.limitations?.length > 0 && <p className="text-[10px] text-slate-500">{snapshot.limitations.join(' ')}</p>}
+        {snapshotError && !snapshot && <p className="text-xs text-rose-300">{snapshotError}</p>}
+      </div>
+
+      {/* Browser-wallet table remains separate from the authenticated multi-chain valuation. */}
+      <LiveMarketPortfolioTable />
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <SendMoveAssetsPanel refetchBalancesNow={refetchNow} />
+        <WormholeL2BridgePanel refetchBalancesNow={refetchNow} />
+      </div>
+    </div>
+  );
+};
+ + pricedSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' partial' : '—'}
               <span className="text-xs text-slate-400 font-sans"> USD</span>
             </span>
             <p className="text-[11px] text-slate-400 mt-1">
