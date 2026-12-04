@@ -725,23 +725,7 @@ export default function SovereignIntelligenceView({
   const executeRwaAllocation = async () => {
     triggerNotification('Live RWA provider is not connected. Connect an official provider to enable real-world asset allocation.', 'error');
   };
-  const executeGoldRebalance = async () => {
-    triggerNotification('Live gold issuer is not connected. Rebalancing requires a verified custody connection.', 'error');
-  };
 
-  const executeVaultAudit = async () => {
-    triggerNotification('Live custody audit provider is not connected. External verification requires an active provider link.', 'error');
-  };
-
-  const executeKeyRotation = async () => {
-    triggerNotification('Live key-rotation provider is not connected. Rotations must be performed through an official authority.', 'error');
-  };
-
-  const handleTimelockChange = async () => {
-    if (timelockVal !== sovIntelState.timelockDelay) {
-      triggerNotification('Live governance transaction endpoint is not connected. Governance updates require an active network connection.', 'error');
-    }
-  };
 
   return (
     <div className="space-y-8 pb-12">
