@@ -135,10 +135,7 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(51, 65, 85);
-  const instructions = `DRAFT ONLY — this document is not a bank-issued receipt or proof of settlement. Do not submit it as evidence that funds were sent or received. Verify all beneficiary and routing details independently with the receiving institution before initiating a transfer.
-• Option A: Upload this PDF using "Upload Documents" from your account on Manulife Bank Online (https://www.manulifebank.ca).
-• Option B: Call Manulife Bank Customer Service directly at 1-877-765-2265 and provide Lynx Reference Code: ${details.clearingReference} or Lynx PCRN: ${pcrnCode}.
-• Option C: Online Verification URL: https://unified7-wszf.onrender.com/verify-wire/${details.clearingReference}`;
+  const instructions = `DRAFT ONLY — this document is not issued by a bank, is not a payment instruction, and is not proof that funds were sent, received, cleared, or settled. Verify all details directly with the financial institutions before taking action.`;
   const splitInst = doc.splitTextToSize(instructions, 180);
   doc.text(splitInst, margin, y);
   y += (splitInst.length * 3.8) + 6;
