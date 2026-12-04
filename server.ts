@@ -6238,18 +6238,7 @@ function requireKyc(minLevel = 2) {
       const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
       const user = users && users[0];
       
-      if (user) {
-        const userEmail = String(user.email || '').toLowerCase().trim();
-        const adminEmails = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').toLowerCase();
-        if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com' || adminEmails.includes(userEmail)) {
-          if (Number(user.kycLevel || 0) < 3) {
-            user.kycLevel = 3;
-            db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', req.user.id]);
-            console.log(`[KYC Engine] Auto-upgraded sovereign operator ${userEmail} to KYC Level 3.`);
-          }
-        }
-      }
-
+      // Administrative status never implies KYC completion. KYC must come from verified provider evidence.
       const userKyc = Number(user?.kycLevel || 0);
       if (Number.isFinite(userKyc) && userKyc >= minLevel) return next();
       return res.status(403).json({ error: 'KYC_REQUIRED', message: `KYC level ${minLevel} is required to perform this operation.` });
@@ -6261,15 +6250,12 @@ function requireKyc(minLevel = 2) {
 
 function isAdminRequest(req: any): boolean {
   const email = String(req.user?.email || '').trim().toLowerCase();
-  if (email === 'mlaframboisemm@gmail.com' || email === 'whenwerisee@gmail.com' || email === 'iamamwaystheoneone@gmail.com') {
-    return true;
-  }
-  const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
-  if (configured.length > 0) {
-    const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
-    return allowed.includes(email);
-  }
-  return !IS_PRODUCTION;
+  const allowed = String(process.env.SOVEREIGN_ADMIN_EMAILS || '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (email && allowed.includes(email)) return true;
+  return !IS_PRODUCTION && req.user?.role === 'admin';
 }
 
 app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, async (req: any, res) => {
