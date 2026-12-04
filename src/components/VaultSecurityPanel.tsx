@@ -639,11 +639,11 @@ export const VaultSecurityPanel: React.FC = () => {
 
       {/* Cryptographic Sync Proof Result */}
       {syncProof && (
-        <div className={`p-4 bg-slate-950 border ${syncProof.isChecksumMatch ? 'border-emerald-500/40' : 'border-amber-500/40'} rounded-xl space-y-2 text-xs`}>
+        <div className={`p-4 bg-slate-950 border ${syncProof.isValid ? 'border-emerald-500/40' : 'border-amber-500/40'} rounded-xl space-y-2 text-xs`}>
           <div className="flex items-center justify-between border-b border-slate-800 pb-2">
             <div className={`flex items-center space-x-2 ${syncProof.isValid ? 'text-emerald-400' : 'text-amber-400'} font-bold`}>
-              {syncProof.isChecksumMatch ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-              <span>{syncProof.isChecksumMatch ? 'Cryptographic Proof: Signer & Address 100% Synchronized' : 'Cryptographic Verification: Key Belongs to Different Address'}</span>
+              {syncProof.isValid ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+              <span>{syncProof.isValid ? 'Signer address and recovered signature match' : 'Signer does not match expected address'}</span>
             </div>
             <span className="text-[10px] text-slate-500 font-mono">secp256k1 verified</span>
           </div>
@@ -652,8 +652,8 @@ export const VaultSecurityPanel: React.FC = () => {
             <div><span className="text-slate-500">Expected Address:</span> {syncProof.expectedAddress}</div>
             <div>
               <span className="text-slate-500">Address Match: </span>
-              <span className={syncProof.isChecksumMatch ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
-                {syncProof.isChecksumMatch ? 'VALID (100% MATCH)' : 'MISMATCH (Signer key does not match target)'}
+              <span className={syncProof.isValid ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                {syncProof.isValid ? 'MATCH' : 'MISMATCH'}
               </span>
             </div>
             <div>
