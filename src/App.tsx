@@ -600,17 +600,17 @@ export default function App() {
     return auth && hasSessionToken();
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_email') || 'mlaframboisemm@gmail.com';
+    return localStorage.getItem('cb_auth_email') || '';
   });
-  const [userPhone, setUserPhone] = useState<string>('+19057184275');
+  const [userPhone, setUserPhone] = useState<string>(() => localStorage.getItem('cb_auth_phone') || '');
   const [userName, setUserName] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_name') || 'Marcel Laframboise';
+    return localStorage.getItem('cb_auth_name') || '';
   });
   const [citizenship, setCitizenship] = useState<string>(() => {
-    return localStorage.getItem('cb_citizenship') || 'US';
+    return localStorage.getItem('cb_citizenship') || '';
   });
   const [kycLevel, setKycLevel] = useState<number>(() => {
-    return parseInt(localStorage.getItem('cb_kyc_level') || '3', 10);
+    return parseInt(localStorage.getItem('cb_kyc_level') || '0', 10);
   });
   const [isEmailInboxOpen, setIsEmailInboxOpen] = useState<boolean>(false);
   const [emails, setEmails] = useState<InboxEmail[]>(() => {
@@ -2943,7 +2943,7 @@ export default function App() {
                         ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
-                        Synced with Stripe & Bank Direct
+                        {isStripeConfigured && hasStripeBalanceSnapshot ? 'Stripe balance snapshot available' : 'No live Stripe or bank sync verified'}
                       </p>
                     </div>
                     <button
@@ -3132,8 +3132,8 @@ export default function App() {
                 <div className="flex items-center space-x-3 text-center sm:text-left flex-col sm:flex-row">
                   <Award className="h-10 w-10 text-white shrink-0 mb-2 sm:mb-0" />
                   <div>
-                    <h4 className="font-extrabold text-sm sm:text-base">Claim $12 of Free Educational Crypto!</h4>
-                    <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling and oracles to claim free token rewards.</p>
+                    <h4 className="font-extrabold text-sm sm:text-base">Explore Blockchain Learning</h4>
+                    <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling, security, and decentralized applications.</p>
                   </div>
 
                   
@@ -3161,7 +3161,7 @@ export default function App() {
                   
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Marcel Laframboise'}</span>
+                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Account holder'}</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
                         Tier {kycLevel} Verified
                       </span>
@@ -3169,7 +3169,7 @@ export default function App() {
 
                   
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {userEmail || 'mlaframboisemm@gmail.com'}
+                      {userEmail || 'Email not connected'}
                     </p>
                   </div>
 
