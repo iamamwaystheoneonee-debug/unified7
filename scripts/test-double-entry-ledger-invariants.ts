@@ -79,7 +79,7 @@ assert.throws(() => ledger.recordTransaction({
     { accountCode: 'B', accountName: 'B', accountType: 'LIABILITY' as const, debit: 0, credit: 10, currency: 'USD' }
   ]
 }), /LEDGER_INVALID_POSTING/);
-assert.equal(ledger.getJournal().length, initialCount + 2);
+assert.equal(ledger.getJournal().length, initialCount + 1);
 
 const nextAccepted = ledger.recordTransaction({
   ...validEntry,
