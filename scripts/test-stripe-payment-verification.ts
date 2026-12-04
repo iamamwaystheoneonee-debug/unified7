@@ -71,6 +71,16 @@ const verifiedSession = verifyStripeCheckoutSession({
 assert.equal(verifiedSession.ok, true);
 assert.equal(verifiedSession.amountUsd, 100);
 
+const verifiedWebhookSession = verifyStripeCheckoutSession({
+  id: 'cs_webhook_verified',
+  payment_status: 'paid',
+  amount_total: 10000,
+  currency: 'usd',
+  metadata: { userId: expectedUserId, amountUsd: '100' }
+}, '');
+assert.equal(verifiedWebhookSession.ok, true);
+
+
 console.log('PASS: Stripe credits require succeeded/paid provider status, owner match, exact amount metadata, and supported currency.');
 
 assert.equal(hasVerifiedExternalSettlement({ status: 'PENDING_EXTERNAL_SETTLEMENT', amountUsd: 25 }), false);
