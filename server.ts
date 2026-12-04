@@ -6929,15 +6929,6 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   try {
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
     let user = users[0];
-    if (!user && normalizedEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', normalizedEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, normalizedEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
     if (!user) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
     }
@@ -6983,58 +6974,12 @@ app.post('/api/auth/auto-login', async (req, res) => {
   return res.json({ success: true, expiresIn, user: { id: user.id, email: user.email, name: user.name, kycLevel: user.kycLevel, mfa: true }, sessionId, token });
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
-  }
-
-  const userEmail = String(email).trim().toLowerCase();
-  try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
-    if (!user && userEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
-    if (!user) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-
-    db.execute(
-      'UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?',
-      [passwordHash, salt, user.id]
-    );
-
-    // Also unlock account, mark email verified, and clear failed attempts
-    unlockAccount(userEmail);
-    clearLoginAttempts(userEmail);
-    const verifications = readEmailVerifications();
-    if (verifications[userEmail]) {
-      verifications[userEmail].verifiedAt = new Date().toISOString();
-      writeEmailVerifications(verifications);
-    }
-
-    // Insert audit log
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password reset and account unlocked via recovery form']
-    );
-
-    return res.json({ success: true, message: 'Password has been successfully reset and account unlocked.' });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
-  }
+app.post('/api/auth/reset-password', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'SECURE_PASSWORD_RESET_NOT_CONFIGURED',
+    message: 'Password reset is disabled until a one-time, expiring email verification token and account recovery proof are implemented. No password, MFA, or account state was changed.'
+  });
 });
 
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
@@ -7191,86 +7136,14 @@ app.get('/api/auth/kyc/info', requireAuth, (req: any, res) => {
 
 // Demo routes disabled for production safety.
 
-app.post('/api/auth/exchange-code', async (req: any, res: any) => {
-  const { code, transfer_id } = req.body || {};
-  if (!code) {
-    return res.status(400).json({ error: 'MISSING_CODE', message: 'Code is required.' });
-  }
-
-  try {
-    let userToAuth = null;
-
-    if (transfer_id) {
-      const transfer = ESCROW_LEDGER.get(String(transfer_id));
-      if (transfer && transfer.userId) {
-        const users = db.execute('SELECT * FROM users WHERE id = ?', [transfer.userId]) as any[];
-        if (users && users.length > 0) {
-          userToAuth = users[0];
-        }
-      }
-    }
-
-    if (!userToAuth) {
-      // Fallback: resolve from known operator/admin emails using supported query patterns
-      const adminUsers = db.execute('SELECT * FROM users WHERE email = ?', ['admin@sovereigns.ca']) as any[];
-      if (adminUsers && adminUsers.length > 0) {
-        userToAuth = adminUsers[0];
-      } else {
-        const fallbackEmails = [
-          'mlaframboisemm@gmail.com',
-          'whenwerisee@gmail.com',
-          'iamamwaystheoneone@gmail.com'
-        ];
-        for (const candidate of fallbackEmails) {
-          const users = db.execute('SELECT * FROM users WHERE email = ?', [candidate]) as any[];
-          if (users && users.length > 0) {
-            userToAuth = users[0];
-            break;
-          }
-        }
-      }
-    }
-
-    if (!userToAuth) {
-      return res.status(404).json({ error: 'USER_NOT_FOUND', message: 'No registered user found for session exchange.' });
-    }
-
-    // Issue session token for the user
-    const { token, sessionId, expiresIn } = issueSessionForUser({
-      id: userToAuth.id,
-      email: userToAuth.email,
-      name: userToAuth.name
-    }, true);
-
-    const secureCookie = 'Secure; ';
-    res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-
-    // Update the transfer status in the ESCROW_LEDGER if a transfer exists
-    if (transfer_id) {
-      const transfer = ESCROW_LEDGER.get(String(transfer_id));
-      if (transfer) {
-        transfer.status = 'AUTHORIZATION_RECEIVED';
-        transfer.authCode = code;
-        ESCROW_LEDGER.set(String(transfer_id), transfer);
-      }
-    }
-
-    return res.json({
-      success: true,
-      token,
-      user: {
-        id: userToAuth.id,
-        email: userToAuth.email,
-        name: userToAuth.name,
-        region: userToAuth.citizenship || 'CA',
-        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2
-      }
-    });
-  } catch (err: any) {
-    console.error('Error exchanging code:', err);
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
-  }
+app.post('/api/auth/exchange-code', (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'AUTHORIZATION_CODE_EXCHANGE_NOT_CONFIGURED',
+    message: 'No verified OAuth authorization-code exchange adapter is connected. A session will not be issued from an unvalidated code or fallback email.'
+  });
 });
+
 
 if (ENABLE_DEV_TEST_TOKEN) {
   app.post('/api/auth/test-token', (req, res) => {
