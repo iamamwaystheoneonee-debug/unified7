@@ -6519,14 +6519,44 @@ app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   }
 
   try {
+    const ownerCheck = db.execute('SELECT user_id FROM transactions WHERE hash = ? LIMIT 1', [hash]) as any[];
+    if (ownerCheck?.length && String(ownerCheck[0].user_id) !== String(userId)) {
+      return res.status(403).json({ success: false, error: 'TRANSACTION_OWNERSHIP_MISMATCH' });
+    }
     const existing = db.execute('SELECT * FROM transactions WHERE user_id = ? AND (id = ? OR hash = ?) LIMIT 1', [userId, id || '', hash]) as any[];
     if (existing?.length) {
       let existingMetadata: any = {};
       try { existingMetadata = JSON.parse(String(existing[0].details || '{}')); } catch {}
-      if (String(existing[0].status || '').toLowerCase() !== 'completed' && normalizedNetwork === 'ethereum') {
+      if (String(existing[0].status || '').toLowerCase() === 'completed') {
+        verification = existingMetadata.verification || {
+          status: 'completed',
+          stage: 'SETTLED',
+          stageLabel: 'Recorded completed; previous network proof is not available in this response',
+          confirmations: 0,
+          requiredConfirmations: 3,
+          progressPercent: 100,
+          providerProofVerified: false,
+          externalProof: null
+        };
+      } else if (normalizedNetwork === 'ethereum') {
         verification = await inspectEthereumTransfer(hash, { ...existingMetadata, ...metadata });
         existingMetadata = { ...existingMetadata, ...metadata, verification };
         db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [verification.status, JSON.stringify(existingMetadata), existing[0].id, userId]);
+      }
+      if (verification.status === 'completed' && verification.providerProofVerified && !existingMetadata.ledgerRecorded) {
+        try {
+          await recordLedgerEntry({
+            type: 'transfer',
+            status: 'executed',
+            payload: { userId: String(userId), action: 'wallet_send', method: metadata.assetSymbol === 'USDC' ? 'ethereum_erc20' : 'ethereum_native', amount: metadata.amount, currency: metadata.assetSymbol, fromAddress: metadata.fromAddress, toAddress: metadata.toAddress, network: 'ethereum', txHash: hash },
+            result: { txHash: hash, verified: true, externalProof: verification.externalProof, recordedAt: new Date().toISOString() }
+          });
+          existingMetadata.ledgerRecorded = true;
+          existingMetadata.verification = verification;
+          db.execute('UPDATE transactions SET details = ? WHERE id = ? AND user_id = ?', [JSON.stringify(existingMetadata), existing[0].id, userId]);
+        } catch (ledgerError: any) {
+          console.error('[TRANSACTION TRACK] Confirmed existing EVM transaction but ledger mirror failed:', ledgerError?.message || ledgerError);
+        }
       }
       return res.status(verification.status === 'completed' ? 200 : 202).json({
         success: true,
