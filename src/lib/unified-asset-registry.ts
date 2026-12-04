@@ -65,11 +65,21 @@ export function buildUnifiedAssetSnapshot(
     String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').toUpperCase().startsWith('WATCH_')
   );
   const unverifiedWatchWalletIds = new Set(unverifiedWatchWallets.map((wallet) => String(wallet.id ?? '')));
-  const unverifiedWatchAddresses = new Set(unverifiedWatchWallets.flatMap((wallet) => [
-    wallet.publicAddressEthereum, wallet.public_address_ethereum,
-    wallet.publicAddressBitcoin, wallet.public_address_bitcoin,
-    wallet.publicAddressSolana, wallet.public_address_solana
-  ].map((address) => String(address ?? '').trim().toLowerCase()).filter(Boolean)));
+  const unverifiedWatchAddresses = new Set<string>();
+  for (const wallet of unverifiedWatchWallets) {
+    for (const address of [wallet.publicAddressEthereum, wallet.public_address_ethereum]) {
+      const normalized = String(address ?? '').trim().toLowerCase();
+      if (normalized) unverifiedWatchAddresses.add('ethereum:' + normalized);
+    }
+    for (const address of [wallet.publicAddressBitcoin, wallet.public_address_bitcoin]) {
+      const normalized = String(address ?? '').trim();
+      if (normalized) unverifiedWatchAddresses.add('bitcoin:' + normalized);
+    }
+    for (const address of [wallet.publicAddressSolana, wallet.public_address_solana]) {
+      const normalized = String(address ?? '').trim();
+      if (normalized) unverifiedWatchAddresses.add('solana:' + normalized);
+    }
+  }
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
@@ -100,7 +110,7 @@ export function buildUnifiedAssetSnapshot(
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
         blockNumber: item.blockNumber, blockHash: item.blockHash,
         evidence: item.evidence,
-        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has(item.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
+        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has('ethereum:' + item.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
         spendability: 'NOT_ASSERTED'
       });
     }
@@ -108,7 +118,7 @@ export function buildUnifiedAssetSnapshot(
 
   for (const { walletRecordId, audit } of bitcoinAudits) {
     if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
-    const id = stableId(['bitcoin', audit.network, audit.address.toLowerCase()]);
+    const id = ['bitcoin', audit.network.toLowerCase(), audit.address].join(':');
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
@@ -117,14 +127,14 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: (unverifiedWatchWalletIds.has(walletRecordId) || unverifiedWatchAddresses.has(audit.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence: (unverifiedWatchWalletIds.has(walletRecordId) || unverifiedWatchAddresses.has('bitcoin:' + audit.address)) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
       spendability: 'NOT_ASSERTED'
     });
   }
 
   for (const scan of solanaScans) {
     for (const item of scan.observations) {
-      const id = stableId(['solana', item.address.toLowerCase(), item.mint || 'native']);
+      const id = ['solana', item.address, item.mint || 'native'].join(':');
       if (seen.has(id)) continue;
       seen.add(id);
       observations.push({
@@ -133,7 +143,7 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has(item.address.toLowerCase())) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence, spendability: 'NOT_ASSERTED'
+        addressEvidence: (unverifiedWatchWalletIds.has(item.addressId) || unverifiedWatchAddresses.has('solana:' + item.address)) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence, spendability: 'NOT_ASSERTED'
       });
     }
   }
