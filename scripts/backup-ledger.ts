@@ -33,6 +33,11 @@ if (!fs.existsSync(ledgerPath) || !fs.statSync(ledgerPath).isFile()) {
 
 const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
 const isProduction = String(process.env.NODE_ENV || '').trim() === 'production';
+const dataMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+if (isProduction && (!dataMountAvailable || !ledgerPath.startsWith('/data/'))) {
+  console.error('Production backup requires the verified /data persistent mount. No backup was written.');
+  process.exit(1);
+}
 let encryptedAndAuthenticated = false;
 
 if (encryptionKey && encryptionKey.trim().length >= 32) {
