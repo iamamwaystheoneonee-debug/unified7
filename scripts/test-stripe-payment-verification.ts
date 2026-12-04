@@ -92,14 +92,14 @@ assert.equal(verifyStripePaymentIntent({
   metadata: { ...validCadMetadata, fxRateDate: tomorrow }
 }, expectedUserId).ok, false);
 
-const verifiedWebhookSession = verifyStripeCheckoutSession({
-  id: 'cs_webhook_verified',
+const unboundWebhookSession = verifyStripeCheckoutSession({
+  id: 'cs_webhook_unbound',
   payment_status: 'paid',
   amount_total: 10000,
   currency: 'usd',
   metadata: { userId: expectedUserId, amountUsd: '100' }
 }, '');
-assert.equal(verifiedWebhookSession.ok, true);
+assert.equal(unboundWebhookSession.ok, false, 'A paid session without an independently bound expected user must not be credited.');
 
 
 
