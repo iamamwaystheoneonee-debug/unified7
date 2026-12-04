@@ -46,7 +46,8 @@ export function createUnverifiedMarshallConfig(address = '') {
   };
 }
 
-export function readProviderPendingYield(token: { pendingYield?: unknown; pending_yield?: unknown } | null | undefined): number {
-  const pending = Number(token?.pendingYield ?? token?.pending_yield ?? 0);
+export function readProviderPendingYield(token: { pendingYield?: unknown; pending_yield?: unknown; source?: unknown; verificationStatus?: unknown } | null | undefined): number {
+  if (token?.source !== 'PROVIDER_API' || token?.verificationStatus !== 'VERIFIED') return 0;
+  const pending = Number(token.pendingYield ?? token.pending_yield ?? 0);
   return Number.isFinite(pending) && pending > 0 ? pending : 0;
 }
