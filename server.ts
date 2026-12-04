@@ -3329,8 +3329,8 @@ function readGatewayConfig() {
     }
   }
   return {
-    phoneNumber: '905-718-4275',
-    contactEmail: 'mlaframboisemm@gmail.com',
+    phoneNumber: process.env.SOVEREIGN_ALERT_PHONE || '',
+    contactEmail: process.env.SOVEREIGN_ALERT_EMAIL || '',
     routeAlertsToPhone: true,
     routeTransfersToPhone: true,
     routeEmailsEnabled: true
@@ -3365,8 +3365,8 @@ app.post('/api/marshall/gateway', requireAuth, requireMfa, (req: any, res) => {
   }
 
   // Sanitize input to block potential XSS or injection scripts
-  const sanitizedPhone = (phoneNumber || '905-718-4275').replace(/[^0-9+\-\s()]/g, '').trim();
-  const sanitizedEmail = (contactEmail || 'mlaframboisemm@gmail.com').replace(/[^a-zA-Z0-9@._\-+]/g, '').trim();
+  const sanitizedPhone = String(phoneNumber ?? config.phoneNumber ?? '').replace(/[^0-9+\-\s()]/g, '').trim();
+  const sanitizedEmail = String(contactEmail ?? config.contactEmail ?? '').replace(/[^a-zA-Z0-9@._\-+]/g, '').trim();
 
   // Validate format and boundaries
   if (sanitizedPhone.length < 7 || sanitizedPhone.length > 25) {
@@ -9610,14 +9610,14 @@ let githubSshKeysStore: GitHubSshKey[] = [
 let gitRepoConfig = {
   owner: 'mlaframboisemm',
   repo: 'coinbase55',
-  remoteUrl: 'git@github.com:mlaframboisemm/coinbase55.git',
+  remoteUrl: process.env.GIT_REMOTE_URL || '',
   httpsRemoteUrl: 'https://github.com/mlaframboisemm/coinbase55.git',
   defaultBranch: 'main',
   branches: ['main', 'staging', 'release/v2.4', 'feature/sovereign-core'],
   lastCommit: {
     hash: 'e84b7a1',
     fullHash: 'e84b7a19283f50201da42e975193bd35a09b30c1',
-    author: 'Maxime Laframboise <mlaframboisemm@gmail.com>',
+    author: process.env.GIT_AUTHOR_NAME && process.env.GIT_AUTHOR_EMAIL ? `${process.env.GIT_AUTHOR_NAME} <${process.env.GIT_AUTHOR_EMAIL}>` : 'UNIFIED7',
     message: 'feat: add Digital Wallets and Virtual Cards POS settlement gateway',
     date: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
     verified: true
@@ -10517,7 +10517,7 @@ app.post('/api/coinbase/quiz', requireAuth, requireMfa, (_req: any, res: any) =>
         return {
           id: f,
           sender: 'Sovereign Wealth Gateway',
-          senderEmail: 'gateway@sovereign.com',
+          senderEmail: req.user?.email || '',
           subject,
           timestamp: stats.mtimeMs,
           bodyHtml: content
@@ -10766,7 +10766,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
     const expiresAt = Date.now() + (Number.parseInt(process.env.INTERBANK_ESCROW_TTL_MS ?? '', 10) || 5 * 60 * 1000); // default 5 minutes
     ESCROW_LEDGER.set(jti, {
       operation,
-      recipient: req.body.recipient_email || req.user.email || 'executive@sovereigns.io',
+      recipient: req.body.recipient_email || req.user.email || '',
       amount: Number(amount),
       answer: 'sovereigns',
       status: 'AWAITING_AUTHENTICATION',
@@ -11738,7 +11738,7 @@ app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
 
     const resolvedAccessToken = access_token || `access-live-plaid-${Date.now()}`;
     const resolvedAccountId = account_id || `acc_plaid_${Date.now().toString(36)}`;
-    const resolvedEmail = user_email || req.user?.email || 'user@sovereigns.ca';
+    const resolvedEmail = user_email || req.user?.email || '';
     const resolvedBankName = bank_name || 'Chase Bank';
     const resolvedLastFour = last_four || '8329';
     const resolvedCurrency = currency || 'USD';
@@ -12660,7 +12660,7 @@ async function startServer() {
     try {
       const result = await sendServerlessEmail({
         category: 'SYSTEM_NOTIFICATION',
-        recipientEmail: req.user.email || 'mlaframboisemm@gmail.com',
+        recipientEmail: req.user.email || '',
         recipientName: req.user.name || 'Marcel Laframboise',
         subject: 'Aegis Sovereign Serverless Email Dispatch Test',
         title: 'Serverless Email Engine Online',
@@ -12858,7 +12858,7 @@ async function startServer() {
           db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
         } else {
           db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
+            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, process.env.MARSHALL_BITCOIN_ADDRESS || '', true, 'live', true, req.user.email]);
         }
       }
 
@@ -13400,7 +13400,7 @@ async function startServer() {
         if (wallets.length > 0) {
           db.execute(
             'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${targetUserId}-${currency.toLowerCase()}`, targetUserId, currency, newBal, getMarshallAddress(), 'bc1q9057184275marcel001', true, 'live', true, 'mlaframboisemm@gmail.com']
+            [`wallet-${targetUserId}-${currency.toLowerCase()}`, targetUserId, currency, newBal, getMarshallAddress(), process.env.MARSHALL_BITCOIN_ADDRESS || '', true, 'live', true, 'mlaframboisemm@gmail.com']
           );
         }
 
@@ -13741,7 +13741,7 @@ async function startServer() {
   app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
     try {
       const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
+      const userEmail = req.user?.email || '';
       const proofRaw = `${txId}:${action}:${Date.now()}:${userEmail}`;
       const resolutionProofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
 
@@ -13773,7 +13773,7 @@ async function startServer() {
   // Auto-sync all ledgers
   app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
     try {
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
+      const userEmail = req.user?.email || '';
       return res.json({
         success: true,
         syncedAt: new Date().toISOString(),
