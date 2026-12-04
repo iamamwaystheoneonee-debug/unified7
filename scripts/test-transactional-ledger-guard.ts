@@ -47,7 +47,19 @@ try {
   const afterHash = crypto.createHash('sha256').update(fs.readFileSync(ledgerPath)).digest('hex');
   assert.equal(afterHash, originalHash, 'corrupt ledger bytes must remain unchanged');
 
-  console.log('PASS transactional ledger missing, empty, and corrupt production fixtures');
+  const blockerPath = path.join(directory, 'not-a-directory');
+  fs.writeFileSync(blockerPath, 'preserve-this-parent-file');
+  process.env.LEDGER_DB_PATH = path.join(blockerPath, 'ledger.sqlite');
+  process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP = 'true';
+  await assert.rejects(
+    TransactionalLedgerEngine.init(),
+    /PERSISTENCE_WRITE_FAILED/,
+    'a failed durable write must be surfaced instead of reporting initialization success'
+  );
+  assert.equal(fs.readFileSync(blockerPath, 'utf8'), 'preserve-this-parent-file',
+    'failed persistence must not overwrite the parent file');
+
+  console.log('PASS transactional ledger missing, empty, corrupt, and persistence-failure fixtures');
 } finally {
   restoreEnvironment('NODE_ENV', originalNodeEnv);
   restoreEnvironment('LEDGER_DB_PATH', originalLedgerPath);
