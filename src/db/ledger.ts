@@ -159,9 +159,19 @@ const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').tr
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
-// Do not point the active ledger at an unmounted /data directory: on Render Free
-// this may be an ephemeral directory and startup must remain available in standby.
-const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+const isProductionRuntime = String(process.env.NODE_ENV || '').trim() === 'production';
+const configuredPathRequiresPersistentMount = Boolean(configuredPath && configuredPath.startsWith('/data/'));
+
+if (isProductionRuntime && configuredPathRequiresPersistentMount && !persistentMountAvailable) {
+  throw new Error(
+    'PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: production was configured to store the ledger under /data, ' +
+    'but the persistent mount is unavailable. Startup is blocked to prevent silently switching to an ephemeral project-path ledger.'
+  );
+}
+
+// Production must never silently create a new empty ledger when the expected ledger is absent.
+// A first-time production bootstrap requires an explicit, operator-controlled opt-in.
+const DB_FILE_PATH = configuredPathRequiresPersistentMount && persistentMountAvailable
   ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
@@ -249,6 +259,18 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (
+      isProductionRuntime &&
+      !fs.existsSync(DB_FILE_PATH) &&
+      process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true'
+    ) {
+      throw new Error(
+        'PRODUCTION_LEDGER_MISSING: the configured production ledger does not exist. ' +
+        'Restore the verified ledger backup to the persistent storage mount before startup. ' +
+        'Do not create a replacement empty ledger. An explicit first-time bootstrap requires ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP=true.'
+      );
+    }
+
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
