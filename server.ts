@@ -13007,210 +13007,63 @@ async function startServer() {
   });
 
   // POST /api/wise/balances/create — Phase 2 Step 1: Instantiate multi-currency ledger account
-  app.post('/api/wise/balances/create', requireAuth, async (req: any, res: any) => {
-    try {
-      const { createWiseBalanceNode } = await import('./src/lib/wise-live-integration.js');
-      const { profileId, currency = 'USD', type = 'STANDARD' } = req.body || {};
-      if (!profileId) {
-        return res.status(400).json({ success: false, error: 'WISE_BALANCE_NODE_PROFILE_REQUIRED' });
-      }
-      const result = await createWiseBalanceNode(profileId, currency, type);
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_BALANCE_CREATE_ERROR', message: e.message });
-    }
+  app.post('/api/wise/balances/create', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/convert — conversion requires a verified live Wise conversion adapter
-  app.post('/api/wise/convert', requireAuth, async (req: any, res: any) => {
-    return res.status(501).json({
-      success: false,
-      error: 'WISE_CONVERSION_ADAPTER_NOT_CONNECTED',
-      message: 'No verified live Wise conversion adapter is connected; no conversion quote or transaction was created.'
-    });
+app.post('/api/wise/convert', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // GET /api/wise/account-details — Phase 2 Step 2: Fetch account allocation & routing details
-  app.get('/api/wise/account-details', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseAccountAllocationDetails } = await import('./src/lib/wise-live-integration.js');
-      const profileId = req.query.profileId;
-      if (!profileId) {
-        return res.status(400).json({ success: false, error: 'WISE_ACCOUNT_DETAILS_PROFILE_REQUIRED' });
-      }
-      const result = await getWiseAccountAllocationDetails(String(profileId));
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_ACCOUNT_DETAILS_ERROR', message: e.message });
-    }
+app.post('/api/wise/verification-documents', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/verification-documents — Phase 1 Step 2: Submit KYC document payload
-  app.post('/api/wise/verification-documents', requireAuth, async (req: any, res: any) => {
-    try {
-      const { submitWiseVerificationDocument } = await import('./src/lib/wise-live-integration.js');
-      const { profileId, documentType, fileData } = req.body || {};
-      if (!profileId || !documentType || !fileData) {
-        return res.status(400).json({ error: 'WISE_VERIFICATION_INPUT_REQUIRED' });
-      }
-      const result = await submitWiseVerificationDocument(Number(profileId), documentType, fileData);
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_VERIFICATION_ERROR', message: e.message });
-    }
+app.post('/api/wise/cards/provision-sca', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/cards/provision-sca — Phase 1 Step 6: Native SCA Handshake for Google Wallet binding
-  app.post('/api/wise/cards/provision-sca', requireAuth, async (req: any, res: any) => {
-    try {
-      const { initiateWiseCardScaHandshake } = await import('./src/lib/wise-live-integration.js');
-      const { profileId, cardId } = req.body || {};
-      if (!profileId || !cardId) {
-        return res.status(400).json({ error: 'WISE_SCA_INPUT_REQUIRED' });
-      }
-      const scaPayload = await initiateWiseCardScaHandshake(Number(profileId), cardId);
-      return res.status(scaPayload.success === false ? 503 : 200).json(scaPayload);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_SCA_HANDSHAKE_ERROR', message: e.message });
-    }
+app.post('/api/wise/card-orders', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/card-orders — Step 1: Programmatically Issue & Activate Free Virtual Card
-  app.post('/api/wise/card-orders', requireAuth, async (req: any, res: any) => {
-    try {
-      const { issueWiseVirtualCard } = await import('./src/lib/wise-live-integration.js');
-      const { profileId, cardProgramId } = req.body || {};
-      if (!profileId || !cardProgramId) {
-        return res.status(400).json({ error: 'WISE_CARD_ORDER_INPUT_REQUIRED' });
-      }
-      const result = await issueWiseVirtualCard(profileId, cardProgramId);
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_CARD_ORDER_ERROR', message: e.message });
-    }
+app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/cards/:cardToken/digital-wallet-tokens — Step 2: Request Push Provisioning Payload for Google Wallet
-  app.post('/api/wise/cards/:cardToken/digital-wallet-tokens', requireAuth, async (req: any, res: any) => {
-    try {
-      const { createWiseDigitalWalletToken } = await import('./src/lib/wise-live-integration.js');
-      const { cardToken } = req.params;
-      const { walletProvider = 'GOOGLE_PAY', deviceType = 'ANDROID_PHONE' } = req.body || {};
-      if (!cardToken) {
-        return res.status(400).json({ error: 'WISE_DIGITAL_WALLET_CARD_TOKEN_REQUIRED' });
-      }
-      const result = await createWiseDigitalWalletToken(cardToken, walletProvider, deviceType);
-      return res.status(result.success === false ? 502 : 200).json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_DIGITAL_WALLET_TOKEN_ERROR', message: e.message });
-    }
+app.post('/api/wise/token/refresh', requireAuth, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'WISE_USER_ACCOUNT_ADAPTER_NOT_CONNECTED',
+    message: 'Wise account operations are disabled until a verified per-user Wise profile, ownership mapping, encrypted token storage, and settlement reconciliation are implemented. No Wise account or card action was submitted.'
   });
+});
 
-  // POST /api/wise/token/refresh — Live Token Exchange Transition: Refresh OAuth 2.0 Access Token
-  app.post('/api/wise/token/refresh', requireAuth, async (req: any, res: any) => {
-    try {
-      const { refreshWiseAccessToken } = await import('./src/lib/wise-live-integration.js');
-      const refreshResult = await refreshWiseAccessToken();
-      return res.json(refreshResult);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_TOKEN_REFRESH_ERROR', message: e.message });
-    }
-  });
-
-  // GET /api/wise/google-pay/config — Fetch Google Pay TapAndPay Whitelisting and SHA-256 Fingerprint metadata
-  app.get('/api/wise/google-pay/config', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getGooglePayWhitelistingConfig } = await import('./src/lib/wise-live-integration.js');
-      return res.json(getGooglePayWhitelistingConfig());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
-  });
-
-  // GET /api/wise/google-pay/sha-status — Check Google Pay Business Console SHA-256 approval status
-  app.get('/api/wise/google-pay/sha-status', requireAuth, async (req: any, res: any) => {
-    try {
-      const { checkGooglePayShaApprovalStatus } = await import('./src/lib/wise-live-integration.js');
-      return res.json(checkGooglePayShaApprovalStatus());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_SHA_STATUS_ERROR', message: e.message });
-    }
-  });
-
-  // GET /api/sovereign/googlepay/config & GET /api/googlepay/config — Fetch active Google Pay configuration
-  const handleGooglePayConfig = async (req: any, res: any) => {
-    try {
-      const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'PRODUCTION';
-      const merchantId = process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE';
-      const merchantName = process.env.GOOGLE_PAY_MERCHANT_NAME || 'Aegis Sovereign Protocol';
-      const stripePubKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_51TYDUPI8MQ7TKrX3';
-
-      return res.json({
-        success: true,
-        status: 'ACTIVE_CONFIGURED',
-        apiVersion: 2,
-        apiVersionMinor: 0,
-        environment: gpayEnv,
-        merchantInfo: {
-          merchantId,
-          merchantName
-        },
-        allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-        allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2024-06-20',
-            'stripe:publishableKey': stripePubKey
-          }
-        },
-        pushProvisioning: {
-          enabled: true,
-          packageName: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-          sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
-  };
-  app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
-
-  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
-  // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
-  app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseMtlsStatus } = await import('./src/lib/wise-live-integration.js');
-      return res.json(getWiseMtlsStatus());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_MTLS_STATUS_ERROR', message: e.message });
-    }
-  });
-
-  // GET /api/wise/reconciliation — Run live transaction reconciliation report against database ledgers
-  app.get('/api/wise/reconciliation', requireAuth, async (req: any, res: any) => {
-    try {
-      const { reconcileWiseWithLedger } = await import('./reconcile-wise-ledger.js');
-      const report = await reconcileWiseWithLedger();
-      return res.json(report);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_RECONCILIATION_ERROR', message: e.message });
-    }
-  });
-
-  // GET /api/wise/telemetry/rate-limits — Fetch rate-limiting 429 telemetry and backoff performance metrics
-  app.get('/api/wise/telemetry/rate-limits', requireAuth, async (req: any, res: any) => {
-    try {
-      const { getWiseRateLimitTelemetry } = await import('./src/lib/wise-live-integration.js');
-      return res.json(getWiseRateLimitTelemetry());
-    } catch (e: any) {
-      return res.status(500).json({ error: 'WISE_TELEMETRY_ERROR', message: e.message });
-    }
-  });
-
-  // POST /api/webhooks/wise — Async Tracking Webhook Subscription Listener for transfers#state-change, balances#credit, balances#debit
-  app.post('/api/webhooks/wise', async (req: any, res: any) => {
+app.post('/api/webhooks/wise', async (req: any, res: any) => {
     try {
       const { verifyWiseProductionWebhook, verifyWiseWebhookSignature, processWiseWebhookEvent, getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
       const sigHeader = req.headers['x-signature-sha256'] || req.headers['X-Signature-SHA256'] || '';
