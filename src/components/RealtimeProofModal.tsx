@@ -67,7 +67,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     latencyMs: 0
   });
 
-  const defaultChallengeText = `I, ${userName || 'Marcel Laframboise'} (${userEmail || 'mlaframboisemm@gmail.com'}), certify sole control of address ${primaryAddress} with total asset valuation of $${netWorth.toLocaleString()} USD on ${new Date().toLocaleDateString()}`;
+  const defaultChallengeText = `UNIFIED7 local message-signing test. Address requested for comparison: ${primaryAddress || 'not configured'}. This signature does not certify asset ownership, balances, reserves, or exclusive control. Date: ${new Date().toISOString()}`;
 
   const [challengeText, setChallengeText] = useState(defaultChallengeText);
   const [signatureResult, setSignatureResult] = useState<{
@@ -90,46 +90,47 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      handleGenerateSignature();
+      setSignatureResult(null);
+      setVerifyResult(null);
       handleCheckApis();
     }
   }, [isOpen]);
 
-  const handleGenerateSignature = () => {
+  const handleGenerateSignature = async () => {
     try {
-      const textBytes = ethers.toUtf8Bytes(challengeText);
-      const hash = ethers.keccak256(textBytes);
-
-      // Attempt to sign using local private key if available
-      const clientPrivKey = localStorage.getItem('web3_active_private_key');
-      if (clientPrivKey && clientPrivKey.startsWith('0x')) {
-        const wallet = new ethers.Wallet(clientPrivKey);
-        const sig = wallet.signMessageSync(challengeText);
-        const recovered = ethers.verifyMessage(challengeText, sig);
-        const isValid = recovered.toLowerCase() === wallet.address.toLowerCase();
-
-        setSignatureResult({
-          hash,
-          signature: sig,
-          signer: wallet.address,
-          recoveredAddress: recovered,
-          isRecoveredValid: isValid,
-          timestamp: new Date().toISOString()
-        });
-
-        setVerifyMsgInput(challengeText);
-        setVerifySigInput(sig);
-        setVerifyResult({
-          recovered,
-          matches: isValid,
-          checkedAt: new Date().toLocaleTimeString()
-        });
-      } else {
-        // Clear result if no key to sign
-        setSignatureResult(null);
+      const injectedProvider = (window as any).ethereum;
+      if (!injectedProvider) {
+        showToast('Connect an approved wallet first. No private key is read from browser storage.', 'error');
+        return;
       }
+      const provider = new ethers.BrowserProvider(injectedProvider);
+      const signer = await provider.getSigner();
+      const signerAddress = await signer.getAddress();
+      const hash = ethers.keccak256(ethers.toUtf8Bytes(challengeText));
+      // Signing occurs only after the user presses the button and approves the wallet prompt.
+      const signature = await signer.signMessage(challengeText);
+      const recovered = ethers.verifyMessage(challengeText, signature);
+      const isValid = recovered.toLowerCase() === signerAddress.toLowerCase();
+
+      setSignatureResult({
+        hash,
+        signature,
+        signer: signerAddress,
+        recoveredAddress: recovered,
+        isRecoveredValid: isValid,
+        timestamp: new Date().toISOString()
+      });
+      setVerifyMsgInput(challengeText);
+      setVerifySigInput(signature);
+      setVerifyResult({
+        recovered,
+        matches: isValid,
+        checkedAt: new Date().toLocaleTimeString()
+      });
+      showToast(isValid ? 'Local message signature verified. This is not proof of funds.' : 'Signature recovery mismatch.', isValid ? 'success' : 'error');
     } catch (err) {
-      console.error('Failed to generate signature:', err);
+      setSignatureResult(null);
+      showToast(err instanceof Error ? err.message : 'Wallet signing was cancelled or failed.', 'error');
     }
   };
 
@@ -250,7 +251,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
 
   const handleCopyShareableUrl = () => {
     const shareUrl = `${window.location.origin}/#public-registry?owner=${encodeURIComponent(
-      userName || 'Marcel Laframboise'
+      userName || ''
     )}&proof=${signatureResult?.hash.substring(0, 16)}`;
     navigator.clipboard.writeText(shareUrl);
     showToast('Public Shareable Proof Link copied to clipboard!', 'success');
@@ -265,10 +266,10 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
         serialNumber: `ATT-${Date.now()}-SOV`
       },
       accountPrincipal: {
-        legalName: userName || 'Marcel Laframboise',
-        registeredEmail: userEmail || 'mlaframboisemm@gmail.com',
+        legalName: userName || '',
+        registeredEmail: userEmail || '',
         ethereumMainnetAddress: primaryAddress,
-        wiseBankingProfile: '10248812 (Wise Business / Sovereign Vault)'
+        bankingProvider: 'NOT_CHECKED_BY_THIS_RECORD'
       },
       displayedValuesNotIndependentlyVerified: {
         netWorthUSD: netWorth,
@@ -291,7 +292,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Sovereign_Cryptographic_Attestation_${Date.now()}.json`;
+    a.download = `UNIFIED7_Local_Message_Signature_Record_${Date.now()}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -318,7 +319,7 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
                 </h2>
                 <span className="bg-emerald-50 text-emerald-700 text-[10px] font-black px-2 py-0.5 rounded-full border border-emerald-200 flex items-center space-x-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>
-                  MATHEMATICALLY VERIFIED
+                  LOCAL CHECK ONLY
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
