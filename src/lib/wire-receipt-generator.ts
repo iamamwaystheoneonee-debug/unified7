@@ -141,7 +141,10 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   y += (splitInst.length * 3.8) + 6;
 
   // Cryptographic HMAC Seal
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || '';\n  if (hmacSecret.trim().length < 32) {\n    throw new Error('WIRE_RECEIPT_HMAC_SECRET_NOT_CONFIGURED: refusing to generate an unkeyed or fallback integrity seal.');\n  }
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || '';
+  if (hmacSecret.trim().length < 32) {
+    throw new Error('WIRE_RECEIPT_HMAC_SECRET_NOT_CONFIGURED: refusing to generate an unkeyed or fallback integrity seal.');
+  }
 
   const signaturePayload = [
     details.txId,
