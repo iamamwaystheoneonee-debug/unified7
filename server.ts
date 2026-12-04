@@ -5049,7 +5049,8 @@ app.get('/api/exchanges/etransfer/get/:id', requireAuth, requireMfa, (req: any, 
     return res.status(403).json({ error: 'ACCESS_DENIED', message: 'You do not have permission to view this e-transfer.' });
   }
 
-  res.json({ success: true, transfer: tx });
+  const { securityAnswer, securityAnswerHash, securityAnswerSalt, bankAccount, claimBankAccount, ...safeTransfer } = tx;
+  res.json({ success: true, transfer: safeTransfer });
 });
 
 // Directly execute direct deposit / withdrawal from bank portal (Flow B)
@@ -5163,8 +5164,14 @@ app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: 
     return res.status(403).json({ error: 'ACCESS_DENIED', message: 'You do not have permission to claim this e-transfer.' });
   }
 
-  const expectedAnswer = String(tx.securityAnswer || '').trim().toLowerCase();
-  if (String(securityAnswer).trim().toLowerCase() !== expectedAnswer) {
+  const expectedHashHex = String(tx.securityAnswerHash || '');
+  const saltHex = String(tx.securityAnswerSalt || '');
+  if (!expectedHashHex || !saltHex) {
+    return res.status(409).json({ error: 'SECURITY_ANSWER_NOT_CONFIGURED', message: 'This transfer has no safely stored claim verification proof.' });
+  }
+  const expectedHash = Buffer.from(expectedHashHex, 'hex');
+  const actualHash = crypto.scryptSync(String(securityAnswer).trim().toLowerCase(), Buffer.from(saltHex, 'hex'), expectedHash.length);
+  if (expectedHash.length !== actualHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
     return res.status(400).json({ error: 'INVALID_SECURITY_ANSWER', message: 'Security answer validation failed.' });
   }
 
@@ -5216,7 +5223,7 @@ app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: 
     tx.status = 'pending_external_settlement';
     tx.claimRequestId = claimRequestId;
     tx.claimBankName = bankName;
-    tx.claimBankAccount = bankAccount;
+    tx.claimBankAccountLast4 = String(bankAccount).slice(-4);
     tx.claimProvider = selectedProvider;
     tx.claimRequestedAt = new Date().toISOString();
     transfers[String(id)] = tx;
@@ -5231,7 +5238,7 @@ app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: 
         amount: Number(tx.amount || 0),
         currency: String(tx.asset || 'CAD'),
         bankName,
-        bankAccount,
+        bankAccountLast4: String(bankAccount).slice(-4),
         provider: selectedProvider,
         requestId: claimRequestId,
         userId: req.user.id
@@ -5326,10 +5333,13 @@ app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, 
       amount: amountNum,
       email: recipientEmail,
       bankName: bankName || null,
-      bankAccount: bankAccount || null,
+      bankAccountLast4: bankAccount ? String(bankAccount).slice(-4) : null,
       source,
       securityQuestion: securityQuestion || 'What is the sovereign code?',
-      securityAnswer: securityAnswer || '',
+      securityAnswerHash: securityAnswer
+        ? crypto.scryptSync(String(securityAnswer).trim().toLowerCase(), (txSecuritySalt = crypto.randomBytes(16)), 64).toString('hex')
+        : '',
+      securityAnswerSalt: securityAnswer ? txSecuritySalt.toString('hex') : '',
       provider: selectedProvider,
       status: 'pending_external_settlement',
       requestId,
@@ -5349,7 +5359,7 @@ app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, 
         source,
         email: recipientEmail || null,
         bankName: bankName || null,
-        bankAccount: bankAccount || null,
+        bankAccountLast4: bankAccount ? String(bankAccount).slice(-4) : null,
         provider: selectedProvider,
         requestId,
         userId: req.user.id
