@@ -38,6 +38,18 @@ assert(checkoutFinalizer.includes("payment_status !== 'paid'") && checkoutFinali
 assert(intentFinalizer.includes("status !== 'succeeded'") && intentFinalizer.includes("UPDATE wallets SET balance = ?") && !intentFinalizer.includes("INSERT INTO wallets") && !intentFinalizer.includes("Math.max(1"), 'Stripe PaymentIntents must credit only succeeded payments with validated metadata.');
 assert(server.includes('STRIPE_REFUND_RECONCILIATION_REQUIRED') && server.includes('STRIPE_PAYOUT_RECONCILIATION_REQUIRED'), 'Unimplemented Stripe refunds and payouts must not be acknowledged as reconciled.');
 assert(server.includes('READ_ONLY_COMPARISON') && server.includes('USER_LEDGER_ONLY'), 'Stripe platform balances must remain separate from customer wallet balances.');
+const txStatusStart = server.indexOf("app.get('/api/transactions/status'");
+const txStatusEnd = server.indexOf("\napp.", txStatusStart + 10);
+const txStatusRoute = server.slice(txStatusStart, txStatusEnd);
+assert(txStatusRoute.includes('requireAuth') && txStatusRoute.includes('WHERE user_id = ?') && !txStatusRoute.includes('75_000') && !txStatusRoute.includes('setTimeout'), 'Transaction status must be authenticated, user-scoped, and never time-auto-completed.');
+const txTrackStart = server.indexOf("app.post('/api/transactions/track'");
+const txTrackEnd = server.indexOf("app.post('/api/transactions/speed-up'", txTrackStart);
+const txTrackRoute = server.slice(txTrackStart, txTrackEnd);
+assert(txTrackRoute.includes('ACTUAL_TRANSACTION_PROOF_REQUIRED') && txTrackRoute.includes("'pending'") && !txTrackRoute.includes('randomBytes(32)'), 'Transaction tracking must require an actual external hash and remain pending.');
+assert(server.includes('PROVIDER_REPLACEMENT_TX_NOT_IMPLEMENTED') && server.includes('DESTRUCTIVE_RESET_DISABLED') && server.includes('LEDGER_SYNC_NOT_IMPLEMENTED'), 'Synthetic acceleration, runtime reset, and fake auto-sync must fail closed.');
+assert(server.includes('LEDGER_MAINTENANCE_DISABLED') && server.includes('LEDGER_KEY_ROTATION_DISABLED'), 'Runtime ledger migration and key rotation must remain disabled pending operator recovery.');
+assert(server.includes("app.get('/api/admin/maintenance', requireAuth, requireMfa") && server.includes("if (!isAdminRequest(req))"), 'Admin maintenance endpoints must require authenticated admin access.');
+
 
 
 const tradeStart = server.indexOf("app.post('/api/coinbase/trade'");
