@@ -290,7 +290,14 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+    const configuredEncryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    if (isProductionRuntime && (!configuredEncryptionKey || configuredEncryptionKey.trim().length < 32)) {
+      throw new Error(
+        'PRODUCTION_LEDGER_ENCRYPTION_KEY_MISSING: production ledger access requires a configured encryption key of at least 32 characters. ' +
+        'Startup is blocked instead of using a hard-coded fallback key or writing plaintext financial records.'
+      );
+    }
+    const encryptionKey = configuredEncryptionKey || 'sov_db_enc_key_998822110099887766554433221100';
 
     if (fs.existsSync(DB_FILE_PATH)) {
       let fileContent = '';
@@ -373,6 +380,9 @@ class RelationalLedgerDatabase {
       }
 
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+      if (isProductionRuntime && (!encryptionKey || encryptionKey.trim().length < 32)) {
+        throw new Error('PRODUCTION_LEDGER_ENCRYPTION_KEY_MISSING: refusing to write plaintext financial records.');
+      }
       const jsonState = JSON.stringify(this.state, null, 2);
 
       if (encryptionKey) {
