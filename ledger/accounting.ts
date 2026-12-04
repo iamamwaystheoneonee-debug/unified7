@@ -80,9 +80,26 @@ export class DoubleEntryLedger {
     memo: string;
     lines: LedgerLine[];
   }): JournalEntry {
+    if (!entry || typeof entry.transactionId !== 'string' || !entry.transactionId.trim()) {
+      throw new Error('LEDGER_INVALID_TRANSACTION_ID');
+    }
+    if (!Array.isArray(entry.lines) || entry.lines.length < 2) {
+      throw new Error('LEDGER_INVALID_LINES');
+    }
+    const invalidLine = entry.lines.some((line) => {
+      if (!line || !Number.isFinite(line.debit) || !Number.isFinite(line.credit)) return true;
+      if (line.debit < 0 || line.credit < 0) return true;
+      // Each posting must be either a debit or a credit, never both or neither.
+      return (line.debit > 0) === (line.credit > 0);
+    });
+    if (invalidLine) throw new Error('LEDGER_INVALID_POSTING');
+
     const totalDebit = entry.lines.reduce((s, l) => s + l.debit, 0);
     const totalCredit = entry.lines.reduce((s, l) => s + l.credit, 0);
-    const balanced = Math.abs(totalDebit - totalCredit) < 0.001;
+    if (!Number.isFinite(totalDebit) || !Number.isFinite(totalCredit) ||
+        Math.abs(totalDebit - totalCredit) >= 0.001) {
+      throw new Error('LEDGER_UNBALANCED_ENTRY');
+    }
 
     this.currentBlockHeight += 1;
     const timestamp = Date.now();
@@ -97,7 +114,7 @@ export class DoubleEntryLedger {
       lines: entry.lines,
       sha256Hash,
       blockHeight: this.currentBlockHeight,
-      balanced
+      balanced: true
     };
 
     this.journal.unshift(journalEntry);
