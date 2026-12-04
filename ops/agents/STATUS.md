@@ -353,3 +353,8 @@ Every work session must append a dated entry below with links to commits/PRs and
 - Persistent runner architecture remains a design only. No durable queue, Postgres/Valkey, isolated workers, restart recovery, monitoring or alerting are deployed and verified. The scheduled daily automation is not a substitute for these prerequisites.
 - No ledger/database records, balances, wallet addresses/keys, credentials, secrets, KYC/profile locks, audit history or production settings were changed. No signing, broadcasting, payments, payouts, trading or money movement occurred.
 - Rollback for this update: revert this documentation-only commit on the PR #171 branch. No production rollback applies.
+
+
+### PR #171 metadata follow-up — 2026-12-04 15:20 UTC
+- After the latest documentation commit `0005778e4af48e716f8354385ad67f9db2f77c35`, PR #171 remains open/draft/unmerged. GitHub currently reports `mergeable:false`; treat mergeability as unresolved and do not merge. No PR-triggered workflow runs were returned for this head at the time of inspection. Recheck GitHub's mergeability and CI after its metadata refresh; do not infer a conflict type from the boolean alone.
+- This follow-up is documentation-only. Rollback: revert this single board update on the PR #171 branch.
