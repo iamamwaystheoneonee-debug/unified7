@@ -5183,7 +5183,7 @@ app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, requireKyc(2
 });
 
 // Create and initiate an e-transfer (Flow A - Outbound)
-app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.ETransferSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer', requireAuth, tradeRateLimiter, requireMfa, requireKyc(3), requireOwner, validateRequest(ValidationSchemas.ETransferSchema), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('settlement');
   } catch (error: any) {
@@ -11672,7 +11672,7 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
 });
 
 // Step 1: Provision dynamic transaction state escrow session
-app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => {
+app.post("/api/v1/interac/initiate", requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   const { operation_type, recipient_email, amount_cad, security_answer } = req.body || {};
 
   // Rate limiting for interac initiation
@@ -11823,7 +11823,7 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
 
 
 // Step 3: Headless Transaction Settlement Valve
-app.post("/api/v1/interac/finalize", requireAuth, async (req: any, res: any) => {
+app.post("/api/v1/interac/finalize", requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   const requestOrigin = `${req.protocol}://${req.get('host')}`;
   const { transfer_id, selected_bank_key, oauth_authorization_token } = req.body || {};
   const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -15189,7 +15189,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     return res.status(501).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
