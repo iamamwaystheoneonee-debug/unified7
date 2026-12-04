@@ -757,125 +757,17 @@ async function verifyExternalPayoutProviderConnectivity(provider: 'coinbase' | '
   }
 }
 
-async function processPendingManualPayoutSettlements(trigger: 'scheduler' | 'admin' = 'scheduler') {
-  const selectedProvider = String(process.env.PAYOUT_FALLBACK_PROVIDER || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase();
-  if (selectedProvider !== 'coinbase' && selectedProvider !== 'kraken') {
-    return { scanned: 0, dispatched: 0, skipped: 0, failed: 0, reason: 'NO_EXTERNAL_PROVIDER_CONFIGURED' };
-  }
-
-  const pendingRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
-  const candidates = pendingRows.filter((row: any) => {
-    try {
-      const details = JSON.parse(row.details || '{}');
-      return String(details.payout_status || '').toUpperCase() === 'PAYOUT_PENDING_MANUAL_SETTLEMENT';
-    } catch {
-      return false;
-    }
-  });
-
-  if (candidates.length === 0) {
-    return { scanned: 0, dispatched: 0, skipped: 0, failed: 0 };
-  }
-
-  let dispatched = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  try {
-    await verifyExternalPayoutProviderConnectivity(selectedProvider as 'coinbase' | 'kraken');
-  } catch (providerErr: any) {
-    return {
-      scanned: candidates.length,
-      dispatched,
-      skipped: candidates.length,
-      failed,
-      reason: providerErr?.message || 'EXTERNAL_PROVIDER_UNREACHABLE'
-    };
-  }
-
-  for (const tx of candidates) {
-    let details: any = {};
-    try {
-      details = JSON.parse(tx.details || '{}');
-    } catch {
-      details = {};
-    }
-
-    const userId = String(tx.user_id || tx.userId || details.userId || '').trim();
-    if (!userId) {
-      failed++;
-      continue;
-    }
-
-    const amountNum = Number(tx.amount || details.payoutAmount || 0);
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      failed++;
-      continue;
-    }
-
-    const requestId = `wdr_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-    const nextDetails = {
-      ...details,
-      payout_status: 'PAYOUT_PENDING_EXTERNAL_SETTLEMENT',
-      provider: selectedProvider,
-      requestId,
-      queuedBy: trigger,
-      externalRequestedAt: new Date().toISOString()
-    };
-
-    try {
-      db.execute('UPDATE transactions SET details = ? WHERE id = ?', [JSON.stringify(nextDetails), tx.id]);
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'pending',
-        payload: {
-          action: 'settlement.withdrawal.requested',
-          method: selectedProvider,
-          amount: amountNum,
-          currency: 'USD',
-          userId,
-          requestId,
-          referenceNotes: `Automated dispatch from manual payout queue via ${selectedProvider} rail.`
-        },
-        result: {
-          state: 'awaiting_external_settlement',
-          recordedAt: new Date().toISOString()
-        }
-      });
-
-      db.execute(
-        'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [
-          `audit_${crypto.randomUUID()}`,
-          userId,
-          'MANUAL_PAYOUT_QUEUE_DISPATCHED',
-          Date.now(),
-          '127.0.0.1',
-          'success',
-          `Queued payout transaction ${String(tx.id)} moved to ${selectedProvider} external settlement. request_id=${requestId}`
-        ]
-      );
-
-      dispatched++;
-    } catch (dispatchErr: any) {
-      failed++;
-      const attempts = Number(details.dispatchAttempts || 0) + 1;
-      const failDetails = {
-        ...details,
-        dispatchAttempts: attempts,
-        lastDispatchError: dispatchErr?.message || 'AUTOMATED_DISPATCH_FAILED',
-        lastDispatchAttemptAt: new Date().toISOString()
-      };
-      try {
-        db.execute('UPDATE transactions SET details = ? WHERE id = ?', [JSON.stringify(failDetails), tx.id]);
-      } catch {
-        // no-op
-      }
-    }
-  }
-
-  return { scanned: candidates.length, dispatched, skipped, failed };
+async function processPendingManualPayoutSettlements(_trigger: 'scheduler' | 'admin' = 'scheduler') {
+  return {
+    scanned: 0,
+    dispatched: 0,
+    skipped: 0,
+    failed: 0,
+    reason: 'EXTERNAL_PAYOUT_SUBMISSION_NOT_IMPLEMENTED',
+    message: 'No payout is dispatched until an idempotent provider transfer adapter and wallet reservation/refund reconciliation are implemented.'
+  };
 }
+
 
 function resolveSecretManagerProjectId(): string | undefined {
   const fromEnv = firstNonEmptyEnv([
@@ -6403,137 +6295,61 @@ app.get('/api/admin/ledger/entries', requireAuth, requireMfa, async (req: any, r
   }
 });
 
-app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
-  }
-
-  try {
-    const result = await processPendingManualPayoutSettlements('admin');
-    return res.json({ success: true, result });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: 'PAYOUT_QUEUE_PROCESSING_FAILED',
-      message: err?.message || 'Failed to process payout queue.'
-    });
-  }
+app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'EXTERNAL_PAYOUT_SUBMISSION_NOT_IMPLEMENTED',
+    message: 'The payout queue cannot dispatch external transfers yet. No payout was submitted and no transaction status was changed.'
+  });
 });
 
-// GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
+  const userId = req.user?.id || req.user?.userId;
+  if (!userId) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
   try {
-    const requestedId = req.query.id as string | undefined;
-    const requestedHash = req.query.hash as string | undefined;
-    const now = Date.now();
-
-    let txs: any[] = [];
-    try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
-    } catch {
-      txs = [];
-    }
-
+    const requestedId = String(req.query.id || '');
+    const requestedHash = String(req.query.hash || '');
+    let query = 'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100';
+    const params: any[] = [userId];
     if (requestedId) {
-      txs = txs.filter((t) => t.id === requestedId);
+      query = 'SELECT * FROM transactions WHERE user_id = ? AND id = ? LIMIT 1';
+      params.push(requestedId);
     } else if (requestedHash) {
-      txs = txs.filter((t) => t.hash === requestedHash);
+      query = 'SELECT * FROM transactions WHERE user_id = ? AND hash = ? LIMIT 1';
+      params.push(requestedHash);
     }
-
+    const txs = (db.execute(query, params) as any[]) || [];
     const enriched = txs.map((tx: any) => {
-      const txTimestamp = Number(tx.timestamp || now);
-      const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
-      const isPending = tx.status === 'pending' || tx.status === 'processing';
-
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
-      const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
-
-      if (tx.status === 'failed') {
-        stage = 'FAILED';
-        stageLabel = 'Transaction Failed / Rejected';
-        progressPercent = 100;
-        confirmations = 0;
-      } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
-      }
-
+      const status = String(tx.status || 'unknown').toLowerCase();
+      const settled = status === 'completed' || status === 'settled';
+      const failed = status === 'failed' || status === 'rejected';
       return {
         id: tx.id,
         type: tx.type,
         assetSymbol: tx.asset_symbol || tx.assetSymbol,
         amount: Number(tx.amount || 0),
         fiatAmount: Number(tx.fiat_amount || tx.fiatAmount || 0),
-        timestamp: txTimestamp,
+        timestamp: Number(tx.timestamp || 0),
         details: tx.details,
         hash: tx.hash,
-        status: tx.status || 'completed',
-        ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
-        ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
-        stage,
-        stageLabel,
-        progressPercent,
-        confirmations,
-        requiredConfirmations,
-        estimatedCompletionTime,
-        lastPolledAt: now,
-        elapsedSec
+        status,
+        stage: failed ? 'FAILED' : settled ? 'SETTLED' : 'CONFIRMING',
+        stageLabel: failed ? 'Provider or ledger marked this transaction failed' : settled ? 'Recorded as completed in the user ledger' : 'Awaiting independently verified external confirmation',
+        progressPercent: settled || failed ? 100 : 0,
+        confirmations: 0,
+        requiredConfirmations: null,
+        estimatedCompletionTime: null,
+        providerProofVerified: settled,
+        lastPolledAt: Date.now()
       };
     });
-
-    const pendingCount = enriched.filter((t) => t.status === 'pending' || t.status === 'processing').length;
-
-    return res.json({
-      success: true,
-      timestamp: now,
-      transactions: enriched,
-      pendingCount,
-      activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
-      }
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'TRANSACTION_STATUS_POLL_ERROR', message: err?.message || 'Failed to poll transaction status.' });
+    return res.json({ success: true, mode: 'USER_SCOPED_READ_ONLY', transactions: enriched, pendingCount: enriched.filter((tx: any) => tx.status === 'pending' || tx.status === 'processing').length });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'TRANSACTION_STATUS_UNAVAILABLE', message: error?.message || 'Unable to read transaction status.' });
   }
 });
 
-// POST /api/transactions/track — Explicitly register a transaction for real-time tracking
 app.post('/api/transactions/track', async (req: any, res: any) => {
   try {
     const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
