@@ -2250,17 +2250,16 @@ app.get('/api/health', (req, res) => {
 // SOVEREIGN SHADOW LAYERS: JURISDICTIONAL FAILOVER & PRIVATE RPC
 // ============================================================================
 
-app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
-  const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
+app.get('/api/sovereign/failover/status', requireAuth, (_req: any, res: any) => {
   res.json({
-    primary: { provider: 'Render', region: 'Oregon, US', status: 'ACTIVE' },
-    secondary: { provider: 'CloudSigma', region: 'Zurich, CH', status: 'STANDBY', latency: '6ms' },
-    tertiary: { provider: 'Exoscale', region: 'Singapore, SG', status: 'STANDBY', latency: '14ms' },
+    primary: { provider: 'Render', status: 'CONFIGURED', region: process.env.RENDER_REGION || 'UNKNOWN' },
+    secondary: { provider: null, status: 'NOT_CONFIGURED' },
+    tertiary: { provider: null, status: 'NOT_CONFIGURED' },
     rpcNodes: {
-      ethereum: process.env.PRIVATE_RPC_ETH ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)',
-      bitcoin: process.env.PRIVATE_RPC_BTC ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)'
+      ethereum: process.env.PRIVATE_RPC_ETH ? 'PRIVATE_RPC_CONFIGURED' : 'PUBLIC_RPC_ONLY',
+      bitcoin: process.env.PRIVATE_RPC_BTC ? 'PRIVATE_RPC_CONFIGURED' : 'PUBLIC_RPC_ONLY'
     },
-    otcDesk: { provider: 'B2C2 / Cumberland', status: 'CONNECTED', activeRails: ['USD', 'CAD', 'ETH', 'BTC'] }
+    otcDesk: { provider: null, status: 'NOT_CONFIGURED', activeRails: [] }
   });
 });
 
