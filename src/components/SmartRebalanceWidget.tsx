@@ -223,9 +223,9 @@ export default function SmartRebalanceWidget({
       .reduce((sum, item) => sum + item.fiatDiffUsd, 0);
     const orderSummary = actionable
       .map((item) => `${item.action === 'SELL_TO_CASH' ? 'SELL' : 'BUY'} ${item.symbol}: ${item.cryptoDiffAmount.toFixed(6)} (approx. ${item.fiatDiffUsd.toFixed(2)} USD)`)
-      .join('\\n');
+      .join('\n');
     const confirmed = typeof window !== 'undefined' && window.confirm(
-      `Review ${actionable.length} live Coinbase order(s) before submission.\\n\\n${orderSummary}\\n\\nSell total: ${sellTotal.toFixed(2)} USD\\nBuy total: ${buyTotal.toFixed(2)} USD\\n\\nCoinbase fees, fills, and final execution prices may differ. Continue?`
+      `Review ${actionable.length} live Coinbase order(s) before submission.\n\n${orderSummary}\n\nSell total: ${sellTotal.toFixed(2)} USD\nBuy total: ${buyTotal.toFixed(2)} USD\n\nCoinbase fees, fills, and final execution prices may differ. Continue?`
     );
     if (!confirmed) return;
 
