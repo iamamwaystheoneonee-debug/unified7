@@ -41,7 +41,7 @@ export const SettlementConfirmationDialog: React.FC<SettlementConfirmationDialog
   const rate = Number.isFinite(Number(data.exchangeRate)) && Number(data.exchangeRate) > 0
     ? Number(data.exchangeRate)
     : 0;
-  const bankName = String(data.bankName || '').trim() || 'No bank selected';
+  const bankName = String(data.bankName || '').trim() || 'Stripe account default destination (not verified)';
   const timestamp = String(data.timestamp || new Date().toISOString());
 
   const handleCopySummary = async () => {
@@ -119,10 +119,10 @@ export const SettlementConfirmationDialog: React.FC<SettlementConfirmationDialog
         </div>
 
         <div className="rounded-2xl border border-slate-200 p-4 space-y-2">
-          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Selected destination</div>
+          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Provider destination</div>
           <div className="text-sm font-semibold text-slate-900">{bankName}</div>
           <p className="text-xs text-slate-600">
-            Account details are withheld from this preview. A bank destination must be independently authorized before any payout can be sent.
+            Account details are withheld from this preview. This payout uses the external destination configured in the Stripe account. The app has not independently verified the bank account or its ownership.
           </p>
         </div>
 
