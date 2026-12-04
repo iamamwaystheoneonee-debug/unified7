@@ -6483,27 +6483,97 @@ async function inspectEthereumTransfer(hash: string, metadata: any) {
 
 app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   const userId = req.user?.id || req.user?.userId;
-  const { id, type, assetSymbol, amount, fiatAmount, details, hash } = req.body || {};
+  const { id, type, assetSymbol, amount, fiatAmount, details, hash, network, fromAddress, toAddress } = req.body || {};
   if (!userId) return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
   if (!assetSymbol || !Number.isFinite(Number(amount)) || Number(amount) <= 0 || !hash || typeof hash !== 'string') {
     return res.status(400).json({ success: false, error: 'ACTUAL_TRANSACTION_PROOF_REQUIRED', message: 'A positive amount, asset symbol, and actual provider/network transaction hash are required. Synthetic hashes are not accepted.' });
   }
-  try {
-    const existing = db.execute('SELECT * FROM transactions WHERE id = ? OR hash = ?', [id || '', hash]) as any[];
-    if (existing?.length) {
-      if (String(existing[0].user_id) !== String(userId)) return res.status(403).json({ success: false, error: 'TRANSACTION_OWNERSHIP_MISMATCH' });
-      return res.json({ success: true, alreadyTracked: true, transaction: existing[0] });
+
+  const normalizedNetwork = String(network || '').trim().toLowerCase();
+  const metadata: any = {
+    description: String(details || `Observed ${type || 'transaction'} ${assetSymbol}`),
+    network: normalizedNetwork,
+    fromAddress: String(fromAddress || '').trim(),
+    toAddress: String(toAddress || '').trim(),
+    assetSymbol: String(assetSymbol).toUpperCase(),
+    amount: Number(amount),
+    fiatAmount: Number(fiatAmount || 0),
+    ledgerRecorded: false
+  };
+
+  let verification: any = {
+    status: 'pending',
+    stage: 'INITIATED',
+    stageLabel: 'Awaiting independent network/provider confirmation',
+    progressPercent: 0,
+    confirmations: 0,
+    requiredConfirmations: null,
+    providerProofVerified: false,
+    externalProof: null
+  };
+  if (normalizedNetwork === 'ethereum') {
+    if (!['ETH', 'USDC'].includes(metadata.assetSymbol) || !ethers.isAddress(metadata.fromAddress) || !ethers.isAddress(metadata.toAddress)) {
+      return res.status(400).json({ success: false, error: 'ETHEREUM_TRANSFER_METADATA_REQUIRED', message: 'Ethereum tracking requires a valid sender, recipient, ETH/USDC asset, amount, and transaction hash.' });
     }
+    verification = await inspectEthereumTransfer(hash, metadata);
+  }
+
+  try {
+    const existing = db.execute('SELECT * FROM transactions WHERE user_id = ? AND (id = ? OR hash = ?) LIMIT 1', [userId, id || '', hash]) as any[];
+    if (existing?.length) {
+      let existingMetadata: any = {};
+      try { existingMetadata = JSON.parse(String(existing[0].details || '{}')); } catch {}
+      if (String(existing[0].status || '').toLowerCase() !== 'completed' && normalizedNetwork === 'ethereum') {
+        verification = await inspectEthereumTransfer(hash, { ...existingMetadata, ...metadata });
+        existingMetadata = { ...existingMetadata, ...metadata, verification };
+        db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [verification.status, JSON.stringify(existingMetadata), existing[0].id, userId]);
+      }
+      return res.status(verification.status === 'completed' ? 200 : 202).json({
+        success: true,
+        alreadyTracked: true,
+        transaction: { id: existing[0].id, hash, status: verification.status || existing[0].status, ...verification }
+      });
+    }
+
     const txId = id || `tx_${crypto.randomUUID()}`;
     const timestamp = Date.now();
+    metadata.verification = verification;
     db.execute(
       'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [txId, userId, type || 'SEND', assetSymbol, Number(amount), Number(fiatAmount || 0), timestamp, details || `Observed ${type || 'transaction'} ${assetSymbol}`, hash, 'pending', 'pending_external_proof', 'pending_external_proof']
+      [txId, userId, type || 'SEND', metadata.assetSymbol, metadata.amount, metadata.fiatAmount, timestamp, JSON.stringify(metadata), hash, verification.status, 'pending_external_proof', 'pending_external_proof']
     );
-    return res.status(202).json({
-      success: true,
-      transaction: { id: txId, type: type || 'SEND', assetSymbol, amount: Number(amount), fiatAmount: Number(fiatAmount || 0), timestamp, details: details || `Observed ${type || 'transaction'} ${assetSymbol}`, hash, status: 'pending', stage: 'INITIATED', stageLabel: 'Awaiting independent network/provider confirmation', progressPercent: 0, confirmations: 0, requiredConfirmations: null, providerProofVerified: false }
-    });
+
+    if (verification.status === 'completed' && verification.providerProofVerified) {
+      try {
+        await recordLedgerEntry({
+          type: 'transfer',
+          status: 'executed',
+          payload: { userId: String(userId), action: 'wallet_send', method: metadata.assetSymbol === 'USDC' ? 'ethereum_erc20' : 'ethereum_native', amount: metadata.amount, currency: metadata.assetSymbol, fromAddress: metadata.fromAddress, toAddress: metadata.toAddress, network: 'ethereum', txHash: hash },
+          result: { txHash: hash, verified: true, externalProof: verification.externalProof, recordedAt: new Date().toISOString() }
+        });
+        metadata.ledgerRecorded = true;
+        metadata.verification = verification;
+        db.execute('UPDATE transactions SET details = ? WHERE id = ? AND user_id = ?', [JSON.stringify(metadata), txId, userId]);
+      } catch (ledgerError: any) {
+        console.error('[TRANSACTION TRACK] Confirmed EVM transaction but ledger mirror failed:', ledgerError?.message || ledgerError);
+      }
+    }
+
+    const responseTx = {
+      id: txId,
+      type: type || 'SEND',
+      assetSymbol: metadata.assetSymbol,
+      amount: metadata.amount,
+      fiatAmount: metadata.fiatAmount,
+      timestamp,
+      details: metadata.description,
+      hash,
+      fromAddress: metadata.fromAddress,
+      toAddress: metadata.toAddress,
+      network: normalizedNetwork,
+      ...verification
+    };
+    return res.status(verification.status === 'completed' ? 200 : 202).json({ success: true, transaction: responseTx });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: 'TRANSACTION_TRACK_ERROR', message: error?.message || 'Failed to record transaction observation.' });
   }
