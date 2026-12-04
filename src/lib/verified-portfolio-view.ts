@@ -67,7 +67,8 @@ export function buildVerifiedPortfolioView(
   const providerTotalUsd = isFresh
     ? providerBalances.reduce((sum: number, item: any) => {
         const amount = Number(item.amount);
-        const priceUsd = Number(item.priceUsd);
+        const currency = String(item.symbol || '').toUpperCase();
+        const priceUsd = currency === 'USD' ? 1 : Number(item.priceUsd);
         return Number.isFinite(amount) && amount >= 0 && Number.isFinite(priceUsd) && priceUsd > 0
           ? sum + amount * priceUsd
           : sum;
