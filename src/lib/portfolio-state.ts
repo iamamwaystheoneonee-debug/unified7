@@ -45,3 +45,8 @@ export function createUnverifiedMarshallConfig(address = '') {
     addressEvidence: 'UNVERIFIED_PUBLIC_ADDRESS',
   };
 }
+
+export function readProviderPendingYield(token: { pendingYield?: unknown; pending_yield?: unknown } | null | undefined): number {
+  const pending = Number(token?.pendingYield ?? token?.pending_yield ?? 0);
+  return Number.isFinite(pending) && pending > 0 ? pending : 0;
+}
