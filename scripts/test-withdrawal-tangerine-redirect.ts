@@ -62,38 +62,19 @@ async function run() {
     body: JSON.stringify({ amount: 11.11, bankId: 'tangerine' })
   });
 
-  const initJson = await initRes.json() as { authorization_redirect_url?: string; state?: string; error?: string; message?: string };
-  if (!initRes.ok) {
-    throw new Error(`Initiation failed (${initRes.status}): ${initJson.error || ''} ${initJson.message || ''}`.trim());
+  const initJson = await initRes.json() as { error?: string; message?: string; authorization_redirect_url?: string; state?: string };
+  if (initRes.status !== 501 || initJson.error !== 'BANK_WITHDRAWAL_AUTH_NOT_CONFIGURED') {
+    throw new Error('Expected the unconfigured bank redirect to fail closed.');
   }
-
-  const redirectUrl = String(initJson.authorization_redirect_url || '');
-  const state = String(initJson.state || '');
-  if (!redirectUrl || !state) {
-    throw new Error('Expected authorization_redirect_url and state from initiation response.');
+  if (initJson.authorization_redirect_url || initJson.state) {
+    throw new Error('No authorization URL or state may be issued.');
   }
-
-  const parsed = new URL(redirectUrl);
-  const opType = parsed.searchParams.get('operation_type');
-  const operation = parsed.searchParams.get('operation');
-
-  if (!parsed.hostname.toLowerCase().includes('tangerine.ca')) {
-    throw new Error(`Unexpected redirect host: ${parsed.hostname}`);
-  }
-  if (opType !== 'WITHDRAWAL' || operation !== 'WITHDRAWAL') {
-    throw new Error(`Unexpected operation flags: operation_type=${opType}, operation=${operation}`);
-  }
-
-  console.log('status', initRes.status);
-  console.log('state', state);
-  console.log('redirect', redirectUrl);
-  console.log('operation_type', opType);
-  console.log('operation', operation);
+  console.log('Verified: unconfigured bank redirect is disabled.');
 }
 
 run()
   .then(() => {
-    console.log('Tangerine withdrawal redirect smoke test passed.');
+    console.log('Unverified bank redirect safety test passed.');
     process.exit(0);
   })
   .catch((err) => {
