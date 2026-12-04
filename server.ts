@@ -3429,13 +3429,18 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         recipientAddress: String(recipientAddress || toAddress || '').trim(),
         requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
       });
-      const btcVerification = await verifyFinancialOperation({
-        network: 'bitcoin',
-        asset: 'BTC',
-        amount: btcResult.amountBtc,
-        txHash: btcResult.txid,
-        toAddress: btcResult.recipientAddress
-      });
+      let btcVerification: any;
+      try {
+        btcVerification = await verifyFinancialOperation({
+          network: 'bitcoin',
+          asset: 'BTC',
+          amount: btcResult.amountBtc,
+          txHash: btcResult.txid,
+          toAddress: btcResult.recipientAddress
+        });
+      } catch (verificationError: any) {
+        btcVerification = { status: 'pending', externalProof: null, error: verificationError?.message || 'Independent Bitcoin verification unavailable.' };
+      }
       const btcVerified = isFinancialOperationVerified(btcVerification);
       await recordLedgerEntry({
         type: 'transfer',
@@ -3542,13 +3547,18 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
 
     // Apply external blockchain verification
     const enforcer = createEnforcer('blockchain');
-    const verificationResult = await enforcer.executeBlockchainTransfer(
-      'ethereum',
-      txHash,
-      amount,
-      toAddress,
-      req.user.id
-    );
+    let verificationResult: any;
+    try {
+      verificationResult = await enforcer.executeBlockchainTransfer(
+        'ethereum',
+        txHash,
+        amount,
+        toAddress,
+        req.user.id
+      );
+    } catch (verificationError: any) {
+      verificationResult = { status: 'pending', externalProof: null, error: verificationError?.message || 'Independent Ethereum verification unavailable.' };
+    }
     const ethVerified = isFinancialOperationVerified(verificationResult);
     try {
       await recordLedgerEntry({
