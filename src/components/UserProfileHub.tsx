@@ -92,7 +92,7 @@ export default function UserProfileHub({
   const liveTotalUsd = snapshotFresh && unifiedSnapshot?.valuation?.status === 'LIVE' && unifiedSnapshot?.valuation?.complete === true && Number.isFinite(Number(unifiedSnapshot?.valuation?.total))
     ? Number(unifiedSnapshot.valuation.total) : null;
   const providerUsdTotal = providerUsdBalances.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
-  const combinedUsdSubtotal = (liveTotalUsd ?? pricedSubtotalUsd) + providerUsdTotal;
+  const combinedUsdSubtotal = (liveTotalUsd ?? (snapshotFresh ? pricedSubtotalUsd : 0)) + providerUsdTotal;
   const combinedUsdComplete = liveTotalUsd !== null;
   const unpricedEligibleCount = Math.max(0, valuationEligibleAssets.length - pricedAssets.length);
 
@@ -350,7 +350,7 @@ export default function UserProfileHub({
         {providerUsdBalances.length > 0 && <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3">
           <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-800">USD-denominated subtotal</div>
           <div className="text-xl font-bold font-mono text-slate-900">${combinedUsdSubtotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-          <p className="text-[10px] text-slate-600 mt-1">{combinedUsdComplete ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual portfolio records are excluded.' : 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual portfolio records are excluded.'}</p>
+          <p className="text-[10px] text-slate-600 mt-1">{combinedUsdComplete ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual portfolio records are excluded.' : snapshotFresh ? 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual portfolio records are excluded.' : 'On-chain snapshot is stale; this subtotal includes only fresh provider USD cash. On-chain assets, CAD, and manual portfolio records are excluded.'}</p>
         </div>}
       </section>}
 
