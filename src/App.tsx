@@ -1517,60 +1517,28 @@ export default function App() {
     return () => { delete (window as any).triggerNotification; };
   }, [triggerNotification]);
 
-  // Listen for 'code' query parameter and exchange it for a secure session token
+  // Bank callback codes are never treated as application login credentials.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('code');
-    const transferId = params.get('transfer_id') || params.get('state');
+    if (!code) return;
 
-    if (code) {
-      const exchangeCodeForSession = async () => {
-        showToast('Exchanging bank authorization code for secure session...', 'info');
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/exchange-code'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ code, transfer_id: transferId })
-          });
+    showToast(
+      'Bank callback received, but provider authorization is not verified. No application session or transfer was created.',
+      'error'
+    );
 
-          if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.message || 'Failed to exchange authentication code.');
-          }
-
-          const data = await response.json();
-          if (data.success && data.token) {
-            // Secure session token exchanged successfully
-            sessionStorage.setItem('cb_auth_jwt_token', data.token);
-            localStorage.setItem('cb_auth_jwt_token', data.token);
-            localStorage.setItem('cb_auth_authenticated', 'true');
-            
-            if (data.user) {
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 2);
-            }
-            
-            setIsAuthenticated(true);
-            showToast('Secure session handshake established successfully with backend gateway!', 'success');
-            
-            // If there's a transfer ID, open the Cash Modal automatically to let the finalize effect process
-            if (transferId) {
-              setCashModalAction('deposit');
-              setIsCashModalOpen(true);
-            }
-          }
-        } catch (error: any) {
-          console.error('Session exchange failed:', error);
-          showToast(`Session Exchange Failed: ${error.message}`, 'error');
-        }
-      };
-
-      exchangeCodeForSession();
-    }
+    // Remove callback credentials/state from the address bar to reduce accidental
+    // exposure through screenshots, copied links, or later navigation.
+    params.delete('code');
+    params.delete('state');
+    params.delete('transfer_id');
+    const query = params.toString();
+    window.history.replaceState(
+      {},
+      document.title,
+      window.location.pathname + (query ? '?' + query : '') + window.location.hash
+    );
   }, []);
 
   // Automatic owner login is intentionally disabled. Sessions require real authentication.
