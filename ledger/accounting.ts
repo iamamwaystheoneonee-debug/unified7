@@ -86,13 +86,21 @@ export class DoubleEntryLedger {
     if (!Array.isArray(entry.lines) || entry.lines.length < 2) {
       throw new Error('LEDGER_INVALID_LINES');
     }
+    const validAccountTypes = new Set(['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE']);
     const invalidLine = entry.lines.some((line) => {
-      if (!line || !Number.isFinite(line.debit) || !Number.isFinite(line.credit)) return true;
+      if (!line || typeof line.accountCode !== 'string' || !line.accountCode.trim() ||
+          typeof line.accountName !== 'string' || !line.accountName.trim() ||
+          typeof line.currency !== 'string' || !line.currency.trim() ||
+          !validAccountTypes.has(line.accountType) ||
+          !Number.isFinite(line.debit) || !Number.isFinite(line.credit)) return true;
       if (line.debit < 0 || line.credit < 0) return true;
       // Each posting must be either a debit or a credit, never both or neither.
       return (line.debit > 0) === (line.credit > 0);
     });
     if (invalidLine) throw new Error('LEDGER_INVALID_POSTING');
+
+    const currencies = new Set(entry.lines.map((line) => line.currency.trim().toUpperCase()));
+    if (currencies.size !== 1) throw new Error('LEDGER_CURRENCY_MISMATCH');
 
     const totalDebit = entry.lines.reduce((s, l) => s + l.debit, 0);
     const totalCredit = entry.lines.reduce((s, l) => s + l.credit, 0);
