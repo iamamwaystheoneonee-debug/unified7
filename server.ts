@@ -6367,6 +6367,7 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
     }
     const txs = (db.execute(query, params) as any[]) || [];
     const enriched = [];
+    let recheckedCount = 0;
 
     for (const tx of txs) {
       let metadata: any = {};
@@ -6391,8 +6392,10 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
         (status === 'pending' || status === 'processing') &&
         metadata.network === 'ethereum' &&
         tx.hash &&
+        recheckedCount < 10 &&
         Date.now() - Number(metadata.lastCheckedAt || 0) >= 10000
       ) {
+        recheckedCount += 1;
         verification = await inspectEthereumTransfer(String(tx.hash), {
           ...metadata,
           assetSymbol: metadata.assetSymbol || tx.asset_symbol,
