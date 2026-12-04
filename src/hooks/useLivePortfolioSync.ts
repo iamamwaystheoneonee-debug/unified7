@@ -28,8 +28,11 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
     try {
       setSyncing(true);
       const provider = new ethers.BrowserProvider((window as any).ethereum);
-
-      const targetAddress = activeAddresses.connectedWallet || activeAddresses.selectedVault || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      // Never silently substitute a hardcoded authority or a vault address for the
+      // account currently authorized in the injected browser wallet.
+      const authorizedAccounts = await provider.send('eth_accounts', []);
+      const targetAddress = Array.isArray(authorizedAccounts) && authorizedAccounts.length
+        ? ethers.getAddress(String(authorizedAccounts[0])) : null;
       if (targetAddress && ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));
