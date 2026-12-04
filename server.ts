@@ -7217,279 +7217,158 @@ if (ENABLE_DEV_TEST_TOKEN) {
 }
 
 async function getSovereignPortfolioState(userId?: string) {
-  const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-  let cashBalance = 0;
-  
-  if (userId) {
-    try {
-      const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
-      const usdWallet = walletRows.find((w: any) => w.assetSymbol.toUpperCase() === 'USD');
-      if (usdWallet) {
-        if (Number(usdWallet.balance || 0) > 0) {
-          cashBalance = Number(usdWallet.balance);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed to query wallets balance for portfolio state:', e);
-    }
-  }
-
-  const holdingsMap = new Map<string, number>();
-  
-  let ethBalance = 0;
-  if (process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-    try {
-      const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-      const provider = new ethers.JsonRpcProvider(providerUrl);
-      const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-      const bal = await provider.getBalance(wallet.address);
-      ethBalance = parseFloat(ethers.formatEther(bal));
-    } catch (e) {
-      console.warn('Failed to fetch Marshall wallet blockchain balance:', e);
-    }
-  }
-  
-  if (ethBalance > 0) {
-    holdingsMap.set('ETH', ethBalance);
-  } else {
-    // holdingsMap.set('ETH', 0);
-  }
-  
-
-  if (fs.existsSync(ledgerPath)) {
-    try {
-      const content = fs.readFileSync(ledgerPath, 'utf-8');
-      const ledger = decryptLedgerData(content);
-      if (ledger && ledger.entries) {
-        for (const entry of ledger.entries) {
-          const type = entry.type;
-          const status = entry.status;
-          if (status !== 'executed' && status !== 'completed' && status !== 'success') continue;
-          
-          const payload = entry.payload || {};
-          const amount = payload.amount || 0;
-          const currency = payload.currency || payload.symbol || 'USD';
-          
-          if (type === 'transfer') {
-            if (payload.action === 'settlement.withdrawal') {
-              cashBalance -= amount;
-            } else if (payload.action === 'settlement.deposit' || payload.action === 'treasury.deposit') {
-              if (payload.method === 'learning_reward') {
-                const sym = payload.rewardSymbol || 'USDC';
-                holdingsMap.set(sym, (holdingsMap.get(sym) || 0) + payload.amount);
-              } else {
-                cashBalance += amount;
-              }
-            }
-          } else if (type === 'trade' || type === 'exchange_trade') {
-            const action = payload.action || '';
-            const coinAmount = payload.amount || 0;
-            const coinPrice = payload.price || 1;
-            const fiatAmount = coinAmount * coinPrice;
-            if (action === 'buy') {
-              cashBalance -= fiatAmount;
-              holdingsMap.set(currency, (holdingsMap.get(currency) || 0) + coinAmount);
-            } else if (action === 'sell') {
-              cashBalance += fiatAmount;
-              holdingsMap.set(currency, Math.max(0, (holdingsMap.get(currency) || 0) - coinAmount));
-            }
-          } else if (type === 'other' && payload.action === 'yield.reward') {
-            const sym = payload.currency || 'ETH';
-            holdingsMap.set(sym, (holdingsMap.get(sym) || 0) + amount);
-          }
-        }
-      }
-    } catch (e) {
-      console.error('Failed to calculate portfolio from ledger:', e);
-    }
-  }
-  
-  const holdings = Array.from(holdingsMap.entries()).map(([symbol, amount]) => {
-    const avg = 0;
-    return { symbol, amount, avgBuyPrice: avg };
-  });
-  
-  return {
-    usdBalance: cashBalance,
-    holdings
-  };
+  if (!userId) return { usdBalance: 0, holdings: [] as any[] };
+  const wallets = (db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[]) || [];
+  const usdWallet = wallets.find((wallet: any) => String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'USD');
+  const holdings = wallets
+    .filter((wallet: any) => String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() !== 'USD')
+    .map((wallet: any) => ({
+      symbol: String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase(),
+      amount: Number(wallet.balance || 0),
+      avgBuyPrice: null
+    }));
+  return { usdBalance: usdWallet ? Number(usdWallet.balance || 0) : 0, holdings };
 }
 
-async function getSovereignsGatewayBalanceAdjustment() {
+async function getSovereignsGatewayBalanceAdjustment(userId?: string) {
+  if (!userId) return 0;
   const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
   let adjustment = 0;
-  if (fs.existsSync(ledgerPath)) {
-    try {
-      const content = fs.readFileSync(ledgerPath, 'utf-8');
-      const ledger = decryptLedgerData(content);
-      if (ledger && ledger.entries) {
-        for (const entry of ledger.entries) {
-          const type = entry.type;
-          const status = entry.status;
-          if (status !== 'executed' && status !== 'completed' && status !== 'success') continue;
-          
-          const payload = entry.payload || {};
-          const amount = payload.amount || 0;
-          
-          if (type === 'transfer' && (payload.method === 'bank' || payload.method === 'wallet_send')) {
-            if (payload.action === 'settlement.withdrawal') {
-              adjustment -= amount;
-            } else if (payload.action === 'settlement.deposit') {
-              adjustment += amount;
-            }
-          }
-        }
+  if (!fs.existsSync(ledgerPath)) return adjustment;
+  try {
+    const content = fs.readFileSync(ledgerPath, 'utf-8');
+    const ledger = decryptLedgerData(content);
+    for (const entry of ledger?.entries || []) {
+      const payload = entry.payload || {};
+      if (String(payload.userId || payload.createdBy || '') !== userId) continue;
+      if (!['executed', 'completed', 'success'].includes(String(entry.status || ''))) continue;
+      const amount = Number(payload.amount || 0);
+      if (entry.type === 'transfer' && (payload.method === 'bank' || payload.method === 'wallet_send')) {
+        if (payload.action === 'settlement.withdrawal') adjustment -= amount;
+        else if (payload.action === 'settlement.deposit') adjustment += amount;
       }
-    } catch (e) {
-      console.warn('Failed to parse ledger for Sovereigns adjustment:', e);
     }
+  } catch (error) {
+    console.warn('Failed to parse user-scoped ledger adjustment:', error);
   }
   return adjustment;
 }
 
-async function getTransactionsFromLedger() {
+async function getTransactionsFromLedger(userId: string) {
+  if (!userId) return [];
   const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
   const list: any[] = [];
-  
-  list.push({
-    id: 'tx-initial-deposit',
-    type: 'RECEIVE',
-    assetSymbol: 'USD',
-    amount: 4200.00,
-    fiatAmount: 4200.00,
-    timestamp: Date.now() - 3 * 24 * 60 * 60 * 1000,
-    details: 'Initial ACH Bank Deposit Confirmed',
-    status: 'completed'
-  });
-  
+
   if (fs.existsSync(ledgerPath)) {
     try {
       const content = fs.readFileSync(ledgerPath, 'utf-8');
       const ledger = decryptLedgerData(content);
-      if (ledger && ledger.entries) {
-        for (const entry of ledger.entries) {
-          const type = entry.type;
-          const status = entry.status === 'executed' ? 'completed' : entry.status || 'completed';
-          const payload = entry.payload || {};
-          const result = entry.result || {};
-          const amount = payload.amount || 0;
-          const currency = payload.currency || payload.symbol || 'USD';
-          
-          if (type === 'transfer') {
-            const action = payload.action || '';
-            const method = payload.method || '';
-            
-            if (action === 'settlement.withdrawal' || method === 'bank_withdraw' || method === 'atm_cashout' || method === 'etransfer_withdraw') {
-              list.push({
-                id: entry.id,
-                type: 'SEND',
-                assetSymbol: currency,
-                amount: amount,
-                fiatAmount: amount,
-                timestamp: new Date(entry.createdAt).getTime(),
-                details: method === 'atm_cashout' 
-                  ? `ATM Cashout Withdrawal (Voucher Ref: ${payload.voucherRef})`
-                  : method === 'etransfer_withdraw'
-                  ? `Interac e-Transfer Withdrawal to Scotiabank (${payload.email})`
-                  : method === 'bank'
-                  ? `ACH Cash WithdrawalCleared via ${payload.bankName || 'Linked Bank'} Portal`
-                  : `ACH Cash Withdrawal to ${payload.bankName || 'Linked Bank'}`,
-                hash: result.txHash || result.trackingReferenceId || payload.clearinghouseHash || payload.reference || '0x' + crypto.createHash('sha256').update(entry.id).digest('hex'),
-                status: status
-              });
-            } else if (action === 'settlement.deposit' || action === 'treasury.deposit' || method === 'atm_deposit' || method === 'etransfer_deposit' || method === 'bank_deposit' || method === 'bank') {
-              list.push({
-                id: entry.id,
-                type: 'RECEIVE',
-                assetSymbol: currency,
-                amount: amount,
-                fiatAmount: amount,
-                timestamp: new Date(entry.createdAt).getTime(),
-                details: method === 'atm_deposit'
-                  ? `ATM Cash Deposit (Ref: ${payload.depositRef})`
-                  : method === 'etransfer_deposit'
-                  ? `Interac e-Transfer Deposit from ${payload.bankName || 'Linked Bank'} (Ref: ${payload.reference || payload.clearinghouseHash || '0x'})`
-                  : method === 'bank'
-                  ? `ACH Cash Deposit Cleared via ${payload.bankName || 'Linked Bank'} Portal (Ref: ${payload.reference || payload.clearinghouseHash || '0x'})`
-                  : method === 'learning_reward'
-                  ? `Coinbase Learning Reward Claimed ($${payload.amount.toFixed(2)})`
-                  : `ACH Cash Deposit from ${payload.bankName || 'Linked Bank'}`,
-                hash: result.txHash || result.trackingReferenceId || payload.clearinghouseHash || payload.reference || '0x' + crypto.createHash('sha256').update(entry.id).digest('hex'),
-                status: status
-              });
-            }
-          } else if (type === 'trade' || type === 'exchange_trade' || type === 'convert') {
-            const action = (payload.action || type || '').toUpperCase();
-            const coinAmount = payload.amount || 0;
-            const coinPrice = payload.price || 1;
-            const fiatVal = payload.fiatAmount || coinAmount * coinPrice;
-            const fromSym = payload.fromSymbol || currency;
-            const toSym = payload.toSymbol || payload.targetSymbol || '';
-            const isConvert = action === 'CONVERT' || type === 'convert' || (fromSym && toSym && fromSym !== toSym);
-            
+      for (const entry of ledger?.entries || []) {
+        const payload = entry.payload || {};
+        if (String(payload.userId || payload.createdBy || '') !== userId) continue;
+        const type = entry.type;
+        const status = entry.status === 'executed' ? 'completed' : entry.status || 'unknown';
+        const result = entry.result || {};
+        const amount = Number(payload.amount || 0);
+        const currency = payload.currency || payload.symbol || 'USD';
+        const externalHash = result.txHash || result.trackingReferenceId || payload.clearinghouseHash || payload.reference || undefined;
+
+        if (type === 'transfer') {
+          const action = payload.action || '';
+          const method = payload.method || '';
+          if (action === 'settlement.withdrawal' || method === 'bank_withdraw' || method === 'atm_cashout' || method === 'etransfer_withdraw') {
             list.push({
               id: entry.id,
-              type: isConvert ? 'CONVERT' : action === 'BUY' ? 'BUY' : 'SELL',
-              assetSymbol: isConvert ? `${fromSym} → ${toSym}` : currency,
-              amount: coinAmount,
-              fiatAmount: fiatVal,
-              timestamp: new Date(entry.createdAt).getTime(),
-              details: payload.details || (isConvert
-                ? `Converted ${coinAmount} ${fromSym} to ${toSym}`
-                : action === 'BUY'
-                ? `Bought ${currency} with USD Cash Balance`
-                : `Sold ${currency} to USD Cash Balance`),
-              status: status,
-              hash: result.txHash || result.trackingReferenceId || payload.clearinghouseHash || payload.reference || '0x' + crypto.createHash('sha256').update(entry.id).digest('hex')
-            });
-          } else if (type === 'other') {
-            const action = payload.action || '';
-            list.push({
-              id: entry.id,
-              type: 'EARN',
+              type: 'SEND',
               assetSymbol: currency,
-              amount: amount,
-              fiatAmount: amount * (currency === 'ETH' ? 3450.00 : 1.00),
+              amount,
+              fiatAmount: Number(payload.fiatAmount || amount),
               timestamp: new Date(entry.createdAt).getTime(),
-              details: action === 'yield.reward' 
-                ? `Staking Yield Sweep Reward from ${payload.source || 'Validator Nodes'}`
-                : `Internal Treasury Event: ${action}`,
-              status: status
+              details: method === 'atm_cashout'
+                ? 'ATM cashout request'
+                : method === 'etransfer_withdraw'
+                  ? `Interac e-Transfer withdrawal to ${payload.bankName || 'linked bank'}`
+                  : `Bank withdrawal to ${payload.bankName || 'linked bank'}`,
+              hash: externalHash,
+              status
+            });
+          } else if (action === 'settlement.deposit' || action === 'treasury.deposit' || method === 'atm_deposit' || method === 'etransfer_deposit' || method === 'bank_deposit' || method === 'bank') {
+            list.push({
+              id: entry.id,
+              type: 'RECEIVE',
+              assetSymbol: currency,
+              amount,
+              fiatAmount: Number(payload.fiatAmount || amount),
+              timestamp: new Date(entry.createdAt).getTime(),
+              details: method === 'atm_deposit'
+                ? 'ATM cash deposit request'
+                : method === 'etransfer_deposit'
+                  ? `Interac e-Transfer deposit from ${payload.bankName || 'linked bank'}`
+                  : `Bank deposit from ${payload.bankName || 'linked bank'}`,
+              hash: externalHash,
+              status
             });
           }
-        }
-      }
-    } catch (e) {
-      console.error('Failed to parse transactions from ledger:', e);
-    }
-  }
-
-  // Merge transactions from SQLite transactions table to guarantee zero data loss
-  try {
-    const dbTxs = (db.execute('SELECT * FROM transactions') as any[]) || [];
-    if (Array.isArray(dbTxs)) {
-      for (const dbtx of dbTxs) {
-        if (!list.some((existing) => existing.id === dbtx.id)) {
+        } else if (type === 'trade' || type === 'exchange_trade' || type === 'convert') {
+          const action = String(payload.action || type || '').toUpperCase();
+          const coinAmount = amount;
+          const fiatValue = Number(payload.fiatAmount || 0);
+          const fromSymbol = payload.fromSymbol || currency;
+          const toSymbol = payload.toSymbol || payload.targetSymbol || '';
+          const isConvert = action === 'CONVERT' || type === 'convert' || Boolean(fromSymbol && toSymbol && fromSymbol !== toSymbol);
           list.push({
-            id: dbtx.id,
-            type: dbtx.type,
-            assetSymbol: dbtx.assetSymbol || dbtx.asset_symbol,
-            amount: Number(dbtx.amount || 0),
-            fiatAmount: Number(dbtx.fiatAmount || dbtx.fiat_amount || 0),
-            timestamp: Number(dbtx.timestamp || Date.now()),
-            details: dbtx.details || '',
-            status: dbtx.status || 'completed',
-            hash: dbtx.hash || '0x' + crypto.createHash('sha256').update(dbtx.id).digest('hex')
+            id: entry.id,
+            type: isConvert ? 'CONVERT' : action === 'BUY' ? 'BUY' : 'SELL',
+            assetSymbol: isConvert ? `${fromSymbol} → ${toSymbol}` : currency,
+            amount: coinAmount,
+            fiatAmount: fiatValue || null,
+            timestamp: new Date(entry.createdAt).getTime(),
+            details: payload.details || (isConvert ? `Conversion ${fromSymbol} to ${toSymbol}` : `${action} ${currency}`),
+            status,
+            hash: externalHash
+          });
+        } else if (type === 'other') {
+          list.push({
+            id: entry.id,
+            type: 'EARN',
+            assetSymbol: currency,
+            amount,
+            fiatAmount: Number(payload.fiatAmount || 0) || null,
+            timestamp: new Date(entry.createdAt).getTime(),
+            details: payload.details || `Account event: ${payload.action || 'other'}`,
+            status,
+            hash: externalHash
           });
         }
       }
+    } catch (error) {
+      console.error('Failed to parse user-scoped ledger transactions:', error);
     }
-  } catch (dbTxErr) {
-    console.warn('[TRANSACTIONS] DB transactions fetch note:', dbTxErr);
   }
-  
+
+  try {
+    const dbTxs = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 100', [userId]) as any[]) || [];
+    for (const dbtx of dbTxs) {
+      if (list.some((existing) => existing.id === dbtx.id)) continue;
+      list.push({
+        id: dbtx.id,
+        type: dbtx.type,
+        assetSymbol: dbtx.assetSymbol || dbtx.asset_symbol,
+        amount: Number(dbtx.amount || 0),
+        fiatAmount: Number(dbtx.fiatAmount || dbtx.fiat_amount || 0),
+        timestamp: Number(dbtx.timestamp || Date.now()),
+        details: dbtx.details || '',
+        status: dbtx.status || 'unknown',
+        hash: dbtx.hash || undefined
+      });
+    }
+  } catch (error) {
+    console.warn('[TRANSACTIONS] User-scoped database query failed:', error);
+  }
+
   return list.sort((a, b) => b.timestamp - a.timestamp);
 }
+
 
 async function recordLedgerEntry(entryPayload: { type: string; status: string; payload: any; result: any }) {
   const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
@@ -10431,7 +10310,7 @@ function rawToString(buf: any) {
 // Client API: fetch recent on-chain webhook events recorded in the ledger
 app.get('/api/webhooks/events', requireAuth, requireMfa, async (req: any, res: any) => {
   try {
-    const transactions = await getTransactionsFromLedger();
+    const transactions = await getTransactionsFromLedger(req.user.id);
     const events = transactions.filter((t: any) => String(t.type || '').toLowerCase().includes('onchain.activity') || String(t.type || '').toLowerCase().includes('onchain'));
     return res.json({ success: true, events });
   } catch (err: any) {
@@ -10578,9 +10457,9 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
       }
 
       const holdings = Array.from(holdingsMap.entries()).map(([symbol, amount]) => ({ symbol, amount }));
-      const adjustment = await getSovereignsGatewayBalanceAdjustment();
+      const adjustment = await getSovereignsGatewayBalanceAdjustment(req.user.id);
       const usdBalance = (cashBalance || 0) + (adjustment || 0);
-      const transactions = await getTransactionsFromLedger();
+      const transactions = await getTransactionsFromLedger(req.user.id);
 
       let wiseInfo: any = null;
       try {
@@ -10626,8 +10505,8 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
         console.warn('[COINBASE] DB fallback also failed:', fbErr);
       }
       const holdingsFb = Array.from(holdingsMapFallback.entries()).map(([symbol, amount]) => ({ symbol, amount }));
-      const adjustmentFb = await getSovereignsGatewayBalanceAdjustment();
-      const transactionsFb = await getTransactionsFromLedger();
+      const adjustmentFb = await getSovereignsGatewayBalanceAdjustment(req.user.id);
+      const transactionsFb = await getTransactionsFromLedger(req.user.id);
       return res.json({ mode: 'sovereign', usdBalance: cashBalanceFallback + (adjustmentFb || 0), holdings: holdingsFb, transactions: transactionsFb });
     }
 
@@ -10643,9 +10522,9 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
 
     const usdAccount = accounts.find((acc: any) => acc.currency === 'USD');
     const cbUsdBalance = usdAccount ? parseFloat(usdAccount.available_balance.value) : 0;
-    const adjustment = await getSovereignsGatewayBalanceAdjustment();
+    const adjustment = await getSovereignsGatewayBalanceAdjustment(req.user.id);
     const usdBalance = cbUsdBalance + adjustment;
-    const transactions = await getTransactionsFromLedger();
+    const transactions = await getTransactionsFromLedger(req.user.id);
 
     return res.json({
       mode: 'real',
