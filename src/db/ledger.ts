@@ -198,7 +198,27 @@ function preserveLegacyLedgerOnPersistentMount() {
   if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
   if (!fs.existsSync(defaultDbFilePath)) return;
   const legacyBytes = fs.readFileSync(defaultDbFilePath);
-  if (legacyBytes.length === 0) return;
+  if (legacyBytes.length === 0) {
+    if (process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP === 'true') return;
+    throw new Error('LEGACY_LEDGER_EMPTY: refusing to migrate a zero-byte ledger. Restore the verified financial backup first.');
+  }
+
+  // A tiny empty JSON placeholder must never be mistaken for the user's financial ledger.
+  // Validate the source before copying it to the persistent mount; preserve all original bytes.
+  try {
+    const key = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    const plaintext = key ? EncryptedStorage.decrypt(legacyBytes.toString('utf8'), key) : null;
+    const parsed = JSON.parse(plaintext || legacyBytes.toString('utf8'));
+    const recordCollections = ['users', 'wallets', 'transactions', 'auditLogs', 'bankAccounts', 'yieldDestinations'];
+    const hasRecords = recordCollections.some((name) => Array.isArray(parsed?.[name]) && parsed[name].length > 0);
+    if (!hasRecords && process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP !== 'true') {
+      throw new Error('LEGACY_LEDGER_EMPTY: source ledger contains no users, wallets, transactions, audit logs, bank accounts, or yield destinations.');
+    }
+  } catch (error) {
+    if (String((error as Error)?.message || error).includes('LEGACY_LEDGER_EMPTY')) throw error;
+    throw new Error('LEGACY_LEDGER_VALIDATION_FAILED: refusing to migrate an unreadable or unverified legacy ledger. Restore a verified backup before startup.');
+  }
+
   const tempPath = DB_FILE_PATH + '.migration-tmp';
   fs.writeFileSync(tempPath, legacyBytes, { flag: 'wx' });
   const copiedBytes = fs.readFileSync(tempPath);
