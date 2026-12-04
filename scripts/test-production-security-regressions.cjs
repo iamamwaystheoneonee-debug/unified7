@@ -54,6 +54,27 @@ assert(!app.includes('Synced with Stripe & Bank Direct'), 'UI must not claim unv
 assert(!app.includes('Claim $12 of Free Educational Crypto'), 'UI must not advertise unverified financial rewards.');
 assert(!app.includes("cb_kyc_level') || '3'"), 'KYC must not default to a verified level when no server/local record exists.');
 
+for (const marker of [
+  'WISE_PAYOUT_LEDGER_GUARD_REQUIRED',
+  'STRIPE_PAYOUT_LEDGER_GUARD_REQUIRED',
+  'BANK_SETTLEMENT_PROVIDER_REQUIRED',
+  'LEGACY_SOVEREIGN_SEND_DISABLED',
+  'INTERAC_PROVIDER_NOT_CONNECTED',
+  'CARD_PROCESSOR_NOT_CONNECTED',
+  'REWARD_PROVIDER_NOT_CONNECTED',
+  'STRIPE_CANADA_BANK_DETAILS_NOT_VERIFIED',
+  'WISE_ACCOUNT_PROFILE_NOT_VERIFIED',
+  'PROVIDER_ADAPTER_NOT_CONNECTED'
+]) {
+  assert(server.includes(marker), 'Unsafe money-moving route must fail closed: ' + marker);
+}
+const unifiedSyncStart = server.indexOf('async function handleUnifiedSync');
+const unifiedSyncEnd = server.indexOf("app.post('/api/sync/unified'", unifiedSyncStart);
+const unifiedSync = server.slice(unifiedSyncStart, unifiedSyncEnd);
+assert(unifiedSync.includes('READ_ONLY_OBSERVATION') && !unifiedSync.includes('PRICES') && !unifiedSync.includes('50000.00'), 'Unified sync must not synthesize or aggregate unverified balances.');
+assert(unifiedSync.includes('No balances were merged') && !unifiedSync.includes('INSERT INTO transactions'), 'Unified sync must not mutate wallets or create a fake reconciliation transaction.');
+assert(server.includes('READ_ONLY_COMPARISON') && !server.includes('reconciliationStatus: varianceUsd === 0'), 'Wise reconciliation endpoints must not claim a balance was reconciled without ledger mutation.');
+
 const rebalance = read('src/components/SmartRebalanceWidget.tsx');
 assert(rebalance.includes('window.confirm'), 'Batch trade submission must require explicit review and confirmation.');
 assert(rebalance.includes('Review &amp; Confirm Trades'), 'Batch trade action must communicate the confirmation step.');
