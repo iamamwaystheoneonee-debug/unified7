@@ -2827,7 +2827,7 @@ export default function App() {
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        ${(netWorth - liveCashBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {hasVerifiedNetWorth ? cryptoTotalValue.toLocaleString(undefined, { minimumFractionDigits: 2 }) : '—'} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium truncate">
                         Top verified holding: <strong className="text-gray-700">{sortedHoldingsForPills[0]?.symbol || 'None verified'}</strong>
