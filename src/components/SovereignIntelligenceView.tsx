@@ -105,7 +105,7 @@ export default function SovereignIntelligenceView({
       doc.text(`Generated: ${new Date().toISOString()}`, 14, y); y += 6;
       doc.text(`Snapshot status: ${portfolio.status}`, 14, y); y += 6;
       doc.text(`On-chain valuation: ${money(portfolio.onChainTotalUsd)}`, 14, y); y += 6;
-      doc.text(`Authenticated provider balances: ${money(portfolio.providerTotalUsd)}`, 14, y); y += 8;
+      doc.text(`Authenticated provider balances: ${money(providerRows.length > 0 ? portfolio.providerTotalUsd : null)}`, 14, y); y += 8;
       const disclaimer = 'This report does not prove ownership, signing authority, custody, insurance, regulatory status, liquidity, or spendability. Watch-only addresses and internal ledger records are excluded from verified totals.';
       const disclaimerLines = doc.splitTextToSize(disclaimer, 180);
       doc.text(disclaimerLines, 14, y); y += disclaimerLines.length * 4.5 + 6;
