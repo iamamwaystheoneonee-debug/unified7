@@ -91,6 +91,7 @@ import {
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
+import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, parseStoredUsdBalance, preserveStoredHoldings } from './lib/portfolio-state';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -180,25 +181,6 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
-const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
-
-const DEFAULT_HOLDINGS: Holding[] = [];
-
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
 const DEFAULT_COIN_LIST: Coin[] = [
   buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
   buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
@@ -272,7 +254,7 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+          return preserveStoredHoldings(parsed);
         }
       }
       return DEFAULT_HOLDINGS;
@@ -285,7 +267,7 @@ export default function App() {
     try {
       const saved = localStorage.getItem('cb_usd_balance');
       if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
-        return parseFloat(saved);
+        return parseStoredUsdBalance(saved);
       }
       return DEFAULT_USD_BALANCE;
     } catch {
@@ -907,7 +889,7 @@ export default function App() {
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+          setHoldings(preserveStoredHoldings(parsed));
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -919,8 +901,8 @@ export default function App() {
     }
 
     const scopedUsdBalance = read('cb_usd_balance');
-    if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
-      setUsdBalance(Number(scopedUsdBalance));
+    if (scopedUsdBalance !== null) {
+      setUsdBalance(parseStoredUsdBalance(scopedUsdBalance));
     } else {
       setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
     }
