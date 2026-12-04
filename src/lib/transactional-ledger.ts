@@ -141,8 +141,9 @@ export class TransactionalLedgerEngine {
         initSchema(this.db);
       }
 
-      this.initialized = true;
+      // Mark initialized only after the initial durable write has completed.
       this.persistToDisk();
+      this.initialized = true;
       return this.db;
     });
   }
@@ -155,6 +156,7 @@ export class TransactionalLedgerEngine {
     const db = await this.init();
 
     return await LedgerMutex.runLocked(async () => {
+      const preTransactionSnapshot = Buffer.from(db.export());
       const id = entry.id || `entry_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
       const tx_id = entry.tx_id || entry.reference_id || `tx_${id}`;
       const idempotency_key = entry.idempotency_key || entry.reference_id || tx_id;
@@ -240,7 +242,16 @@ export class TransactionalLedgerEngine {
         upsertAccStmt.free();
 
         db.run('COMMIT');
-        this.persistToDisk();
+        try {
+          this.persistToDisk();
+        } catch (persistenceError: any) {
+          // Restore the pre-transaction in-memory database if the durable write fails.
+          const SQL = await initSqlJs();
+          this.db = new SQL.Database(preTransactionSnapshot);
+          throw new Error(
+            `LEDGER_PERSISTENCE_FAILED_TRANSACTION_ROLLED_BACK: ${persistenceError?.message || persistenceError}`
+          );
+        }
 
         return {
           success: true,
@@ -317,18 +328,34 @@ export class TransactionalLedgerEngine {
    * Serializes current state to persistent file store.
    */
   private static persistToDisk(): void {
-    if (!this.db) return;
+    if (!this.db) throw new Error('TRANSACTIONAL_LEDGER_NOT_INITIALIZED');
+
+    const dbPath = this.getDbFilePath();
+    const dbDir = path.dirname(dbPath);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+
+    const data = this.db.export();
+    const buffer = Buffer.from(data);
+    const tempPath = `${dbPath}.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
+
     try {
-      const dbPath = this.getDbFilePath();
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
+      fs.writeFileSync(tempPath, buffer, { flag: 'wx', mode: 0o600 });
+      const written = fs.readFileSync(tempPath);
+      if (!buffer.equals(written)) {
+        throw new Error('TRANSACTIONAL_LEDGER_WRITE_VERIFICATION_FAILED');
       }
-      const data = this.db.export();
-      const buffer = Buffer.from(data);
-      fs.writeFileSync(dbPath, buffer);
-    } catch (e) {
-      console.warn('[TransactionalLedgerEngine] Persistence write error:', e);
+      fs.renameSync(tempPath, dbPath);
+    } catch (error) {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // Preserve the original ledger; temporary cleanup is best-effort only.
+      }
+      throw new Error(
+        `[TransactionalLedgerEngine] PERSISTENCE_WRITE_FAILED: existing ledger was not replaced. ${error instanceof Error ? error.message : String(error)}`
+      );
     }
   }
 }
