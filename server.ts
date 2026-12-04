@@ -3442,30 +3442,34 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         btcVerification = { internalResult: { success: false }, externalProof: { status: 'unavailable' }, error: verificationError?.message || 'Independent Bitcoin verification unavailable.' };
       }
       const btcVerified = isFinancialOperationVerified(btcVerification);
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: btcVerified ? 'executed' : 'pending',
-        payload: {
-          action: 'wallet_send',
-          method: 'bitcoin_native',
-          asset: 'BTC',
-          amount: btcResult.amountBtc,
-          feeSats: btcResult.feeSats,
-          fromAddress: btcResult.sourceAddress,
-          toAddress: btcResult.recipientAddress,
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          requestId: String(req.headers['x-request-id'] || ''),
-          userId: req.user.id
-        },
-        result: {
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          feeSats: btcResult.feeSats,
-          verified: btcVerified,
-          externalProof: btcVerification.externalProof || null
-        }
-      });
+      try {
+        await recordLedgerEntry({
+          type: 'transfer',
+          status: btcVerified ? 'executed' : 'pending',
+          payload: {
+            action: 'wallet_send',
+            method: 'bitcoin_native',
+            asset: 'BTC',
+            amount: btcResult.amountBtc,
+            feeSats: btcResult.feeSats,
+            fromAddress: btcResult.sourceAddress,
+            toAddress: btcResult.recipientAddress,
+            txHash: btcResult.txid,
+            network: btcResult.network,
+            requestId: String(req.headers['x-request-id'] || ''),
+            userId: req.user.id
+          },
+          result: {
+            txHash: btcResult.txid,
+            network: btcResult.network,
+            feeSats: btcResult.feeSats,
+            verified: btcVerified,
+            externalProof: btcVerification.externalProof || null
+          }
+        });
+      } catch (auditError: any) {
+        console.error('[BTC_SEND] Broadcast occurred but ledger audit persistence failed:', auditError?.message || auditError);
+      }
       if (!btcVerified) {
         return res.status(202).json({
           success: false,
