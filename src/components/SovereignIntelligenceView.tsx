@@ -36,6 +36,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
+import { readProviderPendingYield } from '../lib/portfolio-state';
 
 interface SovereignIntelligenceViewProps {
   user: any;
@@ -114,7 +115,7 @@ export default function SovereignIntelligenceView({
     return sovereignTokens.map((token) => ({
       symbol: token.symbol,
       name: token.name,
-      pending: Number(token.pendingYield ?? token.pending_yield ?? 0),
+      pending: readProviderPendingYield(token),
     })).filter((candidate) => Number.isFinite(candidate.pending) && candidate.pending > 0);
   }, [sovereignTokens]);
 
