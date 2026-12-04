@@ -3365,15 +3365,16 @@ app.post('/api/marshall/gateway', requireAuth, requireMfa, (req: any, res) => {
   }
 
   // Sanitize input to block potential XSS or injection scripts
-  const sanitizedPhone = String(phoneNumber ?? config.phoneNumber ?? '').replace(/[^0-9+\-\s()]/g, '').trim();
-  const sanitizedEmail = String(contactEmail ?? config.contactEmail ?? '').replace(/[^a-zA-Z0-9@._\-+]/g, '').trim();
+  const currentConfig = readGatewayConfig();
+  const sanitizedPhone = String(phoneNumber ?? currentConfig.phoneNumber ?? '').replace(/[^0-9+\-\s()]/g, '').trim();
+  const sanitizedEmail = String(contactEmail ?? currentConfig.contactEmail ?? '').replace(/[^a-zA-Z0-9@._\-+]/g, '').trim();
 
-  // Validate format and boundaries
-  if (sanitizedPhone.length < 7 || sanitizedPhone.length > 25) {
-    return res.status(400).json({ success: false, error: 'Invalid Phone Number format. Length must be between 7 and 25 characters.' });
+  // Validate only the channels the operator has enabled.
+  if (routeAlertsToPhone !== false && (sanitizedPhone.length < 7 || sanitizedPhone.length > 25)) {
+    return res.status(400).json({ success: false, error: 'ALERT_PHONE_NOT_CONFIGURED', message: 'Configure a valid alert phone number or disable phone alerts.' });
   }
-  if (!sanitizedEmail.includes('@') || !sanitizedEmail.includes('.') || sanitizedEmail.length < 5) {
-    return res.status(400).json({ success: false, error: 'Invalid Contact Email format. Must be a valid email structure (e.g., user@domain.com).' });
+  if (routeEmailsEnabled !== false && (!sanitizedEmail.includes('@') || !sanitizedEmail.includes('.') || sanitizedEmail.length < 5)) {
+    return res.status(400).json({ success: false, error: 'ALERT_EMAIL_NOT_CONFIGURED', message: 'Configure a valid alert email or disable email alerts.' });
   }
 
   const config = {
