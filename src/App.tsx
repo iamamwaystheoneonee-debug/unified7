@@ -4573,7 +4573,7 @@ export default function App() {
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
+            userEmail={userEmail || ''}
             userName={userName || 'Account holder'}
             showToast={showToast}
           />
