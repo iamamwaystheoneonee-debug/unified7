@@ -46,6 +46,15 @@ const verifiedIntent = verifyStripePaymentIntent({
 assert.equal(verifiedIntent.ok, true);
 assert.equal(verifiedIntent.amountUsd, 100);
 
+const unboundIntent = verifyStripePaymentIntent({
+  id: 'pi_unbound',
+  status: 'succeeded',
+  amount_received: 10000,
+  currency: 'usd',
+  metadata: { userId: expectedUserId, amountUsd: '100' }
+}, '');
+assert.equal(unboundIntent.ok, false, 'A PaymentIntent without an independently bound expected user must not be credited.');
+
 assert.equal(verifyStripeCheckoutSession({
   id: 'cs_unpaid',
   payment_status: 'unpaid',
