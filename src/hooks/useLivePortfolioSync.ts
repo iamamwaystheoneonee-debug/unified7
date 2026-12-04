@@ -19,7 +19,9 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
   }, [bootFromLocalDiskCache]);
 
   const fetchLiveBalances = useCallback(async () => {
-    if (typeof window === 'undefined' || !(window as any).ethereum) {
+    if (typeof window === 'undefined') return;
+    if (!(window as any).ethereum) {
+      syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
       return;
     }
 
