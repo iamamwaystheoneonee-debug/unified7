@@ -3421,13 +3421,34 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     return res.status(400).json({ success: false, error: 'UNSUPPORTED_TREASURY_ASSET', message: 'This treasury endpoint supports only native BTC and ETH. ERC-20 assets require the separate asset-specific wallet signer.' });
   }
 
+  const requestId = String(req.headers['idempotency-key'] || req.headers['x-request-id'] || '').trim();
+  if (!requestId) return res.status(400).json({ success: false, error: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Provide an Idempotency-Key or X-Request-Id header before submitting a treasury send.' });
+  const transactionId = `wallet_send_${crypto.createHash('sha256').update(`${req.user.id}:${requestId}`).digest('hex')}`;
+  const priorTransactions = db.execute('SELECT * FROM transactions WHERE id = ?', [transactionId]) as any[];
+  if (priorTransactions?.length) {
+    const prior = priorTransactions[0];
+    const priorStatus = String(prior.status || 'processing').toLowerCase();
+    return res.status(priorStatus === 'completed' ? 200 : 202).json({
+      success: priorStatus === 'completed',
+      alreadyProcessed: true,
+      pending: priorStatus !== 'completed',
+      hash: prior.hash || null,
+      status: priorStatus,
+      message: 'This idempotency key has already been used. No second transaction was submitted.'
+    });
+  }
+  db.execute(
+    'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [transactionId, req.user.id, 'SEND', activeAsset, Number(amount), 0, Date.now(), JSON.stringify({ requestId, destination: activeToAddress, status: 'submission_started' }), '', 'processing', 'treasury', 'external']
+  );
+
   if (activeAsset === 'BTC') {
     try {
       enforceProductionSecretHardening('wallet');
       const btcResult = await sendBitcoinNative({
         amountBtc: Number(amount),
         recipientAddress: String(recipientAddress || toAddress || '').trim(),
-        requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
+        requestId
       });
       let btcVerification: any;
       try {
@@ -3442,6 +3463,13 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
         btcVerification = { internalResult: { success: false }, externalProof: { status: 'unavailable' }, error: verificationError?.message || 'Independent Bitcoin verification unavailable.' };
       }
       const btcVerified = isFinancialOperationVerified(btcVerification);
+      db.execute('UPDATE transactions SET hash = ?, status = ?, details = ? WHERE id = ? AND user_id = ?', [
+        btcResult.txid,
+        btcVerified ? 'completed' : 'pending',
+        JSON.stringify({ requestId, network: btcResult.network, fromAddress: btcResult.sourceAddress, toAddress: btcResult.recipientAddress, feeSats: btcResult.feeSats, externalProof: btcVerification.externalProof || null }),
+        transactionId,
+        req.user.id
+      ]);
       try {
         await recordLedgerEntry({
           type: 'transfer',
@@ -3564,6 +3592,13 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
       verificationResult = { internalResult: { success: false }, externalProof: { status: 'unavailable' }, error: verificationError?.message || 'Independent Ethereum verification unavailable.' };
     }
     const ethVerified = isFinancialOperationVerified(verificationResult);
+    db.execute('UPDATE transactions SET hash = ?, status = ?, details = ? WHERE id = ? AND user_id = ?', [
+      txHash,
+      ethVerified ? 'completed' : 'pending',
+      JSON.stringify({ requestId, network: 'ethereum', fromAddress: wallet.address, toAddress, externalProof: verificationResult.externalProof || null }),
+      transactionId,
+      req.user.id
+    ]);
     try {
       await recordLedgerEntry({
         type: 'transfer',
