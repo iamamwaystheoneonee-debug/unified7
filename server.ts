@@ -9502,7 +9502,8 @@ app.post('/api/github/git-push', async (req: any, res) => {
 });
 
 // 7. Delete / Revoke SSH Key
-app.delete('/api/github/ssh-keys/:id', async (req: any, res) => {
+app.delete('/api/github/ssh-keys/:id', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { id } = req.params;
   const index = githubSshKeysStore.findIndex(k => k.id === id);
   if (index === -1) return res.status(404).json({ success: false, message: 'SSH key not found.' });
