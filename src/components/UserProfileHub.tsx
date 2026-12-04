@@ -224,7 +224,7 @@ export default function UserProfileHub({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `whenwerisee_coinbase_assets_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `unified7_asset_inventory_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -648,7 +648,7 @@ export default function UserProfileHub({
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Account identifier</span>
-              <span className="font-bold text-gray-900 font-mono">253248747</span>
+              <span className="font-bold text-gray-900 font-mono">Not displayed</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Account email</span>
