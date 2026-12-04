@@ -9232,7 +9232,8 @@ let gitRepoConfig = {
 };
 
 // 1. Get SSH Keys and Git Environment Config
-app.get('/api/github/ssh-keys', async (req: any, res) => {
+app.get('/api/github/ssh-keys', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const activeKey = githubSshKeysStore.find(k => k.isActive) || githubSshKeysStore[0];
   res.json({
     success: true,
@@ -9250,7 +9251,8 @@ app.get('/api/github/ssh-keys', async (req: any, res) => {
 });
 
 // 2. Generate New Cryptographic SSH Key Pair
-app.post('/api/github/ssh-keys/generate', async (req: any, res) => {
+app.post('/api/github/ssh-keys/generate', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const {
       label = 'Developer SSH Key',
@@ -9354,7 +9356,8 @@ app.post('/api/github/ssh-keys/generate', async (req: any, res) => {
 });
 
 // 3. Set Active SSH Key in Internal Git Environment
-app.post('/api/github/ssh-keys/:id/set-active', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/set-active', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { id } = req.params;
   const targetKey = githubSshKeysStore.find(k => k.id === id);
   if (!targetKey) return res.status(404).json({ success: false, message: 'SSH key not found.' });
@@ -9374,7 +9377,8 @@ app.post('/api/github/ssh-keys/:id/set-active', async (req: any, res) => {
 });
 
 // 4. Associate Key with App Environment / GitHub
-app.post('/api/github/ssh-keys/:id/associate', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/associate', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { id } = req.params;
   const { associateWithEnv = true, associateWithGitHub = true, gitHubToken } = req.body || {};
   const targetKey = githubSshKeysStore.find(k => k.id === id);
@@ -9398,7 +9402,8 @@ app.post('/api/github/ssh-keys/:id/associate', async (req: any, res) => {
 });
 
 // 5. Test Live SSH Connection to GitHub
-app.post('/api/github/ssh-keys/:id/test-connection', async (req: any, res) => {
+app.post('/api/github/ssh-keys/:id/test-connection', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { id } = req.params;
   const targetKey = githubSshKeysStore.find(k => k.id === id);
   if (!targetKey) return res.status(404).json({ success: false, message: 'SSH key not found.' });
@@ -9438,7 +9443,8 @@ app.post('/api/github/ssh-keys/:id/test-connection', async (req: any, res) => {
 });
 
 // 6. Execute Seamless Secure Git Push
-app.post('/api/github/git-push', async (req: any, res) => {
+app.post('/api/github/git-push', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const {
     branch = 'main',
     commitMessage = 'feat: synchronize sovereign application updates',
@@ -9524,7 +9530,8 @@ app.delete('/api/github/ssh-keys/:id', requireAuth, requireMfa, async (req: any,
 });
 
 // 8. Update GitHub Repository Sync Configuration
-app.post('/api/github/config', async (req: any, res) => {
+app.post('/api/github/config', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { owner, repo, defaultBranch } = req.body || {};
   if (owner) gitRepoConfig.owner = owner.trim();
   if (repo) gitRepoConfig.repo = repo.trim();
