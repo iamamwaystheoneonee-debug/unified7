@@ -33,7 +33,7 @@ export function verifyStripePaymentIntent(
   if (String(intent?.status || '').toLowerCase() !== 'succeeded') {
     return { ok: false, reason: 'PAYMENT_INTENT_NOT_SUCCEEDED' };
   }
-  if (!confirmationId || !userId || !expectedUserId || userId !== expectedUserId) {
+  if (!confirmationId || !userId || (expectedUserId && userId !== expectedUserId)) {
     return { ok: false, reason: 'PAYMENT_INTENT_OWNER_OR_ID_MISMATCH' };
   }
   if (!Number.isFinite(amountReceived) || amountReceived <= 0 || !amountUsd) {
