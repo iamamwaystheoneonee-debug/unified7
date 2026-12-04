@@ -181,7 +181,6 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
 }
 
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
