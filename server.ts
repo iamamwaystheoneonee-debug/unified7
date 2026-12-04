@@ -330,7 +330,7 @@ async function finalizeStripeCheckoutSession(params: {
     db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
     db.execute(
       'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [sessionId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), 'Verified Stripe Checkout deposit', sessionId, 'completed', 'stripe_gateway', 'user_wallet']
+      [sessionId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), JSON.stringify({ provider: 'stripe', sessionId, paymentIntentId: sessionJson.payment_intent || null, amountCad, amountUsd, fxRate }), String(sessionJson.payment_intent || sessionId), 'completed', 'stripe_gateway', 'user_wallet']
     );
     db.execute('COMMIT');
   } catch (error) {
@@ -411,7 +411,7 @@ async function finalizeStripePaymentIntent(params: {
     db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [nextBalance, userId, 'USD']);
     db.execute(
       'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [paymentIntentId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), 'Verified Stripe PaymentIntent deposit', paymentIntentId, 'completed', 'stripe_payment_element', 'user_wallet']
+      [paymentIntentId, userId, 'RECEIVE', 'USD', amountUsd, amountUsd, Date.now(), JSON.stringify({ provider: 'stripe', paymentIntentId, amountCad, amountUsd, fxRate }), paymentIntentId, 'completed', 'stripe_payment_element', 'user_wallet']
     );
     db.execute('COMMIT');
   } catch (error) {
