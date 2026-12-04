@@ -7012,6 +7012,7 @@ app.get('/api/coinbase/config', requireAuth, requireMfa, async (req: any, res) =
 });
 
 app.get('/api/coinbase/health', requireAuth, requireMfa, async (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const health = await checkCoinbaseHealth();
     res.json({
