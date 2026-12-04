@@ -28,6 +28,7 @@ const bankUrls: Record<string, string> = {
 };
 
 import { buildApiUrl, safeJsonFetch } from '../lib/api-client';
+import { hasVerifiedExternalSettlement } from '../lib/stripe-payment-verification';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   return {
@@ -76,9 +77,7 @@ export default function CashTransferModal({
   // Bank Account States
   const [linkedBanks, setLinkedBanks] = useState<LinkedBank[]>(() => {
     const saved = localStorage.getItem('cb_linked_banks');
-    return saved ? JSON.parse(saved) : [
-      { id: 'bank-stripe-ca', bankName: 'Stripe Payments Canada Ltd (JPMorgan Chase)', accountType: 'Checking', lastFour: '1072' }
-    ];
+    return saved ? JSON.parse(saved) : [];
   });
 
   // e-Transfer and Canadian network states
@@ -200,9 +199,19 @@ export default function CashTransferModal({
             throw new Error(err.error || 'Failed to finalize Stripe payment.');
           }
           const resData = await res.json();
-          const amountUsd = Number(resData.amountUsd || 100);
-          const refId = paymentIntentId || sessionId || 'stripe_pi';
-          
+          const refId = paymentIntentId || sessionId || '';
+          const amountUsd = Number(resData.amountUsd);
+          if (
+            resData?.success !== true ||
+            resData?.providerPaymentVerified !== true ||
+            resData?.status !== 'COMPLETED' ||
+            String(resData?.confirmationId || '') !== refId ||
+            !Number.isFinite(amountUsd) ||
+            amountUsd <= 0
+          ) {
+            throw new Error('Stripe did not return a verified completed payment. No cash balance was changed.');
+          }
+
           if (!resData.alreadyProcessed) {
             onAddTransaction({
               id: refId,
@@ -259,10 +268,20 @@ export default function CashTransferModal({
           }
 
           const resData = await res.json();
-          const clearinghouseHash = resData.tracking_reference_id;
-          
-          const isDeposit = resData.operation_type ? (resData.operation_type === 'DEPOSIT') : (resData.status === 'DEPOSITED');
-          const amountUsd = Number(resData.amount_usd || (isDeposit ? 110.12 : 36.71));
+          const clearinghouseHash = String(resData.tracking_reference_id || '').trim();
+          const isDeposit = resData.operation_type === 'DEPOSIT';
+          const amountUsd = Number(resData.amount_usd);
+          if (
+            !hasVerifiedExternalSettlement({
+              ...resData,
+              externalConfirmationId: resData.externalConfirmationId || clearinghouseHash
+            }) ||
+            !clearinghouseHash ||
+            !Number.isFinite(amountUsd) ||
+            amountUsd <= 0
+          ) {
+            throw new Error('Independent bank settlement confirmation was not supplied. No balance was changed.');
+          }
           
           if (isDeposit) {
             onAddTransaction({
@@ -554,7 +573,7 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      const pendingExternal = !hasVerifiedExternalSettlement(resData);
 
       setEtransferStep(2);
       setTimeout(() => setEtransferStep(3), 800);
@@ -568,6 +587,7 @@ export default function CashTransferModal({
           amount: netAmount,
           fiatAmount: netAmount,
           timestamp: Date.now(),
+          status: pendingExternal ? 'pending' : 'completed',
           details: pendingExternal
             ? `Pending External Settlement: Interac deposit request (${resData.provider || 'provider'}) from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
             : `Interac e-Transfer Deposit from ${etransferBankName} (Ref: ${etransferRef.toUpperCase()}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
@@ -644,16 +664,15 @@ export default function CashTransferModal({
       }
 
       setWithdrawProgressStep(3);
-      if (resData.status === 'syncing') {
-        showToast(resData.message || 'Liquidity buffer replenishing. Payout will settle automatically.', 'info');
-      } else if (resData.status === 'PENDING_EXTERNAL_SETTLEMENT' || resData.status === 'PENDING_MANUAL_SETTLEMENT') {
-        showToast(resData.message || 'Payout reserved and queued for external settlement.', 'info');
-      } else {
-        showToast(`Stripe payout of CA$${amountCad.toFixed(2)} dispatched successfully!`, 'success');
-      }
-
-      if (resData.status !== 'syncing') {
+      const settlementVerified = hasVerifiedExternalSettlement(resData);
+      if (settlementVerified) {
         onUpdateUsdBalance(Math.max(0, usdBalance - amountUsd));
+        showToast(`Stripe payout of CA${amountCad.toFixed(2)} has independent settlement confirmation.`, 'success');
+      } else {
+        showToast(
+          resData.message || 'Payout request recorded. External bank settlement is not verified; no local balance was debited.',
+          'info'
+        );
       }
 
       if (onRefreshBalances) {
@@ -712,7 +731,7 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      const pendingExternal = !hasVerifiedExternalSettlement(resData);
 
       setEtransferStep(2);
       setTimeout(() => setEtransferStep(3), 800);
@@ -724,6 +743,7 @@ export default function CashTransferModal({
           amount: amountUsd,
           fiatAmount: amountUsd,
           timestamp: Date.now(),
+          status: pendingExternal ? 'pending' : 'completed',
           details: pendingExternal
             ? `Pending External Settlement: Interac withdrawal request (${resData.provider || 'provider'}) to ${etransferEmail} - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
             : `Interac e-Transfer Withdrawal to Scotiabank (${etransferEmail}) - CA$${amountCad.toLocaleString(undefined, { minimumFractionDigits: 2 })}`
@@ -805,7 +825,7 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      const pendingExternal = !hasVerifiedExternalSettlement(resData);
 
       setDepositProgressStep(2);
       setTimeout(() => setDepositProgressStep(3), 800);
@@ -820,6 +840,7 @@ export default function CashTransferModal({
           amount: netAmount,
           fiatAmount: netAmount,
           timestamp: Date.now(),
+          status: pendingExternal ? 'pending' : 'completed',
           details: pendingExternal
             ? `Pending External Settlement: ACH deposit request (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
             : `ACH Cash Deposit from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
@@ -909,7 +930,7 @@ export default function CashTransferModal({
         throw new Error(resData.message || resData.error || 'Server error');
       }
 
-      const pendingExternal = resData?.status === 'PENDING_EXTERNAL_SETTLEMENT';
+      const pendingExternal = !hasVerifiedExternalSettlement(resData);
 
       setWithdrawProgressStep(2);
       setTimeout(() => setWithdrawProgressStep(3), 800);
@@ -924,6 +945,7 @@ export default function CashTransferModal({
           amount: amountNum,
           fiatAmount: amountNum,
           timestamp: Date.now(),
+          status: pendingExternal ? 'pending' : 'completed',
           details: pendingExternal
             ? `Pending External Settlement: ACH withdrawal request (${resData.provider || 'provider'}) to ${bank.bankName} (****${bank.lastFour})`
             : `ACH Cash Withdrawal to ${bank.bankName} (****${bank.lastFour}) using ${withdrawSpeed === 'instant' ? 'Instant' : 'Standard'} route`
