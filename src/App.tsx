@@ -255,6 +255,11 @@ export default function App() {
   });
 
   const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
+  const [internalLedgerUsdBalance, setInternalLedgerUsdBalance] = useState<number | null>(null);
+  const [internalLedgerHoldings, setInternalLedgerHoldings] = useState<Array<{ symbol: string; amount: number }>>([]);
+  const [internalLedgerObservedAt, setInternalLedgerObservedAt] = useState<string | null>(null);
+  const [internalLedgerStatus, setInternalLedgerStatus] = useState<'UNAVAILABLE' | 'RECORDED_LEDGER'>('UNAVAILABLE');
+
 
   const [holdings, setHoldings] = useState<Holding[]>(() => {
     try {
@@ -706,35 +711,9 @@ export default function App() {
   const { balances: storeBalances } = usePortfolioStore();
 
   useEffect(() => {
-    if (storeBalances && Object.keys(storeBalances).length > 0) {
-      // 1. Synchronize Holdings
-      const nextHoldings: Holding[] = [];
-      Object.entries(storeBalances).forEach(([symbol, data]) => {
-        // Exclude internal routing symbols or fiat cash if needed,
-        // but here we want "Turnkey Synchronization"
-        if (symbol === 'USD' || symbol === 'WISE_USD' || symbol === 'STRIPE_USD') {
-          return;
-        }
-        nextHoldings.push({
-          symbol,
-          amount: parseFloat(data.balanceFormatted.replace(/,/g, '')),
-          avgBuyPrice: data.priceUsd
-        });
-      });
-
-      if (nextHoldings.length > 0) {
-        setHoldings(nextHoldings);
-      }
-
-      // 2. Synchronize Fiat Cash Balance
-      // Priority: WISE_USD > STRIPE_USD > USD
-      const liveCash = storeBalances['WISE_USD'] || storeBalances['STRIPE_USD'] || storeBalances['USD'];
-      if (liveCash) {
-        const cashAmt = parseFloat(liveCash.balanceFormatted.replace(/,/g, ''));
-        setUsdBalance(cashAmt);
-      }
-    }
+    // Cached application-store balances are retained in storage but are not promoted to live or spendable balances.
   }, [storeBalances]);
+
   const [sovVerifyAction, setSovVerifyAction] = useState<{
     callback: () => void;
     title: string;
@@ -1050,115 +1029,50 @@ export default function App() {
     }
   };
 
-  const syncCoinbaseBalances = async () => {
-    if (!hasSessionToken()) {
-      return;
-    }
-
+  const syncInternalLedger = async () => {
+    if (!isAuthenticated || !hasSessionToken()) return;
     try {
-      syncWiseLiveBalance();
-      const configRes = await fetch(buildApiUrl('/api/coinbase/config'), {
+      const response = await fetch(buildApiUrl('/api/sovereign/balances'), {
         headers: buildAuthHeaders(),
-        credentials: 'include'
+        credentials: 'include',
+        cache: 'no-store'
       });
-      if (configRes.status === 401) {
+      if (response.status === 401) {
         handleAuthExpired();
         return;
       }
-      if (!configRes.ok) return;
+      if (!response.ok) {
+        setInternalLedgerStatus('UNAVAILABLE');
+        return;
+      }
+      const data = await response.json();
+      if (!data?.success) {
+        setInternalLedgerStatus('UNAVAILABLE');
+        return;
+      }
+      setInternalLedgerUsdBalance(Number.isFinite(Number(data.usdBalance)) ? Number(data.usdBalance) : null);
+      setInternalLedgerHoldings(Array.isArray(data.holdings) ? data.holdings : []);
+      setInternalLedgerObservedAt(new Date().toISOString());
+      setInternalLedgerStatus('RECORDED_LEDGER');
+    } catch {
+      setInternalLedgerStatus('UNAVAILABLE');
+    }
+  };
 
-      const configContentType = configRes.headers.get('content-type') || '';
-      if (!configContentType.includes('application/json')) return;
-
+  const syncCoinbaseBalances = async () => {
+    if (!isAuthenticated || !hasSessionToken()) return;
+    setIsRefreshingReal(true);
+    setRealCoinbaseMode(false);
+    setIsStripeConfigured(false);
+    try {
+      await Promise.all([
+        syncWiseLiveBalance(),
+        syncUnifiedAssetSnapshot(),
+        syncInternalLedger()
+      ]);
       hasLoggedBalanceSyncError.current = false;
-      const config = await configRes.json();
-      
-      const isReal = config.mode === 'real';
-      setRealCoinbaseMode(isReal);
-      setIsStripeConfigured(!!config.stripeConfigured);
-
-      setIsRefreshingReal(true);
-      const balRes = await fetch(buildApiUrl('/api/coinbase/balances'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
-      });
-      if (balRes.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-
-      const balContentType = balRes.headers.get('content-type') || '';
-      if (balRes.ok && balContentType.includes('application/json')) {
-        const balData = await balRes.json();
-        const activeEmail = userEmail || localStorage.getItem('cb_auth_email') || '';
-
-        // Truth-Preserving Merger: Only update if holdings are found in the live scan
-        if (balData.holdings && balData.holdings.length > 0) {
-          setHoldings(prev => {
-            const next = [...prev];
-            balData.holdings.forEach((h: Holding) => {
-              const idx = next.findIndex(p => p.symbol === h.symbol);
-              if (idx > -1) {
-                // If live is 0, but previous is large, preserve previous (Ground Truth)
-                if (h.amount > 0 || next[idx].amount < 1) {
-                  next[idx] = { ...next[idx], amount: h.amount };
-                }
-              } else if (h.amount > 0) {
-                next.push(h);
-              }
-            });
-            return mergePublishedBitcoinHolding(next);
-          });
-        }
-
-        if (!config.stripeConfigured && typeof balData.usdBalance === 'number') {
-          if (balData.usdBalance > 0) {
-            setUsdBalance(balData.usdBalance);
-          } else {
-            // Guard: Preserve existing non-zero cash balance
-            setUsdBalance((prev) => (prev > 0 ? prev : balData.usdBalance));
-          }
-        }
-        if (balData.transactions) {
-          setTransactions((prev) => {
-            const map = new Map<string, Transaction>();
-            balData.transactions.forEach((tx: Transaction) => map.set(tx.id, tx));
-            prev.forEach((tx: Transaction) => {
-              if (!map.has(tx.id)) {
-                map.set(tx.id, tx);
-              }
-            });
-            return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
-          });
-        }
-        if (config.stripeConfigured) {
-          await fetchStripeBalance(true);
-        }
-        if (isReal) {
-          showToast('Synchronized portfolios live with Coinbase Brokerage ledger!', 'success');
-        }
-      } else {
-        let reason = '';
-        if (balContentType.includes('application/json')) {
-          try {
-            const errorData = await balRes.json();
-            reason = String(errorData?.error || errorData?.message || '');
-          } catch {
-            // Keep empty reason when body is not JSON.
-          }
-        }
-
-        if (reason.includes('COINBASE_NOT_CONFIGURED')) {
-          setRealCoinbaseMode(false);
-        } else if (isReal) {
-          showToast('Failed to sync portfolios from live brokerage backend.', 'error');
-        }
-      }
-    } catch (e) {
-      if ((import.meta as any).env?.DEV && !hasLoggedBalanceSyncError.current) {
-        console.debug('[Balance Sync] Offline or background network notice:', e);
-        hasLoggedBalanceSyncError.current = true;
-      }
+    } catch (error) {
+      console.warn('Read-only provider and ledger refresh failed:', error);
     } finally {
       setIsRefreshingReal(false);
     }
