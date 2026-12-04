@@ -936,30 +936,13 @@ export default function App() {
     }
   };
 
-  const handleConfirmEmailAction = (actionType: string, payload: any) => {
+  const handleConfirmEmailAction = (actionType: string, _payload: any) => {
     if (actionType === 'verify_email') {
-      showToast('Email verified successfully! Interac e-Transfers are now fully unlocked.', 'success');
-      setKycLevel(2);
+      showToast('Email confirmation does not change KYC status or authorize financial activity. Complete verification through the authenticated account flow.', 'info');
     } else if (actionType === 'approve_transfer') {
-      showToast('Interac e-transfer deposit approved securely. Funds have been credited!', 'success');
-      if (payload && payload.amount) {
-        setUsdBalance(prev => prev + parseFloat(payload.amount));
-        const tx: Transaction = {
-          id: `tx-etransfer-${Date.now()}`,
-          type: 'RECEIVE',
-          assetSymbol: 'USD',
-          amount: parseFloat(payload.amount),
-          fiatAmount: parseFloat(payload.amount),
-          timestamp: Date.now(),
-          details: 'Interac e-Transfer Deposit Cleared & Confirmed',
-          status: 'completed',
-          ledgerDebit: 'Cash Operational Reserve (CAD Clearing)',
-          ledgerCredit: 'Interac Settlement Ledger'
-        };
-        setTransactions(prev => [tx, ...prev]);
-      }
+      showToast('Email-based transfer approval is disabled. No funds were credited and no transaction was created.', 'error');
     } else if (actionType === 'confirm_2fa') {
-      showToast('Two-factor authentication approved. Device is now whitelisted.', 'success');
+      showToast('Two-factor status must be confirmed by the authenticated server. No device was whitelisted.', 'info');
     }
   };
 
@@ -969,55 +952,16 @@ export default function App() {
     return null;
   };
 
-  const requestSovereignAuthorization = async (title: string, description: string, callback: () => void) => {
-    setSovVerifyInput('');
-    setSovVerifyError('');
-    setSovVerifyAction({ callback, title, description });
-    setShowSovVerifyModal(true);
+  const requestSovereignAuthorization = async (_title: string, _description: string, _callback: () => void) => {
+    showToast('A browser-local PIN is not transaction authorization. Use authenticated server MFA and the connected wallet signature.', 'info');
   };
 
   const handleSovereignPinVerifyAndExecute = async () => {
-    if (!sovVerifyAction) return;
-    if (sovVerifyInput.length !== 6) {
-      setSovVerifyError('PIN must be exactly 6 digits');
-      return;
-    }
-
-    try {
-      const hashedInput = await hashPin(sovVerifyInput);
-      let isValid = false;
-
-      const storedPinHash = localStorage.getItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'));
-      if (storedPinHash) {
-        if (hashedInput === storedPinHash) {
-          isValid = true;
-        }
-      } else {
-        // If not set, initialize it with this input
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'), hashedInput);
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_raw'), sovVerifyInput);
-        isValid = true;
-        showToast('Your Sovereign Treasury Security PIN has been initialized successfully!', 'success');
-      }
-
-      if (!isValid) {
-        setSovVerifyError('Invalid security PIN');
-        return;
-      }
-
-      // Execute action
-      setShowSovVerifyModal(false);
-      const cb = sovVerifyAction.callback;
-      setSovVerifyAction(null);
-      setSovVerifyInput('');
-      setSovVerifyError('');
-      
-      // Run callback
-      if (cb) await cb();
-    } catch (e) {
-      console.error(e);
-      setSovVerifyError('Verification failed');
-    }
+    setShowSovVerifyModal(false);
+    setSovVerifyAction(null);
+    setSovVerifyInput('');
+    setSovVerifyError('Local PIN authorization is disabled. No callback or financial action was executed.');
+    showToast('Local PIN authorization is disabled; no action was executed.', 'info');
   };
 
   const handleLogout = () => {
@@ -2022,35 +1966,19 @@ export default function App() {
   }, [showToast]);
 
   const handleBuyAsset = useCallback((symbol: string) => {
-    // Note: In browser context, we can't use node require directly.
-    // We'll use the imported function if available or a global reference.
-    showToast(`Initiating Institutional On-Ramp for ${symbol}...`, 'info');
-    setTimeout(() => {
-      window.open(`https://global.transak.com?apiKey=${(import.meta as any).env?.VITE_TRANSAK_API_KEY || 'staging'}&partnerCustomerId=${userEmail}&walletAddress=${marshallConfig.address}&defaultCryptoCurrency=${symbol}&themeColor=0f172a`, '_blank');
-    }, 1000);
-  }, [userEmail, marshallConfig.address, showToast]);
+    showToast(`On-ramp purchases for ${symbol} are unavailable until a production provider account and settlement callback are configured. No order was opened.`, 'info');
+  }, [showToast]);
 
   const handleSellAsset = useCallback((symbol: string) => {
-    setSendReceiveAction('send');
-    setSendReceivePrefill({ symbol, memo: 'Asset Liquidation / Sell Order' });
-    setIsSendReceiveOpen(true);
-  }, []);
+    showToast(`Selling ${symbol} requires a verified exchange execution adapter. No order or transfer was submitted.`, 'info');
+  }, [showToast]);
 
   const handleSwapAsset = useCallback((symbol: string) => {
-    setCurrentTab('wallet');
-    showToast(`Opening Instant Swap for ${symbol}...`, 'info');
+    showToast(`Swapping ${symbol} is unavailable until a live quote and execution provider are connected. No swap was submitted.`, 'info');
   }, [showToast]);
 
   const handleCashoutAsset = useCallback((symbol: string) => {
-    if (symbol === 'BTC') {
-      setCurrentTab('bitcoin-atm');
-      // Note: activeMode state is in App, we need to make sure it's accessible.
-      showToast(`Opening Bitcoin ATM Cash-out...`, 'info');
-    } else {
-      setSendReceiveAction('send');
-      setSendReceivePrefill({ symbol, memo: 'Withdrawal to Bank/Crypto Card' });
-      setIsSendReceiveOpen(true);
-    }
+    showToast(`Cash-out for ${symbol} is not configured. No bank or ATM payout was initiated.`, 'info');
   }, [showToast]);
 
   // Toggle watchlist coin helper
@@ -2064,100 +1992,12 @@ export default function App() {
     }
   };
 
-  // --- Trade Executions handler ---
+  // Trading is fail-closed until a live exchange order, fill, fee, and settlement lifecycle is verified.
   const handleExecuteTrade = async (
-    type: 'BUY' | 'SELL' | 'CONVERT',
-    params: {
-      symbol: string;
-      amount: number;
-      fiatAmount: number;
-      targetSymbol?: string;
-    }
+    _type: 'BUY' | 'SELL' | 'CONVERT',
+    _params: { symbol: string; amount: number; fiatAmount: number; targetSymbol?: string }
   ) => {
-    const coin = coins.find((c) => c && c.symbol === params.symbol);
-    if (!coin) return;
-
-    let backendSuccess = false;
-    try {
-      showToast(`Initiating secure ${type} execution...`, 'info');
-
-      const targetSym = params.targetSymbol || 'ETH';
-      const targetCoin = coins.find((c) => c && c.symbol === targetSym);
-      const computedTargetAmount = targetCoin && targetCoin.price > 0 ? params.fiatAmount / targetCoin.price : params.amount;
-
-      const response = await fetch(buildApiUrl('/api/coinbase/trade'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json',
-          'x-idempotency-key': `trade-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          side: type,
-          symbol: params.symbol,
-          amount: params.amount,
-          fiatAmount: params.fiatAmount,
-          targetSymbol: params.targetSymbol,
-          targetAmount: computedTargetAmount
-        })
-      });
-
-      const data = await response.json();
-      if (response.ok && data.success) {
-        backendSuccess = true;
-        
-        // Optimistically apply state changes immediately
-        if (type === 'BUY') {
-          setUsdBalance((prev) => Math.max(0, prev - params.fiatAmount));
-          setHoldings((prev) => {
-            const exists = prev.find((h) => h.symbol === params.symbol);
-            if (exists) {
-              return prev.map((h) =>
-                h.symbol === params.symbol ? { ...h, amount: h.amount + params.amount } : h
-              );
-            } else {
-              return [...prev, { symbol: params.symbol, amount: params.amount, avgBuyPrice: coin.price || 0 }];
-            }
-          });
-        } else if (type === 'SELL') {
-          setHoldings((prev) =>
-            prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0)
-          );
-          setUsdBalance((prev) => prev + params.fiatAmount);
-        } else if (type === 'CONVERT') {
-          setHoldings((prev) => {
-            let updated = prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0);
-
-            const targetExists = updated.find((h) => h.symbol === targetSym);
-            if (targetExists) {
-              return updated.map((h) => (h.symbol === targetSym ? { ...h, amount: h.amount + computedTargetAmount } : h));
-            } else {
-              return [...updated, { symbol: targetSym, amount: computedTargetAmount, avgBuyPrice: targetCoin?.price || 0 }];
-            }
-          });
-        }
-
-        if (data.transaction) {
-          recordNewTransaction(data.transaction);
-        } else {
-          console.warn('[Trade] Backend returned success but no transaction record.');
-        }
-
-        showToast(data.message || `Successfully executed ${type} trade!`, 'success');
-        syncCoinbaseBalances();
-        return;
-      }
-    } catch (e: any) {
-      // Fallthrough to local trade state execution
-    }
-
-    if (!backendSuccess) {
-      showToast(`Failed to execute ${type} trade. Please check your connectivity and exchange configuration.`, 'error');
-    }
+    showToast('Live trading is not configured. No order was submitted and no holdings or balances were changed.', 'info');
   };
 
   // --- Send Receive transactions handler ---
@@ -2234,33 +2074,8 @@ export default function App() {
           return false;
         }
       } else {
-        // Bitcoin continues through its existing dedicated UTXO signer route.
-        try {
-          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-          const response = await fetch(buildApiUrl('/api/wallet/send'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            credentials: 'include',
-            body: JSON.stringify({
-              assetSymbol: 'BTC',
-              amount,
-              recipientAddress: String(recipientAddress || '').trim()
-            })
-          });
-          const data = await response.json().catch(() => ({}));
-          if (response.ok && data.success) {
-            broadcastSuccess = true;
-            txHash = data.txHash || data.hash;
-            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-            syncCoinbaseBalances();
-          } else {
-            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
-            return false;
-          }
-        } catch (err: any) {
-          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
-          return false;
-        }
+        showToast('Bitcoin sends are disabled until a user-controlled signing adapter is connected. No server-side signer was used and no transaction was submitted.', 'info');
+        return false;
       }
 
       if (!broadcastSuccess) {
@@ -2291,162 +2106,44 @@ export default function App() {
 
       return true;
     } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+      showToast('Incoming transfers are shown as read-only chain observations. No internal ledger credit is applied from this form.', 'info');
+      return false;
     }
     return false;
   };
 
   const handleConfirmedBtcInvoiceCredit = async (
-    amountReceived: number,
-    orderId?: string,
-    address?: string
+    _amountReceived: number,
+    _orderId?: string,
+    _address?: string
   ) => {
-    const btcAmount = Number(amountReceived || 0);
-    if (!Number.isFinite(btcAmount) || btcAmount <= 0) {
-      return false;
-    }
-
-    const btcPrice = coins.find((coin) => coin.symbol === 'BTC')?.price || 0;
-    const success = await handleExecuteSendReceive(
-      'RECEIVE',
-      'BTC',
-      btcAmount,
-      btcAmount * btcPrice,
-      `BTC invoice payment received${address ? ` from ${address}` : ''}${orderId ? ` (order ${orderId})` : ''}`,
-      address
-    );
-
-    if (success) {
-      showToast(`Confirmed BTC invoice credit: ${btcAmount.toFixed(8)} BTC added to spendable balance.`, 'success');
-    }
-
-    return success;
+    showToast('BTC invoice credits require a provider-verified on-chain receipt and ledger posting. No balance was credited.', 'info');
+    return false;
   };
 
-  // --- QR Pay direct settlement handler ---
+  // QR cash payments are disabled until a live payment processor and external settlement receipt are connected.
   const handleExecuteQrPayment = async (
-    amount: number,
-    recipient: string,
-    assetSymbol: string,
-    note: string
+    _amount: number,
+    _recipient: string,
+    _assetSymbol: string,
+    _note: string
   ): Promise<boolean> => {
-    if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
-        return false;
-      }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
-      }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
-    } else {
-      const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
-      return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);
-    }
+    showToast('QR payments are not configured. No funds were sent and no local balance was debited.', 'info');
+    return false;
   };
 
-  // --- Learning Rewards quiz completions ---
-  const handleCompleteQuiz = async (quizId: string, rewardSymbol: string, rewardAmount: number) => {
-    try {
-      const response = await fetch(buildApiUrl('/api/coinbase/quiz'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({ quizId, rewardSymbol, rewardAmount })
-      });
-      const data = await response.json();
-      if (response.ok && data.success) {
-        setQuizzes((prev) =>
-          prev.map((q) => (q.id === quizId ? { ...q, completed: true } : q))
-        );
-        showToast(`Claimed $${rewardAmount.toFixed(2)} of ${rewardSymbol} successfully!`, 'success');
-        syncCoinbaseBalances();
-      } else {
-        showToast(`Quiz Claim Failed: ${data.error || 'error'}`, 'error');
-      }
-    } catch (e) {
-      console.error('Quiz completion error:', e);
-    }
+  const handleCompleteQuiz = async (_quizId: string, _rewardSymbol: string, _rewardAmount: number) => {
+    showToast('Learning rewards are disabled until an auditable rewards issuer is connected. No reward balance was created.', 'info');
   };
 
-  // --- Visa Debit Card payments real-time handler ---
   const handleDebitCardSpend = (
-    fiatAmount: number,
-    backingSymbol: string,
-    cashbackSymbol: string,
-    cashbackPercent: number
+    _fiatAmount: number,
+    _backingSymbol: string,
+    _cashbackSymbol: string,
+    _cashbackPercent: number
   ): boolean => {
-    const cbCoin = coins.find((c) => c && c.symbol === cashbackSymbol);
-    if (!cbCoin) return false;
-
-    if (backingSymbol === 'USD') {
-      if (fiatAmount > liveCashBalance) return false;
-
-      // Deduct USD cash
-      setUsdBalance((prev) => prev - fiatAmount);
-      if (isStripeConfigured && hasStripeBalanceSnapshot) {
-        setStripeAvailable((prev) => Math.max(0, prev - fiatAmount));
-      }
-    } else {
-      const backingHolding = holdings.find((h) => h.symbol === backingSymbol);
-      if (!backingHolding) return false;
-
-      const coinPrice = coins.find((c) => c && c.symbol === backingSymbol)?.price || 1;
-      const cryptoNeeded = fiatAmount / coinPrice;
-
-      if (cryptoNeeded > backingHolding.amount) return false;
-
-      // Deduct crypto
-      setHoldings((prev) =>
-        prev.map((h) => (h.symbol === backingSymbol ? { ...h, amount: h.amount - cryptoNeeded } : h)).filter((h) => h.amount > 0.000001)
-      );
-    }
-
-    // Allocate cashback reward in chosen token
-    const rewardFiat = fiatAmount * (cashbackPercent / 100);
-    const rewardCryptoAmount = rewardFiat / cbCoin.price;
-
-    setHoldings((prev) => {
-      const existing = prev.find((h) => h.symbol === cashbackSymbol);
-      if (existing) {
-        return prev.map((h) =>
-          h.symbol === cashbackSymbol
-            ? { ...h, amount: h.amount + rewardCryptoAmount }
-            : h
-        );
-      } else {
-        return [...prev, { symbol: cashbackSymbol, amount: rewardCryptoAmount, avgBuyPrice: cbCoin.price }];
-      }
-    });
-
-    // Write card transaction
-    const tx: Transaction = {
-      id: `tx-visa-${Date.now()}`,
-      type: 'SELL',
-      assetSymbol: backingSymbol,
-      amount: backingSymbol === 'USD' ? fiatAmount : fiatAmount / (coins.find((c) => c && c.symbol === backingSymbol)?.price || 1),
-      fiatAmount: fiatAmount,
-      timestamp: Date.now(),
-      details: `Coinbase Visa Card Spend. Earned +$${rewardFiat.toFixed(2)} cashback`
-    };
-    recordNewTransaction(tx);
-    return true;
+    showToast('Card spending and cashback are unavailable until a live card processor confirms the transaction. No balance was changed.', 'info');
+    return false;
   };
 
   const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
