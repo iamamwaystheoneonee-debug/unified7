@@ -4976,7 +4976,7 @@ app.get('/api/exchanges/etransfer/get/:id', requireAuth, requireMfa, (req: any, 
 });
 
 // Directly execute direct deposit / withdrawal from bank portal (Flow B)
-app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, requireKyc(2), requireOwner, async (req: any, res: any) => {
   const { bankName, amount, accountName, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!bankName || !Number.isFinite(amountNum) || amountNum <= 0) {
@@ -5074,7 +5074,7 @@ app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, 
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
-app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/exchanges/etransfer/claim', requireAuth, requireMfa, requireKyc(2), requireOwner, async (req: any, res: any) => {
   const { id, bankName, bankAccount, securityAnswer, provider } = req.body || {};
   if (!id || !bankName || !bankAccount || !securityAnswer) {
     return res.status(400).json({ error: 'INVALID_CLAIM_REQUEST', message: 'id, bankName, bankAccount, and securityAnswer are required.' });
@@ -5650,7 +5650,7 @@ app.post('/api/atm/connect', strictLimiter, requireAuth, requireMfa, requireKyc(
 /**
  * Process ATM cash withdrawal with real banking network integration
  */
-app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
+app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
     if (!isAtmProviderReady()) {
       return res.status(503).json({ success: false, error: 'ATM_PROVIDER_NOT_CONFIGURED', message: 'Configure and explicitly enable a real ATM provider before creating withdrawal requests.' });
@@ -5737,7 +5737,7 @@ app.post('/api/atm/withdraw', strictLimiter, requireAuth, requireMfa, requireKyc
 /**
  * Process ATM cash deposit request (physical cash insertion flow)
  */
-app.post('/api/atm/deposit', strictLimiter, requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
+app.post('/api/atm/deposit', strictLimiter, requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
     if (!isAtmProviderReady()) {
       return res.status(503).json({ success: false, error: 'ATM_PROVIDER_NOT_CONFIGURED', message: 'Configure and explicitly enable a real ATM provider before creating deposit requests.' });
@@ -9619,21 +9619,10 @@ app.post('/api/virtual-cards/:id/push-samsung-wallet', async (req: any, res) => 
   });
 });
 
-app.post('/api/virtual-cards/:id/push-apple-wallet', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.walletsProvisioned.appleWallet = true;
-  card.appleWalletProvisioned = true;
-  res.json({
-    success: true,
-    message: `Card •••• ${card.panLast4 || card.last4} provisioned to Apple Wallet with Secure Enclave cryptogram.`,
-    targetWallet: 'Apple Wallet & Apple Pay',
-    pkPassUrl: `https://apple-wallet.internal/pass/${card.id}.pkpass`,
-    card
-  });
+app.post('/api/virtual-cards/:id/push-apple-wallet', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'APPLE_WALLET_PASS_NOT_CONFIGURED', message: 'No Apple Wallet pass was generated or added.' });
 });
+
 
 app.post('/api/virtual-cards/:id/push-to-wallet', requireAuth, async (req: any, res) => {
   const { id } = req.params;
@@ -10959,7 +10948,7 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
   }
 });
 
-app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res) => {
+app.post('/api/coinbase/deposit', requireAuth, requireMfa, requireOwner, async (req: any, res) => {
   const { amount, method, bankName, speed, provider } = req.body || {};
   const amountNum = Number(amount);
   if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -11365,7 +11354,7 @@ async function createKlaviyoProfile(email: string, first_name?: string, attribut
 // Sovereigns White-Label Interbank Gateway Endpoints
 
 // Sovereign FAPI Withdrawal Initiation
-app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
+app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, requireMfa, requireKyc(3), requireOwner, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
   try {
     // Rate limiting for initiation requests
     const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
@@ -11501,7 +11490,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
+app.post('/api/withdraw/redirect', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
     const { amount, bankId, redirect_uri, fxRate, fxRateSource } = req.body || {};
     const amountNum = Number(amount);
@@ -15165,7 +15154,7 @@ async function startServer() {
   }
 });
 
-  app.get('/api/withdrawal/wise/card/details', requireAuth, async (req: any, res: any) => {
+  app.get('/api/withdrawal/wise/card/details', requireAuth, requireOwner, async (req: any, res: any) => {
     return res.json({
       success: true,
       card: null,
@@ -15175,7 +15164,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/withdrawal/wise/card/transactions', requireAuth, async (req: any, res: any) => {
+  app.get('/api/withdrawal/wise/card/transactions', requireAuth, requireOwner, async (req: any, res: any) => {
     return res.json({
       success: true,
       transactions: [],
@@ -15184,7 +15173,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/freeze', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/freeze', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
@@ -15192,7 +15181,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/limits', requireAuth, async (req: any, res: any) => {
+  app.post('/api/withdrawal/wise/card/limits', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
     return res.status(503).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
