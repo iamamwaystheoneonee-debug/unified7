@@ -1431,29 +1431,51 @@ export default function App() {
       clearInterval(intervalId);
 
       if (res.ok) {
-        setPayoutProgress(100);
-        setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
+        const settlementStatus = String(data.status || '').trim().toUpperCase();
+        const externalConfirmationId = String(data.externalConfirmationId || data.external_confirmation_id || '').trim();
+        const confirmedAmountUsd = Number(data.amountUsd ?? data.amount_usd);
+        const settlementVerified = data.externalSettlementVerified === true &&
+          externalConfirmationId.length > 0 &&
+          Number.isFinite(confirmedAmountUsd) &&
+          confirmedAmountUsd > 0 &&
+          ['SETTLED', 'COMPLETED', 'PAYOUT_PAID', 'DISPATCHED_SETTLED'].includes(settlementStatus);
+
+        setPayoutProgress(settlementVerified ? 100 : 72);
+        setPayoutProgressStatus(settlementVerified
+          ? 'Independent provider settlement confirmation received.'
+          : 'Payout request received; waiting for independent provider and bank settlement confirmation.');
 
         const receiptObj = {
-          payoutId: data.payoutId || data.id || `po_stripe_ach_${Date.now().toString(36)}`,
+          payoutId: String(data.payoutId || data.id || ''),
           amountCad: amountNum,
-          amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
-          bankName: 'TD Canada Trust / Connected Checking',
-          accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Account',
+          amountUsd: Number.isFinite(confirmedAmountUsd) && confirmedAmountUsd > 0 ? confirmedAmountUsd : 0,
+          bankName: 'Stripe account default payout destination (not verified by this app)',
+          accountMask: '',
+          beneficiary: 'Not independently verified',
           timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-          status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
-          clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-          auditHash: `audit_${(typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2)}`,
-          message: data.message || 'Payout reserved from ledger and queued for interbank settlement.'
+          status: settlementVerified ? 'SETTLED' : (data.status || 'PENDING_EXTERNAL_SETTLEMENT'),
+          clearingMethod: data.clearingMethod || 'Stripe provider payout request; settlement pending',
+          auditHash: String(data.auditHash || ''),
+          message: data.message || 'Provider accepted the request; bank settlement is not confirmed. No local balance was changed.'
         };
         setStripePayoutReceipt(receiptObj);
 
-        if (data.status === 'syncing') {
-          setStripePayoutSuccess(data.message || 'Liquidity buffer replenishing. Payout will execute automatically.');
-        } else if (data.status === 'PENDING_EXTERNAL_SETTLEMENT' || data.status === 'PENDING_MANUAL_SETTLEMENT') {
-          setStripePayoutSuccess(data.message || 'Payout reserved from ledger and queued for external settlement.');
+        if (settlementVerified) {
+          setStripePayoutSuccess('Payout settlement independently confirmed by the provider.');
+          showToast(`Stripe payout of CA$${amountNum.toFixed(2)} has settlement confirmation.`, 'success');
         } else {
+          setStripePayoutSuccess('Payout request submitted. The transfer remains pending until the provider confirms settlement.');
+          showToast('Payout request submitted; no local balance was debited because settlement is not verified.', 'info');
+        }
+
+        setStripePayoutAmount('');
+        fetchStripeBalance(true);
+        syncCoinbaseBalances();
+
+        setTimeout(() => {
+          setStripePayoutStep('receipt');
+        }, 600);
+      } else {
           setStripePayoutSuccess(`Payout of CA$${amountNum.toFixed(2)} initiated successfully to your connected bank account!`);
         }
         showToast(`Stripe payout of CA$${amountNum.toFixed(2)} queued for interbank settlement!`, 'success');
