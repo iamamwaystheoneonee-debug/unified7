@@ -3,7 +3,7 @@ import { authenticateSession } from './auth-session.js';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { buildUnifiedAssetSnapshot, isValuationEligibleObservation } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
@@ -120,9 +120,12 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       wiseProviderBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
+    const valuationEligible = pricing.observations.filter(isValuationEligibleObservation);
+    const onChainPriced = valuationEligible.filter((item) => item.priceUsd !== null && Number.isFinite(Number(item.priceUsd)));
+    const unpricedEligibleCount = valuationEligible.length - onChainPriced.length;
+    const pricedSubtotalUsd = onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0);
+    const valuationComplete = valuationEligible.length > 0 && unpricedEligibleCount === 0;
+    const onChainUsdTotal = valuationComplete ? pricedSubtotalUsd : null;
 
     return res.status(200).json({
       success: true,
@@ -139,11 +142,12 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       ...snapshot,
       observations: pricing.observations,
       valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
+        status: valuationComplete ? 'LIVE' : (valuationEligible.length ? 'PARTIAL' : 'UNAVAILABLE'),
+        currency: 'USD', total: onChainUsdTotal, pricedSubtotal: pricedSubtotalUsd, complete: valuationComplete,
+        scope: 'AUTHENTICATED_WALLET_RECORD_ONCHAIN_ONLY',
+        eligibleAssetsCount: valuationEligible.length, pricedAssetsCount: onChainPriced.length,
+        unpricedAssetsCount: unpricedEligibleCount, excludesInternalLedger: true,
+        excludesImportedOnlyAddresses: true
       },
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
     });
