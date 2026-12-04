@@ -8370,10 +8370,36 @@ app.get('/api/integrations/available', requireAuth, async (req: any, res) => {
     }
   ];
 
+  const configuredProviderIds = new Set<string>();
+  if (coinbaseKey) {
+    configuredProviderIds.add('app-coinbase-exchange');
+    configuredProviderIds.add('app-coinbase-cdp');
+  }
+  if (stripeKey) {
+    configuredProviderIds.add('app-stripe');
+    configuredProviderIds.add('app-stripe-issuing');
+  }
+  if (plaidClient) configuredProviderIds.add('app-plaid');
+  if (wiseToken) configuredProviderIds.add('app-wise');
+  if (geminiKey) configuredProviderIds.add('app-aistudio');
+  if (process.env.GITHUB_TOKEN) configuredProviderIds.add('app-github');
+  if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GOOGLE_CLOUD_PROJECT) configuredProviderIds.add('app-google-cloud');
+  if (process.env.FIREBASE_PROJECT_ID) configuredProviderIds.add('app-firebase');
+  if (process.env.DISCORD_WEBHOOK_URL || process.env.SLACK_WEBHOOK_URL) configuredProviderIds.add('app-discord');
+
+  for (const integration of catalog) {
+    integration.status = configuredProviderIds.has(integration.id)
+      ? 'CREDENTIALS_PRESENT_UNVERIFIED'
+      : 'AVAILABLE_NOT_CONNECTED';
+  }
+
   res.json({
     success: true,
+    mode: 'CONFIGURATION_INVENTORY',
     totalCount: catalog.length,
+    connectedCount: 0,
     timestamp: new Date().toISOString(),
+    message: 'Credential presence is not proof of provider connectivity, account ownership, or settled funds.',
     categories: ['wallets', 'cards', 'exchanges', 'fintech', 'appbuilder', 'ai', 'vcs', 'cloud', 'accounting', 'webhook', 'custody'],
     integrations: catalog
   });
