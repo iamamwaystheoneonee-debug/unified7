@@ -119,6 +119,9 @@ async function main() {
     const base = `http://localhost:${testPort}`;
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
+    const publicLedgerRes = await fetch(`${base}/api/withdrawal/ledger/balance`);
+    assert(publicLedgerRes.status === 401, `Expected unauthenticated ledger balance request to be rejected, got ${publicLedgerRes.status}`);
+
     const loginRes = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -133,6 +136,11 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+
+    const ownLedgerRes = await fetch(`${base}/api/withdrawal/ledger/balance`, { headers: { cookie } });
+    const ownLedgerBody = await ownLedgerRes.json();
+    assert(ownLedgerRes.status === 200 && ownLedgerBody?.success === true, 'Expected authenticated ledger balance request to succeed.');
+    assert(ownLedgerBody?.walletCount === 0, 'Expected empty test account ledger to return no wallet rows.');
 
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
