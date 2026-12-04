@@ -6396,6 +6396,91 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   }
 });
 
+const ETHEREUM_USDC_CONTRACT = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+
+async function inspectEthereumTransfer(hash: string, metadata: any) {
+  const pending = {
+    status: 'pending',
+    stage: 'INITIATED',
+    stageLabel: 'Awaiting independent Ethereum network confirmation',
+    confirmations: 0,
+    requiredConfirmations: 3,
+    progressPercent: 0,
+    providerProofVerified: false,
+    externalProof: null as any,
+    verificationUnavailable: false
+  };
+
+  if (!/^0x[a-f0-9]{64}$/i.test(hash)) {
+    return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Invalid Ethereum transaction hash' };
+  }
+
+  const asset = String(metadata?.assetSymbol || '').toUpperCase();
+  const fromAddress = String(metadata?.fromAddress || '').trim();
+  const toAddress = String(metadata?.toAddress || '').trim();
+  const amount = Number(metadata?.amount || 0);
+  if (!['ETH', 'USDC'].includes(asset) || !ethers.isAddress(fromAddress) || !ethers.isAddress(toAddress) || !Number.isFinite(amount) || amount <= 0) {
+    return { ...pending, stageLabel: 'Missing sender, recipient, asset, or amount metadata; proof cannot be verified' };
+  }
+
+  try {
+    const rpcUrl = process.env.RPC_ETHEREUM || process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const receipt = await provider.getTransactionReceipt(hash);
+    if (!receipt) return pending;
+    if (receipt.status !== 1) {
+      return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Ethereum transaction reverted', externalProof: { chain: 'ethereum', transactionHash: hash, blockNumber: receipt.blockNumber, status: 'reverted' } };
+    }
+
+    const transaction = await provider.getTransaction(hash);
+    if (!transaction) return pending;
+    const normalizedFrom = ethers.getAddress(fromAddress).toLowerCase();
+    const normalizedTo = ethers.getAddress(toAddress).toLowerCase();
+
+    if (asset === 'ETH') {
+      const expectedValue = ethers.parseEther(String(amount));
+      if (!transaction.to || transaction.to.toLowerCase() !== normalizedTo || transaction.from.toLowerCase() !== normalizedFrom || transaction.value !== expectedValue) {
+        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'On-chain transaction does not match the recorded sender, recipient, or amount' };
+      }
+    } else {
+      if (!transaction.to || transaction.to.toLowerCase() !== ETHEREUM_USDC_CONTRACT.toLowerCase()) {
+        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Transaction did not call the verified Ethereum USDC contract' };
+      }
+      const transferTopic = ethers.id('Transfer(address,address,uint256)').toLowerCase();
+      const fromTopic = ethers.zeroPadValue(ethers.getAddress(fromAddress), 32).toLowerCase();
+      const toTopic = ethers.zeroPadValue(ethers.getAddress(toAddress), 32).toLowerCase();
+      const expectedValue = ethers.parseUnits(String(amount), 6);
+      const matched = receipt.logs.some((log: any) =>
+        log.address.toLowerCase() === ETHEREUM_USDC_CONTRACT.toLowerCase() &&
+        String(log.topics?.[0] || '').toLowerCase() === transferTopic &&
+        String(log.topics?.[1] || '').toLowerCase() === fromTopic &&
+        String(log.topics?.[2] || '').toLowerCase() === toTopic &&
+        BigInt(log.data || '0x0') === expectedValue
+      );
+      if (!matched) {
+        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'No matching USDC Transfer event was found in the Ethereum receipt' };
+      }
+    }
+
+    const currentBlock = await provider.getBlockNumber();
+    const confirmations = Math.max(0, currentBlock - receipt.blockNumber + 1);
+    const completed = confirmations >= 3;
+    return {
+      status: completed ? 'completed' : 'processing',
+      stage: completed ? 'SETTLED' : 'CONFIRMING',
+      stageLabel: completed ? 'Three Ethereum confirmations independently verified' : `${confirmations} of 3 Ethereum confirmations verified`,
+      confirmations,
+      requiredConfirmations: 3,
+      progressPercent: Math.min(100, Math.floor((confirmations / 3) * 100)),
+      providerProofVerified: completed,
+      externalProof: { chain: 'ethereum', transactionHash: hash, blockNumber: receipt.blockNumber, confirmations, receiptStatus: receipt.status },
+      verificationUnavailable: false
+    };
+  } catch (error: any) {
+    return { ...pending, stageLabel: 'Ethereum RPC verification is temporarily unavailable', verificationUnavailable: true };
+  }
+}
+
 app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   const userId = req.user?.id || req.user?.userId;
   const { id, type, assetSymbol, amount, fiatAmount, details, hash } = req.body || {};
