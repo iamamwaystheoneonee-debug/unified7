@@ -124,14 +124,14 @@ export default function CashTransferModal({
   // Deposit States
   const [depositAmount, setDepositAmount] = useState('500');
   const [depositBankId, setDepositBankId] = useState('');
-  const [depositSpeed, setDepositSpeed] = useState<'instant' | 'standard'>('instant');
+  const [depositSpeed, setDepositSpeed] = useState<'instant' | 'standard'>('standard');
   const [isDepositing, setIsDepositing] = useState(false);
   const [depositProgressStep, setDepositProgressStep] = useState(0);
 
   // Withdrawal States
   const [withdrawAmount, setWithdrawAmount] = useState('200');
   const [withdrawBankId, setWithdrawBankId] = useState('');
-  const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('instant');
+  const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('standard');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawProgressStep, setWithdrawProgressStep] = useState(0);
   const [showStripePayoutConfirm, setShowStripePayoutConfirm] = useState<boolean>(false);
@@ -705,7 +705,7 @@ export default function CashTransferModal({
           status: pendingExternal ? 'pending' : 'completed',
           details: pendingExternal
             ? `Pending External Settlement: ACH deposit request (${resData.provider || 'provider'}) from ${bank.bankName} (****${bank.lastFour})`
-            : `ACH Cash Deposit from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing'}`
+            : `ACH Cash Deposit from ${bank.bankName} (****${bank.lastFour}) via ${depositSpeed === 'instant' ? 'Pending provider settlement' : 'Pending provider confirmation'}`
         };
 
         onAddTransaction(tx);
@@ -717,7 +717,7 @@ export default function CashTransferModal({
           fee: fee,
           netAmount: netAmount,
           bankName: `${bank.bankName} (****${bank.lastFour})`,
-          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Instant Credit' : 'Standard Clearing (1-3 Days)'),
+          speed: pendingExternal ? 'Pending External Settlement' : (depositSpeed === 'instant' ? 'Instant Credit' : 'Pending provider confirmation'),
           pendingExternal,
           requestId: resData.txId
         });
@@ -1217,8 +1217,8 @@ export default function CashTransferModal({
           {/* SUCCESS SCREEN */}
           {successScreenData ? (
             <div className="flex flex-col items-center justify-center text-center py-6 space-y-5 animate-slide-up">
-              <div className="w-14 h-14 bg-green-50 text-green-600 rounded-full flex items-center justify-center">
-                <CheckCircle2 className="h-9 w-9" />
+              <div className={`w-14 h-14 rounded-full flex items-center justify-center ${successScreenData.pendingExternal ? 'bg-amber-50 text-amber-600' : 'bg-green-50 text-green-600'}`}>
+                {successScreenData.pendingExternal ? <AlertCircle className="h-9 w-9" /> : <CheckCircle2 className="h-9 w-9" />}
               </div>
               
               <div>
@@ -1488,7 +1488,7 @@ export default function CashTransferModal({
                               </button>
                             </div>
 
-                            {linkedBanks.length > 0 ? (
+                            {verifiedLinkedBanks.length > 0 ? (
                               <select
                                 value={depositBankId}
                                 onChange={(e) => setDepositBankId(e.target.value)}
@@ -1501,66 +1501,15 @@ export default function CashTransferModal({
                                 ))}
                               </select>
                             ) : (
-                              <div 
-                                onClick={handleStartPlaid}
-                                className="p-3 border border-dashed border-gray-200 hover:border-[#0052FF] rounded-xl text-center cursor-pointer text-xs font-semibold text-gray-500 bg-gray-50/50 flex items-center justify-center space-x-2"
-                              >
-                                <Landmark className="h-4 w-4 text-gray-400" />
-                                <span>No Bank Linked. Click to Link Bank</span>
+                              <div className="p-3 border border-dashed border-amber-200 rounded-xl text-center text-xs font-semibold text-amber-800 bg-amber-50 flex items-center justify-center space-x-2">
+                                <Landmark className="h-4 w-4 text-amber-600" />
+                                <span>No provider-verified bank account. Secure linking is not configured.</span>
                               </div>
                             )}
                           </div>
 
-                          {/* Clearing speed Options */}
-                          <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Clearing Speed & Fee</label>
-                            <div className="grid grid-cols-2 gap-3">
-                              <button
-                                onClick={() => setDepositSpeed('instant')}
-                                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                                  depositSpeed === 'instant'
-                                    ? 'bg-blue-50/50 border-[#0052FF] ring-1 ring-[#0052FF]/30'
-                                    : 'bg-transparent border-gray-200 hover:bg-gray-50/50'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-extrabold text-gray-800">Instant Credit</span>
-                                  <span className="text-[10px] bg-[#0052FF] text-white font-bold px-1.5 py-0.5 rounded-md">1.5% Fee</span>
-                                </div>
-                                <span className="text-[10px] text-gray-400 mt-1 block">Immediate access</span>
-                              </button>
-
-                              <button
-                                onClick={() => setDepositSpeed('standard')}
-                                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                                  depositSpeed === 'standard'
-                                    ? 'bg-blue-50/50 border-[#0052FF] ring-1 ring-[#0052FF]/30'
-                                    : 'bg-transparent border-gray-200 hover:bg-gray-50/50'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-extrabold text-gray-800">Standard Clearing</span>
-                                  <span className="text-[10px] bg-green-100 text-green-700 font-bold px-1.5 py-0.5 rounded-md">FREE</span>
-                                </div>
-                                <span className="text-[10px] text-gray-400 mt-1 block">Takes 1-3 business days</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Summary details */}
-                          <div className="bg-gray-50 rounded-xl p-3 text-xs space-y-1.5 text-gray-600 border border-gray-100 font-medium">
-                            <div className="flex justify-between">
-                              <span>Deposit limit</span>
-                              <span>$50,000.00 daily limit</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Route fee ({depositSpeed === 'instant' ? '1.5%' : '0%'})</span>
-                              <span>${(depositSpeed === 'instant' ? (parseFloat(depositAmount) || 0) * 0.015 : 0).toFixed(2)}</span>
-                            </div>
-                            <div className="flex justify-between border-t border-gray-200/60 pt-1.5 font-bold text-gray-800">
-                              <span>Available balance after clearing</span>
-                              <span>${(usdBalance + (depositSpeed === 'instant' ? (parseFloat(depositAmount) || 0) * 0.985 : (parseFloat(depositAmount) || 0))).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                            </div>
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                            Provider settlement timing, fees, and deposit limits are not configured. Any request remains pending until independently verified provider confirmation; no balance is credited here.
                           </div>
 
                           {localError && (
@@ -1946,80 +1895,12 @@ export default function CashTransferModal({
                             </p>
                           </div>
 
-                          {/* Secure bank sign-in */}
-                          <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">Secure Bank Sign-In</label>
-                            <select
-                              value={activeSelectedBankKey}
-                              onChange={(e) => {
-                                const nextKey = e.target.value;
-                                setActiveSelectedBankKey(nextKey);
-                                setActiveSelectedBankName(nextKey ? CANADIAN_FINANCIAL_NODES[nextKey]?.name || nextKey : '');
-                              }}
-                              className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-xs sm:text-sm font-semibold px-3 py-2.5 rounded-xl focus:outline-none cursor-pointer"
-                            >
-                              <option value="">Select your bank</option>
-                              {Object.entries(CANADIAN_FINANCIAL_NODES).map(([key, bank]) => (
-                                <option key={key} value={key}>
-                                  {bank.name}
-                                </option>
-                              ))}
-                            </select>
-                            <p className="text-[9px] text-gray-400 mt-1">
-                              We’ll redirect you to your bank’s secure sign-in page so you can approve the withdrawal directly.
-                            </p>
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                            Secure bank authorization is not configured. No bank sign-in redirect or withdrawal can be initiated from this method.
                           </div>
 
-                          {/* Withdrawal clearing speed options */}
-                          <div>
-                            <label className="text-[10px] font-bold text-gray-400 uppercase block mb-2">Withdraw Speed & Fee</label>
-                            <div className="grid grid-cols-2 gap-3">
-                              <button
-                                onClick={() => setWithdrawSpeed('instant')}
-                                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                                  withdrawSpeed === 'instant'
-                                    ? 'bg-blue-50/50 border-[#0052FF] ring-1 ring-[#0052FF]/30'
-                                    : 'bg-transparent border-gray-200 hover:bg-gray-50/50'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-extrabold text-gray-800">Instant Debit</span>
-                                  <span className="text-[10px] bg-[#0052FF] text-white font-bold px-1.5 py-0.5 rounded-md">1.5% Fee</span>
-                                </div>
-                                <span className="text-[10px] text-gray-400 mt-1 block">Completes in minutes</span>
-                              </button>
-
-                              <button
-                                onClick={() => setWithdrawSpeed('standard')}
-                                className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
-                                  withdrawSpeed === 'standard'
-                                    ? 'bg-blue-50/50 border-[#0052FF] ring-1 ring-[#0052FF]/30'
-                                    : 'bg-transparent border-gray-200 hover:bg-gray-50/50'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-xs font-extrabold text-gray-800">Standard Clearing</span>
-                                  <span className="text-[10px] bg-green-100 text-green-700 font-bold px-1.5 py-0.5 rounded-md">FREE</span>
-                                </div>
-                                <span className="text-[10px] text-gray-400 mt-1 block">Takes 1 business day</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Summary details */}
-                          <div className="bg-gray-50 rounded-xl p-3 text-xs space-y-1.5 text-gray-600 border border-gray-100 font-medium">
-                            <div className="flex justify-between">
-                              <span>Fee</span>
-                              <span>CA${(withdrawSpeed === 'instant' ? (parseFloat(withdrawAmount) || 0) * 0.015 : 0).toFixed(2)}</span>
-                            </div>
-                            <div className="flex justify-between font-bold text-gray-800">
-                              <span>Dispatched to Bank</span>
-                              <span>CA${(Math.max(0, (parseFloat(withdrawAmount) || 0) - (withdrawSpeed === 'instant' ? (parseFloat(withdrawAmount) || 0) * 0.015 : 0))).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                            </div>
-                            <div className="flex justify-between border-t border-gray-200/60 pt-1.5 text-blue-700">
-                              <span>Estimated wallet debit</span>
-                              <span>US${(cadToUsd(parseFloat(withdrawAmount) || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                            </div>
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+                            Withdrawal timing and fees are not verified. No instant debit or standard clearing estimate is available; no funds will be dispatched or debited by this screen.
                           </div>
 
                           {localError && (
@@ -2029,12 +1910,8 @@ export default function CashTransferModal({
                             </div>
                           )}
 
-                          <button
-                            onClick={() => handleInitiateSovereignsWithdrawal(activeSelectedBankKey, activeSelectedBankName || undefined)}
-                            disabled={!withdrawAmount || !activeSelectedBankKey}
-                            className="w-full py-3 bg-[#0052FF] hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold rounded-xl text-xs sm:text-sm cursor-pointer transition-colors"
-                          >
-                            Continue to Secure Bank Sign-In
+                          <button type="button" disabled className="w-full py-3 bg-gray-300 text-gray-600 font-bold rounded-xl text-xs sm:text-sm cursor-not-allowed">
+                            Bank withdrawal unavailable
                           </button>
                         </>
                       ) : withdrawMethod === 'stripe' ? (
@@ -2369,7 +2246,7 @@ export default function CashTransferModal({
                           <div>
                             <h5 className="text-xs sm:text-sm font-extrabold text-gray-900">{bank.bankName}</h5>
                             <p className="text-[11px] text-gray-400 font-medium font-mono">
-                              {bank.accountType} •••• {bank.lastFour}
+                              {bank.accountType} •••• {bank.lastFour} · saved reference only
                             </p>
                           </div>
                         </div>
@@ -2381,14 +2258,14 @@ export default function CashTransferModal({
                           }}
                           className="text-[10px] text-red-500 hover:text-red-700 hover:underline font-bold cursor-pointer"
                         >
-                          Unlink
+                          Remove saved reference
                         </button>
                       </div>
                     ))}
 
                     {linkedBanks.length === 0 && (
                       <div className="py-8 text-center text-xs text-gray-400 font-medium border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
-                        No bank accounts connected to your profile.
+                        No saved bank references are present. Provider linking is not configured.
                       </div>
                     )}
                   </div>
@@ -2396,7 +2273,7 @@ export default function CashTransferModal({
                   <div className="p-3 bg-gray-100/50 border border-gray-200 rounded-xl flex items-start space-x-2.5 text-[10px] leading-relaxed text-gray-500">
                     <Lock className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      Connecting a checking or savings account allows you to securely execute ACH fiat transfers. Limits are based on your profile tier verification.
+                      These are browser-saved bank references only. They are not authenticated bank connections and cannot be used for deposits or withdrawals.
                     </span>
                   </div>
                 </div>
