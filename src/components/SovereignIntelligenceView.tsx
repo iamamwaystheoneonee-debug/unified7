@@ -730,6 +730,10 @@ export default function SovereignIntelligenceView({
   return (
     <div className="space-y-8 pb-12">
       <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
+      <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs text-amber-100">
+        <strong className="block uppercase tracking-wider mb-1">Unverified reference view</strong>
+        Values may be local or user-supplied. This view does not independently verify wallet ownership, private-key control, custody, insurance, multisig configuration, proof of reserves, or provider balances. A public address alone is not proof of ownership. No signing or transaction action has been performed as part of this read-only review.
+      </div>
       {/* HEADER BANNER */}
       <section className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-3xl relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.05),transparent)]"></div>
@@ -3086,7 +3090,7 @@ export default function SovereignIntelligenceView({
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    PRE-CLEARED STATUS
+                    STATUS NOT VERIFIED
                   </span>
                 </div>
               </div>
@@ -3114,8 +3118,8 @@ export default function SovereignIntelligenceView({
                     <span className="text-xs font-bold text-white block uppercase">Source of Wealth (SoW) Declaration</span>
                     <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
                       Origin: Early technology divestment and atomic on-chain yield accumulation.<br/>
-                      Total Audited Position: $4,135,384,937.92 USD<br/>
-                      Verified by: Autonomous Grounded Truth Protocol / Android Studio Integrity.
+                      Total position: Not independently verified<br/>
+                      Verification: Not performed by this application view.
                     </p>
                   </div>
                 </div>
@@ -3129,9 +3133,9 @@ export default function SovereignIntelligenceView({
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">
                         <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span className="text-xs font-bold text-white">Auto-Broadcast SoW Metadata</span>
+                        <span className="text-xs font-bold text-white">SoW metadata broadcast (not verified)</span>
                       </div>
-                      <button className="px-2 py-1 bg-emerald-600 text-white text-[10px] font-bold rounded uppercase">Active</button>
+                      <span className="px-2 py-1 bg-slate-700 text-slate-300 text-[10px] font-bold rounded uppercase">Not verified</span>
                     </div>
                     <div className="flex items-center justify-between p-3 bg-slate-900/60 rounded-xl border border-slate-800">
                       <div className="flex items-center gap-2">
