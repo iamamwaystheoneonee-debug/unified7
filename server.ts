@@ -11091,185 +11091,21 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, require
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
-  try {
-    const { amount, bankId, redirect_uri, fxRate, fxRateSource } = req.body || {};
-    const amountNum = Number(amount);
-    if (!amount || Number.isNaN(amountNum) || amountNum <= 0) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Positive amount is required.' });
-    }
-    if (!bankId || typeof bankId !== 'string') {
-      return res.status(400).json({ error: 'INVALID_BANK', message: 'bankId string is required.' });
-    }
-
-    // Rate limiting
-    const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
-    try {
-      const { consume } = await import('./src/lib/rate-limiter.js');
-      const result = await consume(userKey);
-      if (!result.allowed) return res.status(429).json({ error: 'RATE_LIMIT_EXCEEDED' });
-    } catch (e) {
-      console.warn('Rate limiter failed:', getErrorMessage(e));
-    }
-
-    const registryPath = path.join(process.cwd(), 'config', 'BankRegistry.json');
-    if (!fs.existsSync(registryPath)) {
-      return res.status(500).json({ error: 'BANK_REGISTRY_MISSING' });
-    }
-    const registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
-    const bank = registry[bankId];
-    if (!bank) return res.status(400).json({ error: 'UNKNOWN_BANK' });
-
-    // PKCE pair + state
-    const { createPkcePair, buildAuthorizationUrl } = await import('./src/lib/withdrawal-redirect.js');
-    const pkce = createPkcePair();
-    const state = 'wdr-' + crypto.randomBytes(8).toString('hex');
-    const nonce = crypto.randomBytes(12).toString('hex');
-    const expiresAt = Date.now() + (Number.parseInt(process.env.INTERBANK_ESCROW_TTL_MS ?? '', 10) || 5 * 60 * 1000);
-
-    const requestedFxRate = resolveFxRateFromPayload(fxRate, DEFAULT_USD_CAD_RATE);
-    const configuredTolerance = Number.parseFloat(process.env.FX_RATE_TOLERANCE ?? '0.01');
-    const acceptedFxRate = isWithinRateTolerance(requestedFxRate, DEFAULT_USD_CAD_RATE, configuredTolerance)
-      ? requestedFxRate
-      : DEFAULT_USD_CAD_RATE;
-    const amountUsd = convertCadToUsd(amountNum, acceptedFxRate);
-
-    // Optional precheck: keep disabled by default so users can complete bank sign-in redirect first.
-    const enforcePreRedirectBalanceCheck = String(process.env.ENFORCE_WITHDRAW_BALANCE_PRECHECK || '').toLowerCase() === 'true';
-    if (enforcePreRedirectBalanceCheck && req.user?.id && req.user.id !== 'guest_gateway') {
-      try {
-        const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
-        const usdWallet = walletRows.find((w: any) => {
-          const symbol = String(w.assetSymbol || w.asset_symbol || '').toUpperCase();
-          return symbol === 'USD';
-        });
-        const currentBalance = Number(usdWallet?.balance || 0);
-        if (!canCoverWithdrawal(amountUsd, currentBalance)) {
-          return res.status(409).json({
-            error: 'INSUFFICIENT_FUNDS',
-            message: 'Insufficient USD balance for settlement.'
-          });
-        }
-      } catch (dbErr: any) {
-        console.error('withdraw redirect wallet precheck error:', dbErr?.message || dbErr);
-      }
-    }
-
-    ESCROW_LEDGER.set(state, {
-      operation: 'WITHDRAWAL',
-      amount: amountNum,
-      bankId,
-      selected_bank_key: bankId,
-      verifier: pkce.verifier,
-      nonce,
-      status: 'AWAITING_AUTHENTICATION',
-      userId: req.user.id,
-      createdAt: Date.now(),
-      expiresAt,
-      redirect_uri: redirect_uri || (process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac'),
-      fxRate: acceptedFxRate,
-      fxRateSource: String(fxRateSource || 'server-accepted')
-    });
-
-    const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-    const host = req.get('host') || `localhost:${PORT}`;
-    const requestOrigin = `${protocol}://${host}`;
-    const isProductionDomain = host.toLowerCase().includes('pay.sovereigns.ca');
-    const callbackUri = (process.env.FAPI_CALLBACK_URI || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/api/withdraw/callback' : `${requestOrigin}/api/withdraw/callback`));
-    const resolvedBank = {
-      ...bank,
-      authUrl: resolveBankAuthUrl(bankId, bank.authUrl, requestOrigin)
-    };
-
-    const params = {
-      response_type: 'code',
-      client_id: process.env.FAPI_CLIENT_ID || 'sovereigns_hub',
-      redirect_uri: callbackUri,
-      scope: 'openid',
-      state,
-      nonce,
-      code_challenge: pkce.challenge,
-      code_challenge_method: 'S256',
-      amount: String(amountNum),
-      operation_type: resolveBankFacingOperation('WITHDRAWAL'),
-      bank_key: bankId,
-      operation: resolveBankFacingOperation('WITHDRAWAL'),
-      app_operation: 'WITHDRAWAL'
-    };
-
-    const authorizationUrl = buildAuthorizationUrl(resolvedBank, params);
-    return res.json({ authorization_redirect_url: authorizationUrl, state });
-  } catch (err: any) {
-    console.error('withdraw redirect error:', err);
-    if (String(err?.message || '') === 'BANK_AUTH_PORTAL_UNRESOLVED') {
-      return res.status(503).json({
-        error: 'BANK_AUTH_URL_NOT_CONFIGURED',
-        message: 'No valid bank authorization portal URL is configured for the selected bank.'
-      });
-    }
-    return res.status(500).json({ error: 'INTERNAL_ERROR', message: err?.message || String(err) });
-  }
+app.post('/api/withdraw/redirect', requireAuth, requireMfa, requireKyc(3), requireOwner, (_req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'BANK_WITHDRAWAL_AUTH_NOT_CONFIGURED',
+    message: 'No verified bank authorization, token exchange, or settlement adapter is connected. No withdrawal was initiated and no ledger balance was changed.'
+  });
 });
 
 // Callback endpoint banks will redirect to after authorization
-app.get('/api/withdraw/callback', (req: any, res: any) => {
-  const { state, code } = req.query || {};
-  if (!state) return res.status(400).send('Missing state');
-
-  const resolvedState = Array.isArray(state) ? String(state[0]) : String(state);
-  const resolvedCode = Array.isArray(code) ? String(code[0]) : String(code || '');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
-    try {
-      const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      return url.toString();
-    } catch (e) {
-      const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      return `${target}${separator}${query}`;
-    }
-  }
-
-  const transfer = ESCROW_LEDGER.get(resolvedState);
-  if (!transfer) {
-    // Redirect back to frontend with error
-    const frontend = process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-    return res.redirect(buildRedirectUrl(frontend, { error: 'INVALID_STATE' }));
-  }
-  if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
-    ESCROW_LEDGER.delete(resolvedState);
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-    return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
-  }
-
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
-  if (!resolvedCode) {
-    const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
-    logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
-      route: '/api/withdraw/callback',
-      bankKey,
-      state: resolvedState,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
-  }
-
-  // Store the authorization code for later token exchange / finalization
-  transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
-  ESCROW_LEDGER.set(resolvedState, transfer);
-
-  const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
-  const bankKey = String(transfer.selected_bank_key || transfer.bankId || '');
-  return res.redirect(buildRedirectUrl(frontend, {
-    action: 'finalize_interac',
-    transfer_id: resolvedState,
-    code: callbackCode,
-    bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
-  }));
+app.get('/api/withdraw/callback', (_req: any, res: any) => {
+  return res.status(410).json({
+    success: false,
+    error: 'BANK_WITHDRAWAL_CALLBACK_DISABLED',
+    message: 'Unverified bank callbacks are not accepted. No authorization state was advanced and no transfer was executed.'
+  });
 });
 
 // Step 1: Provision dynamic transaction state escrow session
