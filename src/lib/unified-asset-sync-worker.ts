@@ -10,7 +10,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
+import { buildUnifiedAssetSnapshot, isValuationEligibleObservation } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
@@ -102,22 +102,24 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-      const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-      const onChainUsdTotal = allOnChainPriced
-        ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
-        : null;
+      const valuationEligible = pricing.observations.filter(isValuationEligibleObservation);
+      const onChainPriced = valuationEligible.filter((item) => item.priceUsd !== null && Number.isFinite(Number(item.priceUsd)));
+      const unpricedEligibleCount = valuationEligible.length - onChainPriced.length;
+      const pricedSubtotalUsd = onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0);
+      const valuationComplete = valuationEligible.length > 0 && unpricedEligibleCount === 0;
+      const onChainUsdTotal = valuationComplete ? pricedSubtotalUsd : null;
       snapshots[userId] = {
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         ...snapshot,
         observations: pricing.observations,
         valuation: {
-          status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-          currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-          pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-          unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-          excludesInternalLedger: true
+          status: valuationComplete ? 'LIVE' : (valuationEligible.length ? 'PARTIAL' : 'UNAVAILABLE'),
+          currency: 'USD', total: onChainUsdTotal, pricedSubtotal: pricedSubtotalUsd, complete: valuationComplete,
+          scope: 'AUTHENTICATED_WALLET_RECORD_ONCHAIN_ONLY',
+          eligibleAssetsCount: valuationEligible.length, pricedAssetsCount: onChainPriced.length,
+          unpricedAssetsCount: unpricedEligibleCount, excludesInternalLedger: true,
+          excludesImportedOnlyAddresses: true
         },
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
