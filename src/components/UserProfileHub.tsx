@@ -331,10 +331,10 @@ export default function UserProfileHub({
           <div>
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Wallet className="w-5 h-5 text-[#0052FF]" />
-              <span>Asset Management & Live Holdings</span>
+              <span>Manual Portfolio Records</span>
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Add, adjust, or sync your actual crypto assets, cost basis, and balances.
+              Edit manually tracked holdings and cost basis. These entries do not change on-chain wallet records or the verified wallet total above.
             </p>
           </div>
 
