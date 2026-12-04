@@ -1671,6 +1671,11 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         message: 'sourceCurrency and targetCurrency are required'
       });
     }
+    const normalizedSourceCurrency = String(sourceCurrency).trim().toUpperCase();
+    const normalizedTargetCurrency = String(targetCurrency).trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(normalizedSourceCurrency) || !/^[A-Z]{3}$/.test(normalizedTargetCurrency)) {
+      return res.status(400).json({ error: 'INVALID_CURRENCY', message: 'Use valid three-letter currency codes.' });
+    }
 
     if (!recipientName || !bankDetails) {
       return res.status(400).json({
@@ -1700,6 +1705,13 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         error: 'CONFLICT',
         message: `Cannot send from transaction with status: ${txn.status}`
       });
+    }
+    if (txn.type !== 'WISE_WITHDRAWAL') {
+      return res.status(409).json({ error: 'INVALID_TRANSACTION_TYPE', message: 'Only a pending Wise withdrawal can be sent.' });
+    }
+    const ledgerCurrency = String(txn.assetSymbol || '').trim().toUpperCase();
+    if (!ledgerCurrency || ledgerCurrency !== normalizedSourceCurrency) {
+      return res.status(409).json({ error: 'SOURCE_CURRENCY_MISMATCH', message: 'Source currency must match the pending Wise withdrawal ledger asset.' });
     }
 
     const requestedAmount = Number(amount);
@@ -1737,8 +1749,8 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     const outboundExecution = await wiseApiEngine.executeOutboundTransfer(
       txId,
       ledgerAmount,
-      sourceCurrency,
-      targetCurrency,
+      normalizedSourceCurrency,
+      normalizedTargetCurrency,
       recipientName,
       bankDetails,
       String(transferReference || '').trim() || undefined
