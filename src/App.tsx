@@ -2741,7 +2741,7 @@ export default function App() {
                         className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold rounded-xl cursor-pointer transition-all flex items-center space-x-1.5 shadow-sm active:scale-95"
                       >
                         <Landmark className="h-4 w-4 text-white" />
-                        <span>Cash Out to Manulife (*5740)</span>
+                        <span>Bank payout request</span>
                       </button>
                       <button
                         onClick={() => {
@@ -4282,11 +4282,11 @@ export default function App() {
                             requestedAmountCad: amtCad,
                             requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
                             exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
+                            bankName: 'Stripe account default payout destination (not verified by this app)',
+                            accountMask: '',
+                            accountHolder: 'Not independently verified',
+                            clearingMethod: 'Provider authorization required',
+                            stripePrimaryAvailableUsd: 0,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
                             treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
                             status: 'preview'
@@ -4921,7 +4921,7 @@ export default function App() {
                       <div className="flex justify-between items-center">
                         <span className="text-gray-500 font-medium">Transfer Speed / Fee:</span>
                         <span className="font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 text-[10px]">
-                          Instant Settlement (CA$ 0.00 Fee)
+                          Provider timing and fees not verified
                         </span>
                       </div>
 
@@ -4947,11 +4947,11 @@ export default function App() {
                             requestedAmountCad: amtCad,
                             requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
                             exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
+                            bankName: 'Stripe account default payout destination (not verified by this app)',
+                            accountMask: '',
+                            accountHolder: 'Not independently verified',
+                            clearingMethod: 'Provider authorization required',
+                            stripePrimaryAvailableUsd: 0,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
                             treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
                             status: 'preview'
@@ -5209,7 +5209,7 @@ export default function App() {
                         accountMask: stripePayoutReceipt.accountMask,
                         accountHolder: stripePayoutReceipt.beneficiary,
                         clearingMethod: stripePayoutReceipt.clearingMethod,
-                        stripePrimaryAvailableUsd: stripeAvailable,
+                        stripePrimaryAvailableUsd: 0,
                         stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
                         treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
                         payoutId: stripePayoutReceipt.payoutId,
