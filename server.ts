@@ -2799,7 +2799,11 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res: any) => {
 
     let coinbaseSnapshot: any = { connected: false, status: 'NOT_CONFIGURED', accounts: [] };
     const creds = parseCoinbaseCredentials();
-    if (creds.isValid) {
+    const canViewPlatformCoinbase = isAdminRequest(req);
+    if (creds.isValid && !canViewPlatformCoinbase) {
+      coinbaseSnapshot = { connected: false, status: 'NOT_USER_SCOPED', accounts: [], message: 'Platform Coinbase credentials are not exposed as a customer wallet.' };
+    }
+    if (creds.isValid && canViewPlatformCoinbase) {
       try {
         const result = await coinbaseRequest<{ accounts?: any[] }>({
           method: 'GET',
