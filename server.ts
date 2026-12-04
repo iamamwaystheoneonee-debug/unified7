@@ -10173,119 +10173,12 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, (_req
   });
 });
 
-app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
-  }
-
-  const { symbol, amount, toAddress, currency, to } = req.body;
-  const cleanSymbol = String(symbol || currency || 'ETH').toUpperCase();
-  const targetAddress = toAddress || to;
-  const amountVal = parseFloat(amount);
-  
-  const isEvm = ['ETH', 'USDC', 'POL', 'BNB', 'LINK', 'PEPE', 'SHIB'].includes(cleanSymbol);
-  
-  if (isEvm) {
-    if (!targetAddress || !ethers.isAddress(targetAddress)) {
-      return res.status(400).json({ error: 'Invalid destination Ethereum/EVM address' });
-    }
-  } else {
-    if (!targetAddress || typeof targetAddress !== 'string' || targetAddress.trim().length < 25) {
-      return res.status(400).json({ error: `Invalid destination ${cleanSymbol} address` });
-    }
-  }
-  
-  if (isNaN(amountVal) || amountVal <= 0) {
-    return res.status(400).json({ error: 'Invalid transfer amount' });
-  }
-  
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  if (!privKey) {
-    return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
-  }
-
-  try {
-    const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-    const provider = new ethers.JsonRpcProvider(providerUrl);
-    const wallet = new ethers.Wallet(privKey, provider);
-    
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount.toString());
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
-    }
-
-    const tx = await wallet.sendTransaction({
-      to: targetAddress,
-      value: amountInWei
-    });
-    const txHash = tx.hash;
-
-    const enforcer = createEnforcer('blockchain');
-    const verificationResult = await enforcer.executeBlockchainTransfer(
-      'ethereum',
-      txHash,
-      amount.toString(),
-      targetAddress,
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'executed',
-        payload: {
-          action: 'settlement.withdrawal',
-          method: 'wallet_send',
-          userId: req.user.id,
-          amount: amountVal,
-          currency: cleanSymbol,
-          recipient: targetAddress
-        },
-        result: {
-          txHash,
-          clearedAt: new Date().toISOString()
-        }
-      });
-      
-      res.json({
-        success: true,
-        hash: txHash,
-        from: wallet.address,
-        to: targetAddress,
-        amount
-      });
-    } else {
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'rejected',
-        payload: {
-          action: 'settlement.withdrawal',
-          method: 'wallet_send',
-          userId: req.user.id,
-          amount: amountVal,
-          currency: symbol,
-          recipient: toAddress,
-          verificationStatus: verificationResult.externalProof?.status || 'unavailable'
-        },
-        result: {
-          rejectedAt: new Date().toISOString(),
-          verification: verificationResult.externalProof
-        }
-      });
-      res.status(400).json({ error: 'VERIFICATION_FAILED', message: 'Transaction rejected by audit enforcer.' });
-    }
-  } catch (err: any) {
-    res.status(500).json({ error: 'SEND_ERROR', message: err.message });
-  }
+app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'TREASURY_SEND_TOKEN_ROUTING_REQUIRED',
+    message: 'Legacy treasury sends are disabled because the route treated token symbols as native ETH amounts and could report rejection after broadcasting. Use a verified asset-specific signer; no transfer was submitted.'
+  });
 });
 
 app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res) => {
@@ -10673,7 +10566,7 @@ async function createKlaviyoProfile(email: string, first_name?: string, attribut
 // Sovereigns White-Label Interbank Gateway Endpoints
 
 // Sovereign FAPI Withdrawal Initiation
-app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
+app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WithdrawalInitiateSchema), async (req: any, res: any) => {
   try {
     // Rate limiting for initiation requests
     const userKey = req.user && req.user.id ? `user:${req.user.id}` : `ip:${req.ip || 'anon'}`;
@@ -10809,7 +10702,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, validat
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
+app.post('/api/withdraw/redirect', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
   try {
     const { amount, bankId, redirect_uri, fxRate, fxRateSource } = req.body || {};
     const amountNum = Number(amount);
@@ -13145,6 +13038,13 @@ app.post('/api/webhooks/wise', (_req: any, res: any) => {
 
   // GET /api/wise/transfer/:id — Get status of a Wise transfer
   app.get('/api/wise/transfer/:id', requireAuth, async (req: any, res: any) => {
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const isBoundOwner = Boolean(
+      (ownerUserId && String(req.user?.id || '') === ownerUserId) ||
+      (ownerEmail && String(req.user?.email || '').trim().toLowerCase() === ownerEmail)
+    );
+    if (!isBoundOwner) return res.status(403).json({ success: false, error: 'WISE_OWNER_BINDING_REQUIRED' });
     try {
       const { getWiseTransferStatus } = await import('./src/lib/wise-live-integration.js');
       const result = await getWiseTransferStatus(Number(req.params.id));
