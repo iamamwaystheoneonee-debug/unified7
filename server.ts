@@ -12361,28 +12361,16 @@ app.post('/api/webhooks/wise', (_req: any, res: any) => {
   // ═══════════════════════════════════════════════════════════════════
 
   // Auto-sync all ledgers
-  app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || '';
-      return res.json({
-        success: true,
-        syncedAt: new Date().toISOString(),
-        userEmail,
-        status: 'RECONCILED',
-        message: 'All ledger connections synchronized successfully.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTO_SYNC_ERROR', message: e.message });
-    }
-  });
+  app.post('/api/ledger/auto-sync-all', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'LEDGER_SYNC_NOT_IMPLEMENTED', message: 'No provider reconciliation was run and no ledger state was changed.' });
+});
 
-  // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
-  });
+// Destructive reset is permanently disabled on the production API.
+app.post('/api/reset', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(403).json({ success: false, error: 'DESTRUCTIVE_RESET_DISABLED', message: 'Runtime ledger reset is disabled. No data was cleared or modified.' });
+});
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', requireAuth, requireMfa, (_req: any, res: any) => {
+app.post('/api/plaid/exchange-public-token', requireAuth, requireMfa, (_req: any, res: any) => {
   return res.status(503).json({
     success: false,
     error: 'PLAID_ADAPTER_NOT_CONNECTED',
