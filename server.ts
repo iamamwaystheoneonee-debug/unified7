@@ -2638,12 +2638,14 @@ app.get('/api/gateways/health', async (req: any, res: any) => {
   }
 });
 
-app.get('/api/admin/maintenance', (req: any, res: any) => {
+app.get('/api/admin/maintenance', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const status = getMaintenanceStatus();
   res.json({ success: true, ...status });
 });
 
 app.post('/api/admin/maintenance', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const { enabled, reason } = req.body || {};
   const user = req.user?.email || 'admin_operator';
   const updated = setMaintenanceMode(!!enabled, String(reason || 'Operator triggered maintenance toggle'), user);
@@ -2651,6 +2653,7 @@ app.post('/api/admin/maintenance', requireAuth, requireMfa, (req: any, res: any)
 });
 
 app.post('/api/admin/change-requests', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const { provider, action, payload } = req.body || {};
     const request = submitAdminChangeRequest(provider, action, payload);
@@ -2661,6 +2664,7 @@ app.post('/api/admin/change-requests', requireAuth, requireMfa, (req: any, res: 
 });
 
 app.post('/api/admin/change-requests/:id/approve', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const { id } = req.params;
     const { userConfirmed } = req.body || {};
@@ -2672,6 +2676,7 @@ app.post('/api/admin/change-requests/:id/approve', requireAuth, requireMfa, (req
 });
 
 app.get('/api/admin/audit-logs', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   const logs = getAuditLogs();
   res.json({ success: true, logs });
 });
@@ -6141,93 +6146,25 @@ function isAdminRequest(req: any): boolean {
   return !IS_PRODUCTION && req.user?.role === 'admin';
 }
 
-app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
-  }
-
-  const action = String(req.body?.action || 'migrate').toLowerCase();
-  if (action !== 'migrate' && action !== 'reset') {
-    return res.status(400).json({ error: 'INVALID_ACTION', message: 'action must be migrate or reset.' });
-  }
-
-  // CRITICAL: Environment safety check for destructive operations
-  if (action === 'reset') {
-    try {
-      const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-      assertEnvironmentSafeForDestructiveOperation({
-        operationType: 'reset',
-        targetPath: ledgerPath,
-        explicitlyAllowed: req.body?.confirmDestructiveReset === true,
-      });
-    } catch (error: any) {
-      return res.status(403).json({
-        error: 'ENVIRONMENT_SAFETY_VIOLATION',
-        message: error.message,
-      });
-    }
-  }
-
-  try {
-    const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
-    const result = await LedgerMutex.runLocked(async () => {
-      return migrateOrResetLedgerFile(ledgerPath, action as 'migrate' | 'reset');
-    });
-
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_${crypto.randomUUID()}`,
-        req.user.id,
-        'LEDGER_MAINTENANCE',
-        Date.now(),
-        String(req.ip || req.socket.remoteAddress || ''),
-        'success',
-        `Ledger ${action} executed. reset=${String((result as any).reset)} backup=${String((result as any).backupPath || '')}`
-      ]
-    );
-
-    return res.json({ success: true, ...result });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'LEDGER_MAINTENANCE_FAILED', message: error?.message || 'Failed to process ledger maintenance.' });
-  }
+app.post('/api/admin/ledger/maintenance', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    error: 'LEDGER_MAINTENANCE_DISABLED',
+    message: 'Runtime ledger migration and reset are disabled until a verified backup, durable mount, and operator-approved recovery plan are available. No ledger data was changed.'
+  });
 });
 
-app.post('/api/admin/ledger/rotate-keys', requireAuth, requireMfa, async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
-  }
 
-  const { newEncryptionKey } = req.body;
-  if (!newEncryptionKey || typeof newEncryptionKey !== 'string' || newEncryptionKey.length < 32) {
-    return res.status(400).json({ error: 'INVALID_NEW_KEY', message: 'newEncryptionKey must be a string of at least 32 characters.' });
-  }
-
-  try {
-    const result = await LedgerMutex.runLocked(async () => {
-      return rotateLedgerEncryptionKey(newEncryptionKey);
-    });
-
-    process.env.SOVEREIGN_ENCRYPTION_KEY = newEncryptionKey;
-
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_${crypto.randomUUID()}`,
-        req.user.id,
-        'LEDGER_KEY_ROTATION',
-        Date.now(),
-        String(req.ip || req.socket.remoteAddress || ''),
-        'success',
-        `Ledger encryption key rotated. Entry count re-signed: ${result.entryCount}`
-      ]
-    );
-
-    return res.json({ success: true, entryCount: result.entryCount });
-  } catch (error: any) {
-    return res.status(500).json({ error: 'LEDGER_KEY_ROTATION_FAILED', message: error?.message || 'Failed to rotate ledger encryption key.' });
-  }
+app.post('/api/admin/ledger/rotate-keys', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+  return res.status(503).json({
+    success: false,
+    error: 'LEDGER_KEY_ROTATION_DISABLED',
+    message: 'Encryption-key rotation is disabled until the current key is backed up and the new key is persisted in the hosting secret manager. No key or ledger record was changed.'
+  });
 });
+
 
 app.get('/api/admin/ledger/summary', requireAuth, requireMfa, async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
@@ -6296,6 +6233,7 @@ app.get('/api/admin/ledger/entries', requireAuth, requireMfa, async (req: any, r
 });
 
 app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, (_req: any, res: any) => {
+  if (!isAdminRequest(_req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   return res.status(503).json({
     success: false,
     error: 'EXTERNAL_PAYOUT_SUBMISSION_NOT_IMPLEMENTED',
