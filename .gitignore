@@ -22,3 +22,10 @@ sovereigns/
 backups/
 *.sqlite*
 ledger_db.json
+# Runtime financial data, encrypted snapshots, and local backup artifacts
+*.db
+*.db-*
+*.db.*
+*.enc
+*.bak
+*.backup
