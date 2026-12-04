@@ -1076,7 +1076,7 @@ function normalizeCredentialEnvAliases() {
 }
 
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
-const ENABLE_DEV_AUTO_LOGIN = process.env.ENABLE_DEV_AUTO_LOGIN !== 'false';
+// No development auto-login flag is available in any environment.
 const ENABLE_DEV_TEST_TOKEN = !IS_PRODUCTION && process.env.ENABLE_DEV_TEST_TOKEN === 'true';
 const ENABLE_DEV_RUN_TESTS = !IS_PRODUCTION && process.env.ENABLE_DEV_RUN_TESTS === 'true';
 const ENABLE_VIRTUAL_MEMPOOL_SIMULATION = !IS_PRODUCTION && process.env.ENABLE_VIRTUAL_MEMPOOL_SIMULATION === 'true';
@@ -6980,65 +6980,7 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 });
 
-app.post('/api/auth/auto-login', async (req, res) => {
-  if (!ENABLE_DEV_AUTO_LOGIN) {
-    return res.status(404).json({ success: false, error: 'NOT_FOUND' });
-  }
-
-  try {
-    const email = 'mlaframboisemm@gmail.com';
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [email]) as any[];
-    let user = users && users[0];
-
-    if (!user) {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', email, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, email]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users && users[0];
-
-      // Ensure default wallets exist for the newly provisioned user
-      const walletSymbols = ['USD', 'USDC', 'ETH', 'BTC'];
-      for (const sym of walletSymbols) {
-        db.execute(
-          'INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-${sym.toLowerCase()}`, userId, sym, 0, '', '', true, 'live', true, email]
-        );
-      }
-    }
-
-    if (Number(user.kycLevel || 0) < 3) {
-      user.kycLevel = 3;
-      db.execute('UPDATE users SET kycLevel = ? WHERE id = ?', ['3', user.id]);
-    }
-
-    const { token, sessionId, expiresIn } = issueSessionForUser({
-      id: user.id,
-      email: user.email,
-      name: user.name
-    }, true);
-
-    const secureCookie = 'Secure; ';
-    res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-
-    return res.json({
-      success: true,
-      token,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
-      }
-    });
-  } catch (err: any) {
-    console.error('[Auto Login Error]', err);
-    return res.status(500).json({ error: 'AUTO_LOGIN_FAILED', message: err?.message || String(err) });
-  }
-});
+// The development auto-login route was removed. Production sessions require real authentication.
 
 app.post('/api/auth/google', async (req, res) => {
   const { idToken } = req.body || {};
