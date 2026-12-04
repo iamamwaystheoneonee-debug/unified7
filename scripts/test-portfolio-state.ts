@@ -26,8 +26,10 @@ assert.equal(parseStoredUsdBalance('1234.56'), 1234.56,
 
 assert.equal(readProviderPendingYield({ symbol: 'ETH', balance: '100' } as any), 0,
   'A token balance alone must never synthesize pending yield.');
-assert.equal(readProviderPendingYield({ pendingYield: '2.5' }), 2.5,
-  'Only an explicit provider-supplied pending-yield field is displayed.');
+assert.equal(readProviderPendingYield({ pendingYield: '2.5' }), 0,
+  'A local pending-yield field without provider provenance is not trusted.');
+assert.equal(readProviderPendingYield({ source: 'PROVIDER_API', verificationStatus: 'VERIFIED', pendingYield: '2.5' }), 2.5,
+  'Only an explicitly verified provider observation may supply pending yield.');
 assert.equal(readProviderPendingYield({ pendingYield: 'not-a-number' }), 0);
 
 assert.deepEqual(DEFAULT_SOVEREIGN_TOKENS, [], 'No synthetic token inventory may be seeded.');
