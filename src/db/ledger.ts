@@ -169,7 +169,7 @@ const persistentMountAvailable = (() => {
   }
 })();
 
-if (isProductionRuntime && configuredPath && !configuredPathRequiresPersistentMount) {
+if (isProductionRuntime && !configuredPathRequiresPersistentMount) {
   throw new Error(
     'PRODUCTION_LEDGER_PATH_NOT_PERSISTENT: production ledger storage must be configured under the persistent /data mount. ' +
     'Startup is blocked rather than silently falling back to a project-local or ephemeral database.'
