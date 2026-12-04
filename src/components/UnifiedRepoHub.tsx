@@ -106,8 +106,6 @@ export default function UnifiedRepoHub({
   holdings,
   usdBalance,
   privacyMode,
-  onUpdateHoldings,
-  onUpdateUsdBalance,
   onNavigateToTab,
   showToast
 }: UnifiedRepoHubProps) {
