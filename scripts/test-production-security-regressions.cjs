@@ -28,6 +28,17 @@ assert(server.includes('PLAID_ADAPTER_NOT_CONNECTED'), 'Plaid linking must fail 
 assert(server.includes('LEGACY_COINBASE55_ADAPTER_DISABLED'), 'Legacy Coinbase55 endpoints must not expose global account data.');
 assert(server.includes('SOVEREIGN_TRADE_PROVIDER_REQUIRED') && server.includes('SOVEREIGN_CONVERSION_PROVIDER_REQUIRED'), 'Synthetic sovereign trade and conversion routes must be disabled.');
 assert(server.includes('securityAnswerHash') && server.includes('crypto.scryptSync') && server.includes('bankAccountLast4'), 'E-transfer security answers must be hashed and full account numbers must not be stored in new records.');
+const checkoutStart = server.indexOf("async function finalizeStripeCheckoutSession");
+const checkoutEnd = server.indexOf("async function finalizeStripePaymentIntent", checkoutStart);
+const checkoutFinalizer = server.slice(checkoutStart, checkoutEnd);
+const intentStart = checkoutEnd;
+const intentEnd = server.indexOf("const CANADIAN_BANK_PORTAL_URLS", intentStart);
+const intentFinalizer = server.slice(intentStart, intentEnd);
+assert(checkoutFinalizer.includes("payment_status !== 'paid'") && checkoutFinalizer.includes("UPDATE wallets SET balance = ?") && !checkoutFinalizer.includes("INSERT INTO wallets"), 'Stripe Checkout deposits must credit only paid sessions into an existing wallet.');
+assert(intentFinalizer.includes("status !== 'succeeded'") && intentFinalizer.includes("UPDATE wallets SET balance = ?") && !intentFinalizer.includes("INSERT INTO wallets") && !intentFinalizer.includes("Math.max(1"), 'Stripe PaymentIntents must credit only succeeded payments with validated metadata.');
+assert(server.includes('STRIPE_REFUND_RECONCILIATION_REQUIRED') && server.includes('STRIPE_PAYOUT_RECONCILIATION_REQUIRED'), 'Unimplemented Stripe refunds and payouts must not be acknowledged as reconciled.');
+assert(server.includes('READ_ONLY_COMPARISON') && server.includes('USER_LEDGER_ONLY'), 'Stripe platform balances must remain separate from customer wallet balances.');
+
 
 const tradeStart = server.indexOf("app.post('/api/coinbase/trade'");
 const tradeEnd = server.indexOf("app.post('/api/coinbase/send'", tradeStart);
