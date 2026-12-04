@@ -13981,78 +13981,14 @@ async function startServer() {
   return res.status(503).json({ success: false, error: 'LIVE_CONNECTION_TELEMETRY_NOT_CONFIGURED', message: 'No gateway connection or custody verification was asserted.' });
 });
 
-  app.get('/api/sovereign/onchain-tokens', requireAuth, async (req: any, res: any) => {
-    try {
-      const address = getMarshallAddress();
-      const userId = req.user.id;
-      const { provider } = await getResilientProvider();
-
-      // 1. Fetch live native ETH balance
-      const ethBalanceWei = await provider.getBalance(address).catch(() => 0n);
-      const ethBalanceFormatted = parseFloat(ethers.formatEther(ethBalanceWei));
-
-      // 2. Fetch live ERC-20 token balances
-      const TOKEN_CONTRACTS: Record<string, { address: string; decimals: number; name: string }> = {
-        USDC: { address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, name: 'USD Coin' },
-        USDT: { address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, name: 'Tether USD' },
-        LINK: { address: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, name: 'Chainlink' },
-        UNI: { address: '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984', decimals: 18, name: 'Uniswap' },
-        XAUT: { address: '0x68748121D07B7374D8E24a7378347D3B01C46919', decimals: 6, name: 'Tether Gold' },
-        WBTC: { address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', decimals: 8, name: 'Wrapped BTC' }
-      };
-
-      const tokenResults: any[] = [];
-      const erc20Abi = ['function balanceOf(address account) view returns (uint256)'];
-
-      for (const [symbol, info] of Object.entries(TOKEN_CONTRACTS)) {
-        try {
-          const contract = new ethers.Contract(info.address, erc20Abi, provider);
-          const rawBal = await contract.balanceOf(address);
-          if (rawBal > 0n) {
-            const formatted = parseFloat(ethers.formatUnits(rawBal, info.decimals));
-            tokenResults.push({
-              symbol,
-              name: info.name,
-              contractAddress: info.address,
-              balance: formatted,
-              verifiedOnChain: true
-            });
-          }
-        } catch {}
-      }
-
-      // Add Native ETH
-      tokenResults.unshift({
-        symbol: 'ETH',
-        name: 'Ethereum',
-        contractAddress: null,
-        balance: ethBalanceFormatted,
-        verifiedOnChain: true
-      });
-
-      // Synchronize into database wallets table
-      for (const tok of tokenResults) {
-        const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, tok.symbol]) as any[];
-        if (wallets.length > 0) {
-          db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [tok.balance, userId, tok.symbol]);
-        } else {
-          db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [`wallet-${userId}-${tok.symbol.toLowerCase()}`, userId, tok.symbol, tok.balance, address, 'bc1q9057184275marcel001', true, 'live', true, req.user.email]);
-        }
-      }
-
-      return res.json({
-        success: true,
-        address,
-        network: 'Ethereum Mainnet',
-        tokens: tokenResults,
-        fetchedAt: new Date().toISOString(),
-        message: `Live on-chain balances pulled for ${address}. Database ledger synchronized.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'ONCHAIN_FETCH_ERROR', message: e.message });
-    }
+  app.get('/api/sovereign/onchain-tokens', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    error: 'LEGACY_ONCHAIN_LEDGER_SYNC_DISABLED',
+    message: 'The legacy route scanned a global configured address and wrote observations into the authenticated user ledger. Use /api/unified-assets for read-only, evidence-scoped observations. No wallet or balance record was changed.'
   });
+});
+
 
   app.post('/api/sovereign/convert', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   return res.status(501).json({ success: false, error: 'ASSET_CONVERSION_NOT_IMPLEMENTED', message: 'No provider transaction, settlement, wallet balance, or confirmation record was created.' });
