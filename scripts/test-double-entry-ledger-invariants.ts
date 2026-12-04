@@ -63,7 +63,23 @@ assert.throws(() => ledger.recordTransaction({
   memo: 'Must be rejected',
   lines: []
 }), /LEDGER_INVALID_LINES/);
-assert.equal(ledger.getJournal().length, initialCount + 1);
+assert.throws(() => ledger.recordTransaction({
+  transactionId: 'synthetic-cross-currency',
+  memo: 'Must be rejected',
+  lines: [
+    { accountCode: 'A', accountName: 'A', accountType: 'ASSET' as const, debit: 10, credit: 0, currency: 'USD' },
+    { accountCode: 'B', accountName: 'B', accountType: 'LIABILITY' as const, debit: 0, credit: 10, currency: 'CAD' }
+  ]
+}), /LEDGER_CURRENCY_MISMATCH/);
+assert.throws(() => ledger.recordTransaction({
+  transactionId: 'synthetic-missing-account',
+  memo: 'Must be rejected',
+  lines: [
+    { accountCode: '', accountName: 'A', accountType: 'ASSET' as const, debit: 10, credit: 0, currency: 'USD' },
+    { accountCode: 'B', accountName: 'B', accountType: 'LIABILITY' as const, debit: 0, credit: 10, currency: 'USD' }
+  ]
+}), /LEDGER_INVALID_POSTING/);
+assert.equal(ledger.getJournal().length, initialCount + 2);
 
 const nextAccepted = ledger.recordTransaction({
   ...validEntry,
