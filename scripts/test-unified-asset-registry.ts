@@ -54,4 +54,43 @@ assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvid
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED', amount: '999' }), false);
 assert.equal(isValuationEligibleObservation({ source: 'INTERNAL_LEDGER', addressEvidence: 'NOT_APPLICABLE', amount: '1000' }), false);
 assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', amount: 'NaN' }), false);
+
+const watchOnlySnapshot = buildUnifiedAssetSnapshot(
+  [
+    { id: 'watch-btc-1', assetSymbol: 'WATCH_BITCOIN_ABC123', balance: 0, publicAddressBitcoin: 'bc1qexample' },
+    { id: 'watch-sol-1', assetSymbol: 'WATCH_SOLANA_DEF456', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+  ],
+  [],
+  [{
+    walletRecordId: 'watch-btc-1',
+    audit: {
+      status: 'CHAIN_CONSISTENT', network: 'mainnet', address: 'bc1qexample',
+      provider: 'mempool.space Esplora', checkedAt: '2026-11-26T00:00:00.000Z',
+      tipHeight: 100, tipHash: '0xblock', confirmedUtxoCount: 1,
+      unconfirmedUtxoCount: 0, confirmedBalanceSats: 100000000,
+      expectedLedgerSats: null, varianceSats: null, chainStatsBalanceSats: 100000000,
+      utxos: [], errors: []
+    } as any
+  }],
+  [{
+    addressId: 'watch-sol-1', address: '11111111111111111111111111111111',
+    status: 'SUCCESS', slot: 100, errors: [],
+    observations: [{
+      network: 'mainnet-beta', addressId: 'watch-sol-1',
+      address: '11111111111111111111111111111111', asset: 'SOL', mint: null,
+      decimals: 9, rawAmount: '1000000000', formattedAmount: '1', slot: 100,
+      observedAt: '2026-11-26T00:00:00.000Z',
+      evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    }]
+  } as any],
+  [],
+  '2026-11-26T00:01:00.000Z'
+);
+assert.equal(watchOnlySnapshot.observations.length, 2);
+assert.ok(watchOnlySnapshot.observations.every((item) =>
+  item.source === 'ONCHAIN_RPC' && item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+), 'Bitcoin and Solana watch-only records must retain unverified provenance after chain scans.');
+
+
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
