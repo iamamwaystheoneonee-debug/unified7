@@ -20,7 +20,8 @@ function hasValidCadFxMetadata(metadata: any, amountCad: number | null, amountUs
   const fxRateDate = String(metadata?.fxRateDate || '').trim();
   const parsedDate = Date.parse(`${fxRateDate}T00:00:00Z`);
   if (!fxRate || fxRate < 1.1 || fxRate > 1.8 || fxRateSource !== 'frankfurter.app' || !Number.isFinite(parsedDate)) return false;
-  if (Math.abs(Date.now() - parsedDate) > 72 * 60 * 60 * 1000) return false;
+  const fxAgeMs = Date.now() - parsedDate;
+  if (fxAgeMs < 0 || fxAgeMs > 72 * 60 * 60 * 1000) return false;
   const expectedUsd = Math.round((amountCad / fxRate) * 100) / 100;
   return Math.abs(expectedUsd - amountUsd) <= 0.02;
 }
