@@ -23,7 +23,13 @@ const snapshot = {
     },
     {
       id: 'wise-1', source: 'PROVIDER_API', network: 'Wise profile', symbol: 'USD',
-      amount: '100', observedAt, priceUsd: 1,
+      amount: '100', observedAt,
+      evidence: 'WISE_LIVE_BALANCE_API',
+      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION'
+    },
+    {
+      id: 'wise-cad-1', source: 'PROVIDER_API', network: 'Wise profile', symbol: 'CAD',
+      amount: '136.50', observedAt,
       evidence: 'WISE_LIVE_BALANCE_API',
       addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION'
     },
@@ -41,6 +47,7 @@ const live = buildVerifiedPortfolioView(snapshot, now);
 assert.equal(live.status, 'LIVE');
 assert.equal(live.onChainTotalUsd, 20);
 assert.equal(live.providerTotalUsd, 100);
+assert.equal(live.providerBalances.length, 2, 'Fresh USD and CAD provider balances remain visible in original currencies.');
 assert.equal(live.totalUsd, 120);
 assert.equal(live.eligibleOnChainObservations.length, 1);
 assert.equal(live.onChainObservations.length, 2);
