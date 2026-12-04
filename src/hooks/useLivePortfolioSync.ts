@@ -31,7 +31,11 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
       const authorizedAccounts = await provider.send('eth_accounts', []);
       const targetAddress = Array.isArray(authorizedAccounts) && authorizedAccounts.length
         ? ethers.getAddress(String(authorizedAccounts[0])) : null;
-      if (targetAddress && ethers.isAddress(targetAddress)) {
+      if (!targetAddress) {
+        syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
+        return;
+      }
+      if (ethers.isAddress(targetAddress)) {
         const bal = await provider.getBalance(targetAddress);
         const ethFormatted = parseFloat(ethers.formatEther(bal));
 
@@ -44,10 +48,8 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         // discovered by the server-side multi-chain inventory using configured RPCs.
 
         const tokenResults: Record<string, { amount: number; depositAddress: string }> = {
-          ETH: {
-            amount: ethFormatted,
-            depositAddress: targetAddress
-          }
+          ETH: { amount: ethFormatted, depositAddress: targetAddress },
+          USDC: { amount: 0, depositAddress: targetAddress }
         };
 
         for (const token of [{ symbol: 'USDC', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' }]) {
@@ -70,7 +72,9 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
         syncBalances(tokenResults);
       }
     } catch (err) {
-      console.warn('Silent live portfolio balance sync skip:', err);
+      // Do not leave an old account balance displayed as currently spendable.
+      syncBalances({ ETH: { amount: 0 }, USDC: { amount: 0 } });
+      console.warn('Live browser-wallet balance refresh failed; spendable display cleared:', err);
     } finally {
       setSyncing(false);
     }
