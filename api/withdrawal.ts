@@ -1238,9 +1238,9 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as any[];
     // Public watch targets share the legacy wallet store but are not ledger assets.
     // Keep them out of financial balances and the financial wallet count.
     const financialWallets = wallets.filter((wallet: any) =>
