@@ -134,15 +134,16 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       if (!payloads) return;
       set((state) => {
         const nextHoldings = { ...state.rawHoldings };
-        if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
-        }
         const parseLiveAmount = (value: unknown): number | null => {
           if (typeof value !== 'number' && typeof value !== 'string') return null;
           if (typeof value === 'string' && value.trim() === '') return null;
           const amount = Number(value);
           return Number.isFinite(amount) && amount >= 0 ? amount : null;
         };
+        if (payloads.stripe?.balanceUsd !== undefined) {
+          const liveAmount = parseLiveAmount(payloads.stripe.balanceUsd);
+          if (liveAmount !== null) nextHoldings.STRIPE_USD = { amount: liveAmount };
+        }
         if (payloads.wise?.cadBalance !== undefined) {
           const liveAmount = parseLiveAmount(payloads.wise.cadBalance);
           if (liveAmount !== null) nextHoldings.WISE_CAD = { amount: liveAmount };
