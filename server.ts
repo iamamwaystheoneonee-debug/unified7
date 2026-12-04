@@ -6366,120 +6366,101 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
       params.push(requestedHash);
     }
     const txs = (db.execute(query, params) as any[]) || [];
-    const enriched = txs.map((tx: any) => {
-      const status = String(tx.status || 'unknown').toLowerCase();
-      const settled = status === 'completed' || status === 'settled';
+    const enriched = [];
+
+    for (const tx of txs) {
+      let metadata: any = {};
+      try { metadata = JSON.parse(String(tx.details || '{}')); } catch { metadata = { description: tx.details }; }
+      let status = String(tx.status || 'unknown').toLowerCase();
+      let verification = metadata.verification || {
+        status,
+        stage: status === 'completed' ? 'SETTLED' : status === 'failed' ? 'FAILED' : 'INITIATED',
+        stageLabel: status === 'completed'
+          ? 'Ledger status is completed; external settlement proof is not rechecked here'
+          : status === 'failed'
+            ? 'Recorded as failed in the user ledger'
+            : 'Awaiting independently verified external confirmation',
+        confirmations: 0,
+        requiredConfirmations: null,
+        progressPercent: status === 'completed' || status === 'failed' ? 100 : 0,
+        providerProofVerified: false,
+        externalProof: null
+      };
+
+      if ((status === 'pending' || status === 'processing') && metadata.network === 'ethereum' && tx.hash) {
+        verification = await inspectEthereumTransfer(String(tx.hash), {
+          ...metadata,
+          assetSymbol: metadata.assetSymbol || tx.asset_symbol,
+          amount: metadata.amount || tx.amount
+        });
+        status = String(verification.status || status);
+        metadata.verification = verification;
+        db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [status, JSON.stringify(metadata), tx.id, userId]);
+
+        if (status === 'completed' && verification.providerProofVerified && !metadata.ledgerRecorded) {
+          try {
+            await recordLedgerEntry({
+              type: 'transfer',
+              status: 'executed',
+              payload: {
+                userId: String(userId),
+                action: 'wallet_send',
+                method: String(metadata.assetSymbol || tx.asset_symbol).toUpperCase() === 'USDC' ? 'ethereum_erc20' : 'ethereum_native',
+                amount: Number(metadata.amount || tx.amount),
+                currency: String(metadata.assetSymbol || tx.asset_symbol).toUpperCase(),
+                fromAddress: metadata.fromAddress,
+                toAddress: metadata.toAddress,
+                network: 'ethereum',
+                txHash: String(tx.hash)
+              },
+              result: { txHash: String(tx.hash), verified: true, externalProof: verification.externalProof, recordedAt: new Date().toISOString() }
+            });
+            metadata.ledgerRecorded = true;
+            metadata.verification = verification;
+            db.execute('UPDATE transactions SET details = ? WHERE id = ? AND user_id = ?', [JSON.stringify(metadata), tx.id, userId]);
+          } catch (ledgerError: any) {
+            console.error('[TRANSACTION STATUS] Confirmed EVM transaction but ledger mirror failed:', ledgerError?.message || ledgerError);
+          }
+        }
+      }
+
       const failed = status === 'failed' || status === 'rejected';
-      return {
+      const settled = status === 'completed' || status === 'settled';
+      enriched.push({
         id: tx.id,
         type: tx.type,
         assetSymbol: tx.asset_symbol || tx.assetSymbol,
         amount: Number(tx.amount || 0),
         fiatAmount: Number(tx.fiat_amount || tx.fiatAmount || 0),
         timestamp: Number(tx.timestamp || 0),
-        details: tx.details,
+        details: metadata.description || tx.details,
         hash: tx.hash,
+        fromAddress: metadata.fromAddress || undefined,
+        toAddress: metadata.toAddress || undefined,
+        network: metadata.network || undefined,
         status,
-        stage: failed ? 'FAILED' : settled ? 'SETTLED' : 'CONFIRMING',
-        stageLabel: failed ? 'Recorded as failed in the user ledger' : settled ? 'Ledger status is completed; external settlement proof is not rechecked here' : 'Awaiting independently verified external confirmation',
-        progressPercent: settled || failed ? 100 : 0,
-        confirmations: 0,
-        requiredConfirmations: null,
+        stage: failed ? 'FAILED' : settled ? 'SETTLED' : (verification.stage || 'CONFIRMING'),
+        stageLabel: verification.stageLabel || (failed ? 'Recorded as failed in the user ledger' : settled ? 'Ledger status is completed; external proof is not rechecked here' : 'Awaiting independently verified external confirmation'),
+        progressPercent: Number(verification.progressPercent || 0),
+        confirmations: Number(verification.confirmations || 0),
+        requiredConfirmations: verification.requiredConfirmations ?? null,
         estimatedCompletionTime: null,
-        providerProofVerified: false,
+        providerProofVerified: Boolean(verification.providerProofVerified),
+        externalProof: verification.externalProof || null,
         lastPolledAt: Date.now()
-      };
+      });
+    }
+
+    return res.json({
+      success: true,
+      mode: 'USER_SCOPED_READ_ONLY_WITH_NETWORK_VERIFICATION',
+      transactions: enriched,
+      pendingCount: enriched.filter((tx: any) => tx.status === 'pending' || tx.status === 'processing').length
     });
-    return res.json({ success: true, mode: 'USER_SCOPED_READ_ONLY', transactions: enriched, pendingCount: enriched.filter((tx: any) => tx.status === 'pending' || tx.status === 'processing').length });
   } catch (error: any) {
     return res.status(500).json({ success: false, error: 'TRANSACTION_STATUS_UNAVAILABLE', message: error?.message || 'Unable to read transaction status.' });
   }
 });
-
-const ETHEREUM_USDC_CONTRACT = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
-
-async function inspectEthereumTransfer(hash: string, metadata: any) {
-  const pending = {
-    status: 'pending',
-    stage: 'INITIATED',
-    stageLabel: 'Awaiting independent Ethereum network confirmation',
-    confirmations: 0,
-    requiredConfirmations: 3,
-    progressPercent: 0,
-    providerProofVerified: false,
-    externalProof: null as any,
-    verificationUnavailable: false
-  };
-
-  if (!/^0x[a-f0-9]{64}$/i.test(hash)) {
-    return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Invalid Ethereum transaction hash' };
-  }
-
-  const asset = String(metadata?.assetSymbol || '').toUpperCase();
-  const fromAddress = String(metadata?.fromAddress || '').trim();
-  const toAddress = String(metadata?.toAddress || '').trim();
-  const amount = Number(metadata?.amount || 0);
-  if (!['ETH', 'USDC'].includes(asset) || !ethers.isAddress(fromAddress) || !ethers.isAddress(toAddress) || !Number.isFinite(amount) || amount <= 0) {
-    return { ...pending, stageLabel: 'Missing sender, recipient, asset, or amount metadata; proof cannot be verified' };
-  }
-
-  try {
-    const rpcUrl = process.env.RPC_ETHEREUM || process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-    const provider = new ethers.JsonRpcProvider(rpcUrl);
-    const receipt = await provider.getTransactionReceipt(hash);
-    if (!receipt) return pending;
-    if (receipt.status !== 1) {
-      return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Ethereum transaction reverted', externalProof: { chain: 'ethereum', transactionHash: hash, blockNumber: receipt.blockNumber, status: 'reverted' } };
-    }
-
-    const transaction = await provider.getTransaction(hash);
-    if (!transaction) return pending;
-    const normalizedFrom = ethers.getAddress(fromAddress).toLowerCase();
-    const normalizedTo = ethers.getAddress(toAddress).toLowerCase();
-
-    if (asset === 'ETH') {
-      const expectedValue = ethers.parseEther(String(amount));
-      if (!transaction.to || transaction.to.toLowerCase() !== normalizedTo || transaction.from.toLowerCase() !== normalizedFrom || transaction.value !== expectedValue) {
-        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'On-chain transaction does not match the recorded sender, recipient, or amount' };
-      }
-    } else {
-      if (!transaction.to || transaction.to.toLowerCase() !== ETHEREUM_USDC_CONTRACT.toLowerCase()) {
-        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'Transaction did not call the verified Ethereum USDC contract' };
-      }
-      const transferTopic = ethers.id('Transfer(address,address,uint256)').toLowerCase();
-      const fromTopic = ethers.zeroPadValue(ethers.getAddress(fromAddress), 32).toLowerCase();
-      const toTopic = ethers.zeroPadValue(ethers.getAddress(toAddress), 32).toLowerCase();
-      const expectedValue = ethers.parseUnits(String(amount), 6);
-      const matched = receipt.logs.some((log: any) =>
-        log.address.toLowerCase() === ETHEREUM_USDC_CONTRACT.toLowerCase() &&
-        String(log.topics?.[0] || '').toLowerCase() === transferTopic &&
-        String(log.topics?.[1] || '').toLowerCase() === fromTopic &&
-        String(log.topics?.[2] || '').toLowerCase() === toTopic &&
-        BigInt(log.data || '0x0') === expectedValue
-      );
-      if (!matched) {
-        return { ...pending, status: 'failed', stage: 'FAILED', stageLabel: 'No matching USDC Transfer event was found in the Ethereum receipt' };
-      }
-    }
-
-    const currentBlock = await provider.getBlockNumber();
-    const confirmations = Math.max(0, currentBlock - receipt.blockNumber + 1);
-    const completed = confirmations >= 3;
-    return {
-      status: completed ? 'completed' : 'processing',
-      stage: completed ? 'SETTLED' : 'CONFIRMING',
-      stageLabel: completed ? 'Three Ethereum confirmations independently verified' : `${confirmations} of 3 Ethereum confirmations verified`,
-      confirmations,
-      requiredConfirmations: 3,
-      progressPercent: Math.min(100, Math.floor((confirmations / 3) * 100)),
-      providerProofVerified: completed,
-      externalProof: { chain: 'ethereum', transactionHash: hash, blockNumber: receipt.blockNumber, confirmations, receiptStatus: receipt.status },
-      verificationUnavailable: false
-    };
-  } catch (error: any) {
-    return { ...pending, stageLabel: 'Ethereum RPC verification is temporarily unavailable', verificationUnavailable: true };
-  }
-}
 
 app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   const userId = req.user?.id || req.user?.userId;
