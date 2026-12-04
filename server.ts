@@ -9212,10 +9212,10 @@ let githubSshKeysStore: GitHubSshKey[] = [
 ];
 
 let gitRepoConfig = {
-  owner: 'mlaframboisemm',
+  owner: process.env.GITHUB_OWNER || 'whenwerisee-spec',
   repo: 'coinbase55',
   remoteUrl: process.env.GIT_REMOTE_URL || '',
-  httpsRemoteUrl: 'https://github.com/mlaframboisemm/coinbase55.git',
+  httpsRemoteUrl: `https://github.com/${process.env.GITHUB_OWNER || 'whenwerisee-spec'}/${process.env.GITHUB_REPO || 'unified7'}.git`,
   defaultBranch: 'main',
   branches: ['main', 'staging', 'release/v2.4', 'feature/sovereign-core'],
   lastCommit: {
@@ -9538,7 +9538,7 @@ app.post('/api/github/config', requireAuth, requireMfa, async (req: any, res) =>
   if (defaultBranch) gitRepoConfig.defaultBranch = defaultBranch.trim();
 
   gitRepoConfig.remoteUrl = process.env.GIT_REMOTE_URL || '';
-  gitRepoConfig.httpsRemoteUrl = `https://github.com/mlaframboisemm/${gitRepoConfig.repo}.git`;
+  gitRepoConfig.httpsRemoteUrl = `https://github.com/${gitRepoConfig.owner}/${gitRepoConfig.repo}.git`;
 
   res.json({
     success: true,
