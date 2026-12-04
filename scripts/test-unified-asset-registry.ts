@@ -57,12 +57,26 @@ assert.equal(isValuationEligibleObservation({ source: 'ONCHAIN_RPC', addressEvid
 
 const watchOnlySnapshot = buildUnifiedAssetSnapshot(
   [
+    { id: 'watch-evm-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' },
     { id: 'watch-btc-1', assetSymbol: 'WATCH_BITCOIN_ABC123', balance: 0, publicAddressBitcoin: 'bc1qexample' },
     { id: 'watch-sol-1', assetSymbol: 'WATCH_SOLANA_DEF456', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+    { id: 'authenticated-evm-duplicate', assetSymbol: 'ETH', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' },
+    { id: 'authenticated-btc-duplicate', assetSymbol: 'BTC', balance: 0, publicAddressBitcoin: 'bc1qexample' },
+    { id: 'authenticated-sol-duplicate', assetSymbol: 'SOL', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
   ],
-  [],
   [{
-    walletRecordId: 'watch-btc-1',
+    chainId: 1, chainName: 'Ethereum', status: 'SUCCESS',
+    observations: [{
+      chainId: 1, chainName: 'Ethereum', addressId: 'authenticated-evm-duplicate',
+      address: '0x0000000000000000000000000000000000000003',
+      asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: '1000000000000000000',
+      formattedAmount: '1', blockNumber: 123, blockHash: '0xabc', blockTimestamp: 1,
+      providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    }], errors: []
+  }],
+  [{
+    walletRecordId: 'authenticated-btc-duplicate',
     audit: {
       status: 'CHAIN_CONSISTENT', network: 'mainnet', address: 'bc1qexample',
       provider: 'mempool.space Esplora', checkedAt: '2026-11-26T00:00:00.000Z',
@@ -73,10 +87,10 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
     } as any
   }],
   [{
-    addressId: 'watch-sol-1', address: '11111111111111111111111111111111',
+    addressId: 'authenticated-sol-duplicate', address: '11111111111111111111111111111111',
     status: 'SUCCESS', slot: 100, errors: [],
     observations: [{
-      network: 'mainnet-beta', addressId: 'watch-sol-1',
+      network: 'mainnet-beta', addressId: 'authenticated-sol-duplicate',
       address: '11111111111111111111111111111111', asset: 'SOL', mint: null,
       decimals: 9, rawAmount: '1000000000', formattedAmount: '1', slot: 100,
       observedAt: '2026-11-26T00:00:00.000Z',
@@ -87,10 +101,10 @@ const watchOnlySnapshot = buildUnifiedAssetSnapshot(
   [],
   '2026-11-26T00:01:00.000Z'
 );
-assert.equal(watchOnlySnapshot.observations.length, 2);
+assert.equal(watchOnlySnapshot.observations.length, 3);
 assert.ok(watchOnlySnapshot.observations.every((item) =>
   item.source === 'ONCHAIN_RPC' && item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-), 'Bitcoin and Solana watch-only records must retain unverified provenance after chain scans.');
+), 'EVM, Bitcoin, and Solana duplicate records must not upgrade a public watch address to authenticated valuation evidence.');
 
 
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');
