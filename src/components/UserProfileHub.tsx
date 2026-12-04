@@ -243,36 +243,34 @@ export default function UserProfileHub({
                   <span className="text-[10px] font-black tracking-widest uppercase mt-0.5 text-blue-200">SOV</span>
                 </div>
               </div>
-              <div className="absolute -bottom-2 -right-2 p-1.5 bg-emerald-500 text-white rounded-full ring-2 ring-slate-900 shadow-md" title="Sovereign Verified Account">
-                <CheckCircle2 className="w-4 h-4" />
-              </div>
+              
             </div>
 
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-                  whenwerisee
+                  {userName || "Account profile"}
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold border border-blue-400/30 flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Sovereign Vault VIP
+                  UNIFIED7 account
                 </span>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 uppercase tracking-wider">
-                  Tier 3 Institutional
+                  KYC status: server check required
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-slate-300">
                 <span className="flex items-center gap-1.5 font-mono">
                   <Mail className="w-3.5 h-3.5 text-blue-400" />
-                  whenwerisee@gmail.com
+                  {userEmail || "Email not supplied"}
                 </span>
                 <span className="flex items-center gap-1.5 font-mono">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  UID: 253248747
+                  Account ID not displayed
                 </span>
                 <span className="text-slate-400">
-                  Member since Jan 2026
+                  Membership date not verified
                 </span>
               </div>
 
@@ -286,7 +284,7 @@ export default function UserProfileHub({
                 </button>
 
                 <button
-                  onClick={() => copyToClipboard('253248747', 'Account UID')}
+                  onClick={() => copyToClipboard('Not displayed', 'Account UID')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-medium transition-colors cursor-pointer"
                 >
                   {copiedField === 'Account UID' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -634,30 +632,30 @@ export default function UserProfileHub({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Landmark className="w-4 h-4 text-[#0052FF]" />
-              <span>Sovereign Vault & Interbank Identity</span>
+              <span>Account and wallet records</span>
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-2xs font-bold border border-emerald-200 flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3" />
-              Active Link
+              Not provider-verified
             </span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-gray-500 font-medium">Sovereign Vault UID</span>
+              <span className="text-gray-500 font-medium">Account identifier</span>
               <span className="font-bold text-gray-900 font-mono">253248747</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-gray-500 font-medium">Verified Sovereign Email</span>
-              <span className="font-bold text-gray-900 font-mono">whenwerisee@gmail.com</span>
+              <span className="text-gray-500 font-medium">Account email</span>
+              <span className="font-bold text-gray-900 font-mono">{userEmail || "Not supplied"}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Banking Hub Status</span>
-              <span className="text-emerald-700 font-semibold">Port 10000 Connected & Operational</span>
+              <span className="text-emerald-700 font-semibold">No verified banking provider</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Authentication Method</span>
-              <span className="text-gray-700 font-mono text-2xs">FIDO2 WebAuthn + SOV_PIN (849201)</span>
+              <span className="text-gray-700 font-mono text-2xs">Server-managed MFA; browser-local PIN is not accepted</span>
             </div>
           </div>
         </div>
@@ -667,29 +665,29 @@ export default function UserProfileHub({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <Key className="w-4 h-4 text-[#0052FF]" />
-              <span>Coinbase Advanced Trade API</span>
+              <span>Coinbase integration</span>
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
-              Read / Write
+              Disabled / not verified
             </span>
           </div>
 
           <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-100 space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Production Endpoint</span>
-              <span className="font-mono text-2xs text-gray-800">https://api.coinbase.com/v2</span>
+              <span className="font-mono text-2xs text-gray-800">Not configured</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">API Key ID</span>
-              <span className="font-mono text-2xs text-gray-800">cb_live_whenwerisee_8829a</span>
+              <span className="font-mono text-2xs text-gray-800">Not configured</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Rate Limit Tier</span>
-              <span className="text-emerald-700 font-semibold">Tier 3 (100 req/sec)</span>
+              <span className="text-emerald-700 font-semibold">Not verified</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 font-medium">Mempool RPC Provider</span>
-              <span className="text-blue-700 font-semibold">Base Node + Infura ETH</span>
+              <span className="text-blue-700 font-semibold">Environment-configured; not independently verified</span>
             </div>
           </div>
         </div>
