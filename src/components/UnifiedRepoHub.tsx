@@ -10,12 +10,9 @@ import {
   AlertTriangle, LockKeyhole, Power, RefreshCcw, GitBranch, Send
 } from 'lucide-react';
 import { Coin, Holding } from '../types';
-import { 
-  GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
-  GITHUB_REPO_METADATA, 
-  GITHUB_INSTITUTIONAL_PROOF 
+import {
+  GITHUB_REPO_METADATA,
+  GITHUB_INSTITUTIONAL_PROOF
 } from '../data/github-unified6-data';
 
 export interface UnifiedInfo {
@@ -195,7 +192,7 @@ export default function UnifiedRepoHub({
         }
       } catch (e) { /* fallback */ }
     }
-    return GITHUB_REAL_ADDRESSES;
+    return [];
   });
 
   useEffect(() => {
@@ -1044,28 +1041,15 @@ export default function UnifiedRepoHub({
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Imported registry references are unverified. They are not owner-bound balances, and this component does not import them into the active portfolio.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-              setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-              localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
-            }}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
-          </button>
+          <span className="px-4 py-2 rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-300 text-xs font-bold">
+            Imported reference data — not verified; portfolio import disabled
+          </span>
         </div>
       </div>
 
