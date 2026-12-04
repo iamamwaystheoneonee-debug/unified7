@@ -74,4 +74,12 @@ const unpriced = buildVerifiedPortfolioView({
 }, now);
 assert.equal(unpriced.totalUsd, null);
 
+const zeroPriced = buildVerifiedPortfolioView({
+  ...snapshot,
+  observations: snapshot.observations.map((item: any) =>
+    item.id === 'chain-1' ? { ...item, priceUsd: 0 } : item
+  )
+}, now);
+assert.equal(zeroPriced.totalUsd, null, 'Zero market prices must not make an on-chain valuation complete.');
+
 console.log('PASS: portfolio totals exclude unverified addresses, internal ledger rows, stale data, and unpriced assets.');
