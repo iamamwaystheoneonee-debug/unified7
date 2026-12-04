@@ -6387,7 +6387,12 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
         externalProof: null
       };
 
-      if ((status === 'pending' || status === 'processing') && metadata.network === 'ethereum' && tx.hash) {
+      if (
+        (status === 'pending' || status === 'processing') &&
+        metadata.network === 'ethereum' &&
+        tx.hash &&
+        Date.now() - Number(metadata.lastCheckedAt || 0) >= 10000
+      ) {
         verification = await inspectEthereumTransfer(String(tx.hash), {
           ...metadata,
           assetSymbol: metadata.assetSymbol || tx.asset_symbol,
@@ -6395,6 +6400,7 @@ app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
         });
         status = String(verification.status || status);
         metadata.verification = verification;
+        metadata.lastCheckedAt = Date.now();
         db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [status, JSON.stringify(metadata), tx.id, userId]);
 
         if (status === 'completed' && verification.providerProofVerified && !metadata.ledgerRecorded) {
@@ -6521,7 +6527,7 @@ app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
         };
       } else if (normalizedNetwork === 'ethereum') {
         verification = await inspectEthereumTransfer(hash, { ...existingMetadata, ...metadata });
-        existingMetadata = { ...existingMetadata, ...metadata, verification };
+        existingMetadata = { ...existingMetadata, ...metadata, verification, lastCheckedAt: Date.now() };
         db.execute('UPDATE transactions SET status = ?, details = ? WHERE id = ? AND user_id = ?', [verification.status, JSON.stringify(existingMetadata), existing[0].id, userId]);
       }
       if (verification.status === 'completed' && verification.providerProofVerified && !existingMetadata.ledgerRecorded) {
