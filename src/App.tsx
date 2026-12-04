@@ -1484,7 +1484,7 @@ export default function App() {
           amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
           bankName: 'TD Canada Trust / Connected Checking',
           accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
+          beneficiary: userName || 'Account holder',
           timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
           status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
           clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
@@ -1737,7 +1737,7 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
+  // Authentication is resolved from the current signed-in session.
   useEffect(() => {
     let cancelled = false;
     const autoLogin = async (attempt = 1) => {
@@ -3445,7 +3445,7 @@ export default function App() {
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account holder'}
                 kycLevel={kycLevel}
                 citizenship={citizenship}
                 onVerificationSuccess={(newLevel) => {
@@ -3526,7 +3526,7 @@ export default function App() {
                 holdings={holdings}
                 transactions={transactions}
                 userEmail={userEmail}
-                userName={userName || 'Marcel Laframboise'}
+                userName={userName || 'Account holder'}
                 citizenship={citizenship}
                 localcoinPhoneNumber={userPhone}
                 localcoinEmail={userEmail}
@@ -4400,7 +4400,7 @@ export default function App() {
                             exchangeRate: DEFAULT_USD_CAD_RATE,
                             bankName: 'Tangerine Bank / Chequing Account (Connected)',
                             accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
+                            accountHolder: userName || 'Account holder',
                             clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                             stripePrimaryAvailableUsd: stripeAvailable,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
@@ -4574,7 +4574,7 @@ export default function App() {
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
             userEmail={userEmail || 'mlaframboisemm@gmail.com'}
-            userName={userName || 'Marcel Laframboise'}
+            userName={userName || 'Account holder'}
             showToast={showToast}
           />
         )}
@@ -5030,7 +5030,7 @@ export default function App() {
                   
                       <div className="flex justify-between items-center">
                         <span className="text-gray-500 font-medium">Account Beneficiary:</span>
-                        <span className="font-bold text-gray-800">{userName || 'Marcel Laframboise'}</span>
+                        <span className="font-bold text-gray-800">{userName || 'Account holder'}</span>
                       </div>
 
                   
@@ -5065,7 +5065,7 @@ export default function App() {
                             exchangeRate: DEFAULT_USD_CAD_RATE,
                             bankName: 'Tangerine Bank / Chequing Account (Connected)',
                             accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
+                            accountHolder: userName || 'Account holder',
                             clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
                             stripePrimaryAvailableUsd: stripeAvailable,
                             stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
