@@ -46,6 +46,11 @@ export function isValuationEligibleObservation(item: Pick<UnifiedAssetObservatio
   return item.source === 'ONCHAIN_RPC' && (item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY') && /^\d+(\.\d+)?$/.test(item.amount);
 }
 
+function canonicalBitcoinAddress(address: string): string {
+  const value = String(address || '').trim();
+  return /^(bc1|tb1|bcrt1)/i.test(value) ? value.toLowerCase() : value;
+}
+
 function stableId(parts: Array<string | number | null>): string {
   return parts.map((part) => String(part ?? '')).join(':').toLowerCase();
 }
@@ -73,7 +78,7 @@ export function buildUnifiedAssetSnapshot(
     }
     for (const address of [wallet.publicAddressBitcoin, wallet.public_address_bitcoin]) {
       const normalized = String(address ?? '').trim();
-      if (normalized) unverifiedWatchAddresses.add('bitcoin:' + normalized);
+      if (normalized) unverifiedWatchAddresses.add('bitcoin:' + canonicalBitcoinAddress(normalized));
     }
     for (const address of [wallet.publicAddressSolana, wallet.public_address_solana]) {
       const normalized = String(address ?? '').trim();
@@ -118,7 +123,7 @@ export function buildUnifiedAssetSnapshot(
 
   for (const { walletRecordId, audit } of bitcoinAudits) {
     if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
-    const id = ['bitcoin', audit.network.toLowerCase(), audit.address].join(':');
+    const id = ['bitcoin', audit.network.toLowerCase(), canonicalBitcoinAddress(audit.address)].join(':');
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
@@ -127,7 +132,7 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: (unverifiedWatchWalletIds.has(walletRecordId) || unverifiedWatchAddresses.has('bitcoin:' + audit.address)) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
+      addressEvidence: (unverifiedWatchWalletIds.has(walletRecordId) || unverifiedWatchAddresses.has('bitcoin:' + canonicalBitcoinAddress(audit.address))) ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
       spendability: 'NOT_ASSERTED'
     });
   }
