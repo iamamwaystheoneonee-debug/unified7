@@ -2326,10 +2326,10 @@ export default function App() {
                     <div>
                       <div className="flex items-center space-x-2">
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                          Verified Asset Total
+                          Evidence-Scoped External Asset Total
                         </span>
                         <span className="px-2.5 py-0.5 bg-slate-50 text-slate-700 text-[10px] font-black rounded-full border border-slate-200">
-                          {verifiedPortfolio.status === 'LIVE' ? 'VERIFIED TOTAL' : verifiedPortfolio.status === 'STALE' ? 'STALE SNAPSHOT' : 'AWAITING VERIFICATION'}
+                          {verifiedPortfolio.status === 'LIVE' ? 'COMPLETE PRICED OBSERVATIONS' : verifiedPortfolio.status === 'STALE' ? 'STALE SNAPSHOT' : 'VALUATION UNAVAILABLE'}
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
@@ -2391,35 +2391,15 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Performance Audit Hero Module */}
-                  <div className="bg-white rounded-3xl border border-gray-100 p-6 shadow-xs mt-4">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex items-center space-x-2">
-                        <TrendingUp className="h-4 w-4 text-[#0052FF]" />
-                        <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">Performance Audit</h3>
-                      </div>
-                      <span className="text-[10px] font-black text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        +134.6% ALL-TIME
-                      </span>
-                    </div>
-                    <PortfolioHistory transactions={transactions} currentNetWorth={netWorth} />
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 mt-4">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-600">Historical performance</div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-500">Verified historical pricing and portfolio return data are unavailable. No percentage return or performance chart is asserted.</p>
                   </div>
 
-                  {/* Prioritized 24h Daily Change Indicators */}
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <div className={`flex items-center text-xs sm:text-sm font-extrabold rounded-full px-3 py-1 ${
-                      netWorthChangeUSD >= 0 ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-rose-700 bg-rose-50 border border-rose-200'
-                    }`}>
-                      {netWorthChangeUSD >= 0 ? <TrendingUp className="w-4 h-4 mr-1 text-emerald-600" /> : <TrendingDown className="w-4 h-4 mr-1 text-rose-600" />}
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}${formatBalanceByCurrency(netWorthChangeUSD, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      <span className="mx-1 text-gray-400">|</span>
-                      <span>Historical performance: Not verified</span>
-                    </div>
-                    <span className="text-xs text-gray-400 font-semibold">
-                      Yield history: <strong className="text-slate-600">Unavailable</strong>
-                    </span>
+                  <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                    <span>24-hour change: <strong>Unavailable</strong></span>
+                    <span>Yield history: <strong>Unavailable</strong></span>
                   </div>
-
 
                   <div className="pt-4 border-t border-gray-100 space-y-1.5">
                     <div className="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase tracking-wider">
@@ -2433,7 +2413,7 @@ export default function App() {
                 </div>
 
                 {/* Secondary Balanced Cards */}
-                <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="md:col-span-12 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   {/* Card 1: Live USD Cash & Stripe Hub */}
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
@@ -2461,8 +2441,8 @@ export default function App() {
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Crypto Backing</span>
-                      <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-md border border-emerald-200">
-                        {verifiedPortfolio.eligibleOnChainObservations.length} Verified Assets
+                      <span className="text-[10px] bg-slate-50 text-slate-700 font-extrabold px-2 py-0.5 rounded-md border border-slate-200">
+                        {verifiedPortfolio.eligibleOnChainObservations.length} Eligible observations
                       </span>
                     </div>
                     <div>
@@ -2482,17 +2462,32 @@ export default function App() {
                     </button>
                   </div>
 
+                  {/* Card 3: Internal ledger record, separate from external assets */}
+                  <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Internal Ledger Record</span>
+                      <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                        {internalLedgerStatus === 'RECORDED_LEDGER' ? 'Authenticated record' : 'Unavailable'}
+                      </span>
+                    </div>
+                    <div>
+                      <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
+                        {internalLedgerStatus === 'RECORDED_LEDGER' && internalLedgerUsdBalance !== null ? internalLedgerUsdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'} <span className="text-xs font-bold text-gray-400">USD</span>
+                      </div>
+                      <p className="text-[11px] text-gray-400 mt-0.5 font-medium">{internalLedgerHoldings.length} recorded ledger asset rows</p>
+                      <p className="text-[10px] text-amber-700 mt-1">Accounting record only; not proof of external funds or spendable cash.</p>
+                    </div>
+                    <div className="text-[10px] text-gray-400">{internalLedgerObservedAt ? `Observed ${new Date(internalLedgerObservedAt).toLocaleString()}` : 'No authenticated ledger response'}</div>
+                  </div>
+
                   {/* Card 3: Web3 Non-Custodial Wallet */}
                   <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-3xl p-5 shadow-sm flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-1.5">
                         <Wallet className="h-4 w-4 text-blue-400" />
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">Web3 Wallet</span>
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">Configured Wallet Address</span>
                       </div>
-                      <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Live RPC
-                      </span>
+                      <span className="text-[9px] bg-amber-500/20 text-amber-200 border border-amber-500/40 font-extrabold px-1.5 py-0.5 rounded">Signer not connected</span>
                     </div>
                     <div>
                       <div className="text-lg font-black text-white font-mono">
