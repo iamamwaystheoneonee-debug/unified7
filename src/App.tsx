@@ -207,7 +207,6 @@ export default function App() {
   const hasLoggedPriceFetchError = useRef(false);
   const hasLoggedBalanceSyncError = useRef(false);
   const hasLoggedEmailSyncError = useRef(false);
-  const isAutoLoggingIn = useRef(false);
   const firestoreDisabledRef = useRef(false);
 
   // --- Institutional OTC Trade Handler (Global Scope) ---
@@ -1694,63 +1693,9 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
-  useEffect(() => {
-    let cancelled = false;
-    const autoLogin = async (attempt = 1) => {
-      const hasToken = hasSessionToken();
-      const explicitLogout = localStorage.getItem('cb_explicit_logout') === 'true';
+  // Automatic owner login is intentionally disabled. Sessions require real authentication.
 
-      if (!isAuthenticated && !hasToken && !explicitLogout && !isAutoLoggingIn.current) {
-        isAutoLoggingIn.current = true;
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/auto-login'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' })
-          });
-          if (cancelled) return;
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.token) {
-              sessionStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_authenticated', 'true');
-              localStorage.setItem('cb_auth_email', data.user.email);
-              localStorage.setItem('cb_auth_name', data.user.name);
 
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 3);
-              setIsAuthenticated(true);
-              showToast('Successfully signed in to your live profile & account!', 'success');
-            }
-          } else if (attempt < 3) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } catch (error) {
-          if ((import.meta as any).env?.DEV) {
-            console.debug(`[Auto Login Mount Notice] Attempt ${attempt} failed:`, error);
-          }
-          if (attempt < 3 && !cancelled) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } finally {
-          isAutoLoggingIn.current = false;
-        }
-      }
-    };
-    autoLogin();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
 
   // Capture PWA installation prompts
   useEffect(() => {
@@ -2741,10 +2686,10 @@ export default function App() {
                     <div>
                       <div className="flex items-center space-x-2">
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                          Total Net Worth ({getCurrencySymbol(citizenship)})
+                          Verified Asset Total
                         </span>
                         <span className="px-2.5 py-0.5 bg-slate-50 text-slate-700 text-[10px] font-black rounded-full border border-slate-200">
-                          {verifiedPortfolio.status === 'LIVE' ? 'VERIFIED ON-CHAIN' : verifiedPortfolio.status === 'STALE' ? 'STALE SNAPSHOT' : 'AWAITING VERIFICATION'}
+                          {verifiedPortfolio.status === 'LIVE' ? 'VERIFIED TOTAL' : verifiedPortfolio.status === 'STALE' ? 'STALE SNAPSHOT' : 'AWAITING VERIFICATION'}
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
