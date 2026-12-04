@@ -140,6 +140,18 @@ async function main() {
     const base = `http://localhost:${testPort}`;
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
+    const unverifiedBankCodeRes = await fetch(`${base}/api/auth/exchange-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'attacker-controlled-code' })
+    });
+    const unverifiedBankCodeBody = await unverifiedBankCodeRes.json();
+    assert(unverifiedBankCodeRes.status === 501, 'Unverified bank codes must not create application sessions.');
+    assert(unverifiedBankCodeBody?.success === false && !unverifiedBankCodeBody?.token,
+      'Unverified bank-code exchange must not return a session token.');
+    assert(!unverifiedBankCodeRes.headers.get('set-cookie'),
+      'Unverified bank-code exchange must not set an application session cookie.');
+
     const publicLedgerRes = await fetch(`${base}/api/withdrawal/ledger/balance`);
     assert(publicLedgerRes.status === 401, `Expected unauthenticated ledger balance request to be rejected, got ${publicLedgerRes.status}`);
 
