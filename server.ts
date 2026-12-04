@@ -7145,7 +7145,7 @@ app.post('/api/auth/exchange-code', (_req: any, res: any) => {
 });
 
 
-if (ENABLE_DEV_TEST_TOKEN) {
+if (!IS_PRODUCTION && ENABLE_DEV_TEST_TOKEN) {
   app.post('/api/auth/test-token', (req, res) => {
     const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, true);
     return res.json({ success: true, token });
