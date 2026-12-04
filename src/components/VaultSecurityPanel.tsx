@@ -261,7 +261,7 @@ export const VaultSecurityPanel: React.FC = () => {
       let activeSigner: ethers.Wallet | ethers.HDNodeWallet | ethers.Signer | null = null;
 
       if (decryptedSecrets?.mnemonic) {
-        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, STANDARD_HD_DERIVATION_PATH);
+        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, selectedVault?.derivationPath || STANDARD_HD_DERIVATION_PATH);
       } else if (decryptedSecrets?.privateKey) {
         activeSigner = createDeterministicSigner(decryptedSecrets.privateKey);
       } else if (typeof window !== 'undefined' && (window as any).ethereum) {
@@ -281,7 +281,7 @@ export const VaultSecurityPanel: React.FC = () => {
 
       const proof = await verifySignerAndAddressSync(activeSigner, selectedVault?.address || PRIMARY_WEB3_AUTHORITY_ADDRESS);
       setSyncProof(proof);
-      if (proof.isChecksumMatch) {
+      if (proof.isValid) {
         setSuccessMessage(`Signer Verified: Key for ${proof.signerAddress} is 100% synchronized with your account authority.`);
       } else {
         setError(`Signer Mismatch: Active signer is ${proof.signerAddress}, but target authority is ${proof.expectedAddress}.`);
