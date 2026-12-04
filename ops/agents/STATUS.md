@@ -358,3 +358,10 @@ Every work session must append a dated entry below with links to commits/PRs and
 ### PR #171 metadata follow-up — 2026-12-04 15:20 UTC
 - After the latest documentation commit `0005778e4af48e716f8354385ad67f9db2f77c35`, PR #171 remains open/draft/unmerged. GitHub currently reports `mergeable:false`; treat mergeability as unresolved and do not merge. No PR-triggered workflow runs were returned for this head at the time of inspection. Recheck GitHub's mergeability and CI after its metadata refresh; do not infer a conflict type from the boolean alone.
 - This follow-up is documentation-only. Rollback: revert this single board update on the PR #171 branch.
+
+
+### AutoSort source-review continuation — 2026-12-04 15:23 UTC
+- Recompared PR #138 against current main: 41 commits ahead / 95 behind, merge base `0dc7a0d6737a78db896c176508512bd665440764`; changed-file set is limited to the AutoSort API, classifier/upload validator, server wiring, package scripts/tests, docs and GoogleDriveFolderHub. It remains draft and must not be wholesale merged or rebased without file-by-file conflict review.
+- New confirmed blocker: `api/autosort-api.ts` truncates `index.audit` to 5,000 records via `splice`. This violates the charter's no-silent-truncation requirement. The mutable encrypted JSON index is also not an append-only/tamper-evident audit log across rewrites. Posted review finding as PR #138 comment `7415748888`; request-changes review API rejected because the PR is authored by this repository owner, so no formal review state was changed.
+- The `/data` mount probe only detects a mountpoint/path; it is not persistence, backup, restart recovery or restore proof. The mutation lock intentionally remains fail-closed after process crash and lacks a safe audited operator recovery workflow. Both require tests and documentation before production use.
+- No application code changed in this continuation. No merge/deploy, production setting, ledger, wallet, credential, secret, KYC/profile or audit data changed. Review comment only; no production rollback required.
