@@ -25,7 +25,7 @@ async function main() {
   try {
     process.chdir(tempRoot);
     process.env.NODE_ENV = 'production';
-    process.env.SOVEREIGN_DB_FILE_PATH = 'src/db/database.json';
+    delete process.env.SOVEREIGN_DB_FILE_PATH;
     delete process.env.ALLOW_EMPTY_PRODUCTION_LEDGER_BOOTSTRAP;
 
     let blocked = false;
