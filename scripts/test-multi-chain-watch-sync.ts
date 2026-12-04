@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { normalizePublicWatchAddress } from '../src/lib/wallet-address-normalization';
+
+assert.equal(normalizePublicWatchAddress('ethereum', '0xAbCd'), '0xabcd');
+assert.equal(normalizePublicWatchAddress('bitcoin', 'BC1QExample'), 'bc1qexample');
+assert.notEqual(normalizePublicWatchAddress('bitcoin', '1BoatAddress'), normalizePublicWatchAddress('bitcoin', '1boatAddress'));
+assert.notEqual(normalizePublicWatchAddress('solana', 'AbcSolanaAddress'), normalizePublicWatchAddress('solana', 'aBcSolanaAddress'),
+  'Solana Base58 addresses are case-sensitive and must not collapse.');
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
