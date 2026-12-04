@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_HOLDINGS, DEFAULT_SOVEREIGN_INTEL_STATE, DEFAULT_SOVEREIGN_TOKENS, DEFAULT_USD_BALANCE, createUnverifiedMarshallConfig, parseStoredUsdBalance, preserveStoredHoldings } from '../src/lib/portfolio-state';
+import { DEFAULT_HOLDINGS, DEFAULT_SOVEREIGN_INTEL_STATE, DEFAULT_SOVEREIGN_TOKENS, DEFAULT_USD_BALANCE, createUnverifiedMarshallConfig, parseStoredUsdBalance, preserveStoredHoldings, readProviderPendingYield } from '../src/lib/portfolio-state';
 import { usePortfolioStore } from '../src/store/portfolio-store';
 
 const savedHoldings = [
@@ -23,6 +23,12 @@ assert.equal(parseStoredUsdBalance('-10'), 0);
 assert.equal(parseStoredUsdBalance('0'), 0);
 assert.equal(parseStoredUsdBalance('1234.56'), 1234.56,
   'An existing persisted cash value is preserved rather than replaced by a default.');
+
+assert.equal(readProviderPendingYield({ symbol: 'ETH', balance: '100' } as any), 0,
+  'A token balance alone must never synthesize pending yield.');
+assert.equal(readProviderPendingYield({ pendingYield: '2.5' }), 2.5,
+  'Only an explicit provider-supplied pending-yield field is displayed.');
+assert.equal(readProviderPendingYield({ pendingYield: 'not-a-number' }), 0);
 
 assert.deepEqual(DEFAULT_SOVEREIGN_TOKENS, [], 'No synthetic token inventory may be seeded.');
 assert.equal(DEFAULT_SOVEREIGN_INTEL_STATE.stakedEth, 0);
