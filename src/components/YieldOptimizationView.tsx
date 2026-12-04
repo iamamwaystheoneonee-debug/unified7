@@ -23,7 +23,7 @@ export default function YieldOptimizationView({
 }: YieldOptimizationViewProps) {
   const eligible = Array.isArray(unifiedAssetSnapshot?.observations)
     ? unifiedAssetSnapshot.observations.filter((item: any) =>
-        item?.source === 'ONCHAIN_RPC' && item?.status === 'OBSERVED'
+        item?.source === 'ONCHAIN_RPC'
       )
     : [];
 
