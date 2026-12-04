@@ -16,3 +16,32 @@ export function parseStoredUsdBalance(value: string | null): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_USD_BALANCE;
 }
+
+export const DEFAULT_SOVEREIGN_TOKENS: any[] = [];
+
+export const DEFAULT_SOVEREIGN_INTEL_STATE = {
+  stakedEth: 0,
+  stakingProvider: 'Not verified',
+  rwaAllocated: 0,
+  rwaInstrument: 'Not verified',
+  multiSigStatus: 'UNVERIFIED',
+  timelockDelay: 0,
+  lastAuditDate: '',
+  nodesOnline: 0,
+  autoYieldEnabled: false,
+  targetYieldAddress: undefined,
+  clientDiversityRatio: 'Not verified',
+  yieldHistory: [] as any[],
+};
+
+export function createUnverifiedMarshallConfig(address = '') {
+  return {
+    address,
+    ledgerBalance: 0,
+    baseline: 0,
+    hasPrivateKey: false,
+    lastUpdate: '',
+    status: 'UNVERIFIED',
+    addressEvidence: 'UNVERIFIED_PUBLIC_ADDRESS',
+  };
+}
