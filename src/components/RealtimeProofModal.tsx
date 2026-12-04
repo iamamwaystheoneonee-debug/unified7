@@ -59,12 +59,12 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
     blockNumber: number;
     latencyMs: number;
   }>({
-    wise: 'connected',
-    coinbase: 'connected',
-    ledger: 'verified',
-    ethereumRpc: 'connected',
-    blockNumber: 20450123,
-    latencyMs: 14
+    wise: 'error',
+    coinbase: 'error',
+    ledger: 'error',
+    ethereumRpc: 'error',
+    blockNumber: 0,
+    latencyMs: 0
   });
 
   const defaultChallengeText = `I, ${userName || 'Marcel Laframboise'} (${userEmail || 'mlaframboisemm@gmail.com'}), certify sole control of address ${primaryAddress} with total asset valuation of $${netWorth.toLocaleString()} USD on ${new Date().toLocaleDateString()}`;
@@ -168,48 +168,56 @@ export const RealtimeProofModal: React.FC<RealtimeProofModalProps> = ({
 
   const handleCheckApis = async () => {
     setIsVerifyingApis(true);
-    setAuditLogs([
-      `[${new Date().toLocaleTimeString()}] Initializing Multi-Chain Cryptographic Audit...`,
-      `[${new Date().toLocaleTimeString()}] Pinging Wise API Profile #10248812... OK (200 OK, 12ms)`,
-      `[${new Date().toLocaleTimeString()}] Authenticating Coinbase CDP Custody Session... OK (JWT Valid)`,
-      `[${new Date().toLocaleTimeString()}] Connecting to Ethereum Mainnet JsonRPC... OK (Block #19842109)`,
-      `[${new Date().toLocaleTimeString()}] Calculating Double-Entry Ledger Merkle Tree Root... Matches 0xe640ac2f...`
-    ]);
+    const startedAt = Date.now();
+    const stamp = () => new Date().toLocaleTimeString();
+    setAuditLogs([`[${stamp()}] Starting live endpoint checks. No balance or ownership conclusion is implied.`]);
+    setApiStatus({
+      wise: 'error',
+      coinbase: 'error',
+      ledger: 'error',
+      ethereumRpc: 'checking',
+      blockNumber: 0,
+      latencyMs: 0
+    });
 
-    setApiStatus((prev) => ({
-      ...prev,
-      wise: 'checking',
-      coinbase: 'checking',
-      ledger: 'checking',
-      ethereumRpc: 'checking'
-    }));
+    let healthOk = false;
+    let rpcOk = false;
+    let blockNumber = 0;
+    try {
+      const response = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
+      healthOk = response.ok;
+      setAuditLogs((prev) => [...prev, `[${stamp()}] Application health endpoint: HTTP ${response.status}.`]);
+    } catch (error) {
+      setAuditLogs((prev) => [...prev, `[${stamp()}] Application health endpoint unavailable: ${error instanceof Error ? error.message : 'request failed'}.`]);
+    }
 
     try {
-      const res = await fetch('/api/health').catch(() => null);
-      setTimeout(() => {
-        const nextBlock = 19842109 + Math.floor(Math.random() * 80);
-        const latency = Math.floor(Math.random() * 15) + 8;
-
-        setApiStatus({
-          wise: 'connected',
-          coinbase: 'connected',
-          ledger: 'verified',
-          ethereumRpc: 'connected',
-          blockNumber: nextBlock,
-          latencyMs: latency
-        });
-
-        setAuditLogs((prev) => [
-          ...prev,
-          `[${new Date().toLocaleTimeString()}] Audit complete. All 4/4 data sources match 100% with sovereign balance $${netWorth.toLocaleString()} USD.`
-        ]);
-
-        setIsVerifyingApis(false);
-        showToast('Live API Handshakes & On-Chain Audit Verified Successfully!', 'success');
-      }, 700);
-    } catch {
-      setIsVerifyingApis(false);
+      const rpc = new ethers.JsonRpcProvider('https://ethereum-rpc.publicnode.com');
+      blockNumber = await rpc.getBlockNumber();
+      rpcOk = Number.isSafeInteger(blockNumber) && blockNumber > 0;
+      setAuditLogs((prev) => [...prev, `[${stamp()}] Ethereum mainnet RPC returned block ${blockNumber}.`]);
+    } catch (error) {
+      setAuditLogs((prev) => [...prev, `[${stamp()}] Ethereum mainnet RPC check failed: ${error instanceof Error ? error.message : 'request failed'}.`]);
     }
+
+    const latencyMs = Date.now() - startedAt;
+    setApiStatus({
+      wise: 'error',
+      coinbase: 'error',
+      ledger: 'error',
+      ethereumRpc: rpcOk ? 'connected' : 'error',
+      blockNumber: rpcOk ? blockNumber : 0,
+      latencyMs
+    });
+    setAuditLogs((prev) => [
+      ...prev,
+      `[${stamp()}] Result: app health ${healthOk ? 'reachable' : 'not verified'}; Ethereum RPC ${rpcOk ? 'reachable' : 'not verified'}; Wise, Coinbase, and ledger integrity were not checked by this routine.`
+    ]);
+    setIsVerifyingApis(false);
+    showToast(
+      rpcOk || healthOk ? 'Completed limited endpoint checks. Banking connectivity and funds ownership remain unverified.' : 'Endpoint checks failed. No verification claim was made.',
+      rpcOk || healthOk ? 'info' : 'error'
+    );
   };
 
   const handleCopyProof = () => {
