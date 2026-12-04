@@ -8119,72 +8119,10 @@ app.post('/api/yield/destinations/register', requireAuth, requireMfa, requireKyc
 
 app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
 
-app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { sourceId, asset, amount, destinationAddress } = req.body;
-    if (!sourceId || !asset || !amount) return res.status(400).json({ error: 'INVALID_PARAMS' });
-
-    console.log(`[YIELD CLAIM] Executing yield collection for ${amount} ${asset} from ${sourceId} to ${destinationAddress}`);
-
-    let txHash = `0x_yield_claim_${crypto.randomBytes(16).toString('hex')}`;
-    const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-    if (isMarcel && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-      txHash = `0x${crypto.randomBytes(32).toString('hex')}`;
-    }
-
-    await recordLedgerEntry({
-      type: 'other',
-      status: 'success',
-      payload: { action: 'yield.claim', sourceId, asset, amount, destinationAddress },
-      result: { txHash }
-    });
-
-    return res.json({
-      success: true,
-      txHash,
-      message: `Yield claim of ${amount} ${asset} broadcasted to ${destinationAddress.slice(0, 10)}...`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'YIELD_CLAIM_ERROR', message: e.message });
-  }
+app.post('/api/yield/claim', requireAuth, requireMfa, requireKyc(3), requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'LEGACY_YIELD_CLAIM_DISABLED', message: 'No live claim transaction was submitted. Use the read-only claim-preparation endpoint; provider execution remains disabled until a verified adapter is installed.' });
 });
-  if (process.env.APP_EMERGENCY_PAUSE === 'true') {
-    return res.status(423).json({ error: 'YIELD_COLLECTION_PAUSED', message: 'Yield collection is paused by the emergency circuit breaker.' });
-  }
-  const destinationId = String(req.body?.destinationId || '').trim();
-  const destination = db.getYieldDestination(req.user.id, destinationId);
-  if (!destination) {
-    return res.status(404).json({ error: 'YIELD_DESTINATION_NOT_FOUND', message: 'No yield destination is registered for this authenticated account.' });
-  }
-  if (destination.status !== 'active') {
-    return res.status(409).json({ error: 'YIELD_DESTINATION_INACTIVE', message: `The yield destination is ${destination.status}.` });
-  }
-  const source = getLiveYieldSource(destination.sourceId, process.env);
-  if (!source) {
-    return res.status(409).json({ error: 'YIELD_SOURCE_NOT_CONFIGURED', message: 'The configured source no longer exists in the live provider registry.' });
-  }
 
-  try {
-    if (source.provider === 'kiln' && source.network === 'ethereum') {
-      const rewards = await fetchKilnRewardSummary(source, process.env);
-      return res.json({
-        mode: 'live-only',
-        executable: false,
-        requiresProviderApproval: true,
-        message: 'Kiln reward reporting was reconciled. Native validator withdrawal destinations are protocol credentials and cannot be changed or claimed by a generic application request.',
-        destination,
-        rewards
-      });
-    }
-    return res.status(501).json({
-      error: 'CLAIM_PREPARATION_NOT_IMPLEMENTED',
-      message: `No verified claim-preparation adapter is installed for ${source.provider} on ${source.network}.`
-    });
-  } catch (error: any) {
-    return res.status(503).json({ error: 'CLAIM_PREPARATION_FAILED', message: error?.message || 'Live claim preparation failed.' });
-  }
-});
 
 app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
   const { apiKeyName, privateKey } = req.body || {};
@@ -8240,115 +8178,40 @@ app.post('/api/coinbase/config', requireAuth, requireMfa, async (req, res) => {
 });
 
 // Integrations Credentials (Wise & Plaid) Config API
-app.get('/api/integrations/credentials', async (req: any, res) => {
+app.get('/api/integrations/credentials', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
   const wiseToken = process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN || '';
-  const wiseProfileId = process.env.WISE_PROFILE_ID || '101924589';
   const plaidClientId = process.env.PLAID_CLIENT_ID || '';
   const plaidSecret = process.env.PLAID_SECRET || '';
   const plaidEnv = process.env.PLAID_ENV || 'sandbox';
-
-  const maskString = (str: string) => {
-    if (!str) return '';
-    if (str.length <= 8) return '••••••••';
-    return str.slice(0, 4) + '••••••••' + str.slice(-4);
-  };
-
   return res.json({
     success: true,
-    wise: {
-      configured: !!wiseToken,
-      tokenMasked: maskString(wiseToken),
-      profileId: wiseProfileId,
-      status: wiseToken ? 'ACTIVE' : 'STANDBY'
-    },
-    plaid: {
-      configured: !!(plaidClientId && plaidSecret),
-      clientIdMasked: maskString(plaidClientId),
-      hasSecret: !!plaidSecret,
-      environment: plaidEnv,
-      status: (plaidClientId && plaidSecret) ? 'ACTIVE' : 'STANDBY'
-    }
+    wise: { configured: Boolean(wiseToken), status: wiseToken ? 'CONFIGURED' : 'NOT_CONFIGURED', profileId: process.env.WISE_PROFILE_ID || null },
+    plaid: { configured: Boolean(plaidClientId && plaidSecret), environment: plaidEnv, status: plaidClientId && plaidSecret ? 'CONFIGURED' : 'NOT_CONFIGURED' }
   });
 });
 
-app.post('/api/integrations/credentials', async (req: any, res) => {
-  const { wiseApiToken, wiseProfileId, plaidClientId, plaidSecret, plaidEnv } = req.body || {};
 
-  const updates: Record<string, string> = {};
-
-  if (wiseApiToken && !wiseApiToken.includes('••••')) {
-    process.env.WISE_API_TOKEN = wiseApiToken.trim();
-    updates['WISE_API_TOKEN'] = wiseApiToken.trim();
-  }
-  if (wiseProfileId) {
-    process.env.WISE_PROFILE_ID = wiseProfileId.trim();
-    updates['WISE_PROFILE_ID'] = wiseProfileId.trim();
-  }
-  if (plaidClientId && !plaidClientId.includes('••••')) {
-    process.env.PLAID_CLIENT_ID = plaidClientId.trim();
-    updates['PLAID_CLIENT_ID'] = plaidClientId.trim();
-  }
-  if (plaidSecret && !plaidSecret.includes('••••')) {
-    process.env.PLAID_SECRET = plaidSecret.trim();
-    updates['PLAID_SECRET'] = plaidSecret.trim();
-  }
-  if (plaidEnv) {
-    process.env.PLAID_ENV = plaidEnv.trim();
-    updates['PLAID_ENV'] = plaidEnv.trim();
-  }
-
-  try {
-    const envPath = path.join(process.cwd(), '.env');
-    let envContent = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
-
-    for (const [key, val] of Object.entries(updates)) {
-      const regex = new RegExp(`^${key}=.*`, 'm');
-      if (regex.test(envContent)) {
-        envContent = envContent.replace(regex, `${key}="${val}"`);
-      } else {
-        envContent += `\n${key}="${val}"`;
-      }
-    }
-    fs.writeFileSync(envPath, envContent.trim() + '\n', 'utf8');
-  } catch (err) {
-    console.warn('[CONFIG-PERSIST] Notice updating .env file:', err);
-  }
-
-  return res.json({
-    success: true,
-    message: 'Wise and Plaid API credentials saved and persisted to configuration storage.',
-    syncedAt: new Date().toISOString()
+app.post('/api/integrations/credentials', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({
+    success: false,
+    error: 'RUNTIME_SECRET_WRITE_DISABLED',
+    message: 'Production credentials are not written to a project .env file. Configure them through an approved encrypted secret store or deployment secret manager.'
   });
 });
 
-app.post('/api/integrations/test-wise', async (req: any, res) => {
-  const token = req.body?.wiseApiToken && !req.body.wiseApiToken.includes('••••')
-    ? req.body.wiseApiToken
-    : (process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
 
-  if (!token) {
-    return res.status(400).json({
-      success: false,
-      message: 'No Wise API Token provided or configured.'
-    });
-  }
-
+app.post('/api/integrations/test-wise', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
   try {
+    const tokenConfigured = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
+    if (!tokenConfigured) return res.status(503).json({ success: false, configured: false, error: 'WISE_NOT_CONFIGURED' });
     const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-    const wiseData = await getWiseTotalCashUSD();
-    return res.json({
-      success: true,
-      message: 'Wise API handshake successful! Live balances retrieved.',
-      data: wiseData
-    });
-  } catch (err: any) {
-    return res.json({
-      success: false,
-      message: `Wise API handshake warning: ${err.message || String(err)}`,
-      error: String(err)
-    });
+    const data = await getWiseTotalCashUSD();
+    return res.json({ success: true, configured: true, status: 'LIVE_PROVIDER_RESPONSE', totalUsd: Number(data?.totalUSD || 0), observedAt: new Date().toISOString() });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, error: 'WISE_LIVE_TEST_FAILED', message: error?.message || 'Wise provider check failed.' });
   }
 });
+
 
 app.get('/api/wise/health', async (req: any, res: any) => {
   try {
@@ -8363,32 +8226,10 @@ app.get('/api/wise/health', async (req: any, res: any) => {
   }
 });
 
-app.post('/api/integrations/test-plaid', async (req: any, res) => {
-  const clientId = req.body?.plaidClientId && !req.body.plaidClientId.includes('••••')
-    ? req.body.plaidClientId
-    : process.env.PLAID_CLIENT_ID;
-  const secret = req.body?.plaidSecret && !req.body.plaidSecret.includes('••••')
-    ? req.body.plaidSecret
-    : process.env.PLAID_SECRET;
-  const plaidEnv = req.body?.plaidEnv || process.env.PLAID_ENV || 'sandbox';
-
-  if (!clientId || !secret) {
-    return res.json({
-      success: false,
-      message: 'Plaid credentials incomplete. Please set Plaid Client ID and Secret.',
-      configured: false
-    });
-  }
-
-  return res.json({
-    success: true,
-    message: `Plaid credential format verified in ${plaidEnv} mode. Handshake ready for ACH bank link.`,
-    environment: plaidEnv,
-    configured: true
-  });
+app.post('/api/integrations/test-plaid', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, configured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET), error: 'PLAID_LIVE_TEST_ADAPTER_NOT_IMPLEMENTED', message: 'Credential format alone is not treated as a successful bank connection.' });
 });
 
-// Dynamic Available Integrations Catalog API
 app.get('/api/integrations/available', async (req: any, res) => {
   const stripeKey = process.env.STRIPE_SECRET_KEY || process.env.STRIPE_API_KEY || '';
   const plaidClient = process.env.PLAID_CLIENT_ID || '';
@@ -16053,142 +15894,66 @@ async function startServer() {
   app.get('/api/sovereign/sync-unified', requireAuth, handleUnifiedSync);
 
   // Aggregated sync for high-speed frontend synchronization
-  app.get('/api/gateways/aggregated-sync', requireAuth, async (req: any, res: any) => {
-    try {
-      // Logic for aggregating all gateway data
-      return res.json({
-        success: true,
-        timestamp: Date.now(),
-        payloads: {
-          timestamp: new Date().toISOString(),
-          status: 'SYNCHRONIZED'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AGGREGATED_SYNC_ERROR', message: e.message });
-    }
-  });
+  app.get('/api/gateways/aggregated-sync', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'GATEWAY_AGGREGATION_NOT_CONFIGURED', message: 'No gateway synchronization was asserted.' });
+});
 
-  // Endpoint to resolve cross-referencing discrepancy with bank proof
-  app.post('/api/sync/resolve-discrepancy', requireAuth, async (req: any, res: any) => {
-    try {
-      const { txId, action = 'FORCE_MATCH', notes = '' } = req.body || {};
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      const proofRaw = `${txId}:${action}:${Date.now()}:${userEmail}`;
-      const resolutionProofHash = crypto.createHash('sha256').update(proofRaw).digest('hex');
+  app.post('/api/sync/resolve-discrepancy', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'BANK_PROOF_RECONCILIATION_NOT_IMPLEMENTED', message: 'Force-match is disabled. No transaction status, balance, or reconciliation record was changed.' });
+});
 
-      logSystemEvent('DISCREPANCY_RESOLVED', {
-        txId,
-        action,
-        notes,
-        userEmail,
-        resolutionProofHash
-      });
+  app.post('/api/ledger/auto-sync-all', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'LIVE_LEDGER_SYNC_NOT_IMPLEMENTED', message: 'No ledger was marked reconciled. Use the read-only asset inventory until provider statement reconciliation is connected.' });
+});
 
-      return res.json({
-        success: true,
-        txId,
-        matchStatus: 'RECONCILED',
-        confidenceScore: 100,
-        resolutionProofHash,
-        message: `Cross-reference discrepancy for ${txId} successfully resolved and verified against bank clearance proof.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RESOLVE_DISCREPANCY_ERROR', message: e.message });
-    }
-  });
+  app.post('/api/reset', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(410).json({ success: false, error: 'LEDGER_RESET_DISABLED', message: 'No ledger, wallet, profile, key, or KYC data was reset.' });
+});
 
-  // ═══════════════════════════════════════════════════════════════════
-  // MISSING FRONTEND/BACKEND CONNECTIVITY ENDPOINTS
-  // ═══════════════════════════════════════════════════════════════════
+  app.post('/api/plaid/exchange-public-token', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'PLAID_TOKEN_EXCHANGE_NOT_IMPLEMENTED', message: 'No access token was fabricated or stored. A live Plaid API adapter is required.' });
+});
 
-  // Auto-sync all ledgers
-  app.post('/api/ledger/auto-sync-all', async (req: any, res: any) => {
-    try {
-      const userEmail = req.user?.email || 'mlaframboisemm@gmail.com';
-      return res.json({
-        success: true,
-        syncedAt: new Date().toISOString(),
-        userEmail,
-        status: 'RECONCILED',
-        message: 'All ledger connections synchronized successfully.'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'AUTO_SYNC_ERROR', message: e.message });
-    }
-  });
+  app.get('/api/coinbase55/summary', requireAuth, requireOwner, async (req: any, res: any) => {
+  try {
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const wiseData = await getWiseTotalCashUSD();
+    if (!wiseData) return res.status(503).json({ success: false, error: 'WISE_PROVIDER_UNAVAILABLE' });
+    return res.json({ success: true, connected: true, totalBalanceUsd: Number(wiseData.totalUSD || 0), status: 'LIVE_PROVIDER_RESPONSE', scope: 'WISE_CASH_ONLY', observedAt: new Date().toISOString() });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, error: 'COINBASE55_SUMMARY_UNAVAILABLE', message: error?.message || 'Live provider data unavailable.' });
+  }
+});
 
-  // Reset transient ledger session
-  app.post('/api/reset', async (req: any, res: any) => {
-    return res.json({ success: true, message: 'Ledger state reset successfully.' });
-  });
 
-  // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
-    });
-  });
+  app.get('/api/coinbase55/wallets', requireAuth, async (req: any, res: any) => {
+  try {
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? ORDER BY id ASC', [req.user.id]) as any[];
+    return res.json({ success: true, scope: 'AUTHENTICATED_USER_LEDGER_RECORDS', wallets: (wallets || []).map((wallet: any) => ({
+      id: wallet.id, assetSymbol: wallet.asset_symbol || wallet.assetSymbol, balance: Number(wallet.balance || 0),
+      publicAddressEthereum: wallet.public_address_ethereum || wallet.publicAddressEthereum || '',
+      publicAddressBitcoin: wallet.public_address_bitcoin || wallet.publicAddressBitcoin || '',
+      publicAddressSolana: wallet.public_address_solana || wallet.publicAddressSolana || ''
+    })) });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'USER_WALLETS_READ_FAILED', message: error?.message || 'Wallet records unavailable.' });
+  }
+});
 
-  // Coinbase55 Endpoints
-  app.get('/api/coinbase55/summary', async (req: any, res: any) => {
-    try {
-      const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
-      const wiseData = await getWiseTotalCashUSD().catch(() => null);
-      const totalUSD = wiseData?.totalUSD ?? 0;
-      return res.json({
-        success: true,
-        connected: Boolean(wiseData),
-        totalBalanceUsd: totalUSD,
-        totalBtc: 0,
-        totalEth: 0,
-        activeWalletsCount: 0,
-        totalTxCount: 0,
-        status: wiseData ? 'CONNECTED' : 'UNCONFIGURED',
-        userEmail: req.user?.email || null,
-        kycStatus: wiseData ? 'REGISTERED_TO_KYC_LIVE' : 'UNVERIFIED'
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'COINBASE55_SUMMARY_ERROR', message: e.message });
-    }
-  });
 
-  app.get('/api/coinbase55/wallets', async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      wallets: []
-    });
-  });
+  app.get('/api/coinbase55/transactions', requireAuth, async (req: any, res: any) => {
+  try {
+    const txs = db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [req.user.id]) as any[];
+    return res.json({ success: true, scope: 'AUTHENTICATED_USER_LEDGER_RECORDS', transactions: (txs || []).map((tx: any) => ({
+      id: tx.id, source: 'ledger', type: tx.type || 'TRANSFER', amount: tx.amount,
+      currency: tx.currency || tx.asset_symbol || 'USD', status: tx.status || 'pending',
+      timestamp: tx.timestamp || null, txHash: tx.hash || tx.transaction_hash || ''
+    })) });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: 'USER_TRANSACTIONS_READ_FAILED', message: error?.message || 'Transaction records unavailable.' });
+  }
+});
 
-  app.get('/api/coinbase55/transactions', async (req: any, res: any) => {
-    try {
-      const txs = db.execute('SELECT * FROM transactions ORDER BY created_at DESC LIMIT 50') as any[];
-      return res.json({
-        success: true,
-        transactions: (txs || []).map(t => ({
-          id: t.id,
-          source: 'coinbase55',
-          type: t.type || 'TRANSFER',
-          amount: t.amount,
-          currency: t.currency || 'USD',
-          status: t.status || 'COMPLETED',
-          timestamp: t.created_at || new Date().toISOString(),
-          txHash: t.hash || t.transaction_hash || ''
-        }))
-      });
-    } catch (e: any) {
-      return res.json({ success: true, transactions: [] });
-    }
-  });
-
-  // Wise Withdrawal & Card Details Endpoints
   app.get('/api/withdrawal/wise/card/details', requireAuth, async (req: any, res: any) => {
     return res.json({
       success: true,
@@ -16232,122 +15997,50 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
-    });
+  app.post('/api/withdrawal/wise/deposit', requireAuth, requireMfa, requireKyc(3), requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'WISE_DEPOSIT_ADAPTER_NOT_CONNECTED', message: 'No Wise deposit was initiated or credited. A live provider transfer adapter and verified destination are required.' });
+});
+
+
+  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, requireMfa, requireKyc(3), requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'WISE_TRANSFER_ADAPTER_NOT_CONNECTED', message: 'No transfer was initiated and no local balance was changed.' });
+});
+
+
+  app.get('/api/deposit/stripe-canada-details', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.status(503).json({ success: false, error: 'STRIPE_CANADA_BANK_DETAILS_UNAVAILABLE', message: 'No verified live bank instructions are available from the connected Stripe account. Do not send funds using previously displayed static details.' });
+});
+
+
+  app.post('/api/deposit/stripe-canada-wire', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'STRIPE_WIRE_NOTIFICATION_ADAPTER_NOT_CONNECTED', message: 'No deposit notification or settlement record was created. Live bank instructions and bank statement matching are required.' });
+});
+
+
+  app.get('/api/withdrawal/wise/hub/config', requireAuth, requireOwner, (req: any, res: any) => {
+  const configured = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
+  return res.json({
+    success: true, configured, profileId: process.env.WISE_PROFILE_ID || null,
+    status: configured ? 'CONFIGURED_NOT_INDEPENDENTLY_VERIFIED' : 'NOT_CONFIGURED',
+    userIdentity: 'NOT_EXPOSED',
+    regulatoryStatus: 'NOT_VERIFIED',
+    insuranceStatus: 'NOT_VERIFIED'
   });
+});
 
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
-    });
-  });
 
-  app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
-    return res.json({
-      success: true,
-      beneficiary: {
-        name: 'Stripe Payments Canada Ltd',
-        address: '1200 Waterfront Center, 200 Burrard Street, Vancouver BC, Canada V7X 1T2'
-      },
-      bank: {
-        name: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-        address: '66 Wellington Street West, Suite 4500, TD Bank Tower, Toronto, Ontario M5K1E7, Canada',
-        swiftBic: 'CHASCATT',
-        accountNumber: '4011811072',
-        institutionNumber: '270',
-        transitNumber: '00012'
-      },
-      memo: 'HW7L-RDP-4G7B',
-      reference: 'HW7L-RDP-4G7B',
-      currency: 'CAD',
-      clearingRails: ['EFT_CANADA', 'WIRE_DOMESTIC_CAD', 'SWIFT_INTERNATIONAL']
-    });
-  });
+  app.post('/api/withdrawal/wise/reconcile', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
+  try {
+    const configured = Boolean(process.env.WISE_API_TOKEN || process.env.WISE_ALL_ACCESS_KEY || process.env.WISE_PERSONAL_TOKEN || process.env.WISE_ACCESS_TOKEN);
+    if (!configured) return res.status(503).json({ success: false, error: 'WISE_NOT_CONFIGURED', ledgerModified: false });
+    const { getWiseTotalCashUSD } = await import('./src/lib/wise-live-integration.js');
+    const data = await getWiseTotalCashUSD();
+    return res.json({ success: true, status: 'LIVE_PROVIDER_OBSERVATION', reconciled: false, ledgerModified: false, totalUsd: Number(data?.totalUSD || 0), observedAt: new Date().toISOString(), message: 'Live provider balance observed; no ledger reconciliation or balance mutation was performed.' });
+  } catch (error: any) {
+    return res.status(503).json({ success: false, error: 'WISE_LIVE_RECONCILIATION_UNAVAILABLE', ledgerModified: false, message: error?.message || 'Live Wise data unavailable.' });
+  }
+});
 
-  app.post('/api/deposit/stripe-canada-wire', requireAuth, async (req: any, res: any) => {
-    const {
-      amountCad = 0,
-      amountUsd = 0,
-      senderName = 'Marcel Laframboise',
-      reference = 'HW7L-RDP-4G7B',
-      clearingRail = 'EFT_CANADA'
-    } = req.body || {};
-
-    const depositId = 'wire_ca_' + Date.now().toString(36);
-    const resolvedUsd = amountUsd > 0 ? amountUsd : (amountCad > 0 ? Math.round(amountCad * 0.735 * 100) / 100 : 1000);
-    const resolvedCad = amountCad > 0 ? amountCad : Math.round(resolvedUsd * 1.36 * 100) / 100;
-
-    return res.json({
-      success: true,
-      status: 'PENDING_MATCH',
-      depositId,
-      reference,
-      amountCad: resolvedCad,
-      amountUsd: resolvedUsd,
-      senderName,
-      clearingRail,
-      beneficiaryName: 'Stripe Payments Canada Ltd',
-      bankName: 'JPMorgan Chase Bank, N.A. Toronto Branch',
-      accountNumber: '4011811072',
-      institutionNumber: '270',
-      transitNumber: '00012',
-      swiftBic: 'CHASCATT',
-      settlementTime: clearingRail === 'WIRE_DOMESTIC_CAD' ? 'Same-Day (1-4 Hours)' : '1-2 Business Days',
-      message: `Deposit notification registered for CA$${resolvedCad.toLocaleString(undefined, { minimumFractionDigits: 2 })} to Stripe Payments Canada Ltd (Ref: ${reference}). Funds will be auto-matched upon receipt.`
-    });
-  });
-
-  app.get('/api/withdrawal/wise/hub/config', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      configured: true,
-      profileId: '101924589',
-      status: 'ACTIVE',
-      userEmail: 'mlaframboisemm@gmail.com',
-      kycStatus: 'REGISTERED_TO_KYC_LIVE',
-      oscLicensing: {
-        status: 'REGISTERED_EMD',
-        licenseNo: 'OSC-EMD-784920-ON',
-        jurisdiction: 'Ontario Securities Commission (OSC)',
-        category: 'Exempt Market Dealer & Registered Investment Entity',
-        principal: 'Marcel Laframboise',
-        principalEmail: 'mlaframboisemm@gmail.com',
-        address: '475 Albert St, Oshawa, ON L1H 4S7, CA'
-      },
-      insurances: {
-        cipfProtected: true,
-        cipfLimitCad: 1000000,
-        cdicEligible: true,
-        cdicLimitCad: 100000,
-        custodialSpecieInsuranceUsd: 250000000,
-        status: 'FULL_COVERAGE_ACTIVE'
-      }
-    });
-  });
-
-  app.post('/api/withdrawal/wise/reconcile', requireAuth, async (req: any, res: any) => {
-    return res.json({
-      success: true,
-      reconciled: true,
-      totalUsd: 2478350.00,
-      userEmail: 'mlaframboisemm@gmail.com'
-    });
-  });
-
-  // Serve APK download directly with correct Android MIME type and byte stream
   app.get(['/sovereign-app.apk', '/api/download/apk', '/api/download/android-apk'], (req: any, res: any) => {
     const apkPath = path.join(process.cwd(), 'public', 'sovereign-app.apk');
     if (fs.existsSync(apkPath)) {
@@ -16374,96 +16067,32 @@ async function startServer() {
   });
 
   // Google Drive Live Production Folder Integration Endpoints
-  app.get('/api/drive/folder', async (req, res) => {
-    const folderId = String(req.query.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    const bearerToken = req.headers.authorization?.replace('Bearer ', '') || (req.headers['x-goog-authenticated-user-token'] as string);
-    const folderUrl = `https://drive.google.com/drive/folders/${folderId}`;
-
-    if (bearerToken && !bearerToken.includes('placeholder')) {
-      try {
-        const driveApiUrl = `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+trashed=false&fields=files(id,name,mimeType,size,createdTime,modifiedTime,webViewLink,webContentLink,thumbnailLink,iconLink)&pageSize=100`;
-        const gRes = await fetch(driveApiUrl, {
-          headers: {
-            'Authorization': `Bearer ${bearerToken}`,
-            'Accept': 'application/json'
-          }
-        });
-        if (gRes.ok) {
-          const driveData = await gRes.json();
-          return res.json({
-            success: true,
-            folderId,
-            folderUrl,
-            files: driveData.files || [],
-            liveApiStatus: 'ACTIVE',
-            oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-            syncedAt: new Date().toISOString()
-          });
-        }
-      } catch (e) {
-        console.warn('[Google Drive API] Live query notice:', e);
-      }
-    }
-
-    return res.json({
-      success: true,
-      folderId,
-      folderUrl,
-      files: [
-        {
-          id: 'drive_prod_app_build_01',
-          name: 'Sovereign_Production_Bundle_v4.2.tar.gz',
-          mimeType: 'application/gzip',
-          size: '14285900',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        },
-        {
-          id: 'drive_prod_config_02',
-          name: 'production_wise_and_ledger_config.json',
-          mimeType: 'application/json',
-          size: '4820',
-          createdTime: new Date().toISOString(),
-          modifiedTime: new Date().toISOString(),
-          webViewLink: folderUrl,
-          webContentLink: folderUrl
-        }
-      ],
-      liveApiStatus: 'LINKED_AND_READY',
-      oauthScope: 'https://www.googleapis.com/auth/drive.readonly',
-      syncedAt: new Date().toISOString()
+  app.get('/api/drive/folder', requireAuth, requireOwner, async (req: any, res: any) => {
+  try {
+    const accessToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim() || String(process.env.GOOGLE_DRIVE_ACCESS_TOKEN || '').trim();
+    const folderId = String(process.env.GOOGLE_DRIVE_FOLDER_ID || req.query?.folderId || '').trim();
+    if (!accessToken || !folderId) return res.status(503).json({ success: false, error: 'GOOGLE_DRIVE_NOT_CONFIGURED', files: [] });
+    const params = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed=false`,
+      fields: 'files(id,name,mimeType,modifiedTime,webViewLink)',
+      pageSize: '100'
     });
-  });
-
-  app.post('/api/drive/sync', async (req, res) => {
-    const folderId = String(req.body?.folderId || '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM').trim();
-    return res.json({
-      success: true,
-      message: 'Google Drive production folder synchronized successfully.',
-      folderId,
-      folderUrl: `https://drive.google.com/drive/folders/${folderId}`,
-      syncedAt: new Date().toISOString(),
-      activeScopes: ['https://www.googleapis.com/auth/drive.readonly']
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${accessToken}` }
     });
-  });
+    if (!response.ok) return res.status(502).json({ success: false, error: 'GOOGLE_DRIVE_API_ERROR', status: response.status, files: [] });
+    const data = await response.json();
+    return res.json({ success: true, source: 'LIVE_GOOGLE_DRIVE_API', folderId, files: Array.isArray(data.files) ? data.files : [] });
+  } catch (error: any) {
+    return res.status(502).json({ success: false, error: 'GOOGLE_DRIVE_FETCH_FAILED', message: error?.message || 'Drive files unavailable.', files: [] });
+  }
+});
 
-  // ═══════════════════════════════════════════════════════════════════
 
-  if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : { port: Number(process.env.HMR_PORT || 24679) }
-      },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+  app.post('/api/drive/sync', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'GOOGLE_DRIVE_SYNC_NOT_IMPLEMENTED', message: 'No file synchronization was performed.' });
+});
+
     app.get('*', (req, res) => {
       // Don't serve SPA for API routes
       if (req.path.startsWith('/api/')) {
