@@ -287,6 +287,8 @@ class RelationalLedgerDatabase {
 
   /** Store authenticated, user-submitted public watch addresses without asserting ownership or changing balances. */
   public registerWatchAddresses(userId: string, addresses: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }>): number {
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    if (!encryptionKey) throw new Error('LEDGER_ENCRYPTION_KEY_UNAVAILABLE');
     const targetState = this.transactionSnapshot || this.state;
     const user = targetState.users.find((candidate) => candidate.id === userId);
     if (!user) throw new Error('AUTHENTICATED_WALLET_OWNER_NOT_FOUND');
