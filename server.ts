@@ -7270,7 +7270,8 @@ app.post('/api/integrations/test-wise', requireAuth, requireMfa, async (req: any
   }
 });
 
-app.get('/api/wise/health', requireAuth, async (req: any, res: any) => {
+app.get('/api/wise/health', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const { getSystemHealthReport } = await import('./src/lib/system-health.js');
     return await getSystemHealthReport(req, res);
