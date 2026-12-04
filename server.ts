@@ -12357,125 +12357,44 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 
 // Plaid Link & Stripe Integration Endpoints
 app.post('/api/plaid/create-link-token', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
-  const plaidClientId = process.env.PLAID_CLIENT_ID;
-  const plaidSecret = process.env.PLAID_SECRET;
-  const plaidEnv = process.env.PLAID_ENV || 'sandbox';
-
-  if (plaidClientId && plaidSecret) {
-    try {
-      const plaidHost = plaidEnv === 'production' 
-        ? 'https://production.plaid.com' 
-        : plaidEnv === 'development' 
-        ? 'https://development.plaid.com' 
-        : 'https://sandbox.plaid.com';
-
-      const response = await fetch(`${plaidHost}/link/token/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: plaidClientId,
-          secret: plaidSecret,
-          client_name: 'Sovereign Finance',
-          country_codes: ['US', 'CA'],
-          language: 'en',
-          user: { client_user_id: req.user?.id ? String(req.user.id) : 'user_sovereign' },
-          products: ['auth', 'transactions']
-        })
-      });
-      const data = await response.json();
-      if (data && data.link_token) {
-        return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
-      }
-    } catch (e: any) {
-      console.warn('[PLAID LINK] Live token creation error:', e?.message);
-    }
-  }
-
-  return res.json({
-    success: true,
-    link_token: `link-sandbox-${Date.now()}`,
-    expiration: new Date(Date.now() + 3600000).toISOString(),
-    message: 'Plaid Link token ready (Sandbox Mode).'
-  });
-});
-
-app.post('/api/plaid/link', requireAuth, requireMfa, requireOwner, async (req: any, res: any) => {
-  const { public_token, account_id } = req.body || {};
-  return res.json({
-    success: true,
-    access_token: `access-sandbox-${Date.now()}`,
-    item_id: `item-sandbox-${Date.now()}`,
-    account_id: account_id || 'acc_sandbox_01',
-    message: 'Plaid bank account linked successfully.'
-  });
-});
-
-app.post('/api/plaid/stripe-connect', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
+  const plaidClientId = String(process.env.PLAID_CLIENT_ID || '').trim();
+  const plaidSecret = String(process.env.PLAID_SECRET || '').trim();
+  const plaidEnv = String(process.env.PLAID_ENV || 'sandbox').toLowerCase();
+  if (!plaidClientId || !plaidSecret) return res.status(503).json({ success: false, error: 'PLAID_NOT_CONFIGURED' });
   try {
-    const { public_token, access_token, account_id, bank_name, last_four, currency, user_email } = req.body || {};
-
-    const resolvedAccessToken = access_token || `access-live-plaid-${Date.now()}`;
-    const resolvedAccountId = account_id || `acc_plaid_${Date.now().toString(36)}`;
-    const resolvedEmail = user_email || req.user?.email || 'user@sovereigns.ca';
-    const resolvedBankName = bank_name || 'Chase Bank';
-    const resolvedLastFour = last_four || '8329';
-    const resolvedCurrency = currency || 'USD';
-
-    // 1. Generate Plaid Processor Token for Stripe
-    const bankAccountToken = await createPlaidStripeProcessorToken(resolvedAccessToken, resolvedAccountId);
-
-    // 2. Attach Bank Token to Stripe Customer
-    const stripeIntegration = await attachBankTokenToStripeCustomer(bankAccountToken, resolvedEmail, resolvedBankName);
-
-    const record: PlaidStripeConnectedBank = {
-      id: `plaid_stripe_${Date.now()}`,
-      plaidAccessToken: resolvedAccessToken,
-      plaidAccountId: resolvedAccountId,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      status: 'ACTIVE_STRIPE_ACH',
-      createdAt: new Date().toISOString(),
-      userEmail: resolvedEmail
-    };
-
-    PLAID_STRIPE_CONNECTED_BANKS.unshift(record);
-
-    return res.json({
-      success: true,
-      connected: true,
-      processor: 'plaid_stripe_ach',
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      status: 'ACTIVE_STRIPE_ACH',
-      record,
-      message: `Plaid bank account (${resolvedBankName} ••••${resolvedLastFour}) successfully connected to Stripe for instant ACH payments.`
+    const host = plaidEnv === 'production' ? 'https://production.plaid.com' : plaidEnv === 'development' ? 'https://development.plaid.com' : 'https://sandbox.plaid.com';
+    const response = await fetch(`${host}/link/token/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: plaidClientId, secret: plaidSecret, client_name: 'UNIFIED7',
+        country_codes: ['CA', 'US'], language: 'en',
+        user: { client_user_id: String(req.user.id) }, products: ['auth', 'transactions']
+      })
     });
-  } catch (err: any) {
-    console.error('[PLAID STRIPE CONNECT ERROR]', err);
-    return res.status(500).json({
-      error: 'PLAID_STRIPE_CONNECT_FAILED',
-      message: err.message || 'Failed to connect Plaid bank account to Stripe.'
-    });
+    const data = await response.json();
+    if (!response.ok || !data?.link_token) return res.status(502).json({ success: false, error: 'PLAID_LINK_TOKEN_CREATION_FAILED', providerStatus: response.status });
+    return res.json({ success: true, link_token: data.link_token, expiration: data.expiration, environment: plaidEnv });
+  } catch (error: any) {
+    return res.status(502).json({ success: false, error: 'PLAID_LINK_TOKEN_CREATION_FAILED', message: error?.message || 'Plaid is unavailable.' });
   }
 });
 
-app.get('/api/plaid/stripe-status', requireAuth, requireOwner, async (req: any, res: any) => {
-  return res.json({
-    success: true,
-    connectedSources: PLAID_STRIPE_CONNECTED_BANKS,
-    totalConnected: PLAID_STRIPE_CONNECTED_BANKS.length,
-    stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
-    plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET)
-  });
+
+app.post('/api/plaid/link', requireAuth, requireMfa, requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'PLAID_TOKEN_EXCHANGE_STORAGE_NOT_IMPLEMENTED', message: 'No Plaid public token was exchanged, no access token was fabricated or stored, and no bank account was marked linked. Encrypted per-user token storage is required.' });
 });
+
+
+app.post('/api/plaid/stripe-connect', requireAuth, requireMfa, requireKyc(3), requireOwner, (req: any, res: any) => {
+  return res.status(501).json({ success: false, error: 'PLAID_STRIPE_PROCESSOR_NOT_CONFIGURED', message: 'No processor token was generated and no Stripe bank account was attached. A verified Plaid access token and secure storage are required.' });
+});
+
+
+app.get('/api/plaid/stripe-status', requireAuth, requireOwner, (req: any, res: any) => {
+  return res.json({ success: true, configured: false, status: 'NOT_CONFIGURED', connectedBanks: 0, message: 'No verified Plaid-to-Stripe bank connection is stored.' });
+});
+
 
 app.post('/api/stripe/plaid-ach-payment', requireAuth, requireMfa, requireKyc(3), requireOwner, async (req: any, res: any) => {
   try {
