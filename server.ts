@@ -11091,7 +11091,7 @@ app.post('/api/withdrawal/initiate', requireAuth, withdrawalRateLimiter, require
 });
 
 // New: Redirect-based withdrawal initiation using PKCE + state
-app.post('/api/withdraw/redirect', requireAuth, requireMfa, requireKyc(3), requireOwner, (_req: any, res: any) => {
+app.post('/api/withdraw/redirect', (_req: any, res: any) => {
   return res.status(501).json({
     success: false,
     error: 'BANK_WITHDRAWAL_AUTH_NOT_CONFIGURED',
