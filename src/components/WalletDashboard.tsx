@@ -56,7 +56,7 @@ export const WalletDashboard: React.FC = () => {
   }), [snapshot]);
   const providerUsdBalances = providerBalances.filter((item: any) => String(item.symbol || '').toUpperCase() === 'USD');
   const providerUsdTotal = providerUsdBalances.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
-  const combinedUsdSubtotal = (completeTotal ?? pricedSubtotal) + providerUsdTotal;
+  const combinedUsdSubtotal = (completeTotal ?? (isSnapshotFresh ? pricedSubtotal : 0)) + providerUsdTotal;
 
   return (
     <div className="space-y-6 text-white max-w-7xl mx-auto">
@@ -114,7 +114,7 @@ export const WalletDashboard: React.FC = () => {
           {providerUsdBalances.length > 0 && <div className="rounded-lg border border-blue-900 bg-blue-950/50 p-3">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-blue-200">USD-denominated subtotal</div>
             <div className="text-xl font-bold font-mono text-white">${combinedUsdSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-            <p className="text-[10px] text-slate-400">{completeTotal !== null ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual records excluded.' : 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual records excluded.'}</p>
+            <p className="text-[10px] text-slate-400">{completeTotal !== null ? 'Complete on-chain valuation plus live USD provider cash. CAD and manual records excluded.' : isSnapshotFresh ? 'Partial subtotal: on-chain valuation is incomplete. Unpriced assets, CAD, and manual records excluded.' : 'On-chain snapshot is stale; this subtotal includes only fresh provider USD cash. On-chain assets, CAD, and manual records excluded.'}</p>
           </div>}
         </div>}
         {snapshot?.limitations?.length > 0 && <p className="text-[10px] text-slate-500">{snapshot.limitations.join(' ')}</p>}
