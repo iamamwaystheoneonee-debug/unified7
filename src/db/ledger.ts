@@ -156,15 +156,30 @@ export interface LedgerIntegrityReport {
 
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
-const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 const isProductionRuntime = String(process.env.NODE_ENV || '').trim() === 'production';
 const configuredPathRequiresPersistentMount = Boolean(configuredPath && configuredPath.startsWith('/data/'));
+const persistentMountAvailable = (() => {
+  try {
+    const mount = fs.statSync('/data');
+    const root = fs.statSync('/');
+    return mount.isDirectory() && mount.dev !== root.dev;
+  } catch {
+    return false;
+  }
+})();
+
+if (isProductionRuntime && configuredPath && !configuredPathRequiresPersistentMount) {
+  throw new Error(
+    'PRODUCTION_LEDGER_PATH_NOT_PERSISTENT: production ledger storage must be configured under the persistent /data mount. ' +
+    'Startup is blocked rather than silently falling back to a project-local or ephemeral database.'
+  );
+}
 
 if (isProductionRuntime && configuredPathRequiresPersistentMount && !persistentMountAvailable) {
   throw new Error(
     'PERSISTENT_LEDGER_MOUNT_UNAVAILABLE: production was configured to store the ledger under /data, ' +
-    'but the persistent mount is unavailable. Startup is blocked to prevent silently switching to an ephemeral project-path ledger.'
+    'but /data is not a separately mounted persistent filesystem. Startup is blocked to prevent silent use of ephemeral storage.'
   );
 }
 
