@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { DEFAULT_HOLDINGS, DEFAULT_USD_BALANCE, parseStoredUsdBalance, preserveStoredHoldings } from '../src/lib/portfolio-state';
+import { DEFAULT_HOLDINGS, DEFAULT_SOVEREIGN_INTEL_STATE, DEFAULT_SOVEREIGN_TOKENS, DEFAULT_USD_BALANCE, createUnverifiedMarshallConfig, parseStoredUsdBalance, preserveStoredHoldings } from '../src/lib/portfolio-state';
 import { usePortfolioStore } from '../src/store/portfolio-store';
 
 const savedHoldings = [
@@ -23,6 +23,21 @@ assert.equal(parseStoredUsdBalance('-10'), 0);
 assert.equal(parseStoredUsdBalance('0'), 0);
 assert.equal(parseStoredUsdBalance('1234.56'), 1234.56,
   'An existing persisted cash value is preserved rather than replaced by a default.');
+
+assert.deepEqual(DEFAULT_SOVEREIGN_TOKENS, [], 'No synthetic token inventory may be seeded.');
+assert.equal(DEFAULT_SOVEREIGN_INTEL_STATE.stakedEth, 0);
+assert.equal(DEFAULT_SOVEREIGN_INTEL_STATE.rwaAllocated, 0);
+assert.equal(DEFAULT_SOVEREIGN_INTEL_STATE.multiSigStatus, 'UNVERIFIED');
+assert.equal(DEFAULT_SOVEREIGN_INTEL_STATE.autoYieldEnabled, false);
+
+const unverifiedMarshallConfig = createUnverifiedMarshallConfig('0x0000000000000000000000000000000000000001');
+assert.equal(unverifiedMarshallConfig.address, '0x0000000000000000000000000000000000000001');
+assert.equal(unverifiedMarshallConfig.ledgerBalance, 0);
+assert.equal(unverifiedMarshallConfig.baseline, 0);
+assert.equal(unverifiedMarshallConfig.hasPrivateKey, false,
+  'A public address must never imply that the application has its private key.');
+assert.equal(unverifiedMarshallConfig.status, 'UNVERIFIED');
+assert.equal(unverifiedMarshallConfig.addressEvidence, 'UNVERIFIED_PUBLIC_ADDRESS');
 
 const storeState = usePortfolioStore.getState();
 assert.deepEqual(storeState.rawHoldings, {}, 'The centralized portfolio store must start without synthetic asset balances.');
