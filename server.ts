@@ -2687,6 +2687,7 @@ app.get('/api/bitcoin-rpc/info', async (req: any, res: any) => {
 });
 
 app.get('/api/shakepay/status', requireAuth, requireMfa, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
   try {
     const status = await fetchShakepayStatus();
     const readiness = verifyShakepayIntegrationReady();
