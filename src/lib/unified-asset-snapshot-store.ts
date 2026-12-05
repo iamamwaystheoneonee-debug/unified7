@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { secretsManager } from './secrets-manager';
 
 interface EncryptedSnapshotFile {
@@ -11,6 +12,38 @@ interface EncryptedSnapshotFile {
   tag: string;
   ciphertext: string;
 }
+export type SnapshotStorageDurability =
+  | 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED'
+  | 'DATA_PATH_NOT_MOUNTED'
+  | 'EPHEMERAL_INSTANCE';
+
+function isWithinPath(candidatePath: string, rootPath: string): boolean {
+  const candidate = resolve(candidatePath);
+  const root = resolve(rootPath);
+  return candidate === root || candidate.startsWith(root + sep);
+}
+
+/** Pure mount-info classifier, exported so durability labels can be regression-tested. */
+export function classifySnapshotStorageDurability(filePath: string, mountInfo: string): SnapshotStorageDurability {
+  const resolvedPath = resolve(filePath);
+  if (!isWithinPath(resolvedPath, '/data')) return 'EPHEMERAL_INSTANCE';
+  const hasDataMount = mountInfo.split(/\r?\n/).some((line) => {
+    const mountPoint = String(line.split(' ')[4] || '').replace(/\\040/g, ' ');
+    return Boolean(mountPoint && isWithinPath(resolvedPath, mountPoint) && isWithinPath(mountPoint, '/data'));
+  });
+  return hasDataMount ? 'DATA_MOUNT_PRESENT_DURABILITY_UNVERIFIED' : 'DATA_PATH_NOT_MOUNTED';
+}
+
+export function getSnapshotStorageDurability(filePath: string): SnapshotStorageDurability {
+  let mountInfo = '';
+  try {
+    mountInfo = readFileSync('/proc/self/mountinfo', 'utf8');
+  } catch {
+    // Missing mount metadata must never be treated as proof of persistence.
+  }
+  return classifySnapshotStorageDurability(filePath, mountInfo);
+}
+
 async function getEncryptionKey(salt: Buffer): Promise<Buffer> {
   const secret = await secretsManager.getSecret('SOVEREIGN_ENCRYPTION_KEY') ||
     await secretsManager.getSecret('SOVEREIGN_DB_ENCRYPTION_KEY');
@@ -61,14 +94,16 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
   }
 }
 /** Returns null for absent/expired snapshots; authentication failures never return plaintext. */
-export async function readEncryptedUnifiedAssetSnapshot<T = any>(userId: string, maxAgeMs = 20 * 60 * 1000): Promise<{ snapshot: T; generatedAt: string; ageMs: number } | null> {
+export async function readEncryptedUnifiedAssetSnapshot<T = any>(userId: string, maxAgeMs = 20 * 60 * 1000): Promise<{ snapshot: T; generatedAt: string; ageMs: number; storageDurability: SnapshotStorageDurability } | null> {
   try {
     let serialized: string;
+    let usedPath = snapshotPath();
     try {
-      serialized = await readFile(snapshotPath(), 'utf8');
+      serialized = await readFile(usedPath, 'utf8');
     } catch (primaryReadError) {
       if (process.env.ASSET_SYNC_SNAPSHOT_PATH || activeSnapshotPath) throw primaryReadError;
-      serialized = await readFile(ephemeralSnapshotPath(), 'utf8');
+      usedPath = ephemeralSnapshotPath();
+      serialized = await readFile(usedPath, 'utf8');
     }
     const record = JSON.parse(serialized) as EncryptedSnapshotFile;
     if (record.version !== 1 || record.algorithm !== 'aes-256-gcm') return null;
@@ -86,7 +121,7 @@ export async function readEncryptedUnifiedAssetSnapshot<T = any>(userId: string,
     const ageMs = Date.now() - Date.parse(generatedAt);
     const snapshot = payload?.users?.[userId];
     if (!snapshot || !Number.isFinite(ageMs) || ageMs < 0 || ageMs > maxAgeMs) return null;
-    return { snapshot: snapshot as T, generatedAt, ageMs };
+    return { snapshot: snapshot as T, generatedAt, ageMs, storageDurability: getSnapshotStorageDurability(usedPath) };
   } catch {
     return null;
   }

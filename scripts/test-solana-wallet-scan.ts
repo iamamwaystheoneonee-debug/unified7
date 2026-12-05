@@ -31,7 +31,7 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 try {
   const scan = await scanSolanaWallet(
     { id: 'wallet-sol-1', address: '11111111111111111111111111111111' },
-    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }
   );
   assert.equal(scan.status, 'SUCCESS');
   assert.equal(scan.observations.length, 3);
@@ -39,6 +39,16 @@ try {
   assert.equal(scan.observations[0].formattedAmount, '1.5');
   assert.equal(scan.observations[1].formattedAmount, '1.2345');
   assert.equal(scan.observations[2].formattedAmount, '1.2345');
+  assert.ok(scan.observations.every((item) => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD'));
+
+  const watchOnly = await scanSolanaWallet(
+    { id: 'public-address-import-1', address: '11111111111111111111111111111111' },
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+  );
+  assert.equal(watchOnly.status, 'SUCCESS');
+  assert.ok(watchOnly.observations.every((item) => item.addressEvidence === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS'),
+    'A user-submitted public watch address must remain unverified in native and SPL observations.');
+
   assert.equal(scan.slot, 500);
   assert.deepEqual(calls.sort(), ['getBalance', 'getTokenAccountsByOwner', 'getTokenAccountsByOwner'].sort());
 
@@ -81,7 +91,7 @@ try {
   }) as typeof fetch;
   const partial = await scanSolanaWallet(
     { id: 'wallet-sol-partial', address: '11111111111111111111111111111111' },
-    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta' }
+    { rpcUrl: 'https://rpc.example.invalid', network: 'mainnet-beta', addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD' }
   );
   assert.equal(partial.status, 'PARTIAL');
   assert.equal(partial.observations.length, 2);

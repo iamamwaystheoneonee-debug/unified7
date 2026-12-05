@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, fetchAllAlchemyTokenBalances, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { matchesWalletOwnerBinding } from '../src/lib/wallet-address-evidence';
+
+// Owner binding: all configured identity claims must match; one-field legacy bindings remain valid.
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'owner@example.com' }, 'owner-1', 'owner@example.com'), true);
+assert.equal(matchesWalletOwnerBinding({ id: 'other-user', email: 'owner@example.com' }, 'owner-1', 'owner@example.com'), false,
+  'A matching email must not override a configured user-ID mismatch.');
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'other@example.com' }, 'owner-1', 'owner@example.com'), false,
+  'A matching user ID must not override a configured email mismatch.');
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1' }, 'owner-1', ''), true);
+assert.equal(matchesWalletOwnerBinding({ email: 'owner@example.com' }, '', 'owner@example.com'), true);
+assert.equal(matchesWalletOwnerBinding({ id: 'owner-1', email: 'owner@example.com' }, '', ''), false,
+  'No configured owner binding must never authorize imported assets or provider balances.');
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -18,8 +30,8 @@ assert.deepEqual(
   Object.fromEntries(Object.entries(targets).map(([chain, rows]) => [chain, rows.map((row) => row.addressId)])),
   {
     '1': ['addr-evm-marshall', 'addr-evm-permanent'],
-    '10': ['addr-evm-marshall'],
-    '42161': ['addr-evm-marshall'],
+    '10': ['addr-op-reserve'],
+    '42161': ['addr-arb-reserve'],
     '8453': ['addr-base-vault'],
     '137': [],
     '56': [],
@@ -47,9 +59,28 @@ assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECO
 
 const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
 assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
-assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
-assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged watch targets retain the authenticated wallet record ID.');
+assert.equal(mergedTargets[1][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_AND_IMPORTED_REGISTRY');
+assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged targets retain the authenticated wallet record ID.');
 assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
+
+const watchOnly = buildEvmWatchTargetsFromUserWallets([{
+  id: 'watch-user-1-abcdef123456',
+  publicAddressEthereum: targets[1][0].address,
+  blockchainLinked: false
+}]);
+assert.equal(watchOnly[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS');
+const mergedWatchOnly = mergeEvmWatchTargets(targets, watchOnly)[1]
+  .find((row) => row.address.toLowerCase() === targets[1][0].address.toLowerCase());
+assert.equal(mergedWatchOnly?.addressEvidence, 'UNVERIFIED_WATCH_AND_IMPORTED_REGISTRY');
+assert.equal(mergedWatchOnly?.addressId, 'watch-user-1-abcdef123456',
+  'Merged imported/watch-only targets retain the watch record ID and never gain trusted evidence.');
+
+const conflictingDuplicate = buildEvmWatchTargetsFromUserWallets([
+  { id: 'wallet-linked-record', publicAddressEthereum: targets[1][0].address, blockchainLinked: true },
+  { id: 'watch-user-2-abcdef123456', publicAddressEthereum: targets[1][0].address, blockchainLinked: false }
+]);
+assert.equal(conflictingDuplicate[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'A duplicate unverified watch row must not be upgraded by a second row.');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
@@ -62,4 +93,40 @@ assert.deepEqual(
   { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
-console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
+const conflictingDuplicateReverse = buildEvmWatchTargetsFromUserWallets([
+  { id: 'watch-user-3-abcdef123456', publicAddressEthereum: targets[1][0].address, blockchainLinked: false },
+  { id: 'wallet-linked-record-reverse', publicAddressEthereum: targets[1][0].address, blockchainLinked: true },
+]);
+assert.equal(conflictingDuplicateReverse[1][0].addressEvidence, 'UNVERIFIED_PUBLIC_WATCH_ADDRESS',
+  'Duplicate EVM evidence must remain unverified when row order is reversed.');
+
+const paginationRequests: Array<{ method: string; params: any[] }> = [];
+const paginated = await fetchAllAlchemyTokenBalances(async (method, params) => {
+  paginationRequests.push({ method, params });
+  if (paginationRequests.length === 1) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000001', tokenBalance: '0x1' }], pageKey: 'page-2' };
+  }
+  if (paginationRequests.length === 2) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000002', tokenBalance: '0x2' }], pageKey: 'page-3' };
+  }
+  return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000003', tokenBalance: '0x3' }] };
+}, '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+assert.equal(paginated.complete, true);
+assert.equal(paginated.pageCount, 3);
+assert.equal(paginated.tokenBalances.length, 3, 'All indexed ERC-20 pages must be collected.');
+assert.equal(paginationRequests[0].method, 'alchemy_getTokenBalances');
+assert.equal(paginationRequests[0].params[2].maxCount, 100);
+assert.equal(paginationRequests[1].params[2].pageKey, 'page-2');
+assert.equal(paginationRequests[2].params[2].pageKey, 'page-3');
+
+const partialPagination = await fetchAllAlchemyTokenBalances(async (_method, params) => {
+  if (!params[2].pageKey) {
+    return { tokenBalances: [{ contractAddress: '0x0000000000000000000000000000000000000004', tokenBalance: '0x4' }], pageKey: 'next' };
+  }
+  throw new Error('provider rate limit');
+}, '0x742d35Cc6634C0532925a3b844Bc454e4438f44e');
+assert.equal(partialPagination.complete, false);
+assert.equal(partialPagination.errorCode, 'INDEXED_TOKEN_DISCOVERY_PARTIAL');
+assert.equal(partialPagination.tokenBalances.length, 1, 'Previously received pages must be retained after a later page failure.');
+
+console.log('PASS: EVM watchlist provenance is conservative and indexed ERC-20 discovery follows every page.');

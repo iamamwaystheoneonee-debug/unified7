@@ -3,7 +3,8 @@ import { authenticateSession } from './auth-session.js';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { buildOnChainValuation, buildUnifiedAssetSnapshot, sanitizeCachedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { getWalletAddressEvidence, matchesWalletOwnerBinding } from '../src/lib/wallet-address-evidence.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
@@ -49,6 +50,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     res.setHeader('Cache-Control', 'private, no-store');
     const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id));
     if (cached) {
+      const safeSnapshot = sanitizeCachedAssetSnapshot(cached.snapshot as Record<string, any>);
       return res.status(200).json({
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
@@ -57,8 +59,8 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
           'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
           'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
         ],
-        ...cached.snapshot,
-        cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
+        ...safeSnapshot,
+        cache: { source: 'ENCRYPTED_SYNC_WORKER_CACHE', storageDurability: cached.storageDurability, ageMs: cached.ageMs, generatedAt: cached.generatedAt }
       });
     }
 
@@ -68,14 +70,13 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     }
     const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
       id: String(wallet.id || ''),
-      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+      blockchainLinked: wallet.blockchainLinked ?? wallet.blockchain_linked,
+      addressEvidence: String(wallet.addressEvidence || '')
     })));
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const allowImportedRegistry = Boolean(
-      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
-      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
-    );
+    const allowImportedRegistry = matchesWalletOwnerBinding(req.user, importedOwnerUserId, importedOwnerEmail);
     const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
     const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
 
@@ -83,7 +84,10 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
       if (!address) return null;
       const expectedLedgerSats = String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'BTC' ? btcBalanceToSats(wallet.balance) : null;
-      return { walletRecordId: String(wallet.id || ''), audit: await auditBitcoinAddressUtxos({
+      return {
+        walletRecordId: String(wallet.id || ''),
+        addressEvidence: getWalletAddressEvidence(wallet),
+        audit: await auditBitcoinAddressUtxos({
         address, expectedLedgerSats, network: process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet'
       }) };
     }));
@@ -92,14 +96,14 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       if (!address) return null;
       return scanSolanaWallet({ id: String(wallet.id || ''), address }, {
         rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0],
-        network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta'
+        network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta',
+        addressEvidence: getWalletAddressEvidence(wallet)
       });
     }));
 
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
-    const isWiseOwner = Boolean((ownerUserId && String(req.user.id) === ownerUserId) ||
-      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail));
+    const isWiseOwner = matchesWalletOwnerBinding(req.user, ownerUserId, ownerEmail);
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (isWiseOwner) {
       try {
@@ -120,12 +124,11 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       wiseProviderBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
+    const valuation = buildOnChainValuation(pricing.observations);
 
     return res.status(200).json({
       success: true,
+      addressEvidenceSchemaVersion: 2,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [
         'Provider-held balances require explicit owner binding and live provider responses.',
@@ -138,13 +141,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       ],
       ...snapshot,
       observations: pricing.observations,
-      valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
-      },
+      valuation,
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
     });
   } catch {

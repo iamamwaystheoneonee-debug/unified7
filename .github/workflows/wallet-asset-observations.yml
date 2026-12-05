@@ -1,0 +1,61 @@
+name: Wallet Asset Observation CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'api/unified-assets-api.ts'
+      - 'src/lib/bitcoin-utxo-audit.ts'
+      - 'src/lib/multi-chain-watch-sync.ts'
+      - 'src/lib/solana-wallet-scan.ts'
+      - 'src/lib/unified-asset-registry.ts'
+      - 'src/lib/unified-asset-sync-worker.ts'
+      - 'src/lib/unified-asset-snapshot-store.ts'
+      - 'src/lib/wallet-address-evidence.ts'
+      - 'scripts/test-*.ts'
+      - '.github/workflows/wallet-asset-observations.yml'
+  push:
+    branches:
+      - 'agent/wallet/**'
+    paths:
+      - 'api/unified-assets-api.ts'
+      - 'src/lib/bitcoin-utxo-audit.ts'
+      - 'src/lib/multi-chain-watch-sync.ts'
+      - 'src/lib/solana-wallet-scan.ts'
+      - 'src/lib/unified-asset-registry.ts'
+      - 'src/lib/unified-asset-sync-worker.ts'
+      - 'src/lib/unified-asset-snapshot-store.ts'
+      - 'src/lib/wallet-address-evidence.ts'
+      - 'scripts/test-*.ts'
+      - '.github/workflows/wallet-asset-observations.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wallet-asset-observations-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Read-only wallet and asset observation tests
+        run: npm run test:asset-observations
+      - name: Security and verification suites
+        run: npm test
+      - name: Production build
+        run: npm run build
