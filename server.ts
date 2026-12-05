@@ -1106,7 +1106,8 @@ async function syncSecretsFromSovereignTerminal() {
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ pin })
+      body: JSON.stringify({ pin }),
+      signal: AbortSignal.timeout(5000)
     });
 
     if (!response.ok) {
@@ -1136,12 +1137,26 @@ async function syncSecretsFromSovereignTerminal() {
   }
 }
 
+async function withStartupTimeout<T>(operation: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function initializeRuntimeSecrets() {
   // Resolve the project before the shared manager's first access so it can use
   // the Firebase project config as well as explicit GCP project environment vars.
   resolveSecretManagerProjectId();
   try {
-    await secretsManager.initializeOnStartup();
+    await withStartupTimeout(secretsManager.initializeOnStartup(), 8000, 'Secret Manager initialization');
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Secrets manager enclave pre-warming notice', error: error?.message || 'unknown error' });
   }
@@ -1149,17 +1164,18 @@ async function initializeRuntimeSecrets() {
   normalizeCredentialEnvAliases();
 
   try {
-    await loadSecretsFromSecretManager();
+    await withStartupTimeout(loadSecretsFromSecretManager(), 10000, 'Runtime secret bootstrap');
   } catch (error: any) {
-    logSystemEvent('WARNING', { message: 'Runtime secret bootstrap failed', error: error?.message || 'unknown error' });
+    logSystemEvent('WARNING', { message: 'Runtime secret bootstrap failed or timed out', error: error?.message || 'unknown error' });
   }
 
   try {
-    await syncSecretsFromSovereignTerminal();
+    await withStartupTimeout(syncSecretsFromSovereignTerminal(), 6000, 'Sovereign terminal secret sync');
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Sovereign terminal secret sync skipped/failed', error: error?.message || 'unknown error' });
   }
 
+  normalizeCredentialEnvAliases();
   SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
   JWT_SECRET = requireStrongSecret('JWT_SECRET');
 
@@ -1563,7 +1579,15 @@ const mailerSend = mailersendApiKey ? new MailerSend({ apiKey: mailersendApiKey 
 
 const app = express();
 app.set('trust proxy', 1);
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const PORT = (() => {
+  const rawPort = process.env.PORT;
+  if (rawPort === undefined || rawPort.trim() === '') return 3000;
+  const parsedPort = Number(rawPort);
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new Error(`Invalid PORT value "${rawPort}". Expected an integer from 1 to 65535.`);
+  }
+  return parsedPort;
+})();
 
 // Initialize centralized logging system
 const logger = initializeLogger();
@@ -16460,13 +16484,23 @@ async function startServer() {
   }
 
   function startStripeAggregationWorker(intervalMs = 5 * 60 * 1000) {
-    syncAllStripeBalances();
-    setInterval(syncAllStripeBalances, intervalMs);
+    const runCycle = () => {
+      void syncAllStripeBalances().catch((error: unknown) => {
+        console.warn('[STRIPE AGGREGATION] Background sync failed; listener remains available:', getErrorMessage(error));
+      });
+    };
+    runCycle();
+    setInterval(runCycle, intervalMs);
   }
 
   function startReconciliationEngine(intervalMs = 24 * 60 * 60 * 1000) {
-    setTimeout(runAsymmetricForensicAudit, 10000);
-    setInterval(runAsymmetricForensicAudit, intervalMs);
+    const runCycle = () => {
+      void runAsymmetricForensicAudit().catch((error: unknown) => {
+        console.warn('[RECONCILIATION] Background audit failed; listener remains available:', getErrorMessage(error));
+      });
+    };
+    setTimeout(runCycle, 10000);
+    setInterval(runCycle, intervalMs);
   }
 
   function startManualPayoutQueueWorker(intervalMs = 60 * 1000) {
@@ -16494,7 +16528,7 @@ async function startServer() {
     setInterval(runCycle, intervalMs);
   }
 
-  const startListener = (port: number, attemptedPorts = new Set<number>()) => {
+  const startListener = (port: number) => {
     const server = app.listen(port, '0.0.0.0', () => {
       console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
       // Secret Manager initialization is awaited in startServer() before listen().
@@ -16569,19 +16603,11 @@ async function startServer() {
     });
 
     server.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' && !attemptedPorts.has(port)) {
-        attemptedPorts.add(port);
-        const fallbackPort = port + 1;
-        logSystemEvent('WARNING', {
-          port,
-          fallbackPort,
-          message: `Port ${port} is busy; retrying on ${fallbackPort}`
-        });
-        startListener(fallbackPort, attemptedPorts);
-        return;
-      }
-
-      logSystemEvent('ERROR', { error: error.message, code: error.code });
+      const message = error.code === 'EADDRINUSE'
+        ? `Required port ${port} is already in use. Refusing to listen on a different port because the hosting platform routes traffic to PORT=${port}.`
+        : `HTTP listener failed on required port ${port}: ${error.message}`;
+      console.error('[Startup] FATAL:', message);
+      logSystemEvent('ERROR', { error: message, code: error.code, requiredPort: port });
       process.exit(1);
     });
   };
@@ -16589,4 +16615,13 @@ async function startServer() {
   startListener(PORT);
 }
 
-startServer();
+startServer().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error('[Startup] FATAL: server initialization failed before the listener became ready:', message);
+  try {
+    logSystemEvent('ERROR', { message: 'Server initialization failed before listener readiness', error: message });
+  } catch {
+    // Startup logging must not hide the original failure.
+  }
+  process.exit(1);
+});

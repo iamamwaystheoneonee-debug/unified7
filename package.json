@@ -8,7 +8,6 @@
     "turnkey": "npm run build && npx cap sync android && npm start",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "render-build": "bun install && npm run build",
-    "postinstall": "npm run build",
     "start": "node start.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
@@ -51,7 +50,8 @@
     "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts",
     "test:unified-asset-registry": "tsx scripts/test-unified-asset-registry.ts",
     "assets:sync": "tsx scripts/sync-unified-assets.ts",
-    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts"
+    "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
+    "postinstall": "npm run build"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

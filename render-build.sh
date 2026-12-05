@@ -1,24 +1,15 @@
 #!/usr/bin/env bash
-# exit on error
-set -o errexit
+set -Eeuo pipefail
 
-echo "🚀 Starting Bulletproof Sovereignty Build..."
+echo "[Render Build] Node: $(node --version)"
+echo "[Render Build] npm: $(npm --version)"
 
-# Force Node Version (if not already set by Render)
-# Current Gold Master Requirement: Node 22+
-node --version
+# Install the locked dependency graph. The package postinstall hook performs
+# the production build once, including when Render invokes "bun install".
+npm ci --no-audit --no-fund
 
-# Absolute Truth: We use NPM, not Yarn or Bun.
-# We remove any auto-generated yarn files if Render injected them.
-rm -rf yarn.lock
-rm -rf .bundle
+# Fail the build if the postinstall build did not produce both runtime artifacts.
+test -s dist/server.cjs
+test -s dist/index.html
 
-# Clean Install
-echo "📦 Installing dependencies via NPM..."
-npm_config_build_from_source=true npm install
-
-# Build Web Assets & Hardened Backend
-echo "🛠️ Compiling Production Gold Master..."
-npm run build
-
-echo "✅ Build Complete & Verified."
+echo "[Render Build] Verified dist/server.cjs and dist/index.html."
