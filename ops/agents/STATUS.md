@@ -1,3 +1,41 @@
+## Lead Integrator status — 2026-12-05 14:30 UTC
+
+This run rechecked the documented four workstreams and AutoSort adjunct. This is an evidence update, not a release approval.
+
+### Repository, PRs and CI
+- Main remains `68f8090ed9af0d864a02f93dd0592450c71b5c06` in the latest verified Render deployment record. The status-board/agent charter documents remain on `ops/lead-integrator-status-2026-12-03`, not main; the charter README confirms four workstreams plus AutoSort as an adjunct.
+- The open work remains split across Wallet/Core-owned PRs and the integration/app proposals. No PR was merged or retargeted. Provider adapter proposals #18/#20/#80 overlap; #138 is the AutoSort replacement proposal; #171 carries governance/status documentation. The search endpoint did not return PR records in this run, so PR-wide freshness/state could not be independently enumerated here.
+- No fresh executable test result was obtained. The current-main workflow-run lookup did not return usable run data; the latest recorded CI evidence remains runner-allocation failures before steps, and an empty combined status is not a pass. Do not interpret this as green CI.
+- Main package scripts show `render-build` = `bun install && npm run build`, `start` = `node start.cjs`, `lint` = `tsc --noEmit`, and `test` runs five security-oriented scripts. There is no declared Playwright/Cypress browser E2E script. Render is configured to run `bun install` / `bun run start`, which differs from the repository's declared Render/start scripts; resolve this through a reviewed manifest/config proposal, not a live settings edit.
+
+### Integrations & Infrastructure (separate workstream)
+- Render service `unified7` (`srv-dandh86gekts738k9tpg`) is not suspended, Free, Oregon, one web-service instance, branch `main`, auto-deploy on commit. Its latest deployment record is `dep-dc8ch2btqb8s73cnobkg`, commit `68f8090ed9af0d864a02f93dd0592450c71b5c06`, status `live`; deployment completed 2026-12-03 01:43 UTC. The service configuration still has no health-check path and exposes no verified persistent disk.
+- Workspace inventory again reports no Postgres instances and no Key Value instances. Thus no durable shared queue/database or attached persistent disk is evidenced. The app's 15-minute in-process timer is not an independently supervised worker. No worker service, paid plan, database, disk, environment variable, or production setting was created/changed.
+- PR #20 adapter code uses an unsigned `x-webhook-id`/`x-event-id` header as the event key while HMAC verification covers only the raw body. This allows the same valid signed body/signature to be replayed with a different unsigned ID and admitted as a new inbox row. Finding posted to [PR #20](https://github.com/whenwerisee-spec/unified7/pull/20), comment 7439568235.
+- PR #80 fixes that particular event-ID binding by extracting the ID from the signed body and adds explicit idempotent-handler registration, environment-qualified idempotency keys and lease-token completion fencing. However, a handler running beyond the fixed five-minute stale-lease threshold can still overlap a reclaimed execution; lease-token fencing protects inbox completion, not an already-issued external side effect. Downstream idempotency at the side-effect boundary and lease renewal/deadline tests remain required. Finding posted to [PR #80](https://github.com/whenwerisee-spec/unified7/pull/80), comment 7439568585.
+- Both proposals explicitly refuse generic HMAC for Wise/Stripe and direct those providers to native verification, which is the correct boundary. Native Wise/Stripe durable inbox wiring and settlement reconciliation remain incomplete. Select and reconcile one canonical adapter implementation; do not combine competing branches wholesale.
+
+### Application & Quality (separate workstream)
+- Main `GoogleDriveFolderHub.tsx` still presents “Google Drive OAuth Active”, “Live Production Linked”, a production-linked folder narrative, `VERIFIED_ACTIVE` Wise sync, and success-shaped sync messaging. It sends the UNIFIED7 JWT, not a Google OAuth access token, to `/api/drive/*`. Its file-size formatter substitutes “14.2 MB” when size is missing. These are not evidence of a Google-authorized Drive connection or verified sync. PR #138 proposes the safer isolated replacement; do not create a competing UI patch or deploy it.
+- Current `package.json` has no browser E2E runner/script. Authenticated browser tests still need to cover tenant isolation, empty/stale/unavailable asset states, Drive OAuth absence/expiry, provider failures, and settlement status truthfulness. CI has not supplied executable validation evidence in this run.
+- Main settlement callback remains fail-closed per prior source review; do not relax it to make the UI appear operational.
+
+### AutoSort / File Organizer (cross-cutting adjunct)
+- Archive remains recovered and SHA-256 verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`. It is a standalone snapshot, not a drop-in library.
+- PR #138 source review reconfirms the `/data` check only detects a mount/path and does not prove backup, restart durability or restore. The previously recorded audit truncation/tamper-evidence, cross-store audit atomicity, crash-orphan cleanup and directory-fsync issues remain release blockers. The wallet-address import path crosses into Wallet's DB before the organizer audit save; any fix must be coordinated with Wallet/Core via an idempotent transaction/outbox or reconciliation contract, not by changing their stores independently.
+- Keep quarantine, server-side size/base64/MIME/signature validation, owner scoping, private previews, provenance and explicit owner approval. Do not overlay archive server/bootstrap/seed/ledger/wallet/payment/database files. Organizer metadata remains separate from the financial ledger and key vault.
+
+### Wallet, Core and persistent runner coordination
+- Wallet charter assigns ownership of address ownership evidence, chain scanning and encrypted snapshot lifecycle to Wallet; Core owns auth/session, ledger/audit invariants, secrets and durable storage/recovery. No Wallet/Core source changes were made in this integration run.
+- Runner architecture remains design-only. A persistent runner requires durable queue/state, isolated worker compute, restart recovery, monitoring/alerting and tested restore. Render Free plus a scheduled automation is not an always-on system. Status remains **NOT DEPLOYED; 24/7 execution NOT CLAIMED**.
+
+### Rollback and preservation
+- This update changes only the documentation branch. Rollback: revert this status-board commit on that branch.
+- No application source, financial data, database, wallet address/key/balance, credentials, secrets, KYC/profile lock, audit history or production configuration was changed. No signing, broadcasting, payment, payout, trading, transfer, merge or deployment was performed.
+- Next gates: canonicalize provider adapters with replay/slow-handler tests; reconcile Render/package commands via reviewed PR; obtain an executable CI runner; add browser E2E; and coordinate AutoSort/Wallet/Core cross-store audit consistency before any release review.
+
+---
+
 ## Lead Integrator status — 2026-12-03 22:50 UTC
 
 This is the current evidence-backed status. Historical entries below are retained as an audit trail and may describe older commits or runtime states.
