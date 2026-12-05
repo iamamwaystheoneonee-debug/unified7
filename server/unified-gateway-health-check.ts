@@ -14,18 +14,26 @@ export async function runUnifiedGatewayHealthAudit() {
   console.log(`[MAINTENANCE MODE] Enabled: ${maintenance.enabled} | Reason: ${maintenance.reason}`);
 
   const gateways = await checkAllNonStripeGateways();
-  console.log(`[GATEWAYS AUDIT] Audited ${gateways.length} production non-Stripe rails:`);
+  const unverifiedGateways = gateways.filter(g => g.status === 'unknown');
+  const statusFeedChecks = gateways.filter(g => g.evidence === 'PUBLIC_STATUS_FEED');
+  console.log(`[GATEWAYS AUDIT] ${gateways.length} non-Stripe rails listed; ${statusFeedChecks.length} public status-feed check(s), ${unverifiedGateways.length} account/provider check(s) unverified:`);
   for (const g of gateways) {
-    console.log(` - [${g.category}] ${g.gateway} -> ${g.status} (${g.endpoint})`);
+    console.log(` - [${g.category}] ${g.gateway} -> ${g.status} [${g.evidence}; authenticated=${g.authenticated}]`);
   }
 
   const btcConfig = getBitcoinRpcConfig();
-  console.log(`[BLOCKCHAIN] Bitcoin Core RPC Target: ${btcConfig.url} (User: ${btcConfig.rpcUser})`);
+  const btcCredentialsPresent = Boolean(btcConfig.rpcUser && btcConfig.rpcPassword);
+  console.log(`[BLOCKCHAIN] Bitcoin Core RPC credentials present: ${btcCredentialsPresent ? 'yes' : 'no'} (connection not tested; endpoint and username withheld)`);
 
-  console.log('=== AUDIT COMPLETE: ALL SYSTEMS NOMINAL ===');
+  console.log(unverifiedGateways.length
+    ? '=== AUDIT COMPLETE: PROVIDER VERIFICATION INCOMPLETE ==='
+    : '=== AUDIT COMPLETE: ALL REPORTED CHECKS HAVE EVIDENCE ===');
   return {
     maintenance,
     gatewaysCount: gateways.length,
-    btcRpcUrl: btcConfig.url,
+    gatewaysUnverifiedCount: unverifiedGateways.length,
+    statusFeedChecksCount: statusFeedChecks.length,
+    bitcoinRpcCredentialsPresent: btcCredentialsPresent,
+    bitcoinRpcConnection: 'NOT_TESTED',
   };
 }

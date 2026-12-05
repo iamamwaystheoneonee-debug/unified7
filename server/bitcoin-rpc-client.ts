@@ -12,14 +12,18 @@ export interface BitcoinRpcConfig {
 
 export function getBitcoinRpcConfig(): BitcoinRpcConfig {
   return {
-    url: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:8332',
-    rpcUser: process.env.BITCOIN_RPC_USER || 'bitcoinrpc',
-    rpcPassword: process.env.BITCOIN_RPC_PASSWORD || 'local_secure_rpc_pass',
+    // Support both the legacy runtime names and the documented BTC_* names.
+    url: process.env.BITCOIN_RPC_URL || process.env.BTC_RPC_URL || 'http://127.0.0.1:8332',
+    rpcUser: process.env.BITCOIN_RPC_USER || process.env.BTC_RPC_USER || '',
+    rpcPassword: process.env.BITCOIN_RPC_PASSWORD || process.env.BTC_RPC_PASSWORD || '',
   };
 }
 
 export async function callBitcoinRpc(method: string, params: any[] = []): Promise<any> {
   const config = getBitcoinRpcConfig();
+  if (!config.rpcUser || !config.rpcPassword) {
+    throw new Error('BITCOIN_RPC_CREDENTIALS_NOT_CONFIGURED');
+  }
   const credentials = Buffer.from(`${config.rpcUser}:${config.rpcPassword}`).toString('base64');
 
   const res = await fetch(config.url, {

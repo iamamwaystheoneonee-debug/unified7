@@ -54,6 +54,7 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
+import { CREDENTIAL_INTEGRATION_MAP, inspectCredentialIntegration } from './src/lib/credential-integration-map.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
@@ -2735,6 +2736,39 @@ app.get('/api/health/providers', requireAuth, requireMfa, async (req: any, res: 
       message: error?.message || 'Failed to evaluate provider health.'
     });
   }
+});
+
+
+// Read-only credential integration catalog; values are never returned or logged.
+app.get('/api/admin/integrations/credential-catalog', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED', message: 'Credential status is restricted to administrators.' });
+  }
+  const integrations = CREDENTIAL_INTEGRATION_MAP.map((definition) => {
+    const status = inspectCredentialIntegration(definition, process.env);
+    return {
+      id: definition.id,
+      displayName: definition.displayName,
+      category: definition.category,
+      configured: status.configured,
+      requiredKeyCount: definition.requiredKeys?.length ?? definition.envKeys.length,
+      presentKeys: status.presentKeys,
+      missingRequiredKeys: status.missingRequiredKeys,
+      notes: definition.notes,
+    };
+  });
+  return res.json({
+    success: true,
+    mode: 'PRESENCE_ONLY',
+    valuesExposed: false,
+    checkedAt: new Date().toISOString(),
+    integrations,
+    summary: {
+      total: integrations.length,
+      configured: integrations.filter((item) => item.configured).length,
+      incomplete: integrations.filter((item) => !item.configured).length,
+    },
+  });
 });
 
 app.get('/api/runtime/config', requireAuth, requireMfa, async (req: any, res: any) => {
