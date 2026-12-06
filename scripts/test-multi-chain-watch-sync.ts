@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, getAlchemyRpcUrl, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+
+assert.equal(getAlchemyRpcUrl(1, 'test-key'), 'https://eth-mainnet.g.alchemy.com/v2/test-key');
+assert.equal(getAlchemyRpcUrl(10, 'test-key'), 'https://opt-mainnet.g.alchemy.com/v2/test-key');
+assert.equal(getAlchemyRpcUrl(42161, 'test-key'), 'https://arb-mainnet.g.alchemy.com/v2/test-key');
+assert.equal(getAlchemyRpcUrl(8453, 'test-key'), 'https://base-mainnet.g.alchemy.com/v2/test-key');
+assert.equal(getAlchemyRpcUrl(137, 'test-key'), 'https://polygon-mainnet.g.alchemy.com/v2/test-key');
+assert.equal(getAlchemyRpcUrl(56, 'test-key'), undefined,
+  'Do not assume an Alchemy EVM endpoint for BNB Smart Chain.');
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
