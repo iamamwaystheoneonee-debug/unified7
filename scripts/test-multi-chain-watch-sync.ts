@@ -8,6 +8,8 @@ assert.equal(getAlchemyRpcUrl(8453, 'test-key'), 'https://base-mainnet.g.alchemy
 assert.equal(getAlchemyRpcUrl(137, 'test-key'), 'https://polygon-mainnet.g.alchemy.com/v2/test-key');
 assert.equal(getAlchemyRpcUrl(56, 'test-key'), undefined,
   'Do not assume an Alchemy EVM endpoint for BNB Smart Chain.');
+assert.equal(getAlchemyRpcUrl(1, ''), undefined, 'Do not construct an Alchemy endpoint without a configured key.');
+assert.equal(getAlchemyRpcUrl(1, '   '), undefined, 'Whitespace-only Alchemy keys are not configured.');
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
