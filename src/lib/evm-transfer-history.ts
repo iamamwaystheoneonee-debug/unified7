@@ -132,6 +132,32 @@ function normalizeTransfer(
   };
 }
 
+
+export interface AlchemyIndexedRpcClient {
+  send(method: string, params: unknown[]): Promise<unknown>;
+}
+
+/** Adapt an ethers JsonRpcProvider-like client to the scanner's injectable fetcher. */
+export function createAlchemyTransferPageFetcher(
+  provider: AlchemyIndexedRpcClient
+): EvmTransferPageFetcher {
+  return async (filter) => {
+    const response = await provider.send('alchemy_getAssetTransfers', [filter]);
+    if (!response || typeof response !== 'object') {
+      throw new Error('ALCHEMY_TRANSFER_RESPONSE_INVALID');
+    }
+    const payload = response as Record<string, unknown>;
+    if (!Array.isArray(payload.transfers) ||
+        (payload.pageKey !== undefined && typeof payload.pageKey !== 'string')) {
+      throw new Error('ALCHEMY_TRANSFER_RESPONSE_INVALID');
+    }
+    return {
+      transfers: payload.transfers,
+      ...(typeof payload.pageKey === 'string' ? { pageKey: payload.pageKey } : {})
+    };
+  };
+}
+
 /**
  * Reads incoming and outgoing indexed transfers independently. Pagination and
  * total work are bounded for each direction; incomplete pages remain PARTIAL.
