@@ -486,3 +486,35 @@ This continuation uses the live GitHub main branch and the governance branch sep
 3. Coordinate one canonical webhook adapter path across #20/#80/#126; add slow-handler, replay, downstream idempotency and restart tests.
 4. Keep #138 isolated; request fresh branch comparison/rebase plan and executable API/storage/audit tests before review.
 5. Establish root-level CI validation and browser E2E in isolated PRs; no self-merge or production deploy.
+
+
+## Lead Integrator Render inspection — 2026-12-06 17:03 UTC
+
+Owner confirmed Render workspace `My Workspace` (`tea-daak1pss728c738k7vag`). Read-only inspection completed; no Render settings, services, environment variables, deploys, databases or disks were changed.
+
+### Confirmed Render inventory
+- Workspace service inventory contains three web services: `unified7` (`srv-dandh86gekts738k9tpg`, Free, Oregon, branch `main`); `unified-ai-integration-hub` (`srv-dc4s31sipgvc738p40ig`, Free, Ohio, branch `feature/unified-ai-integration-hub`, Docker context `integration-hub`); and legacy `UNIFIED6` (`srv-daakaq1srm7s73f6oamg`, Free, Oregon). The Integration Hub is a separate service, not the UNIFIED7 app or a persistent agent runner.
+- Explicit service-type inventory returned no background workers, no cron jobs and no private services. Workspace inventory returned no Render Postgres and no Key Value instances.
+- UNIFIED7 service configuration: Free web service, one instance, Oregon, auto-deploy on commit, branch `main`, public URL `https://unified7-wszf.onrender.com`, no configured health-check path. Service details expose no disk attachment; treat persistent disk as **not verified**, not as provisioned. No durable queue or separate worker service exists in this workspace inventory.
+- The current deployment is still `dep-dc8ch2btqb8s73cnobkg`, commit `68f8090ed9af0d864a02f93dd0592450c71b5c06`, status `live`, started 2026-12-03 01:40:26 UTC and finished 01:43:10 UTC. Its `updatedAt` field was 2026-12-06 16:44:21 UTC, but deploy event history contains no new deploy; this timestamp is not evidence of a new build or release.
+- Live service commands remain `bun install` and `bun run start`; main package declares `render-build` and `start` (Node `start.cjs`). Main `render.yaml` describes another service identity and different runtime/commands/disk/plan. The manifest does not describe the currently observed live `unified7` service; reconcile by PR only.
+
+### Runtime log evidence (2026-12-06 16:44–16:59 UTC)
+- Latest inspected app startup log shows Secret Manager initialization skipped because no explicit Google credential source is configured; the bootstrap reports 1 of 23 configured operational secrets loaded. It reports fallback/self-bootstrapped secrets for encryption/JWT configuration. This is a production security/configuration blocker requiring a controlled owner-led configuration review; do not rotate or replace any credentials as part of this workstream.
+- The same startup reports safe standby mode and money-moving features deactivated pending credentials. This supports the existing fail-closed posture; do not weaken it.
+- Startup scheduled an in-process read-only asset sync every 900,000 ms and logged snapshot target `/data/unified7-asset-snapshots.enc`. Two subsequent cycles at 16:45 and 16:59 failed with `UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS` and retained the previous snapshot. This is evidence of an in-process timer, not a durable independently supervised worker or successful owner-bound asset refresh.
+- The process then logged a SIGTERM at 16:59:53 UTC. No cause is established by this log line alone; investigate restart/deploy/event correlation before attributing it to a crash or infrastructure failure.
+- Do not expose environment values or credentials in the status board. This review recorded only configuration states and safe diagnostic messages.
+
+### Updated Integrations & Infrastructure assessment
+- Live workspace inventory disproves any assumption that the separate Integration Hub is the persistent runner. It is a Free web service in Ohio with no health check configured; the UNIFIED7 app is a distinct Free web service in Oregon.
+- There is no background worker, cron service, Postgres, Key Value or verified persistent disk. Durable queue, worker isolation, restart recovery and monitoring remain unimplemented/unverified. 24/7 execution is not claimed.
+- Render/package/Blueprint mismatch remains an infrastructure PR task. Do not alter live commands, service plan, disk, environment, auto-deploy or domain without explicit approval.
+
+### Updated Application & Quality / Wallet dependencies
+- Asset sync runtime logs confirm that the timer fires, but no authenticated users are available and the previous snapshot is retained. Wallet's owner-bound/read-only refresh dependency remains unresolved; do not create synthetic users or fake balances.
+- Secret Manager fallback and missing explicit credential source are Core-owned security/configuration dependencies. Escalate to Core without changing secrets or weakening startup guards.
+- No E2E test, provider webhook replay, settlement, signing, transfer or money movement was executed during this Render inspection.
+
+### Rollback and preservation
+- This entry is documentation-only on `ops/lead-integrator-status-2026-12-03`; rollback is to revert this status-board commit. No service setting, environment variable, disk, database, deployment, ledger, wallet, credential, secret, KYC/profile lock or audit history was modified.
