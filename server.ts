@@ -13291,7 +13291,15 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
+app.post('/api/stripe/payout', requireAuth, requireMfa, async (_req: any, res) => {
+  // The legacy path has no durable wallet-reservation primitive. Keep it closed
+  // until an atomic, owner-bound reservation and reconciliation flow is implemented.
+  return res.status(503).json({
+    success: false,
+    error: 'PAYOUT_RESERVATION_NOT_CONFIGURED',
+    message: 'No Stripe payout was initiated. A durable wallet reservation is required before enabling this route.'
+  });
+
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
