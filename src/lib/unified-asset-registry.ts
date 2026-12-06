@@ -8,6 +8,7 @@
 import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 import type { SolanaWalletScan } from './solana-wallet-scan';
+import type { EvmTransferObservation, EvmTransferHistoryResult } from './evm-transfer-history';
 
 export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'IMPORTED_REGISTRY' | 'PROVIDER_API';
 export type AssetSpendability = 'NOT_ASSERTED';
@@ -34,6 +35,8 @@ export interface UnifiedAssetObservation {
 export interface UnifiedAssetSnapshot {
   generatedAt: string;
   observations: UnifiedAssetObservation[];
+  transactions: EvmTransferObservation[];
+  transactionHistory: Array<{ chainId: number; addressId: string; status: string; pagesRead: number; errors: string[] }>;
   networks: Array<{ network: string; status: string; observationCount: number; errors: number }>;
   sourceCounts: Record<AssetSource, number>;
   valuation: { status: 'UNAVAILABLE'; currency: 'USD'; total: null };
@@ -52,10 +55,13 @@ export function buildUnifiedAssetSnapshot(
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   solanaScans: SolanaWalletScan[] = [],
   providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
-  generatedAt = new Date().toISOString()
+  generatedAt = new Date().toISOString(),
+  evmTransferHistories: Array<{ addressId: string; result: EvmTransferHistoryResult }> = []
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
   const seen = new Set<string>();
+  const transactionSeen = new Set<string>();
+  const transactions: EvmTransferObservation[] = [];
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
@@ -138,6 +144,15 @@ export function buildUnifiedAssetSnapshot(
     });
   }
 
+  for (const { result } of evmTransferHistories) {
+    for (const transaction of result.observations) {
+      const key = transaction.chainId + ':' + transaction.id;
+      if (transactionSeen.has(key)) continue;
+      transactionSeen.add(key);
+      transactions.push(transaction);
+    }
+  }
+
   const networks = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
@@ -148,7 +163,12 @@ export function buildUnifiedAssetSnapshot(
   networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'LIVE_PROVIDER_RESPONSE', observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
 
   return {
-    generatedAt, observations, networks,
+    generatedAt, observations, transactions: transactions.sort((a, b) => b.blockNumber - a.blockNumber),
+    transactionHistory: evmTransferHistories.map(({ addressId, result }) => ({
+      chainId: result.observations[0]?.chainId ?? 0, addressId, status: result.status,
+      pagesRead: result.pagesRead, errors: result.errors
+    })),
+    networks,
     sourceCounts: {
       INTERNAL_LEDGER: observations.filter((item) => item.source === 'INTERNAL_LEDGER').length,
       ONCHAIN_RPC: observations.filter((item) => item.source === 'ONCHAIN_RPC').length,
