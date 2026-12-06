@@ -31,4 +31,10 @@ assert.match(server, /details\.settlement\?\.stripePayoutId/);
 assert.match(server, /MANUAL_RECONCILIATION_REQUIRED_NO_VERIFIED_LEDGER_RESERVATION/);
 assert.match(server, /WEBHOOK_PROCESSING_FAILED/);
 
+assert.match(withdrawal, /function hasVerifiedPayoutReservation/);
+assert.equal((withdrawal.match(/requireVerifiedPayoutReservation\(txn,/g) || []).length, 3,
+  'Wise, Stripe crypto, and CAD payout routes must require a durable reservation');
+assert.match(server, /app\.post\('\/api\/stripe\/payout', requireAuth, requireMfa/);
+assert.match(server, /PAYOUT_RESERVATION_NOT_CONFIGURED/);
+
 console.log('Withdrawal and transaction signing source security checks: PASS');
