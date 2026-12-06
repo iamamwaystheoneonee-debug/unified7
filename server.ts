@@ -14074,7 +14074,6 @@ async function handleStripeWebhookRequest(req: any, res: any) {
         if (payoutId) {
           const txRows = db.execute('SELECT * FROM transactions WHERE type = ?', ['SEND']) as any[];
           const matchedTx = txRows.find((t: any) => {
-            if (!['pending', 'processing'].includes(String(t.status || ''))) return false;
             try {
               const details = JSON.parse(t.details || '{}');
               return String(details.payoutId || details.settlement?.stripePayoutId || '').trim() === payoutId;
@@ -14089,17 +14088,24 @@ async function handleStripeWebhookRequest(req: any, res: any) {
 
           if (matchedTx) {
             const details = JSON.parse(matchedTx.details || '{}');
-            const failedDetails = {
-              ...details,
-              payout_status: 'PAYOUT_FAILED',
-              failedAt: new Date().toISOString(),
-              stripeFailedEventId: String(event.id || ''),
-              refundStatus: 'MANUAL_RECONCILIATION_REQUIRED_NO_VERIFIED_LEDGER_RESERVATION',
-              stripeEventType: 'payout.failed',
-              failureCode: String(payout.failure_code || ''),
-              failureMessage: String(payout.failure_message || '')
-            };
-            db.execute("UPDATE transactions SET status = 'failed', details = ? WHERE id = ?", [JSON.stringify(failedDetails), matchedTx.id]);
+            const currentStatus = String(matchedTx.status || '');
+            if (currentStatus === 'failed') {
+              console.info(`[STRIPE WEBHOOK] Duplicate or previously reconciled failure ignored for ${payoutId}.`);
+            } else if (['pending', 'processing'].includes(currentStatus)) {
+              const failedDetails = {
+                ...details,
+                payout_status: 'PAYOUT_FAILED',
+                failedAt: new Date().toISOString(),
+                stripeFailedEventId: String(event.id || ''),
+                refundStatus: 'MANUAL_RECONCILIATION_REQUIRED_NO_VERIFIED_LEDGER_RESERVATION',
+                stripeEventType: 'payout.failed',
+                failureCode: String(payout.failure_code || ''),
+                failureMessage: String(payout.failure_message || '')
+              };
+              db.execute("UPDATE transactions SET status = 'failed', details = ? WHERE id = ?", [JSON.stringify(failedDetails), matchedTx.id]);
+            } else {
+              throw new Error('STRIPE_PAYOUT_TRANSACTION_STATE_CONFLICT');
+            }
           }
         }
       }
