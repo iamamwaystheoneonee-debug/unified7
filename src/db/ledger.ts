@@ -246,6 +246,43 @@ class RelationalLedgerDatabase {
     });
   }
 
+  /**
+   * Read encrypted ledger data using the configured key. Legacy plaintext JSON
+   * remains readable for inspection/controlled migration, but is never silently
+   * rewritten by production saves.
+   */
+  private isLegacyPlaintextFile(filePath: string): boolean {
+    const raw = fs.readFileSync(filePath, 'utf-8').trim();
+    if (!raw.startsWith('{') || !raw.endsWith('}')) return false;
+    try {
+      JSON.parse(raw);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private readStateFile(): string {
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    if (encryptionKey && encryptionKey.trim().length >= 32) {
+      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
+      if (decrypted !== null) {
+        console.info('[LEDGER DATABASE] Encrypted ledger successfully authenticated and decrypted.');
+        return decrypted;
+      }
+    }
+
+    if (this.isLegacyPlaintextFile(DB_FILE_PATH)) {
+      console.warn('[LEDGER DATABASE] Legacy plaintext ledger detected. Read-only compatibility mode; explicit migration is required before writes.');
+      return fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    }
+
+    if (!encryptionKey || encryptionKey.trim().length < 32) {
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: encrypted ledger cannot be opened without a configured strong key.');
+    }
+    throw new Error('LEDGER_DECRYPTION_FAILED: ledger authentication failed; original file was not modified.');
+  }
+
   // Synchronous load to simplify initialization
   private load() {
     const dir = path.dirname(DB_FILE_PATH);
@@ -253,19 +290,8 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
-      } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
-      }
-
+      const fileContent = this.readStateFile();
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
@@ -338,12 +364,19 @@ class RelationalLedgerDatabase {
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
       const jsonState = JSON.stringify(this.state, null, 2);
 
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
+      if (process.env.NODE_ENV === 'test') {
+        // Plaintext is permitted only in isolated test workspaces.
         const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
+        fs.writeFileSync(tempPath, jsonState, { encoding: 'utf-8', mode: 0o600 });
         fs.renameSync(tempPath, DB_FILE_PATH);
+      } else {
+        if (!encryptionKey || encryptionKey.trim().length < 32) {
+          throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: refusing to write ledger without a strong encryption key.');
+        }
+        if (fs.existsSync(DB_FILE_PATH) && this.isLegacyPlaintextFile(DB_FILE_PATH)) {
+          throw new Error('LEDGER_LEGACY_PLAINTEXT_REQUIRES_EXPLICIT_MIGRATION: existing ledger was left untouched.');
+        }
+        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
       }
 
       if (fs.existsSync(DB_FILE_PATH)) {
@@ -351,6 +384,7 @@ class RelationalLedgerDatabase {
       }
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      throw e;
     }
   }
 
@@ -1232,7 +1266,7 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const fileContent = this.readStateFile();
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }
