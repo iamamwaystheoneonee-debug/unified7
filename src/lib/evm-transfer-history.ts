@@ -99,7 +99,8 @@ function normalizeTransfer(
   const to = safeText(transfer.to, 64).toLowerCase();
   const blockNumber = parseBlock(transfer.blockNum);
   if (!/^0x[0-9a-f]{64}$/i.test(hash) || !/^0x[0-9a-f]{40}$/.test(from) ||
-      !/^0x[0-9a-f]{40}$/.test(to) || blockNumber === null || blockNumber > latestBlock) return null;
+      !/^0x[0-9a-f]{40}$/.test(to) || (from !== watchedAddress && to !== watchedAddress) ||
+      blockNumber === null || blockNumber > latestBlock) return null;
 
   const raw = transfer.rawContract && typeof transfer.rawContract === 'object'
     ? transfer.rawContract as Record<string, unknown> : {};
@@ -152,9 +153,12 @@ export async function scanBoundedEvmTransferHistory(options: ScanOptions): Promi
   let pagesRead = 0;
   let completedDirections = 0;
 
-  if (!/^0x[0-9a-f]{40}$/.test(address) || parseBlock(options.fromBlock) === null ||
-      parseBlock(options.toBlock) === null || parseBlock(options.fromBlock)! > parseBlock(options.toBlock)! ||
-      !Number.isSafeInteger(options.latestBlock) || options.latestBlock < 0) {
+  const fromBlockNumber = parseBlock(options.fromBlock);
+  const toBlockNumber = parseBlock(options.toBlock);
+  if (!/^0x[0-9a-f]{40}$/.test(address) || fromBlockNumber === null ||
+      toBlockNumber === null || fromBlockNumber > toBlockNumber ||
+      !Number.isSafeInteger(options.latestBlock) || options.latestBlock < 0 ||
+      toBlockNumber > options.latestBlock) {
     return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['MALFORMED_RESPONSE'], fromBlock: options.fromBlock, toBlock: options.toBlock };
   }
 
