@@ -246,6 +246,44 @@ class RelationalLedgerDatabase {
     });
   }
 
+  /**
+   * Read the ledger without ever treating a failed decryption as permission to
+   * overwrite or reinterpret ciphertext. Legacy plaintext JSON remains
+   * readable for recovery compatibility, but all subsequent writes require
+   * an encryption key and are encrypted.
+   */
+  private readLedgerFile(): string {
+    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+    ).trim();
+
+    if (encryptionKey) {
+      const decrypted = EncryptedStorage.decrypt(fileContent, encryptionKey);
+      if (decrypted !== null) {
+        console.info('[LEDGER DATABASE] Encrypted ledger successfully authenticated and decrypted.');
+        return decrypted;
+      }
+    }
+
+    // Permit only a structurally valid legacy JSON object as plaintext input.
+    // Invalid JSON, encrypted data with a missing/wrong key, and truncated
+    // ciphertext all fail closed without modifying the source file.
+    try {
+      const parsed = JSON.parse(fileContent);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        console.warn('[LEDGER DATABASE] Legacy plaintext ledger opened read-only until an encryption key is configured.');
+        return fileContent;
+      }
+    } catch {
+      // Continue to the fail-closed error below.
+    }
+
+    throw new Error(
+      'LEDGER_DECRYPTION_FAILED: encrypted ledger could not be authenticated. Verify the configured ledger encryption key; the source file was not changed.'
+    );
+  }
+
   // Synchronous load to simplify initialization
   private load() {
     const dir = path.dirname(DB_FILE_PATH);
@@ -253,19 +291,8 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
-      } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
-      }
-
+      const fileContent = this.readLedgerFile();
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
@@ -335,22 +362,22 @@ class RelationalLedgerDatabase {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
-
-      if (encryptionKey) {
-        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-      } else {
-        const tempPath = `${DB_FILE_PATH}.tmp`;
-        fs.writeFileSync(tempPath, jsonState, 'utf-8');
-        fs.renameSync(tempPath, DB_FILE_PATH);
+      const encryptionKey = String(
+        process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+      ).trim();
+      if (encryptionKey.length < 32) {
+        throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: configure a strong ledger encryption key (at least 32 characters) before writing ledger data.');
       }
+
+      const jsonState = JSON.stringify(this.state, null, 2);
+      EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
 
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
     } catch (e) {
       console.error('Failed to save relational database to disk:', e);
+      throw e;
     }
   }
 
@@ -1232,7 +1259,7 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const fileContent = this.readLedgerFile();
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }
