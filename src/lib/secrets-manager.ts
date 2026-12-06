@@ -89,6 +89,7 @@ class SovereignSecretsManager {
     if (this.isInitialized) return;
 
     const knownKeys = [
+      'ALCHEMY_API_KEY',
       'SOVEREIGN_ENCRYPTION_KEY',
       'JWT_SECRET',
       'SOVEREIGN_ADMIN_EMAILS',
@@ -191,6 +192,7 @@ class SovereignSecretsManager {
     await this.initializeOnStartup();
 
     const knownKeys = [
+      'ALCHEMY_API_KEY',
       'SOVEREIGN_ENCRYPTION_KEY',
       'JWT_SECRET',
       'SOVEREIGN_ADMIN_EMAILS',
