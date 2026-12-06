@@ -448,3 +448,41 @@ Every work session must append a dated entry below with links to commits/PRs and
 - Rechecked open integration proposals. PR #18 is based on `fix/production-integrity-2026-11-23` (not main); PR #20 and #80 both target main and overlap on `server.ts`, `package.json`, `src/lib/integration-adapters.ts`, `src/lib/integration-adapters.test.ts`, and `src/lib/treasury-autopilot.ts`. PR #20 additionally changes deployment/withdrawal workflows and Secrets Manager; PR #80 adds integration-environment module/tests and automated-validation workflow. These are competing overlapping implementations, not three independent merge candidates.
 - Safe integration plan: select one canonical adapter API only after comparing exact current-main diffs, reconcile the desired provider contracts into one main-based branch, preserve environment/sandbox/live separation and secret metadata-only behavior, then add native signature/replay/idempotency and external settlement tests. Keep all three PRs open/draft or otherwise unmerged pending that reconciliation; no cherry-picks or code changes made in this run.
 - PR #145 remains the separate fail-closed Plaid/synthetic-success proposal. PR #149/#150 remain based on a feature branch rather than main; they are not evidence of deployable runner/cloud infrastructure.
+
+
+## Lead Integrator continuation — 2026-12-06 15:40 UTC
+
+This continuation uses the live GitHub main branch and the governance branch separately. Documentation only; no production or financial state changed.
+
+### Repository baseline and governance
+- Repository default branch is `main`; current main SHA observed: `68f8090ed9af0d864a02f93dd0592450c71b5c06` (merge of PR #166, dated 2026-12-03).
+- The governance documents and status board are still on `ops/lead-integrator-status-2026-12-03` / draft PR #171. They are not present on current main. Do not report them as merged or treat this branch as main.
+- Fresh open-PR inventory includes new Wallet #187 (read-only Alchemy discovery), Core #186/#185/#184/#183/#180/#179, existing Wallet #182/#178/#169, Integrations #20/#80 and #126, AutoSort #138, runner proposals #147–#150, and governance #171. These remain independently owned; no cross-owner source edits or retargeting performed.
+
+### Integrations & Infrastructure
+- Fresh main CI evidence: scheduled Integration Hub Keepalive run #47624411914 failed. Its sole job `ping` had `runner_id: 0`, empty runner name and `steps: []`; no command ran. The workflow itself curls `https://unified-ai-integration-hub.onrender.com/healthz`, not the UNIFIED7 app. This is a runner-allocation failure and not a UNIFIED7 application health test.
+- The Integration Hub CI workflow only triggers for changes under `integration-hub/**` (pull requests) or pushes to `feature/unified-ai-integration-hub`; it does not validate root UNIFIED7 application changes.
+- Main `package.json` declares `render-build` = `bun install && npm run build`, `start` = `node start.cjs`, and `lint` = `tsc --noEmit`. Its aggregate `test` script runs verification/auth/bootstrap/API/transaction security tests. No Playwright/Cypress browser runner or browser E2E script is declared. The presence of individual TSX e2e scripts does not prove execution in CI.
+- Main `render.yaml` describes a different service identity (`sovereigns-pay-direct`), Node/Starter, `./render-build.sh` / `npm start`, and a 1 GB `/data` disk, while prior live Render evidence identifies service `unified7` as Free with no verified disk and its dashboard commands as `bun install` / `bun run start`. This is a material manifest-vs-live-service discrepancy. Do not assume the manifest provisions the live service or that its disk is attached. Resolve through a reviewed infrastructure PR and owner-approved live verification; do not edit production settings.
+- Provider/webhook proposals remain split across #20/#80 and #126; the unsigned-header replay weakness in #20 and fixed-lease overlap risk in #80 remain recorded. Native Wise/Stripe verification, durable inbox, provider-side idempotency at side-effect boundaries and reconciliation remain required. PR #176 and #145 remain relevant fail-closed dependencies. No provider call, webhook replay, payment, payout or transfer was run.
+
+### Application & Quality
+- Main `src/components/GoogleDriveFolderHub.tsx` still initializes a linked/ready state and displays Google Drive OAuth Active / Live Production Linked; it also reports successful sync based on generic `data.success`, sends the UNIFIED7 JWT to Drive endpoints, and fabricates a 14.2 MB fallback when file size is absent. These are unsupported provider-connectivity claims, not authenticated Google OAuth evidence.
+- The status-board source search previously found no corresponding mounted backend route for `/api/drive/folder` or `/api/drive/sync`. This is not a runtime HTTP test. PR #138 remains the single existing AutoSort/UI remediation proposal; no duplicate UI branch was created.
+- Main's declared aggregate tests do not include browser E2E coverage. Required journeys remain unverified: authenticated owner isolation, empty/stale/unavailable balances, Drive absent/expired/401/403/503 and provenance, provider failure states, and the difference between local ledger, provider submission and external settlement confirmation.
+
+### AutoSort / File Organizer
+- Archive recovery and SHA-256 remain recorded as `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`; it is a standalone snapshot, not a drop-in library. The governance charter includes the correct recovered status; no stale “archive not found” note was identified in the current status section.
+- PR #138 is the only current organizer integration proposal. Its own description records that committed synthetic validator tests have not yet run as the repository test script, the full authenticated API suite is pending, and its branch is 41 commits ahead / 82 behind main at the last recorded comparison. Require fresh rebase/conflict review before any further integration. Maintain quarantine, server-side size/base64/MIME/signature checks, owner scoping, preview privacy, provenance, explicit approval for wallet watch-only import/destructive actions, and verified durable storage. Organizer metadata remains separate from the financial ledger and wallet-key vault. No archive server/bootstrap/seed/financial/DB files were overlaid.
+
+### Runner, Render access and release gate
+- Runner architecture remains a design specification. Durable queue/state, isolated worker compute, restart recovery, idempotent side-effect handling, monitoring/alerting and tested backup/restore are not demonstrated. Do not claim 24/7 execution.
+- Render service inventory is visible (including `unified7` service ID `srv-dandh86gekts738k9tpg`), but the Render connector reports no workspace selected. It lists one available workspace, `My Workspace` (ID `tea-daak1pss728c738k7vag`). Per workspace safety requirements, service-level configuration/deploy inspection is paused until the owner confirms that this is the intended workspace.
+- No PR merged, no production deploy or setting change, no paid resource created, no database/ledger migration, and no wallet/key/credential/secret/KYC/profile/audit modification occurred. No signing, broadcasting, trading, payouts, transfers or money movement occurred. Rollback for this status-only update is reverting its commit on the governance branch.
+
+### Next actions
+1. Obtain owner confirmation to inspect Render workspace `My Workspace`; then read the exact `unified7` service configuration and recent deploys only (no mutation).
+2. Reconcile `render.yaml` vs live Render settings in a dedicated reviewed PR, without changing live settings.
+3. Coordinate one canonical webhook adapter path across #20/#80/#126; add slow-handler, replay, downstream idempotency and restart tests.
+4. Keep #138 isolated; request fresh branch comparison/rebase plan and executable API/storage/audit tests before review.
+5. Establish root-level CI validation and browser E2E in isolated PRs; no self-merge or production deploy.
