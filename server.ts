@@ -1873,11 +1873,20 @@ app.get('/api/sovereign/blockchain/watch-scan', requireAuth, async (req: any, re
     if (!Array.isArray(rows)) {
       return res.status(503).json({ success: false, status: 'FAILED', error: 'USER_WALLET_INVENTORY_UNAVAILABLE', correlationId });
     }
-    const targets = mergeEvmWatchTargets(buildEvmWatchTargets(), buildEvmWatchTargetsFromUserWallets(rows));
+    const userTargets = buildEvmWatchTargetsFromUserWallets(rows);
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowImportedRegistry = Boolean(
+      (importedOwnerUserId && String(req.user?.id || '') === importedOwnerUserId) ||
+      (importedOwnerEmail && String(req.user?.email || '').trim().toLowerCase() === importedOwnerEmail)
+    );
+    const targets = allowImportedRegistry
+      ? mergeEvmWatchTargets(buildEvmWatchTargets(), userTargets)
+      : userTargets;
     if (!Object.values(targets).some((chainTargets) => chainTargets.length > 0)) {
       return res.status(200).json({
         success: false, status: 'NO_WATCH_TARGETS', correlationId,
-        message: "No EVM addresses were found in the imported U6 registry or this authenticated user wallet records.",
+        message: "No EVM addresses were found in this authenticated user's wallet records or an authorized imported registry.",
         chains: []
       });
     }
@@ -1917,13 +1926,19 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
       return res.status(503).json({ success: false, status: 'UNVERIFIED', error: 'USER_BTC_INVENTORY_UNAVAILABLE', correlationId });
     }
 
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowImportedRegistry = Boolean(
+      (importedOwnerUserId && userId === importedOwnerUserId) ||
+      (importedOwnerEmail && String(req.user?.email || '').trim().toLowerCase() === importedOwnerEmail)
+    );
     const candidates: Array<{
       id: string;
       label: string;
       address: string;
       source: 'U6_IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD';
       expectedLedgerSats: number | null;
-    }> = GITHUB_REAL_ADDRESSES
+    }> = (allowImportedRegistry ? GITHUB_REAL_ADDRESSES : [])
       .filter((item: any) => item.networkBadge === 'BTC' || /bitcoin/i.test(String(item.network || '')))
       .map((item: any) => ({
         id: String(item.id),
@@ -1975,7 +1990,7 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
     if (entries.length === 0) {
       return res.status(409).json({
         success: false, status: 'UNVERIFIED', error: 'NO_BTC_ADDRESS_CANDIDATES',
-        correlationId, message: 'No Bitcoin addresses were found in the authenticated wallet records or imported U6 registry.'
+        correlationId, message: 'No Bitcoin addresses were found in this authenticated user wallet records or an authorized imported registry.'
       });
     }
 
@@ -2021,7 +2036,7 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
       provider: 'mempool.space Esplora',
       evidenceClass: 'PUBLIC_BLOCKCHAIN_UTXO_OBSERVATION',
       ownershipConclusion: 'NOT_ESTABLISHED',
-      importedRegistryCandidatesIncluded: true,
+      importedRegistryCandidatesIncluded: allowImportedRegistry,
       expectedLedgerSats,
       confirmedBalanceSats: allSafe ? confirmedBalanceSats : null,
       chainStatsBalanceSats: allSafe ? chainStatsBalanceSats : null,
