@@ -711,9 +711,22 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
+
+    const pendingState = this.transactionSnapshot;
+    const previousState = this.state;
+    this.state = pendingState;
     this.transactionSnapshot = null;
-    this.save();
-    console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+
+    try {
+      this.save();
+      console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
+    } catch (error) {
+      // Keep the transaction available for an explicit retry or rollback if
+      // persistence fails. Never report a commit that was not durably saved.
+      this.state = previousState;
+      this.transactionSnapshot = pendingState;
+      throw error;
+    }
   }
 
   public rollback() {
