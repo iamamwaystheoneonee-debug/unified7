@@ -21,7 +21,7 @@ const ALCHEMY_EVM_NETWORKS: Partial<Record<EvmChainId, string>> = {
   137: 'polygon-mainnet',
 };
 
-function getAlchemyRpcUrl(chainId: EvmChainId, apiKey: string): string | undefined {
+export function getAlchemyRpcUrl(chainId: EvmChainId, apiKey: string): string | undefined {
   const network = ALCHEMY_EVM_NETWORKS[chainId];
   return network ? `https://${network}.g.alchemy.com/v2/${apiKey}` : undefined;
 }
