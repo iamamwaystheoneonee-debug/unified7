@@ -149,9 +149,11 @@ async function main() {
       const rawFile = fs.readFileSync(dbPath, 'utf-8');
       dbData = JSON.parse(rawFile);
     } catch {
-      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+      if (!encKey) throw new Error('Test ledger encryption key is not configured.');
       const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      dbData = decrypted ? JSON.parse(decrypted) : db.getState();
+      if (decrypted === null) throw new Error('Test ledger decryption failed.');
+      dbData = JSON.parse(decrypted);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');
