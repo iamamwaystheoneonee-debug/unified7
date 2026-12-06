@@ -702,6 +702,40 @@ function requireRouterMfa(req: any, res: any, next: any) {
   }
   return next();
 }
+
+function hasVerifiedPayoutReservation(txn: any, userId: string): boolean {
+  let details: any = {};
+  try {
+    details = txn?.details ? JSON.parse(String(txn.details)) : {};
+  } catch {
+    return false;
+  }
+  const reservation = details?.payoutReservation;
+  const expiresAt = Date.parse(String(reservation?.expiresAt || ''));
+  return Boolean(
+    reservation &&
+    String(reservation.status || '').toLowerCase() === 'reserved' &&
+    String(reservation.reservationId || '').trim().length >= 8 &&
+    String(reservation.transactionId || '') === String(txn?.id || '') &&
+    String(reservation.userId || '') === String(userId || '') &&
+    String(reservation.assetSymbol || '').trim().toUpperCase() === String(txn?.assetSymbol || txn?.asset_symbol || '').trim().toUpperCase() &&
+    Number.isFinite(Number(reservation.amount)) &&
+    Number(reservation.amount) === Number(txn?.amount) &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > Date.now()
+  );
+}
+
+function requireVerifiedPayoutReservation(txn: any, userId: string, res: any): boolean {
+  if (hasVerifiedPayoutReservation(txn, userId)) return true;
+  res.status(503).json({
+    success: false,
+    error: 'PAYOUT_RESERVATION_NOT_CONFIGURED',
+    message: 'A durable, owner-bound, unexpired wallet reservation is required before any external payout can be initiated. No provider request was sent.'
+  });
+  return false;
+}
+
 /**
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
@@ -820,6 +854,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (!txn) return res.status(404).json({ error: 'NOT_FOUND', message: `Transaction ${txId} not found` });
     if (String(txn.userId || '') !== userId) return res.status(403).json({ error: 'FORBIDDEN' });
     if (String(txn.status || '') !== 'pending') return res.status(409).json({ error: 'CONFLICT', message: `Status is ${txn.status}` });
+    if (!requireVerifiedPayoutReservation(txn, userId, res)) return;
 
     if (!destinationAddress || !['polygon', 'ethereum'].includes(network)) {
       return res.status(400).json({ error: 'INVALID_PARAMS', message: 'destinationAddress and valid network (polygon/ethereum) are required.' });
@@ -1494,6 +1529,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         message: `Cannot send from transaction with status: ${txn.status}`
       });
     }
+    if (!requireVerifiedPayoutReservation(txn, String(userId || ''), res)) return;
 
     const requestedAmount = Number(amount);
     const ledgerAmount = Number(txn.amount || 0);
@@ -1681,6 +1717,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
         message: `Cannot settle transaction with status: ${txn.status}`
       });
     }
+    if (!requireVerifiedPayoutReservation(txn, userId, res)) return;
 
     const ledgerAmount = Number(txn.amount || 0);
     if (!Number.isFinite(ledgerAmount) || ledgerAmount <= 0) {
