@@ -2236,9 +2236,8 @@ function getMarshallAddress(): string {
 // -------------------------------------------------------------
 
 // Mount withdrawal routing gateway
-// TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
-// app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+// Withdrawal routes enforce authentication/MFA individually so the signed Wise webhook can remain public.
+app.use('/api/withdrawal', withdrawalRouter);
 
 /**
  * Health check endpoint.
@@ -13995,15 +13994,16 @@ async function handleStripeWebhookRequest(req: any, res: any) {
         // 1. Sync live Stripe balances
         await syncAllStripeBalances();
 
-        let userId = String(payout.metadata?.userId || '').trim();
+        let userId = String(payout.metadata?.user_id || payout.metadata?.userId || '').trim();
 
         // 2. Mark pending database transaction as completed
         if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
+          const txRows = db.execute('SELECT * FROM transactions WHERE type = ?', ['SEND']) as any[];
           const matchedTx = txRows.find((t: any) => {
+            if (!['pending', 'processing'].includes(String(t.status || ''))) return false;
             try {
               const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
+              return String(details.payoutId || details.settlement?.stripePayoutId || '').trim() === payoutId;
             } catch {
               return false;
             }
@@ -14019,6 +14019,7 @@ async function handleStripeWebhookRequest(req: any, res: any) {
                 ...details,
                 payout_status: 'PAYOUT_EXECUTED',
                 settledAt: new Date().toISOString(),
+                stripePaidEventId: String(event.id || ''),
                 stripeEventType: 'payout.paid'
               };
               db.execute("UPDATE transactions SET status = 'completed', details = ? WHERE id = ?", [JSON.stringify(settledDetails), matchedTx.id]);
@@ -14061,36 +14062,30 @@ async function handleStripeWebhookRequest(req: any, res: any) {
         const amountNum = Number((payout.amount || 0) / 100);
         const metaUserId = String(payout.metadata?.userId || '').trim();
 
-        console.warn(`[STRIPE WEBHOOK] payout.failed detected for payout ${payoutId}. Returning funds to ledger wallet.`);
+        console.warn(`[STRIPE WEBHOOK] payout.failed detected for payout ${payoutId}; marking the request failed without creating an unbacked wallet credit.`);
 
         if (payoutId) {
-          const txRows = db.execute('SELECT * FROM transactions WHERE type = ? AND status = ?', ['SEND', 'pending']) as any[];
+          const txRows = db.execute('SELECT * FROM transactions WHERE type = ?', ['SEND']) as any[];
           const matchedTx = txRows.find((t: any) => {
+            if (!['pending', 'processing'].includes(String(t.status || ''))) return false;
             try {
               const details = JSON.parse(t.details || '{}');
-              return String(details.payoutId || '').trim() === payoutId;
+              return String(details.payoutId || details.settlement?.stripePayoutId || '').trim() === payoutId;
             } catch {
               return false;
             }
           });
 
           if (matchedTx) {
-            const txAmount = Number(matchedTx.amount || 0);
-            const refundUserId = String(matchedTx.user_id || matchedTx.userId || metaUserId).trim();
-
             db.beginTransaction();
             try {
-              const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [refundUserId, 'USD']) as any[];
-              if (walletRows && walletRows.length > 0) {
-                const current = Number(walletRows[0].balance || 0);
-                const refunded = Number((current + txAmount).toFixed(2));
-              }
-
               const details = JSON.parse(matchedTx.details || '{}');
               const failedDetails = {
                 ...details,
                 payout_status: 'PAYOUT_FAILED',
                 failedAt: new Date().toISOString(),
+                stripeFailedEventId: String(event.id || ''),
+                refundStatus: 'MANUAL_RECONCILIATION_REQUIRED_NO_VERIFIED_LEDGER_RESERVATION',
                 stripeEventType: 'payout.failed',
                 failureCode: String(payout.failure_code || ''),
                 failureMessage: String(payout.failure_message || '')
@@ -14118,9 +14113,10 @@ async function handleStripeWebhookRequest(req: any, res: any) {
     }
   } catch (err: any) {
     console.error(`[STRIPE WEBHOOK] Error processing webhook event ${event.type}:`, err);
+    return res.status(500).json({ received: false, error: 'WEBHOOK_PROCESSING_FAILED' });
   }
 
-  res.json({ received: true });
+  return res.json({ received: true });
 }
 
 // Mount Stripe webhook handlers on standard and multi-path routes
