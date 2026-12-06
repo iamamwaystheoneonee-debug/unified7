@@ -144,7 +144,10 @@ export function generateWireTransferReceiptPdf(details: WireReceiptDetails): str
   y += (splitInst.length * 3.8) + 6;
 
   // Cryptographic HMAC Seal
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
+  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY;
+  if (!hmacSecret || hmacSecret.trim().length < 32) {
+    throw new Error('RECEIPT_HMAC_SECRET_REQUIRED: configure a strong receipt HMAC secret before generating wire receipts.');
+  }
 
   const signaturePayload = [
     details.txId,
