@@ -262,7 +262,7 @@ export async function scanConfiguredEvmTransferHistory(
 
   let provider: JsonRpcProvider | undefined;
   try {
-    provider = new JsonRpcProvider(rpcUrl, chainId, { staticNetwork: chainId });
+    provider = new JsonRpcProvider(rpcUrl, chainId, { staticNetwork: true });
     const network = await provider.getNetwork();
     if (Number(network.chainId) !== chainId) {
       return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['PROVIDER_ERROR'], fromBlock: '0x0', toBlock: '0x0' };
