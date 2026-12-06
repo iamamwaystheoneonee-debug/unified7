@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { scanBoundedEvmTransferHistory, type AlchemyTransferFilter } from '../src/lib/evm-transfer-history';
+import { createAlchemyTransferPageFetcher, scanBoundedEvmTransferHistory, type AlchemyTransferFilter } from '../src/lib/evm-transfer-history';
 
 const watched = '0x742d35cc6634c0532925a3b844bc454e4438f44e';
 const incomingHash = '0x' + 'a'.repeat(64);
@@ -69,4 +69,32 @@ const unavailable = await scanBoundedEvmTransferHistory({
   fetchPage: async () => ({ transfers: [] })
 });
 assert.equal(unavailable.status, 'UNAVAILABLE');
+
+const rpcCalls: Array<{ method: string; params: unknown[] }> = [];
+const rpcFetcher = createAlchemyTransferPageFetcher({
+  send: async (method, params) => {
+    rpcCalls.push({ method, params });
+    return { transfers: [], pageKey: undefined };
+  }
+});
+const rpcPage = await rpcFetcher({
+  fromBlock: '0x1', toBlock: '0x2', toAddress: watched,
+  category: ['external', 'erc20'], withMetadata: true,
+  excludeZeroValue: true, maxCount: '0x19'
+});
+assert.deepEqual(rpcPage.transfers, []);
+assert.equal(rpcCalls[0].method, 'alchemy_getAssetTransfers');
+assert.deepEqual(rpcCalls[0].params[0], {
+  fromBlock: '0x1', toBlock: '0x2', toAddress: watched,
+  category: ['external', 'erc20'], withMetadata: true,
+  excludeZeroValue: true, maxCount: '0x19'
+});
+const malformedRpcFetcher = createAlchemyTransferPageFetcher({
+  send: async () => ({ transfers: 'not-an-array' })
+});
+await assert.rejects(() => malformedRpcFetcher({
+  fromBlock: '0x1', toBlock: '0x2', category: ['external'],
+  withMetadata: true, excludeZeroValue: true, maxCount: '0x1'
+}), /ALCHEMY_TRANSFER_RESPONSE_INVALID/);
+
 console.log('PASS: bounded EVM indexed transfer history handles direction, normalization, confirmation depth, pagination limits, and provider failures.');
