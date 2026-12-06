@@ -199,8 +199,7 @@ export async function scanBoundedEvmTransferHistory(options: ScanOptions): Promi
       const nextKey = typeof response.pageKey === 'string' && response.pageKey.length > 0
         ? response.pageKey : undefined;
       if (!nextKey) {
-        directionComplete = response.transfers.length < pageSize;
-        if (!directionComplete) errors.add('PAGE_LIMIT_REACHED');
+        directionComplete = true;
         break;
       }
       if (seenPageKeys.has(nextKey)) {
