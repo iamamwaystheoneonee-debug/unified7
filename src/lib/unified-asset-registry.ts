@@ -56,7 +56,7 @@ export function buildUnifiedAssetSnapshot(
   solanaScans: SolanaWalletScan[] = [],
   providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
   generatedAt = new Date().toISOString(),
-  evmTransferHistories: Array<{ addressId: string; result: EvmTransferHistoryResult }> = []
+  evmTransferHistories: Array<{ chainId: number; addressId: string; result: EvmTransferHistoryResult }> = []
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
   const seen = new Set<string>();
@@ -164,8 +164,8 @@ export function buildUnifiedAssetSnapshot(
 
   return {
     generatedAt, observations, transactions: transactions.sort((a, b) => b.blockNumber - a.blockNumber),
-    transactionHistory: evmTransferHistories.map(({ addressId, result }) => ({
-      chainId: result.observations[0]?.chainId ?? 0, addressId, status: result.status,
+    transactionHistory: evmTransferHistories.map(({ chainId, addressId, result }) => ({
+      chainId, addressId, status: result.status,
       pagesRead: result.pagesRead, errors: result.errors
     })),
     networks,
