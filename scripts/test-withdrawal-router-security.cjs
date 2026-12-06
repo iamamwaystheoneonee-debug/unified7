@@ -30,6 +30,7 @@ assert.match(server, /Withdrawal routes enforce authentication\/MFA individually
 assert.match(server, /details\.settlement\?\.stripePayoutId/);
 assert.match(server, /MANUAL_RECONCILIATION_REQUIRED_NO_VERIFIED_LEDGER_RESERVATION/);
 assert.match(server, /WEBHOOK_PROCESSING_FAILED/);
+assert.match(server, /Duplicate or previously reconciled failure ignored/);
 
 assert.match(withdrawal, /function hasVerifiedPayoutReservation/);
 assert.equal((withdrawal.match(/requireVerifiedPayoutReservation\(txn,/g) || []).length, 3,
