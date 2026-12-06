@@ -9,8 +9,9 @@ export async function dispatchStripeCryptoPayout(params: {
   destinationAddress: string;
   network: 'polygon' | 'ethereum';
   userId: string;
+  transactionId: string;
 }): Promise<{ payoutId: string; status: string; hash?: string }> {
-  const { stripeKey, amountUsd, destinationAddress, network, userId } = params;
+  const { stripeKey, amountUsd, destinationAddress, network, userId, transactionId } = params;
   if (!stripeKey) throw new Error('Stripe key is missing.');
 
   console.log(`[STRIPE CRYPTO] Initiating ${amountUsd} USDC payout on ${network} to ${destinationAddress}`);
@@ -20,7 +21,8 @@ export async function dispatchStripeCryptoPayout(params: {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Idempotency-Key': `unified7-crypto-payout-${transactionId}`
       },
       body: new URLSearchParams({
         amount: Math.round(amountUsd * 100).toString(),
