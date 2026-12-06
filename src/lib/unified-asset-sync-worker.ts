@@ -8,6 +8,7 @@ import { db } from '../db/ledger';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from './multi-chain-watch-sync';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit';
 import { scanSolanaWallet } from './solana-wallet-scan';
+import { scanConfiguredEvmTransferHistory } from './evm-transfer-history';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
@@ -74,6 +75,16 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)
         : userEvmTargets;
       const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+      // Transaction history is requested only for addresses on authenticated wallet
+      // records, never imported-only registry candidates.
+      const evmTransferHistories = await Promise.all(
+        ([1, 10, 56, 137, 42161, 8453] as const).flatMap((chainId) =>
+          (userEvmTargets[chainId] || []).map(async (target) => ({
+            addressId: target.addressId,
+            result: await scanConfiguredEvmTransferHistory(chainId, target.address)
+          }))
+        )
+      );
       const bitcoinAudits = await Promise.all(rows.map(async (wallet) => {
         const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
         if (!address) return null;
@@ -99,7 +110,9 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         rows, evmScans,
         bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
         solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
-        wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
+        wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : [],
+        new Date().toISOString(),
+        evmTransferHistories
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
       const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
