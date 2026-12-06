@@ -232,3 +232,60 @@ export async function scanBoundedEvmTransferHistory(options: ScanOptions): Promi
     toBlock: options.toBlock
   };
 }
+
+
+import { JsonRpcProvider } from 'ethers';
+import { getSortedEndpointsForChain } from './rpc-fallback';
+
+const EVM_HISTORY_CHAINS: Record<number, { env: string; fallback: string }> = {
+  1: { env: 'EVM_RPC_URL_1', fallback: 'Ethereum' },
+  10: { env: 'EVM_RPC_URL_10', fallback: 'Optimism' },
+  56: { env: 'EVM_RPC_URL_56', fallback: 'BNB' },
+  137: { env: 'EVM_RPC_URL_137', fallback: 'Polygon' },
+  42161: { env: 'EVM_RPC_URL_42161', fallback: 'Arbitrum' },
+  8453: { env: 'EVM_RPC_URL_8453', fallback: 'Base' }
+};
+
+/** Production adapter for the bounded scanner. Requires an Alchemy-compatible indexed RPC. */
+export async function scanConfiguredEvmTransferHistory(
+  chainId: number,
+  address: string
+): Promise<EvmTransferHistoryResult> {
+  const chain = EVM_HISTORY_CHAINS[chainId];
+  if (!chain) {
+    return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['MALFORMED_RESPONSE'], fromBlock: '0x0', toBlock: '0x0' };
+  }
+  const rpcUrl = process.env[chain.env] || getSortedEndpointsForChain(chain.fallback)[0];
+  if (!rpcUrl) {
+    return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['PROVIDER_ERROR'], fromBlock: '0x0', toBlock: '0x0' };
+  }
+
+  let provider: JsonRpcProvider | undefined;
+  try {
+    provider = new JsonRpcProvider(rpcUrl, chainId, { staticNetwork: chainId });
+    const network = await provider.getNetwork();
+    if (Number(network.chainId) !== chainId) {
+      return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['PROVIDER_ERROR'], fromBlock: '0x0', toBlock: '0x0' };
+    }
+    const latestBlock = await provider.getBlockNumber();
+    const configuredRange = Number.parseInt(process.env.EVM_TX_HISTORY_BLOCK_RANGE || '2000', 10);
+    const blockRange = Number.isSafeInteger(configuredRange) ? Math.min(10000, Math.max(1, configuredRange)) : 2000;
+    const fromBlock = Math.max(0, latestBlock - blockRange + 1);
+    const result = await scanBoundedEvmTransferHistory({
+      chainId, address, fromBlock: '0x' + fromBlock.toString(16),
+      toBlock: '0x' + latestBlock.toString(16), latestBlock,
+      fetchPage: async (filter) => {
+        const response = await provider!.send('alchemy_getAssetTransfers', [filter]);
+        return {
+          transfers: response?.transfers,
+          pageKey: response?.pageKey
+        };
+      }
+    });
+    return result;
+  } catch {
+    return { status: 'UNAVAILABLE', observations: [], pagesRead: 0, errors: ['PROVIDER_ERROR'], fromBlock: '0x0', toBlock: '0x0' };
+  } finally {
+    try { await provider?.destroy(); } catch { /* no state to restore */ }
+  }
+}
