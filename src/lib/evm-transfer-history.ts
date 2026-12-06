@@ -300,13 +300,7 @@ export async function scanConfiguredEvmTransferHistory(
     const result = await scanBoundedEvmTransferHistory({
       chainId, address, fromBlock: '0x' + fromBlock.toString(16),
       toBlock: '0x' + latestBlock.toString(16), latestBlock,
-      fetchPage: async (filter) => {
-        const response = await provider!.send('alchemy_getAssetTransfers', [filter]);
-        return {
-          transfers: response?.transfers,
-          pageKey: response?.pageKey
-        };
-      }
+      fetchPage: createAlchemyTransferPageFetcher(provider)
     });
     return result;
   } catch {
