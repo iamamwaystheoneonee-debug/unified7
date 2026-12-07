@@ -151,7 +151,8 @@ async function main() {
     } catch {
       const encKey = 'abcdefghijklmnopqrstuvwxyzABCDEF';
       const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      if (!decrypted) throw new Error('TEST_DATABASE_DECRYPTION_FAILED'); dbData = JSON.parse(decrypted);
+      if (!decrypted) throw new Error('TEST_DATABASE_DECRYPTION_FAILED');
+      dbData = JSON.parse(decrypted);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');

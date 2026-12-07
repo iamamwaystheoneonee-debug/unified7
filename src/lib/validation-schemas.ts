@@ -142,23 +142,34 @@ export const SwapSchema: ValidationSchema = {
 
 export const WalletSendSchema: ValidationSchema = {
   recipientAddress: {
-    type: 'address',
+    // The send handler and Bitcoin signer perform network-specific validation.
+    type: 'string',
+    min: 1,
+    max: 90,
+    pattern: /^[a-zA-Z0-9]+$/,
     required: true
   },
   assetSymbol: {
     type: 'string',
     required: true,
-    enum: ['BTC', 'ETH', 'USDC'],
+    enum: ['BTC', 'ETH', 'SOL', 'USDC', 'USDT'],
     max: 10
+  },
+  network: {
+    type: 'string',
+    enum: ['bitcoin', 'ethereum', 'solana'],
+    required: false
   },
   amount: {
     type: 'decimal',
+    decimalPlaces: 18,
     required: true,
     customValidator: (value: string) => {
       const num = parseFloat(value);
       return num > 0 && num <= 1000000;
     }
   },
+  maxFeeBaseUnits: { type: 'string', pattern: /^\d{1,78}$/, required: false },
   memo: {
     type: 'string',
     required: false,

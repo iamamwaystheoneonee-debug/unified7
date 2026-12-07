@@ -9,6 +9,7 @@ import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
+import { failClosedPaymentReturnHandler } from './payment-return-fail-closed.js';
 import {
   getWiseApiToken,
   getWiseClientId,
@@ -982,16 +983,7 @@ withdrawalRouter.get('/settlements/poll', requireRouterAuth, (req: any, res: any
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-// PACS.004 processing requires a cryptographically verified bank/Lynx callback
-// matched to an existing original transfer. The legacy implementation fabricated
-// identifiers and credited a hard-coded user, so this route fails closed.
-withdrawalRouter.post('/pacs004-payment-return', (_req: any, res: any) => {
-  return res.status(501).json({
-    success: false,
-    error: 'VERIFIED_PAYMENT_RETURN_ADAPTER_NOT_CONFIGURED',
-    message: 'No signed bank/Lynx payment-return adapter is connected. No transaction status or ledger balance was changed.'
-  });
-});
+withdrawalRouter.post('/pacs004-payment-return', failClosedPaymentReturnHandler);
 
 // A generic bank homepage is not an OAuth/FAPI authorization endpoint.
 // Fail closed until a real provider-specific authorization adapter is configured.

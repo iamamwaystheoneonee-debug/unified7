@@ -1,9 +1,11 @@
 services:
   - type: web
-    name: sovereigns-pay-direct
-    env: node
+    name: unified7
+    runtime: node
     plan: starter
-    buildCommand: ./render-build.sh
+    buildCommand: bash render-build.sh
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
@@ -15,15 +17,19 @@ services:
       - key: SOVEREIGN_DB_FILE_PATH
         value: "/data/database.json"
       - key: RENDER_SERVICE_ID
-        value: "srv-daakaq1srm7s73f6oamg"
+        value: "srv-dandh86gekts738k9tpg"
       - key: VITE_MARSHALL_ADDRESS
-        value: "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
+        sync: false
       - key: SMS_ENABLED
         value: "true"
       - key: BTC_NETWORK
         value: "mainnet"
       - key: BTC_SOURCE_ADDRESS
-        value: "bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u"
+        sync: false
+      - key: WALLET_ENABLE_BROADCAST
+        value: "false"
+      - key: BTC_ENABLE_BROADCAST
+        value: "false"
       - key: GOOGLE_PAY_ENV
         value: "PRODUCTION"
     disk:

@@ -22,7 +22,7 @@ function snapshotPath(): string {
   return activeSnapshotPath || process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.enc';
 }
 function ephemeralSnapshotPath(): string {
-  return '/tmp/unified7-asset-snapshots.enc';
+  return './tmp/unified7-asset-snapshots.enc';
 }
 async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile): Promise<void> {
   const dir = dirname(path);
@@ -52,7 +52,7 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
     return path;
   } catch (error) {
     // Render Free has no persistent /data disk. Keep an encrypted, instance-local
-    // cache in /tmp so the worker and API can share observations until restart.
+    // cache in ./tmp so the worker and API can share observations until restart.
     if (process.env.ASSET_SYNC_SNAPSHOT_PATH || path !== '/data/unified7-asset-snapshots.enc') throw error;
     const fallback = ephemeralSnapshotPath();
     await writeEncryptedRecord(fallback, record);

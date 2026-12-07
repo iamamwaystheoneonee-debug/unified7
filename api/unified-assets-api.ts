@@ -3,10 +3,11 @@ import { authenticateSession } from './auth-session.js';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { resolveHistoricalAssetChains } from '../src/lib/asset-discovery-crosswalk.js';
+import { buildUnifiedAssetSnapshot, includeImportedAssetRecords, walletInventoryFingerprint } from '../src/lib/unified-asset-registry.js';
 import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
 import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
-import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
+import { enrichAssetPrices, summarizePortfolio } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
@@ -47,8 +48,14 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
 unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
   try {
     res.setHeader('Cache-Control', 'private, no-store');
-    const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id));
-    if (cached) {
+    const ledgerWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as Array<Record<string, any>>;
+    if (!Array.isArray(ledgerWallets)) {
+      return res.status(503).json({ success: false, error: 'USER_WALLET_INVENTORY_UNAVAILABLE', message: 'Wallet records are unavailable; no inventory was asserted.' });
+    }
+    const importedRecords = await resolveHistoricalAssetChains(db.getImportedAssetRecords(String(req.user.id)));
+    const cached = await readEncryptedUnifiedAssetSnapshot<{ walletInventoryFingerprint?: string; [key: string]: unknown }>(String(req.user.id));
+    if (cached && cached.snapshot.walletInventoryFingerprint === walletInventoryFingerprint(ledgerWallets, importedRecords)) {
+      const { walletInventoryFingerprint: _fingerprint, ...snapshot } = cached.snapshot;
       return res.status(200).json({
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
@@ -57,15 +64,11 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
           'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
           'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
         ],
-        ...cached.snapshot,
+        ...snapshot,
         cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
       });
     }
 
-    const ledgerWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as Array<Record<string, any>>;
-    if (!Array.isArray(ledgerWallets)) {
-      return res.status(503).json({ success: false, error: 'USER_WALLET_INVENTORY_UNAVAILABLE', message: 'Wallet records are unavailable; no inventory was asserted.' });
-    }
     const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
       id: String(wallet.id || ''),
       publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
@@ -77,7 +80,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
     );
     const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
-    const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+    const evmScans = await scanConfiguredEvmWatchlist(evmTargets, importedRecords);
 
     const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
       const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
@@ -113,16 +116,14 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       } catch { /* Provider balances stay absent when live verification fails. */ }
     }
 
-    const snapshot = buildUnifiedAssetSnapshot(
+    const snapshot = includeImportedAssetRecords(buildUnifiedAssetSnapshot(
       ledgerWallets, evmScans,
       bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
       solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
       wiseProviderBalances
-    );
+    ), importedRecords);
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
+    const portfolio = summarizePortfolio(pricing.observations, snapshot.networks);
 
     return res.status(200).json({
       success: true,
@@ -138,13 +139,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       ],
       ...snapshot,
       observations: pricing.observations,
-      valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
-      },
+      ...portfolio,
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
     });
   } catch {

@@ -10,8 +10,9 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
-import { enrichAssetPrices } from './unified-asset-pricing';
+import { resolveHistoricalAssetChains } from './asset-discovery-crosswalk';
+import { buildUnifiedAssetSnapshot, includeImportedAssetRecords, walletInventoryFingerprint } from './unified-asset-registry';
+import { enrichAssetPrices, summarizePortfolio } from './unified-asset-pricing';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -73,7 +74,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       const evmTargets = assetOwner && userId === String(assetOwner.id)
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)
         : userEvmTargets;
-      const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+      const importedRecords = await resolveHistoricalAssetChains(db.getImportedAssetRecords(userId));
+      const evmScans = await scanConfiguredEvmWatchlist(evmTargets, importedRecords);
       const bitcoinAudits = await Promise.all(rows.map(async (wallet) => {
         const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
         if (!address) return null;
@@ -95,30 +97,21 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
           { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
         );
       }));
-      const snapshot = buildUnifiedAssetSnapshot(
+      const snapshot = includeImportedAssetRecords(buildUnifiedAssetSnapshot(
         rows, evmScans,
         bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
         solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
-      );
+      ), importedRecords);
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-      const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-      const onChainUsdTotal = allOnChainPriced
-        ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
-        : null;
+      const portfolio = summarizePortfolio(pricing.observations, snapshot.networks);
       snapshots[userId] = {
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         ...snapshot,
+        walletInventoryFingerprint: walletInventoryFingerprint(rows, importedRecords),
         observations: pricing.observations,
-        valuation: {
-          status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-          currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-          pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-          unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-          excludesInternalLedger: true
-        },
+        ...portfolio,
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
       observationCount += snapshot.observations.length;

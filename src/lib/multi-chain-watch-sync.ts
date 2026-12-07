@@ -8,6 +8,7 @@
  */
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { getSortedEndpointsForChain } from './rpc-fallback';
+import { secretsManager } from './secrets-manager';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
 export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
@@ -217,8 +218,30 @@ export function mergeEvmWatchTargets(
   return merged;
 }
 
-export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets()): Promise<EvmChainScanResult[]> {
+const ALCHEMY_EVM_NETWORKS: Partial<Record<EvmChainId, string>> = {
+  1: 'eth-mainnet',
+  10: 'opt-mainnet',
+  42161: 'arb-mainnet',
+  8453: 'base-mainnet',
+  137: 'polygon-mainnet',
+};
+
+function getAlchemyRpcUrl(chainId: EvmChainId, apiKey: string): string | undefined {
+  const network = ALCHEMY_EVM_NETWORKS[chainId];
+  return network ? `https://${network}.g.alchemy.com/v2/${apiKey}` : undefined;
+}
+
+export async function scanConfiguredEvmWatchlist(
+  targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets(),
+  historicalRecords: Array<Record<string, unknown>> = []
+): Promise<EvmChainScanResult[]> {
   const tokens = loadTokenConfig();
+  let alchemyApiKey = '';
+  try {
+    alchemyApiKey = await secretsManager.getSecret('ALCHEMY_API_KEY');
+  } catch {
+    // Alchemy remains optional; configured RPC scanning must still work.
+  }
 
   return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
     const chain = CHAINS[chainId];
@@ -236,41 +259,118 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
     }
 
     let provider: JsonRpcProvider | undefined;
+    let indexedProvider: JsonRpcProvider | undefined;
     const observations: EvmBalanceObservation[] = [];
     const errors: EvmChainScanResult['errors'] = [];
     try {
-      provider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
-      const network = await provider.getNetwork();
+      const primaryProvider = new JsonRpcProvider(rpcUrl, undefined, { staticNetwork: false });
+      provider = primaryProvider;
+      const network = await primaryProvider.getNetwork();
       if (Number(network.chainId) !== chainId) {
         throw new Error('RPC_CHAIN_ID_MISMATCH: expected ' + chainId + ', received ' + network.chainId);
       }
+
+      // Keep balance reads on the configured primary RPC. Use Alchemy separately
+      // for indexed token discovery when a key is configured and the chain is supported.
+      let discoveryProvider: JsonRpcProvider = primaryProvider;
+      const alchemyRpcUrl = alchemyApiKey ? getAlchemyRpcUrl(chainId, alchemyApiKey) : undefined;
+      if (alchemyRpcUrl && alchemyRpcUrl !== rpcUrl) {
+        const candidate = new JsonRpcProvider(alchemyRpcUrl, undefined, { staticNetwork: false });
+        try {
+          const indexedNetwork = await candidate.getNetwork();
+          if (Number(indexedNetwork.chainId) === chainId) {
+            indexedProvider = candidate;
+            discoveryProvider = candidate;
+          } else {
+            await candidate.destroy();
+          }
+        } catch {
+          try { await candidate.destroy(); } catch { /* ignore cleanup failure */ }
+        }
+      }
+
       const blockNumber = await provider.getBlockNumber();
       const block = await provider.getBlock(blockNumber);
-      if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
+      const blockHash = block?.hash;
+      if (!block || !blockHash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const observedAt = new Date().toISOString();
       const discoveredTokens: EvmWatchToken[] = [];
-      // Alchemy's indexed method discovers ERC-20 holdings that are not present
-      // in the static token allowlist. Balance reads below are re-queried at the
-      // pinned block using standard ERC-20 methods.
+      // Alchemy discovers ERC-20 contracts; balances are independently re-read
+      // through the primary provider at the pinned block below.
       for (const target of chainTargets) {
         try {
-          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
-          const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
-          const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
-            if (!row || typeof row !== 'object') return null; const tokenRow = row as Record<string, unknown>; const contractAddress = typeof tokenRow.contractAddress === 'string' ? tokenRow.contractAddress : '';
+          const rows: unknown[] = [];
+          let pageKey: string | undefined;
+          const seenPageKeys = new Set<string>();
+
+          for (let page = 0; page < 10; page++) {
+            const pageOptions: { maxCount: number; pageKey?: string } = { maxCount: 100 };
+            if (pageKey) pageOptions.pageKey = pageKey;
+
+            const indexed = await discoveryProvider.send(
+              'alchemy_getTokenBalances',
+              [target.address, 'erc20', pageOptions]
+            );
+            if (Array.isArray(indexed?.tokenBalances)) {
+              rows.push(...indexed.tokenBalances);
+            }
+
+            const nextPageKey = typeof indexed?.pageKey === 'string' && indexed.pageKey
+              ? indexed.pageKey
+              : undefined;
+
+            if (!nextPageKey) {
+              pageKey = undefined;
+              break;
+            }
+            if (seenPageKeys.has(nextPageKey)) {
+              throw new Error('INDEXED_TOKEN_PAGE_KEY_REPEATED');
+            }
+            seenPageKeys.add(nextPageKey);
+            pageKey = nextPageKey;
+          }
+
+          if (pageKey) {
+            errors.push({
+              addressId: target.addressId,
+              code: 'INDEXED_TOKEN_DISCOVERY_PAGE_LIMIT',
+              message: 'Indexed token discovery reached its 10-page safety limit; additional token pages may remain'
+            });
+          }
+
+          const eligibleRows = rows.filter((row): row is { contractAddress: string; tokenBalance: string } => {
+            if (!row || typeof row !== 'object') return false;
+            const tokenRow = row as Record<string, unknown>;
+            const contractAddress = typeof tokenRow.contractAddress === 'string' ? tokenRow.contractAddress : '';
             const raw = typeof tokenRow.tokenBalance === 'string' ? tokenRow.tokenBalance : '0x0';
-            if (!isAddress(contractAddress) || !/^0x[0-9a-f]+$/i.test(raw) || BigInt(raw) === 0n) return null;
+            return isAddress(contractAddress) && /^0x[0-9a-f]+$/i.test(raw) && BigInt(raw) !== 0n;
+          });
+          const uniqueRows = Array.from(new Map(
+            eligibleRows.map((row) => [String(row.contractAddress).toLowerCase(), row])
+          ).values());
+
+          const metadataTokens = await mapWithConcurrency(uniqueRows, 6, async (row) => {
+            const contractAddress = String(row.contractAddress);
             try {
-              const metadata = await provider!.send('alchemy_getTokenMetadata', [contractAddress]);
-              const symbol = String(metadata?.symbol || ('TOKEN_' + contractAddress.slice(2, 8))).toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20);
+              const metadata = await discoveryProvider.send('alchemy_getTokenMetadata', [contractAddress]);
+              const symbol = String(metadata?.symbol || ('TOKEN_' + contractAddress.slice(2, 8)))
+                .toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20);
               return symbol ? { chainId, address: contractAddress, symbol } : null;
             } catch {
-              return { chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() };
+              return {
+                chainId,
+                address: contractAddress,
+                symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase()
+              };
             }
           });
           discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
         } catch {
-          errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
+          errors.push({
+            addressId: target.addressId,
+            code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE',
+            message: 'Alchemy indexed token discovery is unavailable; only configured token contracts can be scanned'
+          });
         }
       }
       const tokensForChain = [
@@ -286,7 +386,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: chain.nativeSymbol, contractAddress: null, decimals: 18, rawAmount: raw.toString(),
-            formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
+            formattedAmount: formatUnits(raw, 18), blockNumber, blockHash,
             blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });
@@ -295,10 +395,22 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
-      const tokenTargets = tokensForChain.flatMap((token) =>
-        chainTargets.map((target) => ({ token, target }))
-      );
-      await mapWithConcurrency(tokenTargets, 8, async ({ token, target }) => {
+      const tokenTargets = new Map<string, { token: EvmWatchToken; target: EvmWatchTarget; historical: boolean }>(tokensForChain.flatMap((token) =>
+        chainTargets.map((target) => [target.address.toLowerCase() + ':' + token.address.toLowerCase(), { token, target, historical: false }] as const)
+      ));
+      const targetsByAddress = new Map(chainTargets.map((target) => [target.address.toLowerCase(), target]));
+      for (const row of historicalRecords) {
+        if (Number(row.chainId) !== chainId) continue;
+        const address = String(row.contractAddress || '');
+        const target = targetsByAddress.get(String(row.walletAddress || '').toLowerCase());
+        if (!isAddress(address) || !target) continue;
+        const key = target.address.toLowerCase() + ':' + address.toLowerCase();
+        const existing = tokenTargets.get(key);
+        const fallback = 'TOKEN_' + address.slice(2, 8).toUpperCase();
+        const symbol = String(row.symbol || '').toUpperCase().replace(/[^A-Z0-9._-]/g, '').slice(0, 20) || fallback;
+        tokenTargets.set(key, { token: existing?.token || { chainId, address, symbol }, target, historical: true });
+      }
+      await mapWithConcurrency([...tokenTargets.values()], 8, async ({ token, target, historical }) => {
         try {
           const contract = new Contract(token.address, ERC20_ABI, provider);
           const [raw, decimalsRaw] = await Promise.all([
@@ -308,12 +420,12 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
           const decimals = Number(decimalsRaw);
           if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('INVALID_TOKEN_DECIMALS');
           const amount = BigInt(raw.toString());
-          if (amount === 0n) return null;
+          if (amount === 0n && !historical) return null;
           observations.push({
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: token.symbol, contractAddress: token.address, decimals,
             rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
-            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
+            blockNumber, blockHash, blockTimestamp: block.timestamp,
             providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });
@@ -325,13 +437,14 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
 
       // Re-read the same height after all calls; discard if a reorg or provider inconsistency occurred.
       const finalBlock = await provider.getBlock(blockNumber).catch(() => null);
-      if (!finalBlock?.hash || finalBlock.hash.toLowerCase() !== block.hash.toLowerCase()) {
+      if (!finalBlock?.hash || finalBlock.hash.toLowerCase() !== blockHash.toLowerCase()) {
         errors.push({ code: 'BLOCK_HASH_CHANGED_OR_UNAVAILABLE', message: 'Block consistency could not be confirmed after reads; observations were discarded' });
         observations.splice(0, observations.length);
       }
     } catch {
       errors.push({ code: 'CHAIN_SCAN_FAILED', message: 'RPC scan failed; consult protected server diagnostics' });
     } finally {
+      try { await indexedProvider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
       try { await provider?.destroy(); } catch { /* preserve scan result if cleanup fails */ }
     }
 

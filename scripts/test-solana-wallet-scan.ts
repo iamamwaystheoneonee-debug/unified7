@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { scanSolanaWallet } from '../src/lib/solana-wallet-scan';
+import { scanSolanaWallet, SOLANA_GENESIS_HASHES } from '../src/lib/solana-wallet-scan';
 
 const originalFetch = globalThis.fetch;
 const calls: string[] = [];
@@ -7,7 +7,9 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
   const request = JSON.parse(String(init?.body || '{}'));
   calls.push(request.method);
   let result: any;
-  if (request.method === 'getBalance') {
+  if (request.method === 'getGenesisHash') {
+    result = SOLANA_GENESIS_HASHES['mainnet-beta'];
+  } else if (request.method === 'getBalance') {
     result = { context: { slot: 500 }, value: 1_500_000_000 };
   } else if (request.method === 'getTokenAccountsByOwner') {
     const is2022 = request.params[1].programId === 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
@@ -18,7 +20,12 @@ globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
           mint: is2022 ? 'Token2022Mint1111111111111111111111111111111' : 'LegacyMint111111111111111111111111111111111',
           tokenAmount: { amount: '1234500', decimals: 6 }
         } } } }
-      }]
+      }, ...(!is2022 ? [{
+        account: { data: { parsed: { info: {
+          mint: 'LegacyMint111111111111111111111111111111111',
+          tokenAmount: { amount: '500000', decimals: 6 }
+        } } } }
+      }] : [])]
     };
   } else {
     throw new Error('Unexpected RPC method');
@@ -37,10 +44,10 @@ try {
   assert.equal(scan.observations.length, 3);
   assert.equal(scan.observations[0].asset, 'SOL');
   assert.equal(scan.observations[0].formattedAmount, '1.5');
-  assert.equal(scan.observations[1].formattedAmount, '1.2345');
+  assert.equal(scan.observations[1].formattedAmount, '1.7345');
   assert.equal(scan.observations[2].formattedAmount, '1.2345');
   assert.equal(scan.slot, 500);
-  assert.deepEqual(calls.sort(), ['getBalance', 'getTokenAccountsByOwner', 'getTokenAccountsByOwner'].sort());
+  assert.deepEqual(calls.sort(), ['getGenesisHash', 'getBalance', 'getTokenAccountsByOwner', 'getTokenAccountsByOwner'].sort());
 
   const missing = await scanSolanaWallet(
     { id: 'wallet-sol-2', address: '11111111111111111111111111111111' },
@@ -64,7 +71,7 @@ try {
         status: 200, headers: { 'content-type': 'application/json' }
       });
     }
-    const result = request.method === 'getBalance'
+    const result = request.method === 'getGenesisHash' ? SOLANA_GENESIS_HASHES['mainnet-beta'] : request.method === 'getBalance'
       ? { context: { slot: 600 }, value: 2_000_000_000 }
       : {
           context: { slot: 601 },

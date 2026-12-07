@@ -1,4 +1,4 @@
-import initSqlJs, { Database } from 'sql.js';
+import initSqlJs, { Database, SqlJsStatic } from 'sql.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -25,8 +25,7 @@ export interface LedgerEntryRecord {
  * Supports SQLite (sql.js ACID transactions) & PostgreSQL with unique constraints to prevent race conditions and duplicate double-entry entries.
  */
 export class TransactionalLedgerEngine {
-  private static db: Database | null = null;
-  private static initialized: boolean = false;
+  private static state: { db: Database; dbPath: string; SQL: SqlJsStatic } | null = null;
   private static getDbFilePath(): string {
     if (process.env.LEDGER_DB_PATH) {
       return process.env.LEDGER_DB_PATH;
@@ -41,23 +40,22 @@ export class TransactionalLedgerEngine {
    * Initializes the transactional SQL database with strict unique constraints and double-entry accounting tables.
    */
   public static async init(): Promise<Database> {
-    if (this.db && this.initialized) {
-      return this.db;
+    if (this.state) {
+      return this.state.db;
     }
 
-    const dbPath = this.getDbFilePath();
-
     return await LedgerMutex.runLocked(async () => {
+      if (this.state) return this.state.db;
+
       const SQL = await initSqlJs();
-      
+      let dbPath = path.resolve(this.getDbFilePath());
       let fileBuffer: Buffer | null = null;
-      if (fs.existsSync(dbPath)) {
-        try {
-          fileBuffer = fs.readFileSync(dbPath);
-        } catch (e) {
-          console.warn('[TransactionalLedgerEngine] Warning reading sqlite file, recreating in memory:', e);
-        }
+      try {
+        fileBuffer = fs.readFileSync(dbPath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
+      if (fileBuffer) dbPath = fs.realpathSync(dbPath);
 
       const initSchema = (db: Database) => {
         db.run(`
@@ -89,30 +87,24 @@ export class TransactionalLedgerEngine {
         `);
       };
 
-      if (fileBuffer && fileBuffer.length > 0) {
-        try {
-          const candidateDb = new SQL.Database(fileBuffer);
-          candidateDb.exec('PRAGMA integrity_check;');
-          initSchema(candidateDb);
-          this.db = candidateDb;
-        } catch (e: any) {
-          console.warn('[TransactionalLedgerEngine] Corrupted or malformed SQLite disk image detected. Re-initializing fresh database:', e?.message || e);
-          try {
-            if (fs.existsSync(dbPath)) {
-              fs.renameSync(dbPath, `${dbPath}.corrupt.${Date.now()}`);
-            }
-          } catch (_) {}
-          this.db = new SQL.Database();
-          initSchema(this.db);
+      if (fileBuffer?.length === 0) throw new Error('Existing ledger file is empty');
+      const db = new SQL.Database(fileBuffer ?? undefined);
+      try {
+        if (fileBuffer) {
+          const [integrity] = db.exec('PRAGMA integrity_check');
+          if (integrity?.values.length !== 1 || integrity.values[0][0] !== 'ok') {
+            throw new Error('Existing ledger failed SQLite integrity check');
+          }
         }
-      } else {
-        this.db = new SQL.Database();
-        initSchema(this.db);
+        initSchema(db);
+        this.persistToDisk(db, dbPath);
+      } catch (error) {
+        db.close();
+        throw error;
       }
 
-      this.initialized = true;
-      this.persistToDisk();
-      return this.db;
+      this.state = { db, dbPath, SQL };
+      return db;
     });
   }
 
@@ -121,7 +113,7 @@ export class TransactionalLedgerEngine {
    * Throws on duplicate idempotency key or tx_id constraint violations.
    */
   public static async recordTransaction(entry: LedgerEntryRecord): Promise<{ success: boolean; entry: LedgerEntryRecord; duplicateSkipped?: boolean }> {
-    const db = await this.init();
+    await this.init();
 
     return await LedgerMutex.runLocked(async () => {
       const id = entry.id || `entry_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -139,6 +131,8 @@ export class TransactionalLedgerEngine {
       const hashPayload = `${id}:${tx_id}:${account_id}:${amount}:${currency}:${status}:${created_at}`;
       const entry_hash = entry.entry_hash || crypto.createHash('sha256').update(hashPayload).digest('hex');
 
+      const state = this.state!;
+      const db = new state.SQL.Database(state.db.export());
       try {
         db.run('BEGIN TRANSACTION');
 
@@ -209,7 +203,10 @@ export class TransactionalLedgerEngine {
         upsertAccStmt.free();
 
         db.run('COMMIT');
-        this.persistToDisk();
+        this.persistToDisk(db, state.dbPath);
+        const previous = state.db;
+        state.db = db;
+        previous.close();
 
         return {
           success: true,
@@ -228,9 +225,8 @@ export class TransactionalLedgerEngine {
             created_at
           }
         };
-      } catch (err: any) {
-        try { db.run('ROLLBACK'); } catch (e) {}
-        throw new Error(`[TransactionalLedgerEngine] Transaction rolled back: ${err.message}`);
+      } finally {
+        if (state.db !== db) db.close();
       }
     });
   }
@@ -239,7 +235,8 @@ export class TransactionalLedgerEngine {
    * Retrieves account balance directly from the atomic SQL database.
    */
   public static async getAccountBalance(accountId: string = 'primary_usd'): Promise<number> {
-    const db = await this.init();
+    await this.init();
+    const db = this.state!.db;
     const stmt = db.prepare(`SELECT balance FROM accounts WHERE account_id = ?`);
     stmt.bind([accountId]);
     let balance = 0;
@@ -255,7 +252,8 @@ export class TransactionalLedgerEngine {
    * Queries atomic ledger entries with support for filters and limit constraints.
    */
   public static async queryEntries(limit: number = 100): Promise<LedgerEntryRecord[]> {
-    const db = await this.init();
+    await this.init();
+    const db = this.state!.db;
     const stmt = db.prepare(`SELECT * FROM ledger_entries ORDER BY created_at DESC LIMIT ?`);
     stmt.bind([limit]);
     const results: LedgerEntryRecord[] = [];
@@ -285,19 +283,21 @@ export class TransactionalLedgerEngine {
   /**
    * Serializes current state to persistent file store.
    */
-  private static persistToDisk(): void {
-    if (!this.db) return;
+  private static persistToDisk(db: Database, dbPath: string): void {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    const temporaryPath = `${dbPath}.${crypto.randomUUID()}.tmp`;
+    const fd = fs.openSync(temporaryPath, 'wx', 0o600);
     try {
-      const dbPath = this.getDbFilePath();
-      const dbDir = path.dirname(dbPath);
-      if (!fs.existsSync(dbDir)) {
-        fs.mkdirSync(dbDir, { recursive: true });
+      try {
+        fs.writeFileSync(fd, db.export());
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
       }
-      const data = this.db.export();
-      const buffer = Buffer.from(data);
-      fs.writeFileSync(dbPath, buffer);
-    } catch (e) {
-      console.warn('[TransactionalLedgerEngine] Persistence write error:', e);
+      fs.renameSync(temporaryPath, dbPath);
+    } catch (error) {
+      try { fs.unlinkSync(temporaryPath); } catch { /* Preserve the original write error. */ }
+      throw error;
     }
   }
 }
