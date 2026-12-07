@@ -257,8 +257,8 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
           const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
           const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
           const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
-            const contractAddress = String(row?.contractAddress || '');
-            const raw = String(row?.tokenBalance || '0x0');
+            if (!row || typeof row !== 'object') return null; const tokenRow = row as Record<string, unknown>; const contractAddress = typeof tokenRow.contractAddress === 'string' ? tokenRow.contractAddress : '';
+            const raw = typeof tokenRow.tokenBalance === 'string' ? tokenRow.tokenBalance : '0x0';
             if (!isAddress(contractAddress) || !/^0x[0-9a-f]+$/i.test(raw) || BigInt(raw) === 0n) return null;
             try {
               const metadata = await provider!.send('alchemy_getTokenMetadata', [contractAddress]);

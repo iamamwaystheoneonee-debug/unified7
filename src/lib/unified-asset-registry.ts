@@ -138,7 +138,7 @@ export function buildUnifiedAssetSnapshot(
     });
   }
 
-  const networks = scans.map((scan) => ({
+  const networks: UnifiedAssetSnapshot['networks'] = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
