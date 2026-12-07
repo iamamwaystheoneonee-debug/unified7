@@ -1098,6 +1098,23 @@ export default function App() {
     showToast('Session expired. Please sign in again.', 'info');
   };
 
+  const confirmAuthExpired = async () => {
+    const headers = buildAuthHeaders();
+    if (!headers.Authorization) return;
+    try {
+      const response = await fetch(buildApiUrl('/api/auth/session'), {
+        headers,
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (response.status === 401 && buildAuthHeaders().Authorization === headers.Authorization) {
+        handleAuthExpired();
+      }
+    } catch {
+      // A network failure cannot confirm expiry.
+    }
+  };
+
   const syncWiseLiveBalance = async () => {
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
@@ -1137,7 +1154,7 @@ export default function App() {
         cache: 'no-store'
       });
       if (res.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!res.ok) return;
@@ -1162,7 +1179,7 @@ export default function App() {
         credentials: 'include'
       });
       if (configRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!configRes.ok) return;
@@ -1183,7 +1200,7 @@ export default function App() {
         credentials: 'include'
       });
       if (balRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
 
@@ -1639,7 +1656,7 @@ export default function App() {
           credentials: 'include'
         });
         if (res.status === 401) {
-          handleAuthExpired();
+          void confirmAuthExpired();
           return;
         }
         if (res.status === 403) {

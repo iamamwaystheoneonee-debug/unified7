@@ -1850,6 +1850,7 @@ app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
+app.use('/api/assets', requireAuth);
 app.use(unifiedAssetsRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
@@ -7381,6 +7382,11 @@ app.post('/api/auth/reset-password', async (req, res) => {
   } catch (error: any) {
     return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
   }
+});
+
+app.get('/api/auth/session', requireAuth, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(204).end();
 });
 
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
