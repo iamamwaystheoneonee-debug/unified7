@@ -1737,63 +1737,8 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
-  useEffect(() => {
-    let cancelled = false;
-    const autoLogin = async (attempt = 1) => {
-      const hasToken = hasSessionToken();
-      const explicitLogout = localStorage.getItem('cb_explicit_logout') === 'true';
+  // Require explicit sign-in after session expiry; never automatically re-enter a rejected session.
 
-      if (!isAuthenticated && !hasToken && !explicitLogout && !isAutoLoggingIn.current) {
-        isAutoLoggingIn.current = true;
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/auto-login'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' })
-          });
-          if (cancelled) return;
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.token) {
-              sessionStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_authenticated', 'true');
-              localStorage.setItem('cb_auth_email', data.user.email);
-              localStorage.setItem('cb_auth_name', data.user.name);
-
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 3);
-              setIsAuthenticated(true);
-              showToast('Successfully signed in to your live profile & account!', 'success');
-            }
-          } else if (attempt < 3) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } catch (error) {
-          if ((import.meta as any).env?.DEV) {
-            console.debug(`[Auto Login Mount Notice] Attempt ${attempt} failed:`, error);
-          }
-          if (attempt < 3 && !cancelled) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } finally {
-          isAutoLoggingIn.current = false;
-        }
-      }
-    };
-    autoLogin();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
 
   // Capture PWA installation prompts
   useEffect(() => {
