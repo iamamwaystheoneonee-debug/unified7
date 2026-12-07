@@ -5,6 +5,8 @@
 
 import express from 'express';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
+import { prepareEthereumNativeSend, prepareEthereumTokenSend } from './src/lib/ethereum-usdc-send.js';
+import { connectSolanaMainnet, loadSolanaSigner, prepareSolanaSend, SOLANA_MAINNET_GENESIS } from './src/lib/solana-send.js';
 import compression from 'compression';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -13,7 +15,7 @@ import { spawn } from 'child_process';
 import { GoogleGenAI } from '@google/genai';
 // @ts-ignore - ethers v6 has built-in TypeScript support
 import { ethers } from 'ethers';
-import { getBitcoinTransactionStatus, sendBitcoinNative } from './src/lib/bitcoin-native-send.js';
+import { estimateBitcoinNativeSend, getBitcoinTransactionStatus, sendBitcoinNative } from './src/lib/bitcoin-native-send.js';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { MailerSend, EmailParams, Sender, Recipient } from 'mailersend';
@@ -54,7 +56,6 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
-import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
 import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
@@ -1991,7 +1992,9 @@ app.get('/api/sovereign/bitcoin/audit', requireAuth, async (req: any, res: any) 
       audit: await auditBitcoinAddressUtxos({
         address: entry.address,
         expectedLedgerSats: entry.expectedLedgerSats,
-        network: 'mainnet'
+        network: 'mainnet',
+        // Imported candidates are not user wallet records; do not attach their history.
+        maxHistoryTransactions: entry.source === 'AUTHENTICATED_USER_WALLET_RECORD' ? undefined : 0
       })
     })));
 
@@ -2261,30 +2264,16 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
       ethereum: process.env.PRIVATE_RPC_ETH ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)',
       bitcoin: process.env.PRIVATE_RPC_BTC ? 'PRIVATE (Bare-Metal)' : 'PUBLIC (Gateway)'
     },
-    otcDesk: { provider: 'B2C2 / Cumberland', status: 'CONNECTED', activeRails: ['USD', 'CAD', 'ETH', 'BTC'] }
+    otcDesk: { provider: null, status: 'UNAVAILABLE', activeRails: [] }
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'OTC_PROVIDER_UNAVAILABLE',
+    message: 'OTC execution is unavailable until a verified provider is connected.'
+  });
 });
 
 // ============================================================================
@@ -3575,155 +3564,115 @@ app.post('/api/exchanges/secrets', (req, res) => {
  * Signs and broadcasts an ETH/ERC-20 transfer using the server-configured Marshall Private Key.
  * Securely signs the transaction using the user's on-chain keys.
  */
-app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
+async function handleWalletSend(req: any, res: any, quote: boolean) {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute wallet transfers.' });
   }
 
   try {
     enforceProductionSecretHardening('wallet');
-  } catch (error: any) {
-    return res.status(500).json({ error: 'PRODUCTION_CONFIG_INVALID', message: error.message });
+  } catch {
+    return res.status(503).json({ error: 'SEND_CONFIGURATION_UNAVAILABLE' });
   }
 
-    const { asset, amount, toAddress, note, assetSymbol, recipientAddress, memo } = req.body;
-  const activeToAddress = toAddress || recipientAddress;
-  const activeAsset = String(asset || assetSymbol || '').toUpperCase();
+  const { amount, assetSymbol: asset, recipientAddress, maxFeeBaseUnits } = req.body;
+  const network = req.body.network || ({ BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana', USDC: 'ethereum', USDT: 'ethereum' } as Record<string, string>)[asset];
+  if (!((network === 'bitcoin' && asset === 'BTC') ||
+        (network === 'ethereum' && ['ETH', 'USDC', 'USDT'].includes(asset)) ||
+        (network === 'solana' && ['SOL', 'USDC'].includes(asset)))) {
+    return res.status(422).json({ error: 'UNSUPPORTED_SEND_ASSET_NETWORK' });
+  }
 
-  if (activeAsset === 'BTC') {
+  // Keep quotes available while custody submission is disabled.
+  if (!quote && process.env.WALLET_ENABLE_BROADCAST !== 'true') {
+    return res.status(503).json({ error: 'WALLET_BROADCAST_DISABLED' });
+  }
+
+  const exceedsFeeLimit = (fee: string) => typeof maxFeeBaseUnits === 'string' && BigInt(fee) > BigInt(maxFeeBaseUnits);
+  const feeLimitExceeded = () => res.status(409).json({ error: 'SEND_FEE_CHANGED', message: 'The fee increased. Request a new estimate.' });
+
+  let submitted: { hash: string; network: string; from: string; feeBaseUnits: string };
+  if (network === 'solana') {
+    let connection, signer, prepared;
     try {
-      enforceProductionSecretHardening('wallet');
-      const btcResult = await sendBitcoinNative({
-        amountBtc: Number(amount),
-        recipientAddress: String(recipientAddress || toAddress || '').trim(),
-        requestId: String(req.headers['x-request-id'] || `btc-${Date.now()}`)
-      });
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'executed',
-        payload: {
-          action: 'wallet_send',
-          method: 'bitcoin_native',
-          asset: 'BTC',
-          amount: btcResult.amountBtc,
-          feeSats: btcResult.feeSats,
-          fromAddress: btcResult.sourceAddress,
-          toAddress: btcResult.recipientAddress,
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          requestId: String(req.headers['x-request-id'] || ''),
-          userId: req.user.id
-        },
-        result: {
-          txHash: btcResult.txid,
-          network: btcResult.network,
-          feeSats: btcResult.feeSats
-        }
-      });
-      return res.json({
-        success: true,
-        hash: btcResult.txid,
-        asset: 'BTC',
-        amount: btcResult.amountBtc,
-        from: btcResult.sourceAddress,
-        to: btcResult.recipientAddress,
-        feeSats: btcResult.feeSats,
-        network: btcResult.network,
-        message: 'Bitcoin transaction broadcast successfully.',
-        timestamp: new Date().toISOString()
-      });
-    } catch (error: any) {
-      console.error('[BTC_SEND] Bitcoin transaction rejected:', error?.message || error);
-      const sanitized = sanitizeError(error, (req as any).correlationId || 'unknown');
-      return res.status(400).json(sanitized);
+      connection = await connectSolanaMainnet();
+      signer = await loadSolanaSigner();
+    } catch {
+      return res.status(503).json({ error: 'SOLANA_SIGNING_CONFIGURATION_UNAVAILABLE' });
+    }
+    try {
+      prepared = await prepareSolanaSend(connection, signer.publicKey, recipientAddress, asset as 'SOL' | 'USDC', String(amount));
+    } catch {
+      return res.status(422).json({ error: 'SOLANA_PREFLIGHT_FAILED' });
+    }
+    const feeBaseUnits = String(prepared.feeLamports + prepared.rentLamports);
+    if (quote) return res.json({ asset, network, feeAsset: 'SOL', feeBaseUnits, accountRentBaseUnits: String(prepared.rentLamports) });
+    if (exceedsFeeLimit(feeBaseUnits)) return feeLimitExceeded();
+    try {
+      await prepared.transaction.sign(signer);
+      const hash = await connection.sendRawTransaction(await prepared.transaction.serialize(), { preflightCommitment: 'confirmed' });
+      submitted = { hash, network, from: signer.publicKey.toBase58(), feeBaseUnits };
+    } catch {
+      return res.status(502).json({ error: 'SEND_SUBMISSION_UNCONFIRMED', message: 'Check the signing wallet activity before retrying.' });
+    }
+  } else if (network === 'bitcoin') {
+    try {
+      const request = { amountBtc: String(amount), recipientAddress, maxFeeBaseUnits: typeof maxFeeBaseUnits === 'string' ? maxFeeBaseUnits : undefined, requestId: String(req.headers['x-request-id'] || crypto.randomUUID()) };
+      if (quote) return res.json(await estimateBitcoinNativeSend(request));
+      const tx = await sendBitcoinNative(request);
+      submitted = { hash: tx.txid, network: 'bitcoin:' + tx.network, from: tx.sourceAddress, feeBaseUnits: String(tx.feeSats) };
+    } catch (error) {
+      if (error instanceof Error && error.message === 'SEND_FEE_CHANGED') return feeLimitExceeded();
+      return res.status(502).json({ error: quote ? 'BTC_PREFLIGHT_FAILED' : 'BTC_SEND_UNCONFIRMED' });
+    }
+  } else {
+    const privateKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
+    if (!privateKey) return res.status(503).json({ error: 'ETHEREUM_SIGNER_UNAVAILABLE' });
+    const provider = new ethers.JsonRpcProvider(process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com');
+    try {
+      const wallet = new ethers.Wallet(privateKey, provider);
+      let transfer: ethers.TransactionRequest;
+      try {
+        transfer = asset === 'ETH'
+          ? await prepareEthereumNativeSend(provider, wallet.address, recipientAddress, String(amount))
+          : await prepareEthereumTokenSend(provider, wallet.address, recipientAddress, String(amount), asset as 'USDC' | 'USDT');
+      } catch {
+        return res.status(422).json({ error: asset + '_PREFLIGHT_FAILED' });
+      }
+      const feeBaseUnits = (BigInt(transfer.gasLimit!) * BigInt(transfer.maxFeePerGas!)).toString();
+      if (quote) return res.json({ asset, network: 'ethereum', feeAsset: 'ETH', feeBaseUnits });
+      if (exceedsFeeLimit(feeBaseUnits)) return feeLimitExceeded();
+      try {
+        const tx = await wallet.sendTransaction(transfer);
+        submitted = { hash: tx.hash, network: 'ethereum', from: wallet.address, feeBaseUnits };
+      } catch {
+        return res.status(502).json({ error: 'SEND_SUBMISSION_UNCONFIRMED', message: 'Check the signing wallet activity before retrying.' });
+      }
+    } catch {
+      return res.status(503).json({ error: 'ETHEREUM_SIGNER_UNAVAILABLE' });
+    } finally {
+      provider.destroy();
     }
   }
 
-  if (!activeToAddress || !ethers.isAddress(activeToAddress)) {
-    return res.status(400).json({ error: 'Invalid destination Ethereum address' });
-  }
-  
-  const amountVal = parseFloat(amount);
-  if (isNaN(amountVal) || amountVal <= 0) {
-    return res.status(400).json({ error: 'Invalid transfer amount' });
-  }
-
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  if (!privKey) {
-    return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
-  }
-
+  const id = crypto.randomUUID();
+  let trackingRecorded = false;
   try {
-    const providerUrl = process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-    const provider = new ethers.JsonRpcProvider(providerUrl);
-    const wallet = new ethers.Wallet(privKey, provider);
-    
-    // Check if the wallet has enough real on-chain balance on Ethereum mainnet
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount);
-    
-    // Check balance before sending to provide friendly and accurate real on-chain error feedback
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
-    }
-
-    // Execute REAL on-chain transaction
-    const tx = await wallet.sendTransaction({
-      to: toAddress,
-      value: amountInWei
-    });
-    const txHash = tx.hash;
-
-    // Apply external blockchain verification
-    const enforcer = createEnforcer('blockchain');
-    const verificationResult = await enforcer.executeBlockchainTransfer(
-      'ethereum',
-      txHash,
-      amount,
-      toAddress,
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      res.json({
-        success: true,
-        hash: txHash,
-        from: wallet.address,
-        to: toAddress,
-        amount,
-        asset: asset || 'ETH',
-        message: 'Transaction verified on blockchain',
-        verification: {
-          verdict: 'PASS',
-          confirmations: verificationResult.externalProof?.confirmations
-        },
-        timestamp: new Date().toISOString()
-      });
-    } else {
-      res.status(202).json({
-        pending: true,
-        hash: txHash,
-        from: wallet.address,
-        to: toAddress,
-        amount,
-        message: 'Awaiting blockchain confirmation',
-        verification: verificationResult.externalProof,
-        timestamp: new Date().toISOString()
-      });
-    }
-  } catch (error: any) {
-    console.error('Failed to sign and broadcast transaction:', error);
-    res.status(500).json({ error: error.message || 'Failed to sign and broadcast transaction' });
+    db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, req.user.id, 'SEND', asset, amount, 0, Date.now(), 'Wallet transfer: ' + submitted.network, submitted.hash, 'pending', '', '']);
+    const row = db.execute('SELECT * FROM transactions WHERE id = ?', [id]) as any[];
+    trackingRecorded = row.some((entry) => entry.id === id && entry.hash === submitted.hash);
+  } catch {
+    // The hash is still returned if local tracking persistence fails after submission.
   }
-});
+  return res.status(202).json({ success: true, pending: true, id: trackingRecorded ? id : null, txId: trackingRecorded ? id : null, txHash: submitted.hash, trackingRecorded, asset, amount, to: recipientAddress, ...submitted });
+}
+
+const walletSendGuards = [requireAuth, tradeRateLimiter, requireMfa, requireKyc(2)];
+const validateWalletSend = validateRequest(ValidationSchemas.WalletSendSchema);
+const submitWalletSend = (req: any, res: any) => handleWalletSend(req, res, false);
+app.post('/api/wallet/send', ...walletSendGuards, validateWalletSend, submitWalletSend);
+app.post('/api/wallet/send/estimate', ...walletSendGuards, validateWalletSend, (req, res) => handleWalletSend(req, res, true));
 
 /**
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
@@ -6498,199 +6447,100 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
   }
 });
 
-// GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
-  try {
-    const requestedId = req.query.id as string | undefined;
-    const requestedHash = req.query.hash as string | undefined;
-    const now = Date.now();
-
-    let txs: any[] = [];
+// Display recorded transaction status without inferring settlement from elapsed time.
+async function observeWalletSubmission(network: string, hash: string) {
+  if (network === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(hash)) {
+    const provider = new ethers.JsonRpcProvider(process.env.VITE_RPC_ETHEREUM || process.env.RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com');
     try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
-    } catch {
-      txs = [];
+      if ((await provider.getNetwork()).chainId !== 1n) return null;
+      const receipt = await provider.getTransactionReceipt(hash);
+      if (!receipt || receipt.status === null) return null;
+      const confirmations = await receipt.confirmations();
+      return { confirmations, requiredConfirmations: 3, finalized: confirmations >= 3, failed: receipt.status === 0 };
+    } finally {
+      provider.destroy();
     }
+  }
+  if (network === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(hash)) {
+    const connection = await connectSolanaMainnet();
+    if (await connection.getGenesisHash() !== SOLANA_MAINNET_GENESIS) return null;
+    const { value: [status] } = await connection.getSignatureStatuses([hash as Parameters<typeof connection.getSignatureStatuses>[0][number]], { searchTransactionHistory: true });
+    if (!status) return null;
+    const finalized = status.confirmationStatus === 'finalized';
+    return { confirmations: finalized ? 1 : 0, requiredConfirmations: 1, finalized, failed: status.err !== null };
+  }
+  if (network === 'bitcoin:' + (process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet')) {
+    const status = await getBitcoinTransactionStatus(hash);
+    const confirmations = status.confirmations ?? 0;
+    return { confirmations, requiredConfirmations: 3, finalized: confirmations >= 3, failed: false };
+  }
+  return null;
+}
 
-    if (requestedId) {
-      txs = txs.filter((t) => t.id === requestedId);
-    } else if (requestedHash) {
-      txs = txs.filter((t) => t.hash === requestedHash);
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const { id, hash } = req.query;
+    if ((id !== undefined && typeof id !== 'string') || (hash !== undefined && typeof hash !== 'string')) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_FILTER' });
     }
-
-    const enriched = txs.map((tx: any) => {
-      const txTimestamp = Number(tx.timestamp || now);
-      const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
-      const isPending = tx.status === 'pending' || tx.status === 'processing';
-
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
-      const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
-
-      if (tx.status === 'failed') {
-        stage = 'FAILED';
-        stageLabel = 'Transaction Failed / Rejected';
-        progressPercent = 100;
-        confirmations = 0;
-      } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
-      }
-
+    const rows = db.execute(
+      'SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC' + (id || hash ? '' : ' LIMIT 60'),
+      [req.user.id]
+    ) as any[];
+    if (!Array.isArray(rows)) return res.status(503).json({ error: 'TRANSACTION_STATUS_UNAVAILABLE' });
+    const now = Date.now();
+    const selected = rows.filter((tx) =>
+      (tx.user_id ?? tx.userId) === req.user.id && (id ? tx.id === id : !hash || tx.hash === hash)
+    ).slice(0, 60);
+    let observationBudget = 8;
+    const transactions = await Promise.all(selected.map(async (tx) => {
+      const network = tx.type === 'SEND' && typeof tx.details === 'string'
+        ? /^Wallet transfer: (ethereum|solana|bitcoin:mainnet|bitcoin:testnet)$/.exec(tx.details)?.[1]
+        : undefined;
+      const observation = network && tx.status === 'pending' && observationBudget-- > 0
+        ? await observeWalletSubmission(network, tx.hash).catch(() => null)
+        : null;
+      const status = observation?.finalized ? (observation.failed ? 'failed' : 'completed') : tx.status || 'pending';
+      const failed = status === 'failed' || status === 'rejected';
+      const completed = status === 'completed';
+      const confirming = observation !== null && observation.confirmations > 0 && !completed && !failed;
       return {
         id: tx.id,
         type: tx.type,
         assetSymbol: tx.asset_symbol || tx.assetSymbol,
         amount: Number(tx.amount || 0),
         fiatAmount: Number(tx.fiat_amount || tx.fiatAmount || 0),
-        timestamp: txTimestamp,
+        timestamp: Number(tx.timestamp || now),
         details: tx.details,
         hash: tx.hash,
-        status: tx.status || 'completed',
+        network,
+        status,
+        confirmations: observation?.confirmations,
+        requiredConfirmations: observation?.requiredConfirmations,
         ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
         ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
-        stage,
-        stageLabel,
-        progressPercent,
-        confirmations,
-        requiredConfirmations,
-        estimatedCompletionTime,
-        lastPolledAt: now,
-        elapsedSec
+        stage: failed ? 'FAILED' : completed ? 'SETTLED' : confirming ? 'CONFIRMING' : 'INITIATED',
+        stageLabel: failed ? 'Recorded as failed' : completed ? (observation ? 'Confirmed on-chain' : 'Recorded as completed') : confirming ? 'Confirming on-chain' : 'Awaiting verified status',
+        progressPercent: failed || completed ? 100 : confirming ? Math.floor(100 * observation.confirmations / observation.requiredConfirmations) : 0,
+        lastPolledAt: now
       };
-    });
-
-    const pendingCount = enriched.filter((t) => t.status === 'pending' || t.status === 'processing').length;
-
+    }));
     return res.json({
-      success: true,
-      timestamp: now,
-      transactions: enriched,
-      pendingCount,
-      activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
-      }
+      success: true, timestamp: now, transactions,
+      pendingCount: transactions.filter((tx) => tx.status === 'pending' || tx.status === 'processing').length
     });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'TRANSACTION_STATUS_POLL_ERROR', message: err?.message || 'Failed to poll transaction status.' });
+  } catch {
+    return res.status(503).json({ error: 'TRANSACTION_STATUS_UNAVAILABLE' });
   }
 });
 
-// POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
-  try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
-    }
-    const txId = id || `tx-${Date.now()}`;
-    const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
-
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
-
-    return res.json({
-      success: true,
-      transaction: {
-        id: txId,
-        type: type || 'SEND',
-        assetSymbol,
-        amount,
-        fiatAmount: fiatAmount || 0,
-        timestamp,
-        details: details || `Tracked ${type} ${assetSymbol}`,
-        hash: txHash,
-        status,
-        stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
-        confirmations: 0,
-        requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
-        lastPolledAt: timestamp
-      }
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'TRANSACTION_TRACK_ERROR', message: err?.message || 'Failed to track transaction.' });
-  }
+app.post('/api/transactions/track', requireAuth, (_req: any, res: any) => {
+  return res.status(501).json({ error: 'TRANSACTION_TRACKING_REQUIRES_VERIFIED_SOURCE', message: 'Tracking requires a verified transaction source.' });
 });
 
-// POST /api/transactions/speed-up — Boost fee and accelerate settlement
-app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+app.post('/api/transactions/speed-up', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(501).json({ error: 'REPLACEMENT_TRANSACTION_UNAVAILABLE', message: 'A fee increase requires a replacement transaction from the original signing wallet.' });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
@@ -11233,120 +11083,15 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   }
 });
 
-app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
-  if (!isAdminRequest(req)) {
-    return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
+app.post('/api/coinbase/send', ...walletSendGuards, (req: any, res: any, next: any) => {
+  const { symbol, amount, toAddress, currency, to, network } = req.body || {};
+  if ((symbol && currency && String(symbol).toUpperCase() !== String(currency).toUpperCase()) ||
+      (toAddress && to && toAddress !== to)) {
+    return res.status(400).json({ error: 'CONFLICTING_SEND_FIELDS' });
   }
-
-  const { symbol, amount, toAddress, currency, to } = req.body;
-  const cleanSymbol = String(symbol || currency || 'ETH').toUpperCase();
-  const targetAddress = toAddress || to;
-  const amountVal = parseFloat(amount);
-  
-  const isEvm = ['ETH', 'USDC', 'POL', 'BNB', 'LINK', 'PEPE', 'SHIB'].includes(cleanSymbol);
-  
-  if (isEvm) {
-    if (!targetAddress || !ethers.isAddress(targetAddress)) {
-      return res.status(400).json({ error: 'Invalid destination Ethereum/EVM address' });
-    }
-  } else {
-    if (!targetAddress || typeof targetAddress !== 'string' || targetAddress.trim().length < 25) {
-      return res.status(400).json({ error: `Invalid destination ${cleanSymbol} address` });
-    }
-  }
-  
-  if (isNaN(amountVal) || amountVal <= 0) {
-    return res.status(400).json({ error: 'Invalid transfer amount' });
-  }
-  
-  const privKey = process.env.MARSHALL_WALLET_PRIVATE_KEY;
-  if (!privKey) {
-    return res.status(400).json({ error: 'Marshall Wallet Private Key is not configured on the server. Real transaction execution is required.' });
-  }
-
-  try {
-    const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-    const provider = new ethers.JsonRpcProvider(providerUrl);
-    const wallet = new ethers.Wallet(privKey, provider);
-    
-    let balance = 0n;
-    try {
-      balance = await provider.getBalance(wallet.address);
-    } catch (err) {
-      console.warn('Failed to query live balance from RPC:', err);
-    }
-    
-    const amountInWei = ethers.parseEther(amount.toString());
-    if (balance < amountInWei) {
-      return res.status(400).json({ 
-        error: `Insufficient on-chain balance on Ethereum mainnet. Required: ${amount} ETH, Available: ${ethers.formatEther(balance)} ETH.` 
-      });
-    }
-
-    const tx = await wallet.sendTransaction({
-      to: targetAddress,
-      value: amountInWei
-    });
-    const txHash = tx.hash;
-
-    const enforcer = createEnforcer('blockchain');
-    const verificationResult = await enforcer.executeBlockchainTransfer(
-      'ethereum',
-      txHash,
-      amount.toString(),
-      targetAddress,
-      req.user.id
-    );
-
-    if (isFinancialOperationVerified(verificationResult)) {
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'executed',
-        payload: {
-          action: 'settlement.withdrawal',
-          method: 'wallet_send',
-          userId: req.user.id,
-          amount: amountVal,
-          currency: cleanSymbol,
-          recipient: targetAddress
-        },
-        result: {
-          txHash,
-          clearedAt: new Date().toISOString()
-        }
-      });
-      
-      res.json({
-        success: true,
-        hash: txHash,
-        from: wallet.address,
-        to: targetAddress,
-        amount
-      });
-    } else {
-      await recordLedgerEntry({
-        type: 'transfer',
-        status: 'rejected',
-        payload: {
-          action: 'settlement.withdrawal',
-          method: 'wallet_send',
-          userId: req.user.id,
-          amount: amountVal,
-          currency: symbol,
-          recipient: toAddress,
-          verificationStatus: verificationResult.externalProof?.status || 'unavailable'
-        },
-        result: {
-          rejectedAt: new Date().toISOString(),
-          verification: verificationResult.externalProof
-        }
-      });
-      res.status(400).json({ error: 'VERIFICATION_FAILED', message: 'Transaction rejected by audit enforcer.' });
-    }
-  } catch (err: any) {
-    res.status(500).json({ error: 'SEND_ERROR', message: err.message });
-  }
-});
+  req.body = { assetSymbol: String(symbol || currency || '').toUpperCase(), amount, recipientAddress: toAddress || to, network };
+  return next();
+}, validateWalletSend, submitWalletSend);
 
 app.post('/api/coinbase/deposit', requireAuth, requireMfa, async (req: any, res) => {
   const { amount, method, bankName, speed, provider } = req.body || {};
@@ -14180,7 +13925,7 @@ async function createAutomatedLedgerBackup(): Promise<void> {
   const tempPath = `${backupPath}.tmp`;
   const sourceHashBefore = await hashLedgerFile(ledgerPath);
   fs.copyFileSync(ledgerPath, tempPath, fs.constants.COPYFILE_EXCL);
-  fs.linkSync(tempPath, backupPath);
+  try { fs.linkSync(tempPath, backupPath); } catch (e) { fs.copyFileSync(tempPath, backupPath); try { fs.unlinkSync(tempPath); } catch {} };
   fs.unlinkSync(tempPath);
 
   const [sourceHashAfter, backupHash] = await Promise.all([
@@ -14410,185 +14155,24 @@ async function startServer() {
     }
   });
 
-  // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
-  app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { symbol, amount, toAddress, recipientEmail, memo } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-
-      const userId = req.user.id;
-
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
-
-      // Fast-Track: Reliability override for Marcel
-      if (currentBal < amt && !isSovereignMarcel) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient ${sym} balance for this transfer.` });
-      }
-
-      const newBal = Math.max(0, currentBal - amt);
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
-
-      let txHash = '';
-      if ((sym === 'ETH' || sym === 'USDC' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-        const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-        const provider = new ethers.JsonRpcProvider(providerUrl);
-        const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-
-        if (sym === 'ETH') {
-          const tx = await wallet.sendTransaction({ to: toAddress, value: ethers.parseEther(String(amt)) });
-          txHash = tx.hash;
-        } else {
-          const tokenInfo = resolveTokenInfo(sym);
-          if (tokenInfo.contractAddress) {
-             const contract = new ethers.Contract(tokenInfo.contractAddress, ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'], wallet);
-             const decimals = await contract.decimals().catch(() => 18);
-             const tx = await contract.transfer(toAddress, ethers.parseUnits(String(amt), decimals));
-             txHash = tx.hash;
-          }
-        }
-      } else if (sym === 'BTC' && toAddress) {
-         const btcResult = await sendBitcoinNative({
-            amountBtc: amt,
-            recipientAddress: toAddress,
-            requestId: `sov-${Date.now()}`
-         });
-         txHash = btcResult.txid;
-      }
-
-      if (!txHash && (sym === 'ETH' || sym === 'BTC')) {
-        throw new Error(`Real on-chain transfer failed: Network provider or keys not configured for ${sym}.`);
-      }
-
-      const txId = `ssend_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'SEND', sym, amt, 0, Date.now(), memo || `Sovereign Transfer to ${toAddress || recipientEmail}`, txHash || txId, txHash ? 'completed' : 'ledger_confirmed', `${sym} Wallet`, 'External Address']);
-
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'sovereign.send', userId, symbol: sym, amount: amt, toAddress, memo }, result: { success: true, txHash } });
-
-      return res.json({ success: true, txId, txHash, amount: amt, symbol: sym, message: txHash ? 'Broadcasted on-chain successfully.' : 'Ledger updated successfully.' });
-    } catch (e: any) {
-      console.error('[SOVEREIGN_SEND_ERROR]', e);
-      return res.status(500).json({ error: 'SOVEREIGN_SEND_ERROR', message: e.message });
+  app.post('/api/sovereign/send', ...walletSendGuards, (req: any, res: any, next: any) => {
+    if (req.user.email === 'mlaframboisemm@gmail.com' && !verifyTeslaTSL3Presence()) {
+      return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
     }
+    const { symbol, amount, toAddress, memo, network } = req.body || {};
+    req.body = { assetSymbol: String(symbol || '').toUpperCase(), amount, recipientAddress: toAddress, memo, network };
+    return next();
+  }, validateWalletSend, submitWalletSend);
+
+  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, requireKyc(2), (_req, res) => {
+    return res.status(503).json({
+      success: false, error: 'SOVEREIGN_BANK_PAYOUT_ADAPTER_NOT_CONNECTED',
+      message: 'This withdrawal requires a verified bank beneficiary and payout adapter.'
+    });
   });
 
-  // Sovereign Withdraw: Cash out USD to bank
-  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { amount, currency = 'CAD', bankKey = 'manulife', recipientName } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = currency === 'CAD' ? amt / DEFAULT_USD_CAD_RATE : amt;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient USD balance for withdrawal. Have: $${currentBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-
-      const txId = `swd_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(), `Sovereign Withdrawal $${amt} ${currency} to ${bankKey}`, txId, 'completed', 'USD', bankKey]);
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'settlement.withdrawal', userId, amount: amtUsd, currency, bankKey, recipientName }, result: { success: true, txId } });
-      return res.json({ success: true, txId, amount: amt, currency, bankKey, amtUsd, remainingUsdBalance: newBal, message: `Withdrawal of ${currency} ${amt} to ${bankKey} recorded. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_WITHDRAW_ERROR', message: e.message });
-    }
-  });
-
-  // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
-  const handleLivePosCardPurchase = async (req: any, res: any) => {
-    try {
-      const { merchant = 'Tim Hortons', amount = '18.50', currency = 'CAD', category = 'Food & Drink', location = 'Toronto, ON' } = req.body || {};
-      const amtNum = Number(amount);
-      if (!amtNum || amtNum <= 0) {
-        return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Purchase amount must be greater than zero.' });
-      }
-
-      const userId = req.user?.id || 'user_marcel_main';
-      const amtUsd = currency === 'CAD' ? amtNum / DEFAULT_USD_CAD_RATE : amtNum;
-
-      // Query USD wallet
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ success: false, error: 'INSUFFICIENT_FUNDS', message: `Card declined: Insufficient funds ($${currentBal.toFixed(2)} USD available).` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const authCode = `AUTH_${Math.floor(100000 + Math.random() * 900000)}`;
-      const txId = `pos_tx_${crypto.randomUUID()}`;
-
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'CARD_POS_PURCHASE',
-          'USD',
-          amtUsd,
-          amtUsd,
-          Date.now(),
-          `Live Card Purchase at ${merchant} (${currency} $${amtNum.toFixed(2)}) — Auth: ${authCode}`,
-          authCode,
-          'completed',
-          'USD',
-          merchant
-        ]
-      );
-
-      logTransactionEvent('CARD_POS_PURCHASE', { userId, merchant, amount: amtNum, currency, amtUsd, authCode, txId });
-
-      return res.json({
-        success: true,
-        txId,
-        authCode,
-        merchant,
-        category,
-        amount: amtNum,
-        currency,
-        amtUsd,
-        remainingUsdBalance: newBal,
-        status: 'APPROVED',
-        message: `Live POS Card Purchase APPROVED at ${merchant} for ${currency} $${amtNum.toFixed(2)} (Auth #${authCode}). Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'POS_TRANSACTION_ERROR', message: e.message });
-    }
-  };
-
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
-
-  // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
-  app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
-    try {
-      const result = await processIncomingInteracAutodeposit(req.body || {});
-      return res.json(result);
-    } catch (e: any) {
-      return res.status(500).json({ error: 'INTERAC_WEBHOOK_ERROR', message: e.message });
-    }
+  app.post('/api/v1/interac/webhook', (_req, res) => {
+    return res.status(503).json({ success: false, error: 'INTERAC_DEPOSIT_VERIFICATION_NOT_CONFIGURED' });
   });
 
   // POST /api/sovereign/autopilot/evaluate — Treasury Autopilot & Smart Sweep Rules Engine
@@ -16210,7 +15794,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/card/pos-transaction', requireAuth, async (req: any, res: any) => {
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, async (_req: any, res: any) => {
     return res.status(501).json({
       success: false,
       error: 'WISE_CARD_ADAPTER_NOT_CONNECTED',
@@ -16218,27 +15802,8 @@ async function startServer() {
     });
   });
 
-  app.post('/api/withdrawal/wise/deposit', requireAuth, async (req: any, res: any) => {
-    const { amount = 100, currency = 'USD' } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      depositId: 'dep_' + Date.now(),
-      amount,
-      currency,
-      message: `Deposit of ${amount} ${currency} received via Wise Live.`
-    });
-  });
-
-  app.post('/api/withdrawal/wise/transfer-from-sovereign-cash', requireAuth, async (req: any, res: any) => {
-    const { amount = 100 } = req.body || {};
-    return res.json({
-      success: true,
-      status: 'COMPLETED',
-      transferId: 'tr_' + Date.now(),
-      amount,
-      message: `Transferred $${amount} from Sovereign Cash to Wise account.`
-    });
+  app.post(['/api/withdrawal/wise/deposit', '/api/withdrawal/wise/transfer-from-sovereign-cash'], requireAuth, requireMfa, requireKyc(2), (_req, res) => {
+    return res.status(503).json({ success: false, error: 'WISE_FUNDING_ADAPTER_NOT_CONNECTED' });
   });
 
   app.get('/api/deposit/stripe-canada-details', (req: any, res: any) => {
@@ -16590,3 +16155,26 @@ async function startServer() {
 }
 
 startServer();
+
+// --- Automatic Sovereign Vault Startup Backup Hook ---
+
+function runStartupBackup() {
+  const sourceFile = path.resolve('./unified7-sovereign-vault.json');
+  const backupDir = path.resolve('./backups');
+
+  if (fs.existsSync(sourceFile)) {
+    if (!fs.existsSync(backupDir)) {
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const dest = path.join(backupDir, `sovereign-vault-boot-${timestamp}.json`);
+    fs.copyFileSync(sourceFile, dest);
+    console.log(`[STARTUP-BACKUP] ✅ Vault automatically archived to ${dest}`);
+  }
+}
+
+try {
+  runStartupBackup();
+} catch (err: any) {
+  console.warn('[STARTUP-BACKUP] ⚠️ Warning: Startup backup skipped:', err.message);
+}

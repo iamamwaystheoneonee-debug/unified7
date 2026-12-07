@@ -7,7 +7,6 @@ import {
   ExternalLink, 
   Copy, 
   Check, 
-  Zap, 
   Radio, 
   Layers, 
   ChevronDown, 
@@ -15,10 +14,18 @@ import {
   ShieldCheck, 
   ArrowUpRight,
   ArrowDownLeft,
-  Timer,
   QrCode
 } from 'lucide-react';
 import { Transaction } from '../types';
+import { buildApiUrl } from '../lib/api-client';
+
+function transactionExplorerUrl(tx: Transaction): string | undefined {
+  if (!tx.hash) return;
+  if (tx.network === 'ethereum' && /^0x[0-9a-f]{64}$/i.test(tx.hash)) return 'https://etherscan.io/tx/' + tx.hash;
+  if (tx.network === 'solana' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(tx.hash)) return 'https://solscan.io/tx/' + tx.hash;
+  if (tx.network === 'bitcoin:mainnet' && /^[0-9a-f]{64}$/i.test(tx.hash)) return 'https://mempool.space/tx/' + tx.hash;
+  if (tx.network === 'bitcoin:testnet' && /^[0-9a-f]{64}$/i.test(tx.hash)) return 'https://mempool.space/testnet/tx/' + tx.hash;
+}
 
 interface TransactionStatusTrackerProps {
   transactions: Transaction[];
@@ -49,17 +56,6 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
   const [lastPollTime, setLastPollTime] = useState<Date>(new Date());
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
   const [expandedTrackerId, setExpandedTrackerId] = useState<string | null>(null);
-  const [speedingUpId, setSpeedingUpId] = useState<string | null>(null);
-  const [networkSyncState, setNetworkSyncState] = useState<{
-    mempoolConnected: boolean;
-    networkHeight: number;
-    avgBlockTimeSec: number;
-  }>({
-    mempoolConnected: true,
-    networkHeight: 894215,
-    avgBlockTimeSec: 10
-  });
-
   // Identify active / pending transactions
   const pendingTransactions = transactions.filter(
     (tx) => tx.status === 'pending' || tx.status === 'processing'
@@ -69,38 +65,37 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
   const pollTransactionStatus = useCallback(async (manual = false) => {
     try {
       setIsPolling(true);
-      const res = await fetch('/api/transactions/status', {
-        headers: { 'Accept': 'application/json' },
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const res = await fetch(buildApiUrl('/api/transactions/status'), {
+        headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         credentials: 'include'
       });
       if (res.ok) {
         const data = await res.json();
         setLastPollTime(new Date());
-        if (data.activeSyncState) {
-          setNetworkSyncState(data.activeSyncState);
-        }
-
         if (Array.isArray(data.transactions) && data.transactions.length > 0) {
           // Merge backend status updates with existing client transactions
-          const serverTxMap = new Map<string, any>();
-          data.transactions.forEach((tx: any) => serverTxMap.set(tx.id, tx));
+          const serverTxMap = new Map<string, Transaction>();
+          data.transactions.forEach((tx: Transaction) => serverTxMap.set(tx.id, tx));
 
           let hasChanges = false;
           const updatedTransactions = transactions.map((localTx) => {
             const serverTx = serverTxMap.get(localTx.id);
-            if (serverTx) {
+            if (serverTx && !(serverTx.status === 'pending' && serverTx.confirmations === undefined && (localTx.confirmations ?? 0) > 0)) {
               const statusChanged = localTx.status !== serverTx.status;
               const progressChanged = localTx.progressPercent !== serverTx.progressPercent;
               const stageChanged = localTx.stage !== serverTx.stage;
               const confChanged = localTx.confirmations !== serverTx.confirmations;
+              const networkChanged = Boolean(serverTx.network && localTx.network !== serverTx.network);
 
-              if (statusChanged || progressChanged || stageChanged || confChanged) {
+              if (statusChanged || progressChanged || stageChanged || confChanged || networkChanged) {
                 hasChanges = true;
                 return {
                   ...localTx,
                   status: serverTx.status,
                   progressPercent: serverTx.progressPercent,
                   stage: serverTx.stage,
+                  network: serverTx.network || localTx.network,
                   stageLabel: serverTx.stageLabel,
                   confirmations: serverTx.confirmations,
                   requiredConfirmations: serverTx.requiredConfirmations,
@@ -112,13 +107,18 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
             return localTx;
           });
 
-          if (hasChanges && onUpdateAllTransactions) {
-            onUpdateAllTransactions(updatedTransactions);
+          const localIds = new Set(transactions.map((tx) => tx.id));
+          const localHashes = new Set(transactions.map((tx) => tx.hash).filter(Boolean));
+          const newWalletSends = [...serverTxMap.values()].filter((tx) =>
+            tx.type === 'SEND' && tx.network && tx.hash && !localIds.has(tx.id) && !localHashes.has(tx.hash)
+          );
+          if ((hasChanges || newWalletSends.length > 0) && onUpdateAllTransactions) {
+            onUpdateAllTransactions([...newWalletSends, ...updatedTransactions]);
           }
         }
 
         if (manual && showToast) {
-          showToast(`Mempool & Ledger synchronized • Height #${data.activeSyncState?.networkHeight || 894215}`, 'info');
+          showToast('Recorded transaction status refreshed.', 'info');
         }
       }
     } catch {
@@ -145,28 +145,6 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
     setTimeout(() => setCopiedHash(null), 2000);
   };
 
-  const handleSpeedUp = async (txId: string) => {
-    try {
-      setSpeedingUpId(txId);
-      const res = await fetch('/api/transactions/speed-up', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ id: txId })
-      });
-      if (res.ok) {
-        if (showToast) {
-          showToast('Priority fee boosted! Transaction accelerated to final confirmation.', 'success');
-        }
-        await pollTransactionStatus(false);
-      }
-    } catch {
-      if (showToast) showToast('Failed to boost transaction fee.', 'error');
-    } finally {
-      setSpeedingUpId(null);
-    }
-  };
-
   return (
     <div className="space-y-4">
       {/* Live Polling Status & Network Header */}
@@ -179,7 +157,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h4 className="text-sm font-black text-white">Live Settlement & Mempool Tracker</h4>
+                <h4 className="text-sm font-black text-white">Transaction Status</h4>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                   pendingTransactions.length > 0 
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 animate-pulse' 
@@ -187,14 +165,10 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                 }`}>
                   {pendingTransactions.length > 0 
                     ? `${pendingTransactions.length} Pending In-Flight` 
-                    : 'All Settlements Confirmed'}
+                    : 'No Pending Transactions'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 flex items-center gap-2 mt-0.5 font-mono">
-                <span>Block Height: #{networkSyncState.networkHeight}</span>
-                <span>•</span>
-                <span>Socket: {pendingTransactions.length > 0 ? 'Real-Time Active (3s)' : 'Idle Sync (15s)'}</span>
-                <span>•</span>
                 <span>Last Polled: {lastPollTime.toLocaleTimeString()}</span>
               </p>
             </div>
@@ -219,18 +193,17 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
                 <Radio className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-                Live In-Flight Confirmations
+                Pending Transactions
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
-                Real-time progress updates directly from consensus nodes
+                Awaiting status updates
               </span>
             </div>
 
             {pendingTransactions.map((tx) => {
-              const progress = tx.progressPercent || 25;
-              const confirmations = tx.confirmations || 0;
-              const requiredConf = tx.requiredConfirmations || 3;
-              const eta = tx.estimatedCompletionTime || 45;
+              const progress = tx.progressPercent ?? 0;
+              const confirmations = tx.confirmations;
+              const requiredConf = tx.requiredConfirmations;
               const isExpanded = expandedTrackerId === tx.id;
 
               return (
@@ -249,7 +222,7 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                             {tx.type} {tx.amount.toFixed(tx.assetSymbol === 'BTC' ? 8 : 4)} {tx.assetSymbol}
                           </span>
                           <span className="text-[10px] bg-amber-500/20 text-amber-300 font-bold px-2 py-0.5 rounded border border-amber-500/30">
-                            {tx.stageLabel || 'Mempool Broadcasted'}
+                            {tx.stageLabel || 'Awaiting verified status'}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-400 truncate max-w-md font-mono mt-0.5">
@@ -270,15 +243,6 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                         </button>
                       )}
                       <button
-                        onClick={() => handleSpeedUp(tx.id)}
-                        disabled={speedingUpId === tx.id}
-                        className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-300 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-all cursor-pointer"
-                        title="Accelerate confirmation with priority relay"
-                      >
-                        <Zap className="w-3 h-3 text-amber-400" />
-                        <span>{speedingUpId === tx.id ? 'Boosting...' : 'Speed Up'}</span>
-                      </button>
-                      <button
                         onClick={() => setExpandedTrackerId(isExpanded ? null : tx.id)}
                         className="p-1 text-slate-400 hover:text-white rounded transition-colors"
                       >
@@ -291,11 +255,10 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] font-mono">
                       <span className="text-amber-400 font-bold flex items-center gap-1">
-                        <Timer className="w-3.5 h-3.5" />
-                        Confirmations: {confirmations}/{requiredConf} Blocks
+                        {confirmations === undefined ? 'Confirmations unavailable' : `Confirmations: ${confirmations}${requiredConf ? '/' + requiredConf : ''}`}
                       </span>
                       <span className="text-slate-300 font-bold">
-                        {progress}% Completed {eta > 0 && `(ETA ~${eta}s)`}
+                        {progress}% Completed
                       </span>
                     </div>
                     <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden relative">
@@ -354,35 +317,10 @@ export const TransactionStatusTracker: React.FC<TransactionStatusTrackerProps> =
                       {/* Blockchain Explorer & Recovery Actions */}
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <div className="flex items-center space-x-2">
-                          {tx.assetSymbol === 'BTC' ? (
-                            <>
-                              <a
-                                href={`https://mempool.space/address/${tx.toAddress || 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd'}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-white rounded text-[10px] font-bold flex items-center gap-1 border border-slate-700 transition-colors"
-                              >
-                                <span>Mempool.space</span>
-                                <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
-                              <a
-                                href={`https://blockstream.info/address/${tx.toAddress || 'bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd'}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-blue-300 hover:text-white rounded text-[10px] font-bold flex items-center gap-1 border border-slate-700 transition-colors"
-                              >
-                                <span>Blockstream</span>
-                                <ExternalLink className="w-2.5 h-2.5" />
-                              </a>
-                            </>
-                          ) : (
-                            <a
-                              href={`https://etherscan.io/address/${tx.toAddress || '0x'}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-blue-300 hover:text-white rounded text-[10px] font-bold flex items-center gap-1 border border-slate-700 transition-colors"
-                            >
-                              <span>Explorer</span>
+                          {transactionExplorerUrl(tx) && (
+                            <a href={transactionExplorerUrl(tx)} target="_blank" rel="noopener noreferrer"
+                              className="px-2 py-1 text-blue-300 text-[10px] font-bold flex items-center gap-1">
+                              <span>View transaction</span>
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           )}

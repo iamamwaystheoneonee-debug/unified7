@@ -1,8 +1,9 @@
+import { strictEqual } from 'node:assert';
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
-import { generateTotpCode } from '../src/lib/auth-security.ts';
+import { generateTotpCode } from '../src/lib/auth-security.js';
 
 const repoRoot = process.cwd();
 const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
@@ -61,8 +62,8 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
       }
     };
 
-    proc.stdout.on('data', handleData);
-    proc.stderr.on('data', handleData);
+    proc.stdout?.on('data', handleData);
+    proc.stderr?.on('data', handleData);
 
     proc.on('exit', (code) => {
       if (settled) return;
@@ -100,6 +101,9 @@ async function main() {
       env: {
         ...process.env,
         NODE_ENV: 'test',
+        WALLET_ENABLE_BROADCAST: 'false',
+        BTC_ENABLE_BROADCAST: 'false',
+        MARSHALL_WALLET_PRIVATE_KEY: '',
         PORT: String(testPort),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
@@ -133,6 +137,46 @@ async function main() {
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
+
+    const post = (endpoint: string, payload: object) => fetch(base + endpoint, {
+      method: 'POST',
+      headers: { cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const recipientAddress = '0x0000000000000000000000000000000000000001';
+    const mismatch = await post('/api/wallet/send/estimate', {
+      assetSymbol: 'BTC', network: 'ethereum', amount: '1', recipientAddress
+    });
+    strictEqual(mismatch.status, 422);
+    strictEqual((await mismatch.json()).error, 'UNSUPPORTED_SEND_ASSET_NETWORK');
+    const quote = await post('/api/wallet/send/estimate/', { assetSymbol: 'ETH', amount: '1', recipientAddress });
+    strictEqual(quote.status, 503);
+    strictEqual((await quote.json()).error, 'ETHEREUM_SIGNER_UNAVAILABLE');
+    for (const [endpoint, payload] of [
+      ['/api/wallet/send', { assetSymbol: 'ETH', amount: '0.000000000000000001', recipientAddress }],
+      ['/api/coinbase/send', { symbol: 'ETH', amount: '1', toAddress: recipientAddress }],
+      ['/api/sovereign/send', { symbol: 'ETH', amount: '1', toAddress: recipientAddress }]
+    ] as const) {
+      const disabled = await post(endpoint, payload);
+      strictEqual(disabled.status, 503, endpoint);
+      strictEqual((await disabled.json()).error, 'WALLET_BROADCAST_DISABLED');
+    }
+    const interac = await post('/api/v1/interac/webhook', { amountCad: 1 });
+    strictEqual(interac.status, 503);
+    strictEqual((await interac.json()).error, 'INTERAC_DEPOSIT_VERIFICATION_NOT_CONFIGURED');
+    const payout = await post('/api/sovereign/withdraw', { amount: 1 });
+    strictEqual(payout.status, 503);
+    strictEqual((await payout.json()).error, 'SOVEREIGN_BANK_PAYOUT_ADAPTER_NOT_CONNECTED');
+
+    const otcRes = await fetch(`${base}/api/sovereign/otc/trade`, {
+      method: 'POST',
+      headers: { cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ side: 'BUY', asset: 'ETH', amount: 1 })
+    });
+    const otcBody = await otcRes.json();
+    assert(otcRes.status === 503, `Expected unavailable OTC provider to return 503, got ${otcRes.status}`);
+    assert(otcBody.success === false && otcBody.error === 'OTC_PROVIDER_UNAVAILABLE', 'Expected unavailable OTC provider response.');
+    assert(!('quoteId' in otcBody) && !('settlement' in otcBody), 'Expected no quote or settlement claim.');
 
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',

@@ -4,6 +4,7 @@ export interface ValidationRule {
   min?: number;
   max?: number;
   pattern?: RegExp;
+  decimalPlaces?: number;
   enum?: any[];
   customValidator?: (value: any) => boolean;
 }
@@ -66,8 +67,9 @@ class InputValidator {
           return `${fieldName} must be a decimal`;
         }
         const decimalStr = String(value);
-        if (!/^\d+(\.\d{1,8})?$/.test(decimalStr)) {
-          return `${fieldName} must be a valid decimal with up to 8 decimal places`;
+        const decimalPlaces = rule.decimalPlaces ?? 8;
+        if (!new RegExp('^\\d+(\\.\\d{1,' + decimalPlaces + '})?$').test(decimalStr)) {
+          return `${fieldName} must be a valid decimal with up to ${decimalPlaces} decimal places`;
         }
         break;
 

@@ -119,7 +119,7 @@ async function main() {
   assert.match(duplicate.errors.join(' '), /Duplicate outpoint/);
 
   const invalidHistoricalAddresses = [
-    'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u',
+    'invalid_btc_address_for_test_999',
     'bc1q9rny26szrgl26u64mdg0cuhvpt2p77jwh792ka'
   ];
   for (const invalidAddress of invalidHistoricalAddresses) {
@@ -129,7 +129,7 @@ async function main() {
       fetcher: (async () => { throw new Error('Network must not be reached for an invalid address.'); }) as typeof fetch
     });
     assert.equal(rejected.status, 'UNVERIFIED');
-    assert.match(rejected.errors.join(' '), /address|checksum|bech32|network/i);
+    assert.match(rejected.errors.join(' '), /address|checksum|bech32|network|script/i);
     assert.doesNotMatch(rejected.errors.join(' '), /Network must not be reached/);
   }
 

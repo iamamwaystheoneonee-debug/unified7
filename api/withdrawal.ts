@@ -10,6 +10,7 @@ import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 import { dispatchStripeCryptoPayout } from '../src/lib/stripe-crypto.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
+import { failClosedPaymentReturnHandler } from './payment-return-fail-closed.js';
 import {
   getWiseApiToken,
   getWiseClientId,
@@ -977,87 +978,7 @@ withdrawalRouter.get('/settlements/poll', (_req, res) => {
  * Receives bank return notifications, executes atomic double-entry re-credits,
  * and restores 100% of principal to treasury reserves in sovereigns_interbank_vault.db.
  */
-withdrawalRouter.post('/pacs004-payment-return', async (req: any, res: any) => {
-  const { originalTxId, returnReason, returnAmountCad, lynxPcrn } = req.body || {};
-  const amountCad = Number(returnAmountCad || 0);
-
-  if (!originalTxId) {
-    return res.status(400).json({ error: 'INVALID_PAYLOAD', message: 'originalTxId is required' });
-  }
-
-  const timestamp = new Date().toISOString();
-  const returnTxId = `pacs004_return_${Date.now()}`;
-  const details = {
-    originalTxId,
-    returnReason: returnReason || 'INTERBANK_RETURN_REACCOUNTING',
-    lynxPcrn: lynxPcrn || 'CA20261014LYNX9920182701',
-    returnedAt: timestamp
-  };
-
-  try {
-    // 1. Update original transaction status to REVERSED_TO_BALANCE
-    db.execute('UPDATE transactions SET status = ? WHERE id = ?', ['REVERSED_TO_BALANCE', originalTxId]);
-
-    // 2. Insert double-entry re-credit row
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        returnTxId,
-        'user_marcel_main',
-        'RECEIVE',
-        'CAD',
-        amountCad,
-        amountCad / 1.3622,
-        Date.now(),
-        JSON.stringify(details),
-        `return_hash_${Date.now()}`,
-        'completed',
-        'Manulife Bank Return Rail (*5740)',
-        'Sovereign Treasury Cash Pool'
-      ]
-    );
-
-    // 3. Log audit event
-    db.execute(
-      'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [
-        `audit_pacs004_${Date.now()}`,
-        'user_marcel_main',
-        'ISO20022_PACS004_PAYMENT_RETURN_PROCESSED',
-        Date.now(),
-        '127.0.0.1',
-        'REVERSED_AND_RESTORED',
-        `Processed ISO 20022 pacs.004 return for tx ${originalTxId}. Re-credited CAD $${amountCad.toFixed(2)} to Treasury Reserve. Lynx PCRN: ${details.lynxPcrn}`
-      ]
-    );
-
-    // 4. Send email notification
-    try {
-      await sendServerlessEmail({
-        category: 'TRANSACTION_RECEIPT',
-        recipientEmail: 'mlaframboisemm@gmail.com',
-        recipientName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-        subject: `[FUNDS RESTORED] ISO 20022 Payment Return Processed for Tx ${originalTxId}`,
-        title: 'Payment Return & Re-Credit Confirmation',
-        bodyText: `Dear MARCEL WILLIAM JOEY LAFRAMBOISE,\n\nThis confirms that an ISO 20022 pacs.004 payment return notification was received for transfer ${originalTxId}.\n\nRe-Credited Amount: CAD $${amountCad.toFixed(2)}\nReturn Reason: ${details.returnReason}\nLynx PCRN: ${details.lynxPcrn}\n\nYour 100% principal balance has been re-credited to your Sovereign Treasury Cash Pool.`,
-        metadata: details
-      });
-    } catch {
-      // Non-fatal if email service is in standby
-    }
-
-    return res.json({
-      success: true,
-      returnTxId,
-      originalTxId,
-      amountCad,
-      status: 'FUNDS_RESTORED_TO_BALANCE',
-      message: `ISO 20022 pacs.004 return processed. CAD $${amountCad.toFixed(2)} successfully re-credited to Sovereign Treasury Cash Pool.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PACS004_PROCESSING_FAILED', message: err?.message || 'Payment return processing failed' });
-  }
-});
+withdrawalRouter.post('/pacs004-payment-return', failClosedPaymentReturnHandler);
 
 /**
  * POST /api/withdrawal/initiate

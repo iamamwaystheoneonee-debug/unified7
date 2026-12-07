@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { ethers } from 'ethers';
 import {
   TrendingUp, TrendingDown, Wallet, Clock, Search, ListFilter, Star, ArrowUpRight, 
   ArrowDownLeft, Sparkles, RefreshCw, ChevronRight, CheckCircle2, ShieldAlert, Award, 
@@ -1987,6 +1986,8 @@ export default function App() {
   const liveCashBalance = usdBalance;
 
   const netWorth = cryptoTotalValue + liveCashBalance;
+  const onChainValuation = unifiedAssetSnapshot?.valuation;
+  const observedOnChainValue = onChainValuation?.total ?? onChainValuation?.observedSubtotal;
 
   // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
@@ -2257,156 +2258,42 @@ export default function App() {
     }
   };
 
-  // --- Send Receive transactions handler ---
-  const handleExecuteSendReceive = async (
-    type: 'SEND' | 'RECEIVE',
-    symbol: string,
-    amount: number,
-    fiatAmount: number,
-    details: string,
-    recipientAddress?: string
+  const requestWalletSend = async (
+    assetSymbol: string, amount: string, recipientAddress: string, network?: string, estimate = false, maxFeeBaseUnits?: string
   ) => {
-    const coin = coins.find((c) => c && c.symbol === symbol);
-    if (!coin) return false;
+    const response = await fetch(buildApiUrl(estimate ? '/api/wallet/send/estimate' : '/api/wallet/send'), {
+      method: 'POST',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ assetSymbol, amount, recipientAddress, network, maxFeeBaseUnits })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.message || data.error || 'Wallet request failed.');
+    return data;
+  };
 
-    let broadcastSuccess = false;
-    let txHash = '';
-
-    if (type === 'SEND') {
-      if (symbol !== 'BTC') {
-        // Attempt Direct Client-Side Signing if Private Key or Browser Wallet is available AND user has gas
-        try {
-          const clientPrivKey = localStorage.getItem('web3_active_private_key');
-          const win = window as any;
-          const gasBalance = holdings.find(h => h.symbol === 'ETH' || h.symbol === 'POL' || h.symbol === 'BNB')?.amount || 0;
-
-          // If user has 0 gas, we skip client-side signing and use the Sovereign Sponsored (Server-Side) path
-          const hasGas = gasBalance > 0.0001;
-
-          if (hasGas && win.ethereum) {
-            const browserProvider = new ethers.BrowserProvider(win.ethereum);
-            const accounts = await browserProvider.listAccounts();
-            if (accounts.length > 0) {
-              showToast(`Preparing to sign ${amount} ${symbol} via connected browser wallet...`, 'info');
-              const signer = await browserProvider.getSigner();
-              const txResponse = await signer.sendTransaction({
-                to: String(recipientAddress || details || '').trim(),
-                value: ethers.parseEther(amount.toString())
-              });
-              broadcastSuccess = true;
-              txHash = txResponse.hash;
-              showToast(`Successfully broadcast ${amount} ${symbol} via browser wallet!`, 'success');
-            }
-          }
-
-          if (!broadcastSuccess && hasGas && clientPrivKey && clientPrivKey.startsWith('0x')) {
-            showToast(`Signing ${amount} ${symbol} with self-custody private key...`, 'info');
-            const providerUrl = (import.meta as any).env?.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-            const provider = new ethers.JsonRpcProvider(providerUrl);
-            const wallet = new ethers.Wallet(clientPrivKey, provider);
-            const txResponse = await wallet.sendTransaction({
-              to: String(recipientAddress || details || '').trim(),
-              value: ethers.parseEther(amount.toString())
-            });
-            broadcastSuccess = true;
-            txHash = txResponse.hash;
-            showToast(`Successfully broadcast ${amount} ${symbol} with private key authority!`, 'success');
-          }
-        } catch (err: any) {
-          console.error('[Web3 Direct Sign Error]:', err);
-          // Fall through to server-side signing if client-side fails or is not configured
-        }
-      }
-
-      if (!broadcastSuccess) {
-        // Sovereign Sponsored Path (Server pays gas)
-        if (symbol === 'BTC') {
-          try {
-            showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-            const response = await fetch(buildApiUrl('/api/wallet/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({
-                assetSymbol: 'BTC',
-                amount,
-                recipientAddress: String(recipientAddress || '').trim()
-              })
-            });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.txHash || data.hash;
-              showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            }
-          } catch {
-            // Error handled below
-          }
-        } else {
-          try {
-            showToast(`Broadcasting transfer of ${amount} ${symbol} to blockchain via server...`, 'info');
-            const response = await fetch(buildApiUrl('/api/coinbase/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({
-                'Content-Type': 'application/json'
-              }),
-              credentials: 'include',
-              body: JSON.stringify({
-                symbol,
-                amount,
-                toAddress: String(recipientAddress || details || '').trim()
-              })
-            });
-
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.hash || 'pending';
-              showToast(`Successfully sent ${amount.toFixed(5)} ${symbol}! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            } else if (data.error) {
-              showToast(`Server Broadcast Failed: ${data.message || data.error}`, 'error');
-              return false;
-            }
-          } catch (err: any) {
-            console.error('[Server Broadcast Error]:', err);
-          }
-        }
-      }
-
-      if (!broadcastSuccess) {
-        showToast(`Failed to broadcast ${symbol} transaction. Please check your network, wallet configuration, and signing authority.`, 'error');
-        return false;
-      }
-
-      // Record in local ledger
-      const newTx: Transaction = {
-        id: `tx-send-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: symbol,
-        amount: amount,
-        fiatAmount: fiatAmount,
-        timestamp: Date.now(),
-        status: 'pending',
-        stage: 'INITIATED',
-        stageLabel: 'Mempool Broadcast Confirmed',
-        progressPercent: 33,
-        confirmations: 0,
-        requiredConfirmations: 3,
-        hash: txHash,
-        details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
-        ledgerDebit: `Self-Custody Account (${symbol})`,
-        ledgerCredit: `External Network Node (${recipientAddress || details || 'Mempool'})`
-      };
-      recordNewTransaction(newTx);
-
-      return true;
-    } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+  const handleExecuteSendReceive = async (
+    type: 'SEND' | 'RECEIVE', symbol: string, amount: number | string, fiatAmount: number,
+    details: string, recipientAddress?: string, network?: string, maxFeeBaseUnits?: string
+  ) => {
+    if (type === 'RECEIVE') {
+      showToast('Incoming transfers are detected automatically on-chain.', 'info');
+      return false;
     }
-    return false;
+    try {
+      const data = await requestWalletSend(symbol, String(amount), String(recipientAddress || details).trim(), network, false, maxFeeBaseUnits);
+      if (!data.pending || typeof data.hash !== 'string') throw new Error('Submission could not be verified.');
+      recordNewTransaction({
+        id: data.id || 'untracked-' + data.hash, type: 'SEND', assetSymbol: symbol,
+        amount: Number(amount), fiatAmount, timestamp: Date.now(), status: 'pending',
+        stage: 'INITIATED', stageLabel: 'Awaiting on-chain confirmation', hash: data.hash, details, network: data.network
+      });
+      showToast(data.trackingRecorded ? 'Transfer submitted. Awaiting confirmation.' : 'Transfer submitted. Save the transaction hash for tracking.', 'info');
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Wallet submission is unconfirmed. Check activity before retrying.', 'error');
+      return false;
+    }
   };
 
   const handleConfirmedBtcInvoiceCredit = async (
@@ -2444,31 +2331,16 @@ export default function App() {
     note: string
   ): Promise<boolean> => {
     if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
-        return false;
-      }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
-      }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
-    } else {
-      await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * 10, recipient);
-      return true;
+      throw new Error('Cash QR payments require a verified settlement provider.');
     }
+    if (!['BTC', 'ETH', 'SOL', 'USDC', 'USDT'].includes(assetSymbol)) {
+      throw new Error('This QR payment asset is unavailable.');
+    }
+    setSendReceivePrefill({ symbol: assetSymbol, amount: String(amount), recipientAddress: recipient, memo: note });
+    setIsQrPayOpen(false);
+    setSendReceiveAction('send');
+    setIsSendReceiveOpen(true);
+    return false;
   };
 
   // --- Learning Rewards quiz completions ---
@@ -2825,19 +2697,14 @@ export default function App() {
                 <div className="md:col-span-12 bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 shadow-xs relative flex flex-col justify-between space-y-6">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                     <div>
-                      <div className="flex items-center space-x-2">
-                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                          Total Net Worth ({getCurrencySymbol(citizenship)})
-                        </span>
-                        <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
-                        </span>
+                      <div className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                        {onChainValuation?.status === 'PARTIAL' ? 'Partial on-chain value (USD)' : 'Observed on-chain value (USD)'}
                       </div>
-                      {/* Main Net Worth Display */}
                       <div className="mt-2 flex items-baseline space-x-3 select-none">
                         <span className="text-3xl sm:text-5xl font-black text-gray-900 tracking-tight font-mono">
-                          ${formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {typeof observedOnChainValue === 'number'
+                            ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(observedOnChainValue)
+                            : 'Unavailable'}
                         </span>
                       </div>
 
@@ -4701,6 +4568,7 @@ export default function App() {
         initialRecipientAddress={sendReceivePrefill?.recipientAddress}
         initialAmountBtc={sendReceivePrefill?.amountBtc}
         onExecuteTransaction={handleExecuteSendReceive}
+        onEstimateSend={(symbol, amount, recipient, network) => requestWalletSend(symbol, amount, recipient, network, true)}
       />
 
       {/* Cash Transfer (Deposit & Withdraw USD/CAD) dialog */}

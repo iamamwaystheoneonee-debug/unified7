@@ -1,8 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { X, ArrowUpRight, ArrowDownLeft, CheckCircle2, Copy, RefreshCw, Smartphone, QrCode, Mail, Wallet, Plus, ShieldCheck, ExternalLink, Check, Fuel, Zap, Globe, Gauge, Camera } from 'lucide-react';
+import { X, ArrowUpRight, ArrowDownLeft, CheckCircle2, Copy, RefreshCw, Smartphone, QrCode, Mail, Wallet, Plus, ShieldCheck, ExternalLink, Check, Fuel, Camera } from 'lucide-react';
 import { Coin, Holding } from '../types';
-import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
-import { recognizeNetwork, calculateAutomatedGas, resolveTokenInfo, UNIVERSAL_TOKEN_REGISTRY, GasCalculationResult } from '../lib/token-network-gas';
+import { resolveTokenInfo, UNIVERSAL_TOKEN_REGISTRY } from '../lib/token-network-gas';
 import CameraQrScannerModal from './CameraQrScannerModal';
 
 interface SendReceiveModalProps {
@@ -20,11 +19,14 @@ interface SendReceiveModalProps {
   onExecuteTransaction: (
     type: 'SEND' | 'RECEIVE',
     symbol: string,
-    amount: number,
+    amount: number | string,
     fiatAmount: number,
     details: string,
-    recipientAddress?: string
+    recipientAddress?: string,
+    network?: string,
+    maxFeeBaseUnits?: string
   ) => boolean | Promise<boolean>;
+  onEstimateSend: (symbol: string, amount: string, recipient: string, network: string) => Promise<{ feeBaseUnits: string; feeAsset: string; network: string; accountRentBaseUnits?: string }>;
 }
 
 export default function SendReceiveModal({
@@ -39,7 +41,8 @@ export default function SendReceiveModal({
   initialSymbol,
   initialMemo,
   initialAmountBtc,
-  onExecuteTransaction
+  onExecuteTransaction,
+  onEstimateSend
 }: SendReceiveModalProps) {
   const [action, setAction] = useState<'send' | 'receive'>(initialAction);
   
@@ -48,16 +51,19 @@ export default function SendReceiveModal({
   const [sendAmount, setSendAmount] = useState(initialSendAmount || '');
   const [recipient, setRecipient] = useState(initialRecipient || '');
   const [isFiat, setIsFiat] = useState(false);
-  const [gasTier, setGasTier] = useState<'economy' | 'standard' | 'fast' | 'instant'>('standard');
+  const [usdcNetwork, setUsdcNetwork] = useState('ethereum');
+  const [feeQuote, setFeeQuote] = useState<{ key: string; feeBaseUnits: string; feeAsset: string; network: string; accountRentBaseUnits?: string } | null>(null);
   const [transactionMemo, setTransactionMemo] = useState(initialMemo || '');
 
   // Update states if props change when opening modal
   React.useEffect(() => {
     if (!isOpen) return;
 
+    setFeeQuote(null);
+    setUsdcNetwork('ethereum');
     if (initialAction) setAction(initialAction);
-    if (initialSymbol) setSendSymbol(initialSymbol);
-    if (initialSendAmount) setSendAmount(initialSendAmount);
+    setSendSymbol(initialSymbol && ['BTC', 'ETH', 'SOL', 'USDC', 'USDT'].includes(initialSymbol) ? initialSymbol : 'BTC');
+    setSendAmount(initialSendAmount || '');
     const nextRecipient = initialRecipient || initialRecipientAddress || '';
     setRecipient(nextRecipient);
     if (initialMemo) setTransactionMemo(initialMemo);
@@ -101,13 +107,6 @@ export default function SendReceiveModal({
   }, [coins]);
 
   // Derive user gas balances
-  const userGasBalances = useMemo(() => {
-    const map: Record<string, number> = {};
-    holdings.forEach(h => { map[h.symbol] = h.amount; });
-    return map;
-  }, [holdings]);
-
-  // Combined list of tokens
   const allAvailableTokens = useMemo(() => {
     const set = new Set<string>();
     coins.forEach(c => set.add(c.symbol));
@@ -128,7 +127,6 @@ export default function SendReceiveModal({
     low24h: 0
   };
 
-  const currentHolding = holdings.find((h) => h.symbol === sendSymbol) || { symbol: sendSymbol, amount: 0 };
 
   // Calculate fiat to crypto conversion
   const sendAmountNum = parseFloat(sendAmount) || 0;
@@ -136,18 +134,12 @@ export default function SendReceiveModal({
   const convertedCryptoAmount = isFiat ? sendAmountNum / currentCoinPrice : sendAmountNum;
   const convertedFiatAmount = isFiat ? sendAmountNum : sendAmountNum * currentCoinPrice;
 
-  // Auto-recognize recipient network
-  const recipientNetwork = recognizeNetwork(recipient);
-  const sendTokenInfo = resolveTokenInfo(sendSymbol);
   const receiveTokenInfo = resolveTokenInfo(receiveSymbol);
-
-  // Auto-calculated Gas
-  const gasEstimate: GasCalculationResult = calculateAutomatedGas(
-    sendSymbol,
-    userGasBalances,
-    coinPriceMap,
-    gasTier
-  );
+  const sendNetwork = sendSymbol === 'BTC' ? 'bitcoin' : sendSymbol === 'SOL' ? 'solana' : sendSymbol === 'USDC' ? usdcNetwork : 'ethereum';
+  const sendPrecision = sendSymbol === 'ETH' ? 18 : sendSymbol === 'BTC' ? 8 : sendSymbol === 'SOL' ? 9 : 6;
+  const exactAmount = isFiat ? convertedCryptoAmount.toFixed(Math.min(sendPrecision, 12)) : sendAmount.trim();
+  const quoteKey = JSON.stringify([sendSymbol, sendNetwork, exactAmount, recipient.trim()]);
+  const currentQuote = feeQuote?.key === quoteKey ? feeQuote : null;
 
   // Render a wallet address based on the selected receive coin
   const getWalletAddress = (symbol: string) => {
@@ -172,61 +164,46 @@ export default function SendReceiveModal({
 
     // Fallback to Environment Variables
     if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
     }
 
     if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
     }
 
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
-
-    return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
+    return '';
   };
 
-  const handleSendSubmit = () => {
+  const handleSendSubmit = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
-
-    if (sendAmountNum <= 0) {
-      setErrorMsg('Please enter a valid amount.');
-      return;
-    }
-
-    if (!recipient) {
-      setErrorMsg('Please specify a recipient email or address.');
-      return;
-    }
-
-    if (convertedCryptoAmount > currentHolding.amount) {
-      setErrorMsg(`Insufficient ${sendSymbol} holdings. You own ${currentHolding.amount.toFixed(6)} ${sendSymbol} but tried to send ${convertedCryptoAmount.toFixed(6)}.`);
+    if (sendAmountNum <= 0 || !recipient.trim()) {
+      setErrorMsg('Enter a valid amount and recipient address.');
       return;
     }
 
     setLoading(true);
-    const detailsMsg = `Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} to ${recipient.substring(0, 16)}... via ${sendTokenInfo.network} (Gas Fee: ${gasEstimate.gasFeeCrypto.toFixed(6)} ${gasEstimate.gasToken})`;
-
-    Promise.resolve(
-      onExecuteTransaction(
-        'SEND',
-        sendSymbol,
-        convertedCryptoAmount,
-        convertedFiatAmount,
-        detailsMsg,
-        recipient
-      )
-    ).then((executed) => {
-      setLoading(false);
-      if (!executed) {
-        setErrorMsg(`The ${sendSymbol} transfer was not broadcast. Check custody configuration and try again.`);
+    try {
+      if (!currentQuote) {
+        const quote = await onEstimateSend(sendSymbol, exactAmount, recipient.trim(), sendNetwork);
+        setFeeQuote({ ...quote, key: quoteKey });
         return;
       }
-      setSuccessMsg(`Successfully broadcast on ${sendTokenInfo.network}! Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} ($${convertedFiatAmount.toFixed(2)}) to ${recipient}.`);
-      setSendAmount('100');
-    }).catch((err) => {
+      setFeeQuote(null);
+      const submitted = await onExecuteTransaction(
+        'SEND', sendSymbol, exactAmount, convertedFiatAmount,
+        `Transfer of ${exactAmount} ${sendSymbol} on ${currentQuote.network}`,
+        recipient.trim(), sendNetwork, currentQuote.feeBaseUnits
+      );
+      if (submitted) {
+        setSuccessMsg('Transfer submitted. Awaiting on-chain confirmation.');
+        setSendAmount('');
+      }
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Fee estimate unavailable.');
+    } finally {
       setLoading(false);
-      setErrorMsg(`Transaction failed: ${err.message || 'Unknown error'}`);
-    });
+    }
   };
 
   const handleCopyAddress = () => {
@@ -304,131 +281,52 @@ export default function SendReceiveModal({
             <div className="flex flex-col items-center justify-center text-center py-6 space-y-4">
               <CheckCircle2 className="h-14 w-14 text-emerald-500" />
               <div>
-                <h4 className="text-base font-bold text-gray-900">Immutable Ledger Confirmed</h4>
+                <h4 className="text-base font-bold text-gray-900">Transfer submitted</h4>
                 <p className="text-xs text-gray-500 mt-2 max-w-sm">{successMsg}</p>
               </div>
               <button
                 onClick={() => setSuccessMsg(null)}
                 className="px-6 py-2 bg-[#0052FF] hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-lg cursor-pointer transition-colors"
               >
-                Execute Another Transaction
+                New transfer
               </button>
             </div>
           ) : action === 'send' ? (
             /* SEND CRYPTO PANEL */
             <div className="space-y-4">
-              {/* Configured Active Localcoin ATM Order Presets */}
-              <div className="p-3.5 bg-gradient-to-r from-amber-950 via-slate-900 to-slate-950 text-white rounded-2xl border border-amber-500/40 shadow-sm space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <span className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-pulse" />
-                    <span className="text-xs font-black text-amber-300 uppercase tracking-wide">
-                      Active ATM Order: RGVTQ6
-                    </span>
-                  </div>
-                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-2 py-0.5 rounded border border-emerald-500/30">
-                    $995 CAD e-Transfer
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-300 font-mono flex items-center justify-between">
-                  <span>Target: <strong className="text-white">0.01039642 BTC</strong></span>
-                  <span className="text-emerald-400 font-bold">Payment Requested</span>
-                </div>
-                <div className="text-[10px] font-mono text-emerald-300 truncate bg-slate-950/80 p-1.5 rounded-lg border border-slate-800 select-all">
-                  bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSendSymbol('BTC');
-                      setIsFiat(false);
-                      setSendAmount('0.01039642');
-                      setRecipient('bc1q8yyl8yq9np33jfxlhds6tl836rn3trl0762qsd');
-                    }}
-                    className="py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-[11px] rounded-lg transition-all cursor-pointer text-center"
-                  >
-                    1-Click Load RGVTQ6 ($995)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSendSymbol('BTC');
-                      setIsFiat(false);
-                      setSendAmount('0.00108546');
-                      setRecipient('bc1q6v3yhrhkulnxlrq4m2ksr75lzr8z70rlft0e5u');
-                    }}
-                    className="py-1.5 bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[11px] rounded-lg border border-slate-700 transition-all cursor-pointer text-center"
-                  >
-                    Load RXBYQQ ($100)
-                  </button>
-                </div>
-              </div>
-
               {/* Asset selection */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-bold text-gray-400 uppercase block">Select Token to Send</label>
-                  <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded border border-emerald-200/60 flex items-center gap-1">
-                    <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                    {sendTokenInfo.legitimacyBadge}
-                  </span>
-                </div>
+                <label htmlFor="wallet-send-asset" className="text-[10px] font-bold text-gray-400 uppercase block">Asset</label>
                 <select
+                  id="wallet-send-asset"
                   value={sendSymbol}
                   onChange={(e) => setSendSymbol(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl focus:outline-none cursor-pointer"
                 >
-                  {(() => {
-                    const searchList = [...coins];
-                    holdings?.forEach(h => {
-                      if (!searchList.some(c => c.symbol === h.symbol)) {
-                        searchList.push({
-                          symbol: h.symbol,
-                          name: h.symbol,
-                          price: 1.0,
-                          color: '#0052FF'
-                        } as any);
-                      }
-                    });
-                    return searchList.map((coin) => {
-                      const held = holdings.find((h) => h.symbol === coin.symbol) || { amount: 0 };
-                      const token = resolveTokenInfo(coin.symbol);
-                      return (
-                        <option key={coin.symbol} value={coin.symbol}>
-                          {token.name} ({coin.symbol}) — {held.amount.toFixed(4)} held • {token.network}
-                        </option>
-                      );
-                    });
-                  })()}
+                  {['BTC', 'ETH', 'SOL', 'USDC', 'USDT'].map((symbol) => (
+                    <option key={symbol} value={symbol}>{resolveTokenInfo(symbol).name} ({symbol})</option>
+                  ))}
                 </select>
                 
-                {/* Linked Contract Address Display */}
-                <div className="p-2.5 bg-slate-900 text-slate-100 rounded-xl flex items-center justify-between text-[11px] font-mono shadow-inner">
-                  <div className="truncate mr-2">
-                    <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Linked Contract / L1 Address</span>
-                    <span className="text-blue-300 font-semibold">{sendTokenInfo.contractAddress}</span>
-                  </div>
-                  <a
-                    href={sendTokenInfo.explorerTokenUrl || sendTokenInfo.explorerUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs bg-slate-800 hover:bg-slate-700 text-blue-400 px-2 py-1 rounded flex items-center gap-1 shrink-0 transition-colors"
-                  >
-                    <span>Explorer</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
+                {sendSymbol === 'USDC' && (
+                  <label className="block text-xs font-bold">
+                    Network
+                    <select value={usdcNetwork} onChange={(event) => setUsdcNetwork(event.target.value)} className="mt-1 block w-full rounded-lg border p-2">
+                      <option value="ethereum">Ethereum</option>
+                      <option value="solana">Solana</option>
+                    </select>
+                  </label>
+                )}
               </div>
 
               {/* Recipient info & Auto Network Recognition */}
               <div className="space-y-1.5">
-                <label className="text-[10px] font-bold text-gray-400 uppercase block">Recipient Address or Identifier</label>
+                <label className="text-[10px] font-bold text-gray-400 uppercase block">Recipient address</label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-3 h-4.5 w-4.5 text-gray-400" />
                   <input
                     type="text"
-                    placeholder="Enter 0x address, Bitcoin bc1, Solana address, or email"
+                    placeholder="Enter the recipient wallet address"
                     value={recipient}
                     onChange={(e) => setRecipient(e.target.value)}
                     className="w-full bg-gray-50 border border-gray-200 text-gray-800 text-xs font-mono pl-10 pr-10 py-2.5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0052FF]"
@@ -441,19 +339,6 @@ export default function SendReceiveModal({
                   >
                     <Camera className="w-3.5 h-3.5" />
                   </button>
-                </div>
-                {/* Auto Network Recognition Badge */}
-                <div className="p-2 bg-blue-50 border border-blue-100 rounded-lg flex items-center justify-between text-xs text-blue-900">
-                  <div className="flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    <div>
-                      <span className="font-bold text-[11px] block">{recipientNetwork.networkName}</span>
-                      <span className="text-[10px] text-blue-600 block">{recipientNetwork.matchedPattern}</span>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold bg-blue-200/70 text-blue-800 px-1.5 py-0.5 rounded">
-                    Auto-Recognized
-                  </span>
                 </div>
               </div>
 
@@ -488,44 +373,13 @@ export default function SendReceiveModal({
                 </div>
               </div>
 
-              {/* Automated Gas & Network Fee Engine */}
-              <div className="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <Fuel className="w-4 h-4 text-orange-500" />
-                    <span className="text-xs font-bold text-gray-800">Automated Network Gas Fee</span>
-                  </div>
-                  <span className="text-xs font-mono font-bold text-gray-900">
-                    {gasEstimate.gasFeeCrypto.toFixed(6)} {gasEstimate.gasToken} (~${gasEstimate.gasFeeUsd.toFixed(2)})
-                  </span>
+              {currentQuote && (
+                <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs">
+                  <Fuel className="h-4 w-4 text-orange-500" />
+                  Estimated network cost: {currentQuote.feeBaseUnits} {currentQuote.feeAsset === 'ETH' ? 'wei' : currentQuote.feeAsset === 'BTC' ? 'satoshis' : 'lamports'} on {currentQuote.network}
+                  {currentQuote.accountRentBaseUnits && currentQuote.accountRentBaseUnits !== '0' && ` (includes ${currentQuote.accountRentBaseUnits} lamports for the recipient token account)`}
                 </div>
-
-                {/* Gas Speed Tiers */}
-                <div className="grid grid-cols-4 gap-1.5 pt-1">
-                  {(['economy', 'standard', 'fast', 'instant'] as const).map((tier) => (
-                    <button
-                      key={tier}
-                      type="button"
-                      onClick={() => setGasTier(tier)}
-                      className={`py-1.5 px-2 rounded-lg text-[10px] font-bold capitalize transition-all cursor-pointer ${
-                        gasTier === tier
-                          ? 'bg-[#0052FF] text-white shadow-xs'
-                          : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-                      }`}
-                    >
-                      {tier}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-between text-[10px] text-gray-500 pt-1 border-t border-gray-200">
-                  <span className="flex items-center gap-1 text-emerald-600 font-bold">
-                    <Zap className="w-3 h-3 text-emerald-500" />
-                    <span>100% Sponsored by Sovereign Vault (0 Fee)</span>
-                  </span>
-                  <span>Est. Time: ~{gasEstimate.estimatedTimeSeconds}s</span>
-                </div>
-              </div>
+              )}
 
               {errorMsg && (
                 <p className="text-xs text-red-600 font-semibold bg-red-50 p-2.5 rounded-lg border border-red-100">
@@ -538,7 +392,7 @@ export default function SendReceiveModal({
                 disabled={loading}
                 className="w-full py-3 bg-[#0052FF] hover:bg-blue-700 disabled:bg-gray-300 text-white font-bold rounded-xl transition-colors text-center text-sm cursor-pointer shadow-sm"
               >
-                {loading ? 'Validating & Broadcasting On-Chain...' : `Execute & Record ${sendSymbol} Transfer`}
+                {loading ? 'Waiting for wallet service…' : currentQuote ? `Submit ${sendSymbol} transfer` : 'Estimate fee'}
               </button>
             </div>
           ) : (

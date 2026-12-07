@@ -14,9 +14,10 @@ interface BitcoinUtxo {
 }
 
 export interface BitcoinSendRequest {
-  amountBtc: number;
+  amountBtc: number | string;
   recipientAddress: string;
   requestId: string;
+  maxFeeBaseUnits?: string;
 }
 
 export interface BitcoinSendResult {
@@ -30,6 +31,7 @@ export interface BitcoinSendResult {
 
 export interface BitcoinTransactionStatus {
   confirmed: boolean;
+  confirmations?: number;
   blockHeight?: number;
   blockHash?: string;
   blockTime?: number;
@@ -77,7 +79,7 @@ export async function getBitcoinTransactionStatus(txid: string): Promise<Bitcoin
     throw new Error('Invalid Bitcoin transaction ID.');
   }
 
-  const response = await fetch(`${getEsploraBaseUrl()}/tx/${txid}/status`);
+  const response = await fetch(`${getEsploraBaseUrl()}/tx/${txid}/status`, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) {
     throw new Error(`Failed to query Bitcoin transaction status (HTTP ${response.status}).`);
   }
@@ -88,19 +90,32 @@ export async function getBitcoinTransactionStatus(txid: string): Promise<Bitcoin
     block_hash?: string;
     block_time?: number;
   };
+  let confirmations = 0;
+  if (status.confirmed === true && typeof status.block_height === 'number' && Number.isSafeInteger(status.block_height)) {
+    const tip = await fetch(getEsploraBaseUrl() + '/blocks/tip/height', { signal: AbortSignal.timeout(8000) });
+    if (!tip.ok) throw new Error('BTC_CHAIN_TIP_UNAVAILABLE');
+    const heightText = (await tip.text()).trim();
+    const height = Number(heightText);
+    if (!/^\d+$/.test(heightText) || !Number.isSafeInteger(height) || height < status.block_height) {
+      throw new Error('BTC_CHAIN_TIP_INCONSISTENT');
+    }
+    confirmations = height - status.block_height + 1;
+  }
   return {
-    confirmed: status.confirmed === true,
+    confirmed: confirmations > 0, confirmations,
     ...(typeof status.block_height === 'number' ? { blockHeight: status.block_height } : {}),
     ...(typeof status.block_hash === 'string' ? { blockHash: status.block_hash } : {}),
     ...(typeof status.block_time === 'number' ? { blockTime: status.block_time } : {})
   };
 }
 
-function btcToSats(amountBtc: number): number {
-  if (!Number.isFinite(amountBtc) || amountBtc <= 0) throw new Error('BTC amount must be greater than zero.');
-  const sats = Math.round(amountBtc * 100_000_000);
-  if (sats <= 0) throw new Error('BTC amount is below one satoshi.');
-  return sats;
+function btcToSats(amountBtc: number | string): number {
+  const amount = String(amountBtc);
+  if (!/^\d+(\.\d{1,8})?$/.test(amount)) throw new Error('Invalid BTC precision.');
+  const [whole, fractional = ''] = amount.split('.');
+  const sats = BigInt(whole) * 100_000_000n + BigInt(fractional.padEnd(8, '0'));
+  if (sats < 546n || sats > 2_100_000_000_000_000n) throw new Error('BTC amount outside transfer limits.');
+  return Number(sats);
 }
 
 /**
@@ -133,8 +148,8 @@ async function fetchUtxos(address: string): Promise<BitcoinUtxo[]> {
             }));
         }
       }
-    } catch (e) {
-      console.warn('[BTC_RPC] RPC listunspent failed, falling back to public Esplora API:', e);
+    } catch {
+      // Try the configured network's read-only Esplora endpoint.
     }
   }
 
@@ -157,7 +172,7 @@ async function fetchUtxos(address: string): Promise<BitcoinUtxo[]> {
 /**
  * Broadcast signed raw transaction hex to Bitcoin network via RPC or public broadcast relays
  */
-async function broadcastRawTx(rawTxHex: string): Promise<string> {
+async function broadcastRawTx(rawTxHex: string, expectedTxid: string): Promise<string> {
   const rpcUrl = String(process.env.BTC_RPC_URL || '').trim();
   if (rpcUrl) {
     try {
@@ -174,12 +189,12 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
       });
       if (response.ok) {
         const payload = await response.json() as any;
-        if (payload?.result && typeof payload.result === 'string') {
-          return payload.result;
+        if (typeof payload?.result === 'string' && payload.result.toLowerCase() === expectedTxid) {
+          return expectedTxid;
         }
       }
-    } catch (e) {
-      console.warn('[BTC_RPC] RPC broadcast failed, attempting public network broadcast:', e);
+    } catch {
+      // A relay submits the same signed bytes and therefore the same transaction ID.
     }
   }
 
@@ -193,8 +208,8 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
 
   if (postRes.ok) {
     const txid = (await postRes.text()).trim();
-    if (txid && txid.length === 64) {
-      return txid;
+    if (txid.toLowerCase() === expectedTxid) {
+      return expectedTxid;
     }
   }
 
@@ -209,19 +224,15 @@ async function broadcastRawTx(rawTxHex: string): Promise<string> {
   });
   if (bsRes.ok) {
     const txid = (await bsRes.text()).trim();
-    if (txid && txid.length === 64) {
-      return txid;
+    if (txid.toLowerCase() === expectedTxid) {
+      return expectedTxid;
     }
   }
 
   throw new Error('Bitcoin broadcast failed across all configured RPC and public endpoints.');
 }
 
-export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<BitcoinSendResult> {
-  if (process.env.BTC_ENABLE_BROADCAST !== 'true') {
-    throw new Error('Bitcoin broadcast is disabled. Set BTC_ENABLE_BROADCAST=true in environment.');
-  }
-
+async function prepareBitcoinNativeSend(request: BitcoinSendRequest) {
   const wif = String(process.env.BTC_SIGNING_WIF || '').trim();
   const sourceAddress = String(process.env.BTC_SOURCE_ADDRESS || '').trim();
   if (!wif || !sourceAddress) {
@@ -236,8 +247,9 @@ export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<Bi
     throw new Error('BTC_SOURCE_ADDRESS does not match configured BTC_SIGNING_WIF.');
   }
 
+  let recipientScript: Uint8Array;
   try {
-    const recipientScript = bitcoin.address.toOutputScript(request.recipientAddress, network);
+    recipientScript = bitcoin.address.toOutputScript(request.recipientAddress, network);
     if (!recipientScript.length) throw new Error('Bitcoin recipient address produced an empty script.');
   } catch {
     throw new Error('Invalid Bitcoin recipient address for configured network.');
@@ -250,14 +262,18 @@ export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<Bi
     throw new Error('No confirmed spendable BTC UTXOs were found for BTC_SOURCE_ADDRESS.');
   }
 
-  let selected: BitcoinUtxo[] = [];
+  const selected: BitcoinUtxo[] = [];
+  const seen = new Set<string>();
   let selectedSats = 0;
   let feeSats = 0;
   for (const utxo of utxos.sort((a, b) => b.valueSats - a.valueSats)) {
+    const outpoint = `${utxo.txid}:${utxo.vout}`;
+    if (!/^[a-f0-9]{64}$/i.test(utxo.txid) || !Number.isInteger(utxo.vout) || utxo.vout < 0 ||
+        !Number.isSafeInteger(utxo.valueSats) || utxo.valueSats <= 0 || seen.has(outpoint.toLowerCase())) continue;
+    seen.add(outpoint.toLowerCase());
     selected.push(utxo);
     selectedSats += utxo.valueSats;
-    const outputCount = 2;
-    const estimatedVbytes = 10 + selected.length * 68 + outputCount * 31;
+    const estimatedVbytes = 11 + selected.length * 69 + (recipientScript.length + 9) + 31;
     feeSats = Math.ceil(estimatedVbytes * feeRate);
     if (selectedSats >= targetSats + feeSats) break;
   }
@@ -265,14 +281,23 @@ export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<Bi
     throw new Error(`Insufficient confirmed BTC UTXOs. Required ${targetSats + feeSats} sats, available ${selectedSats} sats.`);
   }
 
+  const sourceScript = derivedPayment.output!;
   const psbt = new bitcoin.Psbt({ network });
   for (const utxo of selected) {
+    const response = await fetch(`${getEsploraBaseUrl()}/tx/${utxo.txid}/hex`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('BTC_PREVIOUS_TRANSACTION_UNAVAILABLE');
+    const previous = bitcoin.Transaction.fromHex((await response.text()).trim());
+    const output = previous.outs[utxo.vout];
+    if (previous.getId() !== utxo.txid.toLowerCase() || !output ||
+        output.value !== BigInt(utxo.valueSats) || !Buffer.from(output.script).equals(sourceScript)) {
+      throw new Error('BTC_PREVIOUS_OUTPUT_NOT_AUTHORIZED');
+    }
     psbt.addInput({
       hash: utxo.txid,
       index: utxo.vout,
       witnessUtxo: {
-        script: derivedPayment.output!,
-        value: BigInt(utxo.valueSats)
+        script: output.script,
+        value: output.value
       }
     });
   }
@@ -285,19 +310,33 @@ export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<Bi
     feeSats += Math.max(0, changeSats);
   }
 
-  for (let i = 0; i < selected.length; i++) {
-    psbt.signInput(i, keyPair);
-  }
-  psbt.finalizeAllInputs();
-  const rawTransactionHex = psbt.extractTransaction().toHex();
-  const txid = await broadcastRawTx(rawTransactionHex);
+  return { psbt, keyPair, inputCount: selected.length, sourceAddress, targetSats, feeSats, networkName };
+}
 
-  return {
-    txid,
-    sourceAddress,
-    recipientAddress: request.recipientAddress,
-    amountBtc: targetSats / 100_000_000,
-    feeSats,
-    network: networkName
-  };
+export async function estimateBitcoinNativeSend(request: BitcoinSendRequest) {
+  const { feeSats, networkName } = await prepareBitcoinNativeSend(request);
+  return { asset: 'BTC', network: 'bitcoin:' + networkName, feeAsset: 'BTC', feeBaseUnits: String(feeSats) };
+}
+
+let bitcoinSendInProgress = false;
+export async function sendBitcoinNative(request: BitcoinSendRequest): Promise<BitcoinSendResult> {
+  if (process.env.BTC_ENABLE_BROADCAST !== 'true') throw new Error('Bitcoin broadcast is disabled.');
+  if (bitcoinSendInProgress) throw new Error('Another Bitcoin transfer is in progress.');
+  bitcoinSendInProgress = true;
+  try {
+    const { psbt, keyPair, inputCount, sourceAddress, targetSats, feeSats, networkName } = await prepareBitcoinNativeSend(request);
+    if (request.maxFeeBaseUnits !== undefined && BigInt(feeSats) > BigInt(request.maxFeeBaseUnits)) {
+      throw new Error('SEND_FEE_CHANGED');
+    }
+    for (let i = 0; i < inputCount; i++) psbt.signInput(i, keyPair);
+    psbt.finalizeAllInputs();
+    const transaction = psbt.extractTransaction();
+    const txid = await broadcastRawTx(transaction.toHex(), transaction.getId());
+    return {
+      txid, sourceAddress, recipientAddress: request.recipientAddress,
+      amountBtc: targetSats / 100_000_000, feeSats, network: networkName
+    };
+  } finally {
+    bitcoinSendInProgress = false;
+  }
 }

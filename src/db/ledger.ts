@@ -193,6 +193,7 @@ preserveLegacyLedgerOnPersistentMount();
 
 class RelationalLedgerDatabase {
   private state: DatabaseState;
+  private sourceEnvelope: Record<string, any> = {};
   private transactionSnapshot: DatabaseState | null = null;
   private lastLoadedAt = 0;
 
@@ -294,9 +295,14 @@ class RelationalLedgerDatabase {
       const chain = item.chain;
       const address = String(item.address || '').trim();
       const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
-      const exists = targetState.wallets.some((wallet) => wallet.userId === userId && String(wallet[field] || '').toLowerCase() === address.toLowerCase());
+      const normalize = (value: string) => chain === 'ethereum' || (chain === 'bitcoin' && /^(bc1|tb1)/i.test(value))
+        ? value.toLowerCase() : value;
+      const normalizedAddress = normalize(address);
+      const exists = targetState.wallets.some((wallet) =>
+        wallet.userId === userId && normalize(String(wallet[field] || '')) === normalizedAddress
+      );
       if (exists) continue;
-      const digest = crypto.createHash('sha256').update(chain + ':' + address.toLowerCase()).digest('hex').slice(0, 16);
+      const digest = crypto.createHash('sha256').update(chain + ':' + normalizedAddress).digest('hex').slice(0, 16);
       const wallet: DBWallet = {
         id: 'watch-' + userId + '-' + digest,
         userId,
@@ -336,7 +342,18 @@ class RelationalLedgerDatabase {
       }
 
       const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
-      const jsonState = JSON.stringify(this.state, null, 2);
+      const priorUsers = new Map<string, Record<string, unknown>>(
+        (Array.isArray(this.sourceEnvelope.users) ? this.sourceEnvelope.users : []).map((row: any) => [String(row?.id || ''), row])
+      );
+      const priorWallets = new Map<string, Record<string, unknown>>(
+        (Array.isArray(this.sourceEnvelope.wallets) ? this.sourceEnvelope.wallets : []).map((row: any) => [String(row?.id || ''), row])
+      );
+      const jsonState = JSON.stringify({
+        ...this.sourceEnvelope,
+        ...this.state,
+        users: this.state.users.map((user) => ({ ...priorUsers.get(user.id), ...user })),
+        wallets: this.state.wallets.map((wallet) => ({ ...priorWallets.get(wallet.id), ...wallet }))
+      }, null, 2);
 
       if (encryptionKey) {
         EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
@@ -391,9 +408,10 @@ class RelationalLedgerDatabase {
       userId,
       assetSymbol,
       balance: Number(wallet?.balance || 0),
-      publicAddressEthereum: String(wallet?.publicAddressEthereum || ''),
-      publicAddressBitcoin: String(wallet?.publicAddressBitcoin || ''),
-      publicAddressSolana: String(wallet?.publicAddressSolana || ''),
+      publicAddressEthereum: String(wallet?.publicAddressEthereum || wallet?.public_address_ethereum ||
+        (wallet?.type === 'EVM' && /^0x[0-9a-f]{40}$/i.test(String(wallet?.address)) ? wallet.address : '')),
+      publicAddressBitcoin: String(wallet?.publicAddressBitcoin || wallet?.public_address_bitcoin || ''),
+      publicAddressSolana: String(wallet?.publicAddressSolana || wallet?.public_address_solana || ''),
       identityLocked: wallet?.identityLocked !== false,
       productionMode: wallet?.productionMode === 'sandbox' ? 'sandbox' : 'live',
       blockchainLinked: wallet?.blockchainLinked !== false,
@@ -432,7 +450,14 @@ class RelationalLedgerDatabase {
     };
   }
 
+  public getImportedAssetRecords(userId: string): Array<Record<string, unknown>> {
+    this.reloadFromDiskIfNeeded();
+    const rows: Array<Record<string, unknown>> = Array.isArray(this.sourceEnvelope.assets) ? this.sourceEnvelope.assets : [];
+    return rows.filter((row) => row && row.ownerId === userId);
+  }
+
   private normalizeState(parsed: any): DatabaseState {
+    this.sourceEnvelope = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
     const users = Array.isArray(parsed?.users) ? parsed.users.map((user: any) => this.normalizeUser(user)) : [];
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
@@ -522,49 +547,44 @@ class RelationalLedgerDatabase {
       throw new Error('BOOTSTRAP_ADMIN_TOTP_SECRET must be a Base32 secret (A-Z2-7) with length >= 16.');
     }
 
-    let existingAdmin = this.state.users.find(u => u.email.toLowerCase() === email);
+    if (this.state.users.length !== 0) {
+      throw new Error('Bootstrap provisioning requires an empty ledger. Existing credentials and identities were preserved.');
+    }
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
     const kycLevel = Number.isFinite(kycLevelRaw) ? Math.max(1, Math.min(3, Math.floor(kycLevelRaw))) : 2;
 
-    if (existingAdmin) {
-      existingAdmin.passwordHash = passwordHash;
-      existingAdmin.salt = salt;
-      existingAdmin.twoFactorSecret = totpSecret;
-      existingAdmin.twoFactorEnabled = true;
-    } else {
-      const userId = `user_${crypto.randomUUID()}`;
-      const newAdmin: DBUser = {
-        id: userId,
-        name,
-        email,
-        passwordHash,
-        salt,
-        twoFactorSecret: totpSecret,
-        twoFactorEnabled: true,
-        kycLevel,
-        citizenship,
-        identityLocked: true,
-        productionMode: 'live',
-        blockchainLinked: false,
-        lockedToEmail: email,
-        lockedAt: new Date().toISOString()
-      };
-      this.state.users.push(newAdmin);
-      this.state.wallets.push({
-        id: `wallet-${userId}-usd`,
-        userId,
-        assetSymbol: 'USD',
-        balance: 0,
-        publicAddressEthereum: '',
-        publicAddressBitcoin: '',
-        identityLocked: true,
-        productionMode: 'live',
-        blockchainLinked: false,
-        lockedToEmail: email,
-        lockedAt: new Date().toISOString()
-      });
-    }
+    const userId = `user_${crypto.randomUUID()}`;
+    const newAdmin: DBUser = {
+      id: userId,
+      name,
+      email,
+      passwordHash,
+      salt,
+      twoFactorSecret: totpSecret,
+      twoFactorEnabled: true,
+      kycLevel,
+      citizenship,
+      identityLocked: true,
+      productionMode: 'live',
+      blockchainLinked: false,
+      lockedToEmail: email,
+      lockedAt: new Date().toISOString()
+    };
+    this.state.users.push(newAdmin);
+    this.state.wallets.push({
+      id: `wallet-${userId}-usd`,
+      userId,
+      assetSymbol: 'USD',
+      balance: 0,
+      publicAddressEthereum: '',
+      publicAddressBitcoin: '',
+      identityLocked: true,
+      productionMode: 'live',
+      blockchainLinked: false,
+      lockedToEmail: email,
+      lockedAt: new Date().toISOString()
+    });
 
     const lockDir = path.dirname(BOOTSTRAP_LOCK_FILE_PATH);
     if (!fs.existsSync(lockDir)) {
@@ -1232,7 +1252,11 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const fileContent = raw.trimStart().startsWith('{') ? raw
+      : encryptionKey ? EncryptedStorage.decrypt(raw, encryptionKey) : null;
+    if (!fileContent) throw new Error('LEDGER_RELOAD_DECRYPTION_FAILED');
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastLoadedAt = stats.mtimeMs;
   }

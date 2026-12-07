@@ -3,6 +3,11 @@
  * Uses the Solana JSON-RPC getTokenAccountsByOwner parsed response to enumerate
  * every SPL token account for each configured wallet address.
  */
+export const SOLANA_GENESIS_HASHES = {
+  'mainnet-beta': '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d',
+  devnet: 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG'
+} as const;
+
 export interface SolanaAssetObservation {
   network: string;
   addressId: string;
@@ -75,6 +80,8 @@ export async function scanSolanaWallet(
   }
   const observedAt = new Date().toISOString();
   try {
+    const genesis = await rpc(options.rpcUrl, 'getGenesisHash', [], 0);
+    if (genesis !== SOLANA_GENESIS_HASHES[cluster]) throw new Error('SOLANA_RPC_NETWORK_MISMATCH');
     const [nativeResult, legacyResult, token2022Result] = await Promise.allSettled([
       rpc(options.rpcUrl, 'getBalance', [wallet.address, { commitment: 'confirmed' }], 1),
       rpc(options.rpcUrl, 'getTokenAccountsByOwner', [
@@ -100,15 +107,15 @@ export async function scanSolanaWallet(
     if (validSlots.length === 0) throw new Error('SOLANA_RPC_SLOT_MISSING');
     result.slot = Math.min(...validSlots);
 
-    if (native && Number.isSafeInteger(nativeSlot)) {
-      const nativeLamports = BigInt(String(native.value ?? '0'));
+    if (Number.isSafeInteger(native?.value) && native.value >= 0 && Number.isSafeInteger(nativeSlot)) {
+      const nativeLamports = BigInt(native.value);
       result.observations.push({
         network, addressId: wallet.id, address: wallet.address, asset: 'SOL', mint: null,
         decimals: 9, rawAmount: nativeLamports.toString(), formattedAmount: formatUnits(nativeLamports, 9),
         slot: nativeSlot, observedAt, evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
         addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
       });
-    }
+    } else if (native) result.errors.push('Malformed native SOL balance omitted');
 
     const legacyRows = Array.isArray(legacyTokens?.value) ? legacyTokens.value : [];
     const token2022Rows = Array.isArray(token2022?.value) ? token2022.value : [];
@@ -116,25 +123,43 @@ export async function scanSolanaWallet(
       ...legacyRows.map((row: any) => ({ row, slot: legacySlot })),
       ...token2022Rows.map((row: any) => ({ row, slot: token2022Slot }))
     ];
+    if (legacyTokens && !Array.isArray(legacyTokens.value)) result.errors.push('Malformed legacy SPL response');
+    if (token2022 && !Array.isArray(token2022.value)) result.errors.push('Malformed Token-2022 response');
+    const totals = new Map<string, { amount: bigint; decimals: number; slot: number }>();
+    const inconsistentMints = new Set<string>();
     for (const entry of rows) {
       const row = entry.row;
       const info = row?.account?.data?.parsed?.info;
       const mint = String(info?.mint || '');
-      const amount = String(info?.tokenAmount?.amount || '0');
-      const decimals = Number(info?.tokenAmount?.decimals);
+      const amount = String(info?.tokenAmount?.amount ?? '');
+      const decimals = info?.tokenAmount?.decimals;
       if (!mint || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals < 0 || decimals > 30 || !Number.isSafeInteger(entry.slot)) {
         result.errors.push('Malformed SPL token account omitted');
         continue;
       }
-      if (BigInt(amount) === 0n) continue;
+      if (inconsistentMints.has(mint)) continue;
+      const previous = totals.get(mint);
+      if (previous && (previous.decimals !== decimals || previous.slot !== entry.slot)) {
+        totals.delete(mint);
+        inconsistentMints.add(mint);
+        result.errors.push('Inconsistent SPL token account observations omitted');
+        continue;
+      }
+      totals.set(mint, { amount: (previous?.amount ?? 0n) + BigInt(amount), decimals, slot: entry.slot });
+    }
+    for (const [mint, { amount, decimals, slot }] of totals) {
+      if (amount === 0n) continue;
       result.observations.push({
         network, addressId: wallet.id, address: wallet.address, asset: 'SPL:' + mint,
-        mint, decimals, rawAmount: amount, formattedAmount: formatUnits(BigInt(amount), decimals),
-        slot: entry.slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
+        mint, decimals, rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
+        slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
         addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
       });
     }
-    result.status = result.errors.length ? 'PARTIAL' : 'SUCCESS';
+    const hasValidResponse = result.observations.length > 0 ||
+      (Array.isArray(legacyTokens?.value) && Number.isSafeInteger(legacySlot)) ||
+      (Array.isArray(token2022?.value) && Number.isSafeInteger(token2022Slot));
+    result.status = result.errors.length ? (hasValidResponse ? 'PARTIAL' : 'FAILED') : 'SUCCESS';
   } catch {
     result.status = result.observations.length ? 'PARTIAL' : 'FAILED';
     result.errors.push('Solana RPC scan failed; consult protected server diagnostics');
