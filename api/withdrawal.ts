@@ -350,7 +350,8 @@ async function getStripeAccountCurrency(stripeKey: string): Promise<string> {
 }
 
 async function createStripeCadPayout(stripeKey: string, amountCad: number, userId: string, txId: string, reference: string) {
-  const amountCents = Math.max(1, Math.round(amountCad * 100));
+  const amountCents = Math.round(amountCad * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Invalid CAD payout amount');
 
   const form = new URLSearchParams();
   form.set('amount', String(amountCents));
@@ -364,7 +365,8 @@ async function createStripeCadPayout(stripeKey: string, amountCad: number, userI
     headers: {
       Authorization: `Bearer ${stripeKey}`,
       'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json'
+      Accept: 'application/json',
+      'Idempotency-Key': `unified7-cad-payout-${txId}`
     },
     body: form.toString()
   });
@@ -384,6 +386,8 @@ async function createStripeCadPayout(stripeKey: string, amountCad: number, userI
       payload
     });
   }
+
+  if (!String(payload?.id || '').trim()) throw new Error('Stripe payout response missing payout ID');
 
   return {
     payoutId: String(payload?.id || ''),
