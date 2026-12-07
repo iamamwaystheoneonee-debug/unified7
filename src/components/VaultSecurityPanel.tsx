@@ -26,7 +26,8 @@ import {
 import { ethers } from 'ethers';
 import { 
   generateAndVaultBip39Wallet, 
-  loadAndDecryptVault, 
+  loadAndDecryptVault,
+  getVaultDeterministicSigner,
   listVaultMetadata, 
   VaultMetadata, 
   VaultSecrets,
@@ -44,6 +45,9 @@ import {
   formatWormholeRecipientAddress
 } from '../lib/wormhole-bridge';
 import { KeystoreBackupModal } from './KeystoreBackupModal';
+
+const VAULT_PROOF_SIGNER = '0x4d88CBF1dcBc0eC58799EE7C3eDB3F554B52cfB7';
+const VAULT_PROOF_HASH = '0x4c31a83fab6fb2d96993477a551d92482658adf81d4b56eed3df17854cb58f4c';
 
 export const VaultSecurityPanel: React.FC = () => {
   const [vaults, setVaults] = useState<VaultMetadata[]>([]);
@@ -71,6 +75,8 @@ export const VaultSecurityPanel: React.FC = () => {
     signature: string;
   } | null>(null);
   const [isVerifyingSync, setIsVerifyingSync] = useState<boolean>(false);
+  const [isSigningVaultProof, setIsSigningVaultProof] = useState(false);
+  const [vaultProofSignature, setVaultProofSignature] = useState<string | null>(null);
 
   // Web3 Provider & Live Balance State
   const [connectedAccount, setConnectedAccount] = useState<string | null>(null);
@@ -290,6 +296,46 @@ export const VaultSecurityPanel: React.FC = () => {
       setError(err.message || 'Failed to complete cryptographic verification check.');
     } finally {
       setIsVerifyingSync(false);
+    }
+  };
+
+  const handleSignVaultProof = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || !selectedVaultId || !passphrase || isSigningVaultProof) return;
+
+    setIsSigningVaultProof(true);
+    setVaultProofSignature(null);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      if (file.size !== 256) {
+        setError('Choose the original 256-byte UNIFIED7 vault proof challenge.');
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (ethers.hashMessage(bytes) !== VAULT_PROOF_HASH) {
+        setError('Choose the original 256-byte UNIFIED7 vault proof challenge.');
+        return;
+      }
+
+      const { signer, metadata } = await getVaultDeterministicSigner(selectedVaultId, passphrase);
+      if (ethers.getAddress(await signer.getAddress()) !== VAULT_PROOF_SIGNER ||
+          !metadata.address || ethers.getAddress(metadata.address) !== VAULT_PROOF_SIGNER) {
+        setError('Select the stored vault for ' + VAULT_PROOF_SIGNER + '.');
+        return;
+      }
+
+      const signature = await signer.signMessage(bytes);
+      if (ethers.verifyMessage(bytes, signature) !== VAULT_PROOF_SIGNER) {
+        setError('The proof signature did not recover the designated vault address.');
+        return;
+      }
+      setVaultProofSignature(signature);
+    } catch {
+      setError('The proof could not be signed. Check the selected vault and passphrase.');
+    } finally {
+      setIsSigningVaultProof(false);
     }
   };
 
@@ -674,6 +720,19 @@ export const VaultSecurityPanel: React.FC = () => {
             <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
           </div>
         </div>
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <label className="block text-xs font-semibold text-slate-300">
+          <span>{isSigningVaultProof ? 'Signing vault proof…' : 'Sign vault proof file'}</span>
+          <input type="file" accept=".txt,text/plain" onChange={handleSignVaultProof}
+            disabled={isSigningVaultProof || !selectedVaultId || !passphrase}
+            className="mt-2 block max-w-full text-xs text-slate-300 disabled:opacity-50" />
+        </label>
+        {vaultProofSignature && (
+          <textarea aria-label="Verified public vault signature" readOnly rows={3} value={vaultProofSignature}
+            className="w-full rounded border border-slate-800 bg-slate-950 p-2 font-mono text-xs text-slate-200" />
+        )}
       </div>
 
       {/* Action Controls */}
