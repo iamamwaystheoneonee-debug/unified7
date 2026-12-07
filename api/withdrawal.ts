@@ -1739,19 +1739,19 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
               rate: conversionQuote.rate
             }
           : null,
-        settledAt: new Date().toISOString()
+        submittedAt: new Date().toISOString()
       }
     };
 
     db.execute(
       'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
-      ['settled', JSON.stringify(nextDetails), txId]
+      ['processing', JSON.stringify(nextDetails), txId]
     );
 
     return res.status(202).json({
       success: true,
       transactionId: txId,
-      status: 'settled',
+      status: 'processing',
       sourceCurrency: normalizedSourceCurrency,
       ledgerAmount,
       payoutCadAmount,
