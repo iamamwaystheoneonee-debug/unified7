@@ -1633,25 +1633,15 @@ async function enforceProductionReadiness() {
 }
 
 function getTokenFromRequest(req: any): string | null {
-  const authHeader = req.headers?.authorization;
-  if (authHeader && typeof authHeader === 'string') {
-    if (IS_PRODUCTION) {
-      logSecurityEvent('UNAUTHORIZED_ACCESS', { message: 'Authorization header rejected in production, cookie-based session required' });
-      return null;
-    }
-    if (authHeader.startsWith('Bearer ')) {
+  // The browser sends both credentials. Production transaction routes use the session cookie.
+  if (!IS_PRODUCTION) {
+    const authHeader = req.headers?.authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
       return authHeader.substring('Bearer '.length).trim();
     }
   }
 
-  const cookieHeader = req.headers?.cookie;
-  if (!cookieHeader || typeof cookieHeader !== 'string') return null;
-  const cookiePart = cookieHeader
-    .split(';')
-    .map((part: string) => part.trim())
-    .find((part: string) => part.startsWith('cb_session='));
-  if (!cookiePart) return null;
-  return decodeURIComponent(cookiePart.substring('cb_session='.length));
+  return getCookieValue(req, 'cb_session');
 }
 
 /**
