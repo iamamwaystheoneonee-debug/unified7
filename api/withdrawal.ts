@@ -834,7 +834,8 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       amountUsd: Number(txn.amount),
       destinationAddress,
       network,
-      userId
+      userId,
+      idempotencyKey: `unified7-crypto-payout-${txId}`
     });
 
     db.execute(
