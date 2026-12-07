@@ -1,0 +1,46 @@
+version: 2.1
+
+jobs:
+  validate:
+    docker:
+      - image: cimg/node:22
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "package-lock.json" }}
+            - npm-v1-
+      - run:
+          name: Install locked dependencies
+          command: npm ci --ignore-scripts
+      - save_cache:
+          key: npm-v1-{{ checksum "package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: TypeScript validation
+          command: npm run lint
+      - run:
+          name: Asset observation regression tests
+          command: npm run test:asset-observations
+      - run:
+          name: Production client and server build
+          command: |
+            npm run build
+            npx esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs
+      - run:
+          name: Withdrawal redirect smoke test
+          environment:
+            NODE_ENV: production
+            SOVEREIGN_ENCRYPTION_KEY: abcdefghijklmnopqrstuvwxyzABCDEF012345
+            JWT_SECRET: abcdefghijklmnopqrstuvwxyzABCDEF012345
+            SOVEREIGN_ADMIN_EMAILS: admin@secure.local
+          command: npm run test:withdrawal:tangerine-redirect
+      - run:
+          name: Security and verification tests
+          command: npm test
+
+workflows:
+  validate:
+    jobs:
+      - validate
