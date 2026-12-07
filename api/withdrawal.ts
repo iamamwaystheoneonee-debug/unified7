@@ -844,7 +844,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 
     db.execute(
       'UPDATE transactions SET status = ?, hash = ?, details = ? WHERE id = ?',
-      ['processing', result.hash || '', JSON.stringify({ stripePayoutId: result.payoutId, network, destinationAddress, submittedAt: new Date().toISOString() }), txId]
+      ['processing', result.hash || '', JSON.stringify({ ...parseTransactionDetails(txn.details), stripePayoutId: result.payoutId, stripePayoutStatus: result.status, network, destinationAddress, submittedAt: new Date().toISOString() }), txId]
     );
 
     return res.status(202).json({
