@@ -1090,18 +1090,6 @@ withdrawalRouter.post('/wise-direct-debit/:txId', requireRouterAuth, requireRout
 });
 
 /**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
-
-/**
  * GET /api/withdrawal/wise-status/:transferId
  * Check the real-time status of a Wise transfer
  */
@@ -1140,18 +1128,6 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, requireWiseO
 });
 
 /**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
-
-/**
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
@@ -1180,18 +1156,6 @@ withdrawalRouter.get('/ledger/balance', (_req, res) => {
 });
 
 /**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
-
-/**
  * GET /api/withdrawal/ledger/integrity
  * Returns accounting/profile integrity checks so operators can validate consistency.
  */
@@ -1210,18 +1174,6 @@ withdrawalRouter.get('/ledger/integrity', requireRouterAuth, (_req, res) => {
     });
   }
 });
-
-/**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
 
 /**
  * GET /api/withdrawal/ledger/integrity/status
@@ -1278,18 +1230,6 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
     });
   }
 });
-
-/**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
 
 /**
  * GET /api/withdrawal/health
@@ -1622,18 +1562,6 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
 });
 
 /**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
-
-/**
  * POST /api/withdrawal/settle-cad/:txId
  * Ledger-authoritative withdrawal settlement route:
  * 1) optional Wise conversion quote to CAD
@@ -1786,17 +1714,5 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
     });
   }
 });
-
-/**
- * POST /api/withdrawal/crypto-payout/:txId
- * Stripe Crypto Payout (USDC on Polygon/Ethereum)
- *
- * Request body:
- * {
- *   "destinationAddress": "0x...",
- *   "network": "polygon" | "ethereum"
- * }
- */
-
 
 export default withdrawalRouter;
