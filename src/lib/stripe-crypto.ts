@@ -13,6 +13,10 @@ export async function dispatchStripeCryptoPayout(params: {
 }): Promise<{ payoutId: string; status: string; hash?: string }> {
   const { stripeKey, amountUsd, destinationAddress, network, userId } = params;
   if (!stripeKey) throw new Error('Stripe key is missing.');
+  const amountCents = Math.round(amountUsd * 100);
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) throw new Error('Invalid crypto payout amount');
+  if (!['polygon', 'ethereum'].includes(network)) throw new Error('Unsupported payout network');
+  if (!/^0x[0-9a-fA-F]{40}$/.test(destinationAddress) || /^0x0{40}$/i.test(destinationAddress)) throw new Error('Invalid payout destination');
 
   console.log(`[STRIPE CRYPTO] Initiating ${amountUsd} USDC payout on ${network} to ${destinationAddress}`);
 
@@ -25,7 +29,7 @@ export async function dispatchStripeCryptoPayout(params: {
         ...(params.idempotencyKey ? { 'Idempotency-Key': params.idempotencyKey } : {})
       },
       body: new URLSearchParams({
-        amount: Math.round(amountUsd * 100).toString(),
+        amount: amountCents.toString(),
         currency: 'usd',
         financial_account: process.env.STRIPE_FINANCIAL_ACCOUNT_ID || '',
         'destination_payment_method_data[type]': 'usdc',
@@ -39,6 +43,8 @@ export async function dispatchStripeCryptoPayout(params: {
     if (!res.ok) {
       throw new Error(json?.error?.message || 'Stripe crypto payout failed.');
     }
+
+    if (typeof json.id !== 'string' || !json.id.trim()) throw new Error('Stripe response missing payout ID');
 
     return {
       payoutId: json.id,
