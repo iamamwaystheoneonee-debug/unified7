@@ -596,7 +596,7 @@ const integrityTimer = setInterval(() => runLedgerIntegrityCheck('interval'), in
 (integrityTimer as any)?.unref?.();
 
 // Route contract endpoint kept for security test and middleware chain validation.
-withdrawalRouter.post('/disburse', (req: any, res: any) => {
+withdrawalRouter.post('/disburse', requireRouterAuth, requireRouterMfa, (req: any, res: any) => {
   if (!req.user) {
     return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
   }
@@ -705,6 +705,40 @@ function requireRouterMfa(req: any, res: any, next: any) {
   }
   return next();
 }
+
+function hasVerifiedPayoutReservation(txn: any, userId: string): boolean {
+  let details: any = {};
+  try {
+    details = txn?.details ? JSON.parse(String(txn.details)) : {};
+  } catch {
+    return false;
+  }
+  const reservation = details?.payoutReservation;
+  const expiresAt = Date.parse(String(reservation?.expiresAt || ''));
+  return Boolean(
+    reservation &&
+    String(reservation.status || '').toLowerCase() === 'reserved' &&
+    String(reservation.reservationId || '').trim().length >= 8 &&
+    String(reservation.transactionId || '') === String(txn?.id || '') &&
+    String(reservation.userId || '') === String(userId || '') &&
+    String(reservation.assetSymbol || '').trim().toUpperCase() === String(txn?.assetSymbol || txn?.asset_symbol || '').trim().toUpperCase() &&
+    Number.isFinite(Number(reservation.amount)) &&
+    Number(reservation.amount) === Number(txn?.amount) &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > Date.now()
+  );
+}
+
+function requireVerifiedPayoutReservation(txn: any, userId: string, res: any): boolean {
+  if (hasVerifiedPayoutReservation(txn, userId)) return true;
+  res.status(503).json({
+    success: false,
+    error: 'PAYOUT_RESERVATION_NOT_CONFIGURED',
+    message: 'A durable, owner-bound, unexpired wallet reservation is required before any external payout can be initiated. No provider request was sent.'
+  });
+  return false;
+}
+
 /**
  * POST /api/withdrawal/wise/webhooks
  * Public Wise webhook receiver with RSA signature verification and replay protection.
@@ -823,6 +857,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (!txn) return res.status(404).json({ error: 'NOT_FOUND', message: `Transaction ${txId} not found` });
     if (String(txn.userId || '') !== userId) return res.status(403).json({ error: 'FORBIDDEN' });
     if (String(txn.status || '') !== 'pending') return res.status(409).json({ error: 'CONFLICT', message: `Status is ${txn.status}` });
+    if (!requireVerifiedPayoutReservation(txn, userId, res)) return;
 
     if (String(txn.assetSymbol || '').trim().toUpperCase() !== 'USD') {
       return res.status(409).json({ error: 'UNSUPPORTED_SOURCE_CURRENCY', message: 'Crypto payout requires a USD-denominated withdrawal; conversion must be reconciled separately.' });
@@ -839,6 +874,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
 
     const result = await dispatchStripeCryptoPayout({
       stripeKey,
+      transactionId: txId,
       amountUsd: Number(txn.amount),
       destinationAddress,
       network,
@@ -846,9 +882,27 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       idempotencyKey: `unified7-crypto-payout-${txId}`
     });
 
+    let priorDetails: any = {};
+    try {
+      priorDetails = txn.details ? JSON.parse(String(txn.details)) : {};
+      if (!priorDetails || typeof priorDetails !== 'object' || Array.isArray(priorDetails)) priorDetails = {};
+    } catch {
+      priorDetails = { legacyDetailsPreservedAsText: String(txn.details || '') };
+    }
+    const nextDetails = {
+      ...priorDetails,
+      stripeCryptoPayout: {
+        payoutId: result.payoutId,
+        providerStatus: result.status,
+        network,
+        destinationAddress,
+        providerAcceptedAt: new Date().toISOString(),
+        providerReportedTransactionHash: result.hash || null
+      }
+    };
     db.execute(
-      'UPDATE transactions SET status = ?, hash = ?, details = ? WHERE id = ?',
-      ['processing', result.hash || '', JSON.stringify({ ...parseTransactionDetails(txn.details), stripePayoutId: result.payoutId, stripePayoutStatus: result.status, network, destinationAddress, submittedAt: new Date().toISOString() }), txId]
+      'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
+      ['processing', JSON.stringify(nextDetails), txId]
     );
 
     return res.status(202).json({
@@ -856,8 +910,8 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       transactionId: txId,
       status: 'processing',
       payoutId: result.payoutId,
-      hash: result.hash,
-      message: `Stripe USDC payout initiated on ${network}`
+      providerStatus: result.status,
+      message: `Stripe accepted the USDC payout request on ${network}; external settlement is awaiting verification.`
     });
   } catch (err: any) {
     return res.status(502).json({ error: 'CRYPTO_PAYOUT_FAILED', message: 'Provider submission could not be confirmed. Reconcile the existing transaction before retrying.' });
@@ -1135,9 +1189,9 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, requireWiseO
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user?.id || '')]) as any[];
     const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
       const symbol = String(wallet.assetSymbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
@@ -1423,6 +1477,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         message: `Cannot send from transaction with status: ${txn.status}`
       });
     }
+    if (!requireVerifiedPayoutReservation(txn, String(userId || ''), res)) return;
 
     const requestedAmount = Number(amount);
     const ledgerAmount = Number(txn.amount || 0);
@@ -1598,6 +1653,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
         message: `Cannot settle transaction with status: ${txn.status}`
       });
     }
+    if (!requireVerifiedPayoutReservation(txn, userId, res)) return;
 
     const ledgerAmount = Number(txn.amount || 0);
     if (!Number.isFinite(ledgerAmount) || ledgerAmount <= 0) {
@@ -1675,7 +1731,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
               rate: conversionQuote.rate
             }
           : null,
-        submittedAt: new Date().toISOString()
+        providerAcceptedAt: new Date().toISOString()
       }
     };
 
@@ -1701,7 +1757,7 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
             rate: conversionQuote.rate
           }
         : null,
-      message: 'CAD settlement initiated through Stripe using ledger-authoritative amount'
+      message: 'Stripe accepted the CAD payout request; bank settlement is awaiting verified provider confirmation.'
     });
   } catch (err: any) {
     const rawMessage = String(err?.message || '');

@@ -6,6 +6,34 @@ import crypto from 'crypto';
 
 export const resilientTxRouter = Router();
 
+function requireTransactionOwnerMfa(req: Request, res: Response, next: () => void): void {
+  const user = (req as any).user;
+  const userId = String(user?.id || user?.userId || '').trim();
+  if (!userId) {
+    res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
+    return;
+  }
+  if (user?.mfa !== true) {
+    res.status(403).json({ success: false, error: 'MFA_REQUIRED' });
+    return;
+  }
+  const ownerId = String(process.env.SOVEREIGN_OWNER_USER_ID || process.env.WISE_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.SOVEREIGN_OWNER_EMAIL || process.env.WISE_OWNER_EMAIL || '').trim().toLowerCase();
+  const isOwner = Boolean((ownerId && userId === ownerId) ||
+    (ownerEmail && String(user?.email || '').trim().toLowerCase() === ownerEmail));
+  if (!isOwner) {
+    res.status(403).json({ success: false, error: 'TRANSACTION_OWNER_REQUIRED' });
+    return;
+  }
+  next();
+}
+
+function getConfiguredSigningKey(): Hex | null {
+  const candidate = String(process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '').trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(candidate)) return null;
+  return candidate as Hex;
+}
+
 export interface QueuedTransactionTask {
   id: string;
   recipient: Hex;
@@ -174,7 +202,7 @@ export const transactionQueue = new TransactionQueueManager();
  * POST /api/v1/transactions/execute
  * Synchronously or asynchronously triggers a resilient multi-node transaction through the 3-phase pipeline.
  */
-resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res: Response): Promise<void> => {
+resilientTxRouter.post('/api/v1/transactions/execute', requireTransactionOwnerMfa, async (req: Request, res: Response): Promise<void> => {
   try {
     const { recipient, valueEth, data, chainId = 1, expectedEvents, asyncMode = false } = req.body;
 
@@ -189,7 +217,15 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
       return;
     }
 
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+    const signingKey = getConfiguredSigningKey();
+
+    if (!signingKey) {
+
+      res.status(503).json({ success: false, error: 'TRANSACTION_SIGNER_NOT_CONFIGURED' });
+
+      return;
+
+    }
 
     // Asynchronous Execution via Queue
     if (asyncMode) {
@@ -255,7 +291,7 @@ resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res:
  * GET /api/v1/transactions/queue
  * Inspect all tasks in the queue or get a specific task by ID
  */
-resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response): void => {
+resilientTxRouter.get('/api/v1/transactions/queue', requireTransactionOwnerMfa, (req: Request, res: Response): void => {
   const taskId = req.query.id as string;
   if (taskId) {
     const task = transactionQueue.getTask(taskId);
@@ -279,8 +315,12 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * POST /api/v1/transactions/worker/start
  * Starts or controls the background autonomous task processor
  */
-resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
+resilientTxRouter.post('/api/v1/transactions/worker/start', requireTransactionOwnerMfa, (req: Request, res: Response): void => {
+  const signingKey = getConfiguredSigningKey();
+  if (!signingKey) {
+    res.status(503).json({ success: false, error: 'TRANSACTION_SIGNER_NOT_CONFIGURED' });
+    return;
+  }
   const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
 
   transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
@@ -295,7 +335,7 @@ resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: 
  * POST /api/v1/transactions/worker/stop
  * Halts the background worker
  */
-resilientTxRouter.post('/api/v1/transactions/worker/stop', (req: Request, res: Response): void => {
+resilientTxRouter.post('/api/v1/transactions/worker/stop', requireTransactionOwnerMfa, (req: Request, res: Response): void => {
   transactionQueue.stopAutonomousWorker();
   res.status(200).json({
     success: true,
