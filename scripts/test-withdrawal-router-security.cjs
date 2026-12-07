@@ -16,9 +16,9 @@ assert.equal((withdrawal.match(/withdrawalRouter\.post\('\/crypto-payout\/:txId'
 const cryptoRouteStart = withdrawal.indexOf("withdrawalRouter.post('/crypto-payout/:txId'");
 const cryptoRouteEnd = withdrawal.indexOf('\n});', cryptoRouteStart);
 const cryptoRoute = withdrawal.slice(cryptoRouteStart, cryptoRouteEnd);
-assert.match(cryptoRoute, /status: 'processing'/);
+assert.match(cryptoRoute, /CRYPTO_PAYOUT_SETTLEMENT_UNAVAILABLE/);
 assert.doesNotMatch(cryptoRoute, /status: 'settled'/);
-assert.match(cryptoRoute, /providerReportedTransactionHash/);
+assert.doesNotMatch(cryptoRoute, /dispatchStripeCryptoPayout|db\.execute|updateBalance/);
 assert.match(withdrawal, /Stripe accepted the CAD payout request/);
 assert.match(withdrawal, /Idempotency-Key/);
 assert.match(stripeCrypto, /Idempotency-Key/);
@@ -33,8 +33,8 @@ assert.match(server, /WEBHOOK_PROCESSING_FAILED/);
 assert.match(server, /Duplicate or previously reconciled failure ignored/);
 
 assert.match(withdrawal, /function hasVerifiedPayoutReservation/);
-assert.equal((withdrawal.match(/requireVerifiedPayoutReservation\(txn,/g) || []).length, 3,
-  'Wise, Stripe crypto, and CAD payout routes must require a durable reservation');
+assert.equal((withdrawal.match(/requireVerifiedPayoutReservation\(txn,/g) || []).length, 2,
+  'Wise and CAD payout routes must require a durable reservation');
 assert.match(server, /app\.post\('\/api\/stripe\/payout', requireAuth, requireMfa/);
 assert.match(server, /PAYOUT_RESERVATION_NOT_CONFIGURED/);
 

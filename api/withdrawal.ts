@@ -8,7 +8,6 @@ import { db } from '../src/db/ledger.js';
 import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
-import { dispatchStripeCryptoPayout } from '../src/lib/stripe-crypto.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 import {
   getWiseApiToken,
@@ -847,75 +846,18 @@ withdrawalRouter.post('/wise/webhooks', async (req: any, res: any) => {
  *   "network": "polygon" | "ethereum"
  * }
  */
-withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
-  const { txId } = req.params;
-  const userId = String(req.user?.id || '').trim();
-  const { destinationAddress, network } = req.body || {};
-
-  try {
-    const txn = db.getTransaction(txId);
-    if (!txn) return res.status(404).json({ error: 'NOT_FOUND', message: `Transaction ${txId} not found` });
-    if (String(txn.userId || '') !== userId) return res.status(403).json({ error: 'FORBIDDEN' });
-    if (String(txn.status || '') !== 'pending') return res.status(409).json({ error: 'CONFLICT', message: `Status is ${txn.status}` });
-    if (!requireVerifiedPayoutReservation(txn, userId, res)) return;
-
-    if (String(txn.assetSymbol || '').trim().toUpperCase() !== 'USD') {
-      return res.status(409).json({ error: 'UNSUPPORTED_SOURCE_CURRENCY', message: 'Crypto payout requires a USD-denominated withdrawal; conversion must be reconciled separately.' });
-    }
-
-    if (!destinationAddress || !['polygon', 'ethereum'].includes(network)) {
-      return res.status(400).json({ error: 'INVALID_PARAMS', message: 'destinationAddress and valid network (polygon/ethereum) are required.' });
-    }
-
-    const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
-    if (!isUsableStripeKey(stripeKey)) {
-      return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED' });
-    }
-
-    const result = await dispatchStripeCryptoPayout({
-      stripeKey,
-      transactionId: txId,
-      amountUsd: Number(txn.amount),
-      destinationAddress,
-      network,
-      userId,
-      idempotencyKey: `unified7-crypto-payout-${txId}`
-    });
-
-    let priorDetails: any = {};
-    try {
-      priorDetails = txn.details ? JSON.parse(String(txn.details)) : {};
-      if (!priorDetails || typeof priorDetails !== 'object' || Array.isArray(priorDetails)) priorDetails = {};
-    } catch {
-      priorDetails = { legacyDetailsPreservedAsText: String(txn.details || '') };
-    }
-    const nextDetails = {
-      ...priorDetails,
-      stripeCryptoPayout: {
-        payoutId: result.payoutId,
-        providerStatus: result.status,
-        network,
-        destinationAddress,
-        providerAcceptedAt: new Date().toISOString(),
-        providerReportedTransactionHash: result.hash || null
-      }
-    };
-    db.execute(
-      'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
-      ['processing', JSON.stringify(nextDetails), txId]
-    );
-
-    return res.status(202).json({
-      success: true,
-      transactionId: txId,
-      status: 'processing',
-      payoutId: result.payoutId,
-      providerStatus: result.status,
-      message: `Stripe accepted the USDC payout request on ${network}; external settlement is awaiting verification.`
-    });
-  } catch (err: any) {
-    return res.status(502).json({ error: 'CRYPTO_PAYOUT_FAILED', message: 'Provider submission could not be confirmed. Reconcile the existing transaction before retrying.' });
+withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, (req: any, res: any) => {
+  const txn = db.getTransaction(req.params.txId);
+  if (!txn) return res.status(404).json({ error: 'NOT_FOUND' });
+  if (String(txn.userId || '') !== String(req.user?.id || '').trim()) {
+    return res.status(403).json({ error: 'FORBIDDEN' });
   }
+  // No provider submission until funding reservation, durable idempotency,
+  // and authoritative settlement reconciliation are implemented.
+  return res.status(503).json({
+    error: 'CRYPTO_PAYOUT_SETTLEMENT_UNAVAILABLE',
+    message: 'Verified payout settlement is not configured. No payout was submitted or ledger balance changed.'
+  });
 });
 
 withdrawalRouter.get('/wise/webhooks/health', (_req, res) => {
