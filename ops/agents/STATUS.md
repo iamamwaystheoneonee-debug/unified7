@@ -518,3 +518,26 @@ Owner confirmed Render workspace `My Workspace` (`tea-daak1pss728c738k7vag`). Re
 
 ### Rollback and preservation
 - This entry is documentation-only on `ops/lead-integrator-status-2026-12-03`; rollback is to revert this status-board commit. No service setting, environment variable, disk, database, deployment, ledger, wallet, credential, secret, KYC/profile lock or audit history was modified.
+
+
+## Lead Integrator — 2026-12-07
+
+Baseline: main `625c2e1d35a1fdc9d16a51c195bebb45a17d99a0` (fresh bearer session over stale cookie). Main is unprotected and STATUS.md returns 404 on main; this board remains on draft #171.
+
+### Integrations & Infrastructure
+- Render reports live deploy `dep-dcb3ni73idrs738tk4jg` at the exact main SHA, finished 04:58:02 UTC, trigger new_commit. This happened despite failed GitHub validation. No deploy was initiated by this review. Live deployment status is not proof of readiness.
+- Current service inventory lists only web services, including UNIFIED7, Integration Hub, legacy UNIFIED6 and a UNIFIED6 PR service. Durable storage, queue, isolated workers and restart recovery remain unverified. No 24/7 claim.
+- Release proposals #137 and #140 overlap but use different deployment policies (auto-deploy vs explicit dispatch). Reconcile with #192 and existing #139/#141 before any new workflow patch. No production setting changes.
+- #189/#190/#191/#192 overlap payout routing; #191 and #192 are draft, mergeable but unstable. #192 reports isolated local tests and unsupported payout guards; independent CI and provider reconciliation are still required. Keep #20/#80/#126 webhook replay, lease fencing and provider-evidence requirements open; no new provider transactions tested.
+
+### Application & Quality
+- Main runs 47752379861 (Automated validation), 47752379851 (Production Deployment Pipeline) and 47780812039 (Keepalive) have runner_id 0 and zero steps in raw job responses. Other current failed runs: 47752379913, 47752379866, 47752379864. Do not treat these as executed test failures or passes.
+- #192 reports npm test, lint and asset observation/inventory/preflight/PACS.004 regressions passing locally with broadcasting disabled; this review did not independently execute them. Require stale-cookie/fresh-bearer precedence, rejected-session retry termination, owner scoping, and browser-to-API regression evidence at the release SHA.
+- Wallet #188/#187 and Core #186/#185/#184 remain separate dependencies; do not duplicate their patches.
+
+### AutoSort / File Organizer
+- Recovered archive SHA-256 8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4. #138 remains draft implementation proposal; #155 is a separate agent foundation proposal, not a second organizer implementation. Its description explicitly warns of synthetic accepted-to-settled behavior in the archive worker. Do not port that behavior or archive financial state.
+- #138 describes encrypted sidecar metadata/blobs, owner-scoped endpoints, deduplication, preview suppression and read-only Drive listing with actual bearer token. These are proposal claims, not verified deployed behavior. Drive selected-file ingestion remains disabled. Require quarantine, strict size/base64/MIME/signature tests, owner isolation, provenance/versioning, explicit import/delete approval and durable storage/restart tests before acceptance.
+
+### Preservation and rollback
+Documentation only; revert this commit on the governance branch to roll back. No merge, deploy, infrastructure purchase, financial state or credential changes, signing or money movement. No independent application tests executed in this review; CI runner allocation remains a blocker.
