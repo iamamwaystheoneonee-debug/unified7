@@ -9,6 +9,7 @@ export async function dispatchStripeCryptoPayout(params: {
   destinationAddress: string;
   network: 'polygon' | 'ethereum';
   userId: string;
+  idempotencyKey?: string;
 }): Promise<{ payoutId: string; status: string; hash?: string }> {
   const { stripeKey, amountUsd, destinationAddress, network, userId } = params;
   if (!stripeKey) throw new Error('Stripe key is missing.');
@@ -20,7 +21,8 @@ export async function dispatchStripeCryptoPayout(params: {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${stripeKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(params.idempotencyKey ? { 'Idempotency-Key': params.idempotencyKey } : {})
       },
       body: new URLSearchParams({
         amount: Math.round(amountUsd * 100).toString(),
