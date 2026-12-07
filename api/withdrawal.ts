@@ -824,6 +824,10 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (String(txn.userId || '') !== userId) return res.status(403).json({ error: 'FORBIDDEN' });
     if (String(txn.status || '') !== 'pending') return res.status(409).json({ error: 'CONFLICT', message: `Status is ${txn.status}` });
 
+    if (String(txn.assetSymbol || '').trim().toUpperCase() !== 'USD') {
+      return res.status(409).json({ error: 'UNSUPPORTED_SOURCE_CURRENCY', message: 'Crypto payout requires a USD-denominated withdrawal; conversion must be reconciled separately.' });
+    }
+
     if (!destinationAddress || !['polygon', 'ethereum'].includes(network)) {
       return res.status(400).json({ error: 'INVALID_PARAMS', message: 'destinationAddress and valid network (polygon/ethereum) are required.' });
     }
