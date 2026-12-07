@@ -3589,6 +3589,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
     const { asset, amount, toAddress, note, assetSymbol, recipientAddress, memo } = req.body;
   const activeToAddress = toAddress || recipientAddress;
   const activeAsset = String(asset || assetSymbol || '').toUpperCase();
+  if (!['BTC', 'ETH'].includes(activeAsset)) return res.status(400).json({ error: 'ASSET_ROUTE_UNAVAILABLE' });
 
   if (activeAsset === 'BTC') {
     try {
@@ -11240,6 +11241,7 @@ app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requir
 
   const { symbol, amount, toAddress, currency, to } = req.body;
   const cleanSymbol = String(symbol || currency || 'ETH').toUpperCase();
+  if (cleanSymbol !== 'ETH') return res.status(400).json({ error: 'ASSET_ROUTE_UNAVAILABLE' });
   const targetAddress = toAddress || to;
   const amountVal = parseFloat(amount);
   
