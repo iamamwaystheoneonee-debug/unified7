@@ -856,7 +856,7 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
       message: `Stripe USDC payout initiated on ${network}`
     });
   } catch (err: any) {
-    return res.status(500).json({ error: 'CRYPTO_PAYOUT_FAILED', message: err.message });
+    return res.status(502).json({ error: 'CRYPTO_PAYOUT_FAILED', message: 'Provider submission could not be confirmed. Reconcile the existing transaction before retrying.' });
   }
 });
 
