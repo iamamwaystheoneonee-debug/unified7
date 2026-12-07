@@ -208,7 +208,7 @@ export const VaultSecurityPanel: React.FC = () => {
       setDecryptedSecrets({
         mnemonic: result.mnemonicPhrase
       });
-      setShowPhrase(true);
+      setShowPhrase(false);
     } catch (err: any) {
       setError(err.message || 'Failed to generate vault.');
     } finally {
@@ -249,7 +249,7 @@ export const VaultSecurityPanel: React.FC = () => {
         mnemonic: result.derivation.mnemonicPhrase,
         privateKey: result.derivation.privateKey
       });
-      setShowPhrase(true);
+      setShowPhrase(false);
       setShowDeterministicModal(false);
       setDeterministicSeedInput('');
     } catch (err: any) {
@@ -267,7 +267,7 @@ export const VaultSecurityPanel: React.FC = () => {
       let activeSigner: ethers.Wallet | ethers.HDNodeWallet | ethers.Signer | null = null;
 
       if (decryptedSecrets?.mnemonic) {
-        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, STANDARD_HD_DERIVATION_PATH);
+        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, selectedVault?.derivationPath || STANDARD_HD_DERIVATION_PATH);
       } else if (decryptedSecrets?.privateKey) {
         activeSigner = createDeterministicSigner(decryptedSecrets.privateKey);
       } else if (typeof window !== 'undefined' && (window as any).ethereum) {
@@ -357,7 +357,7 @@ export const VaultSecurityPanel: React.FC = () => {
     try {
       const { secrets } = await loadAndDecryptVault(selectedVaultId, passphrase);
       setDecryptedSecrets(secrets);
-      setShowPhrase(true);
+      setShowPhrase(false);
       setSuccessMessage('Vault successfully unlocked and decrypted in memory.');
     } catch (err: any) {
       setRevealedPrivateKey(null);
@@ -847,14 +847,14 @@ export const VaultSecurityPanel: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <Key className="w-4 h-4 text-amber-400" />
-              <span className="text-sm font-medium text-slate-200">12-Word Recovery Phrase (Decrypted In-Memory)</span>
+              <span className="text-sm font-medium text-slate-200">{words.length}-Word Seed Phrase (Recovery Words)</span>
             </div>
             <button 
               onClick={() => setShowPhrase(!showPhrase)}
               className="text-xs text-slate-400 hover:text-white flex items-center space-x-1"
             >
               {showPhrase ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{showPhrase ? 'Hide Words' : 'Show Words'}</span>
+              <span>{showPhrase ? 'Hide Seed Phrase' : 'Show Seed Phrase'}</span>
             </button>
           </div>
 
@@ -872,7 +872,7 @@ export const VaultSecurityPanel: React.FC = () => {
             </div>
           ) : (
             <div className="p-4 bg-slate-900/50 rounded-lg text-center text-xs text-slate-500 italic">
-              Recovery words are hidden for screen privacy. Click "Show Words" above to reveal.
+              Recovery words are hidden for screen privacy. Click "Show Seed Phrase" above to reveal.
             </div>
           )}
         </div>
@@ -884,6 +884,7 @@ export const VaultSecurityPanel: React.FC = () => {
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-sm font-semibold text-white">Vault Private Key</div>
+              <p className="text-xs text-slate-400 break-all">Derivation path: {selectedVault.derivationPath || STANDARD_HD_DERIVATION_PATH}</p>
               <p className="text-xs text-slate-400 mt-1">Decrypted locally only after unlock. Verify the address before revealing.</p>
             </div>
             {revealedPrivateKey ? (
@@ -896,7 +897,7 @@ export const VaultSecurityPanel: React.FC = () => {
               </button>
             )}
           </div>
-          <div className="text-xs text-slate-500 font-mono">Verified address: {selectedVault.address}</div>
+          <div className="text-xs text-slate-500 font-mono">Vault address: {selectedVault.address}</div>
           {revealedPrivateKey ? (
             <div className="p-3 rounded-lg border border-amber-500/30 bg-black/40 break-all select-all font-mono text-sm text-amber-200" aria-live="polite">
               {revealedPrivateKey}
