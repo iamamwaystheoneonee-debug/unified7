@@ -1,3 +1,4 @@
+import { valueObservedPortfolio } from '../src/lib/observed-asset-valuation.js';
 import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
@@ -120,11 +121,8 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
       wiseProviderBalances
     );
-    const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
-
+    const valuation = await valueObservedPortfolio(snapshot, process.env.COINGECKO_API_KEY);
+    const pricedById = new Map(valuation.rows.map(row => [row.id, row]));
     return res.status(200).json({
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
@@ -138,15 +136,15 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
         'Address records are not proof of ownership, signing authority, or spendability. No transactions are executed.'
       ],
       ...snapshot,
-      observations: pricing.observations,
-      valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
-      },
-      pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
+      observations: snapshot.observations.map(item => {
+        const row = pricedById.get(item.id);
+        return { ...item, priceUsd: row?.usdPrice ?? null, priceCad: row?.cadPrice ?? null,
+          priceSource: row ? 'CoinGecko' : null, priceObservedAt: row?.pricedAt ?? null };
+      }),
+      valuation: { ...valuation, currency: 'USD', total: valuation.totalUsd,
+        pricedAssetsCount: valuation.rows.length, unpricedAssetsCount: valuation.excluded.length,
+        excludesInternalLedger: true },
+      pricing: { status: valuation.status, provider: valuation.rows.length ? 'CoinGecko' : null, observedAt: valuation.rows.length ? new Date().toISOString() : null }
     });
   } catch {
     return res.status(503).json({
