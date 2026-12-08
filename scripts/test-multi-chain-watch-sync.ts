@@ -42,18 +42,25 @@ const userTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'watch-user-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', public_address_ethereum: '0x0000000000000000000000000000000000000003' },
 ]);
 for (const chainRows of Object.values(userTargets)) {
-  assert.deepEqual(chainRows.map((row) => row.addressId), ['wallet-owned-record-a', 'wallet-owned-record-b']);
+  assert.deepEqual(chainRows.map((row) => row.addressId), ['wallet-owned-record-a', 'wallet-owned-record-b', 'watch-user-1']);
 }
 assert.equal(userTargets[10][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
 assert.equal(userTargets[10][2].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED');
 assert.equal(userTargets[10][2].label, 'User-submitted public watch address');
 
 const mergedTargets = mergeEvmWatchTargets(targets, userTargets);
-assert.equal(mergedTargets[1].length, 2, 'Same address in imported and user registries is deduplicated.');
+assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user registries is deduplicated.');
 assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
 assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged watch targets retain the authenticated wallet record ID.');
 assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
-assert.equal(mergedTargets[10][2].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED', 'Imported duplicates must not upgrade a user-submitted watch address to ownership evidence.');
+const submittedWatch = userTargets[10][2];
+assert.equal(mergedTargets[10].find((row) => row.addressId === submittedWatch.addressId)?.addressEvidence,
+  'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED');
+const duplicateWatchTargets = { ...userTargets, 10: [{ ...submittedWatch, address: targets[10][0].address }] };
+const mergedDuplicateTargets = mergeEvmWatchTargets(targets, duplicateWatchTargets);
+assert.equal(mergedDuplicateTargets[10].length, 1, 'Imported and submitted records for the same address are deduplicated.');
+assert.equal(mergedDuplicateTargets[10][0].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',
+  'Imported duplicates must not upgrade a user-submitted watch address to ownership evidence.');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x0000000000000000000000000000000000000002' },
