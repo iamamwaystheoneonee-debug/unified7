@@ -165,6 +165,10 @@ export async function deriveAndVaultDeterministicWallet(
     targetAddress: options?.targetAddress
   });
 
+  if (!derivation.isTargetAuthorityMatch) {
+    throw new Error('Derived credentials do not match the expected wallet address.');
+  }
+
   const vaultId = `vault_det_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
   const secrets: VaultSecrets = {
@@ -221,6 +225,13 @@ export async function getVaultDeterministicSigner(
     signer = createDeterministicSigner(secrets.privateKey, STANDARD_HD_DERIVATION_PATH, provider);
   } else {
     throw new Error('Vault does not contain a valid private key or mnemonic phrase.');
+  }
+
+  if (!metadata.address) {
+    throw new Error('Vault has no expected wallet address.');
+  }
+  if (secrets.privateKey && new ethers.Wallet(secrets.privateKey).address !== await signer.getAddress()) {
+    throw new Error('Stored private key and derived signer do not match.');
   }
 
   // Ensure the signer address matches vault metadata
@@ -563,7 +574,7 @@ export async function saveVaultRecord(
   return new Promise((resolve, reject) => {
     const tx = db.transaction([VAULT_STORE_NAME], 'readwrite');
     const store = tx.objectStore(VAULT_STORE_NAME);
-    const putRequest = store.put(record);
+    const putRequest = store.add(record);
 
     putRequest.onsuccess = () => resolve(record);
     putRequest.onerror = () => reject(putRequest.error || new Error('Failed to save vault record'));
@@ -666,11 +677,43 @@ export async function importEncryptedKeystore(keystoreJson: string): Promise<Vau
   await new Promise((resolve, reject) => {
     const tx = db.transaction([VAULT_STORE_NAME], 'readwrite');
     const store = tx.objectStore(VAULT_STORE_NAME);
-    const putReq = store.put(record);
+    const putReq = store.add(record);
 
     putReq.onsuccess = () => resolve(true);
     putReq.onerror = () => reject(putReq.error || new Error('Failed to import vault record'));
   });
 
   return record.metadata;
+}
+
+
+/**
+ * Read-only recovery of an existing EVM vault. Call only from an explicit
+ * local unlock flow. Never send the returned credentials to a server.
+ * No wallet creation, persistence, or replacement occurs here.
+ */
+export async function recoverExistingVaultCredentials(
+  vaultId: string,
+  vaultPassphrase: string,
+  expectedAddress: string,
+  bip39Passphrase = ''
+): Promise<{ address: string; privateKey: string; mnemonicPhrase: string | null; derivationPath: string | null }> {
+  const expected = ethers.getAddress(expectedAddress);
+  const { secrets, metadata } = await loadAndDecryptVault(vaultId, vaultPassphrase);
+  if (!metadata.address || ethers.getAddress(metadata.address) !== expected) {
+    throw new Error('Selected vault does not match the requested address.');
+  }
+  const phrase = secrets.mnemonic?.trim() || null;
+  const path = secrets.customFields?.derivationPath || metadata.derivationPath || STANDARD_HD_DERIVATION_PATH;
+  const stored = secrets.privateKey ? new ethers.Wallet(secrets.privateKey) : null;
+  const derived = phrase ? ethers.HDNodeWallet.fromPhrase(phrase, bip39Passphrase, path) : null;
+  if (!stored && !derived) throw new Error('Original credentials are unavailable in this vault.');
+  if ((stored && stored.address !== expected) || (derived && derived.address !== expected)) {
+    throw new Error('Original credentials do not match the requested address.');
+  }
+  if (stored && derived && stored.privateKey !== derived.privateKey) {
+    throw new Error('Stored and derived private keys disagree.');
+  }
+  const wallet = derived || stored!;
+  return { address: expected, privateKey: wallet.privateKey, mnemonicPhrase: phrase, derivationPath: derived ? path : null };
 }
