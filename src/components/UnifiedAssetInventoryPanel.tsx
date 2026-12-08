@@ -1,5 +1,11 @@
 import React from 'react';
 
+function formatMoney(value: unknown, currency: 'USD' | 'CAD'): string {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? new Intl.NumberFormat('en-CA', { style: 'currency', currency, currencyDisplay: 'code' }).format(value)
+    : 'Unavailable';
+}
+
 interface UnifiedAssetInventoryPanelProps { snapshot?: any; compact?: boolean; }
 
 /** Read-only inventory shared by wallet, trade, yield, and treasury views. */
@@ -13,6 +19,11 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false }
       {snapshot?.success ? (
         <>
           <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{observations.length} total records</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{onChain.length} chain observations</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.IMPORTED_REGISTRY || 0)} imported/unverified</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.PROVIDER_API || 0)} provider balances</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{networks.length} network checks</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">Valuation: {snapshot.valuation?.status || 'unavailable'}</span></div>
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3">
+            <div><p className="text-xs text-slate-500">Priced observations · USD</p><p className="text-lg font-semibold tabular-nums">{formatMoney(snapshot.valuation?.totalUsd ?? snapshot.valuation?.total, 'USD')}</p></div>
+            <div><p className="text-xs text-slate-500">Priced observations · CAD</p><p className="text-lg font-semibold tabular-nums">{formatMoney(snapshot.valuation?.totalCad, 'CAD')}</p></div>
+            <p className="col-span-2 text-xs text-slate-600">Partial market value, not verified net worth. {Number(snapshot.valuation?.pricedAssetsCount || 0)} priced records; {Number(snapshot.valuation?.unpricedAssetsCount || 0)} excluded or unpriced. Provider and ledger balances are separate.</p>
+          </div>
           {networks.length > 0 && <div className="flex flex-wrap gap-1.5">{networks.map((network: any, index: number) => <span key={String(network.network) + index} className="rounded-md border border-slate-200 px-2 py-1 text-[10px] text-slate-600">{String(network.network)} · {String(network.status)}</span>)}</div>}
           <div className={compact ? 'max-h-36 overflow-auto divide-y divide-slate-100' : 'max-h-72 overflow-auto divide-y divide-slate-100'}>
             {observations.map((item: any) => <div key={String(item.id)} className="py-2 flex items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs font-semibold text-slate-800">{String(item.symbol || 'Unknown asset')}</div><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Unknown network')} · {item.source === 'ONCHAIN_RPC' ? 'On-chain observation' : item.source === 'PROVIDER_API' ? 'Provider API' : item.source === 'IMPORTED_REGISTRY' ? 'Imported registry (unverified)' : 'Internal ledger'}</div></div><div className="text-right shrink-0"><div className="text-xs font-medium tabular-nums text-slate-800">{String(item.amount)}</div>{Number(item.priceUsd) > 0 && <div className="text-[10px] text-slate-500 tabular-nums">${Number(item.priceUsd).toLocaleString(undefined, { maximumFractionDigits: 6 })} / unit</div>}</div></div>)}
