@@ -1,0 +1,28 @@
+version: 2.1
+jobs:
+  validate:
+    docker:
+      - image: cimg/node:22.16
+    environment:
+      CI: "true"
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci
+      - run:
+          name: TypeScript validation
+          command: npm run lint
+      - run:
+          name: Asset observation and pricing regression tests
+          command: npm run test:asset-observations
+      - run:
+          name: Security regression tests
+          command: npm test
+      - run:
+          name: Production build
+          command: npm run build
+workflows:
+  validation:
+    jobs:
+      - validate
