@@ -16,7 +16,7 @@ import { enrichAssetPrices } from './unified-asset-pricing';
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string }> {
+export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string; outputPath: string }> {
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
