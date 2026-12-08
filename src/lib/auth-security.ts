@@ -46,7 +46,11 @@ export function signSessionToken(claims: Omit<SessionClaims, 'iat' | 'exp'>, sec
 
 export function verifySessionToken(token: string, secret: string): SessionClaims | null {
   try {
-    const [headerPart, payloadPart, signaturePart] = token.split('.');
+    if (typeof token !== 'string' || typeof secret !== 'string' || secret.length === 0) return null;
+
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [headerPart, payloadPart, signaturePart] = parts;
     if (!headerPart || !payloadPart || !signaturePart) return null;
 
     const expectedSignature = crypto
@@ -58,12 +62,23 @@ export function verifySessionToken(token: string, secret: string): SessionClaims
     if (expectedSignature.length !== actualSignature.length) return null;
     if (!crypto.timingSafeEqual(expectedSignature, actualSignature)) return null;
 
-    const payload = JSON.parse(base64UrlDecode(payloadPart).toString('utf8')) as SessionClaims;
-    const now = Math.floor(Date.now() / 1000);
-    if (!payload.exp || now > payload.exp) return null;
-    if (!payload.sid || !payload.sub) return null;
+    const header = JSON.parse(base64UrlDecode(headerPart).toString('utf8'));
+    if (!header || typeof header !== 'object' || Array.isArray(header)) return null;
+    if (header.alg !== 'HS256' || header.typ !== 'JWT') return null;
 
-    return payload;
+    const payload = JSON.parse(base64UrlDecode(payloadPart).toString('utf8'));
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.sub !== 'string' || payload.sub.trim().length === 0) return null;
+    if (typeof payload.email !== 'string' || payload.email.trim().length === 0) return null;
+    if (typeof payload.sid !== 'string' || payload.sid.trim().length === 0) return null;
+    if (typeof payload.mfa !== 'boolean') return null;
+    if (!Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp)) return null;
+    if (payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat) return null;
+    if (payload.name !== undefined && typeof payload.name !== 'string') return null;
+
+    return payload as SessionClaims;
   } catch {
     return null;
   }
