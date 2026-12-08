@@ -14,6 +14,10 @@ export function marketPriceIdentity(asset: UnifiedAssetObservation): {path:strin
     return {path:'simple/price',key:natives[chain],parameter:'ids'};
   }
   if (chain === null && !asset.contractAddress && asset.network === 'Bitcoin mainnet' && asset.symbol === 'BTC') return {path:'simple/price',key:'bitcoin',parameter:'ids'};
+  if (chain === null && asset.network === 'Solana mainnet-beta') {
+    if (!asset.contractAddress && asset.symbol === 'SOL') return {path:'simple/price',key:'solana',parameter:'ids'};
+    if (asset.contractAddress && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(asset.contractAddress)) return {path:'simple/token_price/solana',key:asset.contractAddress,parameter:'contract_addresses'};
+  }
   return null;
 }
 
