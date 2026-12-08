@@ -1,3 +1,4 @@
+import { valueObservedPortfolio } from '../src/lib/observed-asset-valuation.js';
 import express from 'express';
 import crypto from 'crypto';
 import { db } from '../src/db/ledger.js';
@@ -465,12 +466,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
       solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
       wiseProviderBalances
     );
-    const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced
-      ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
-      : null;
+    const valuation = await valueObservedPortfolio(snapshot, process.env.COINGECKO_API_KEY);
+    const pricedById = new Map(valuation.rows.map(row => [row.id, row]));
     return res.status(200).json({
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
@@ -480,22 +477,22 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
         'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC. Without it, only server-configured EVM_WATCH_TOKENS_JSON contracts are scanned.',
         'Bitcoin observations require publicAddressBitcoin on the authenticated wallet record and use BTC_NETWORK; only confirmed UTXOs are counted.',
         'Solana observations require publicAddressSolana on the authenticated wallet record and use SOLANA_RPC_URL or the existing public RPC fallback matrix.',
-        'CoinGecko pricing may be partial or rate-limited. Missing prices remain null; USD valuation covers only fully priced authenticated on-chain observations.',
+        'CoinGecko pricing may be partial or rate-limited. Missing prices remain null; USD and CAD totals cover freshly priced on-chain observations only; incomplete coverage is explicit.',
         'Internal ledger and provider-held fiat balances are kept separate from on-chain valuation to prevent double-counting.',
         'The background encrypted snapshot requires SOVEREIGN_ENCRYPTION_KEY or SOVEREIGN_DB_ENCRYPTION_KEY; without it, the worker retains no plaintext cache and the API performs live reads.',
         'An address in a wallet record is not cryptographic proof of ownership or signing authority. No spendability or transaction capability is asserted.',
         'Coinbase, Stripe, Plaid, Manulife, and Payments Canada bank-rail balances are not included without verified provider adapters.'
       ],
       ...snapshot,
-      observations: pricing.observations,
-      valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal,
-        scope: 'ONCHAIN_RPC_ONLY', pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
-      },
-      pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt },
+      observations: snapshot.observations.map(item => {
+        const row = pricedById.get(item.id);
+        return { ...item, priceUsd: row?.usdPrice ?? null, priceCad: row?.cadPrice ?? null,
+          priceSource: row ? 'CoinGecko' : null, priceObservedAt: row?.pricedAt ?? null };
+      }),
+      valuation: { ...valuation, currency: 'USD', total: valuation.totalUsd,
+        pricedAssetsCount: valuation.rows.length, unpricedAssetsCount: valuation.excluded.length,
+        excludesInternalLedger: true },
+      pricing: { status: valuation.status, provider: valuation.rows.length ? 'CoinGecko' : null, observedAt: valuation.rows.length ? new Date().toISOString() : null },
     });
   } catch {
     return res.status(500).json({
