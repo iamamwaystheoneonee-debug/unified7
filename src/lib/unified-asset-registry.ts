@@ -89,7 +89,8 @@ export function buildUnifiedAssetSnapshot(
       if (seen.has(id)) continue;
       seen.add(id);
       observations.push({
-        id, source: 'ONCHAIN_RPC', network: item.chainName, chainId: item.chainId,
+        id, source: item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED' ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
+        network: item.chainName, chainId: item.chainId,
         walletRecordId: item.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
@@ -147,7 +148,7 @@ export function buildUnifiedAssetSnapshot(
     });
   }
 
-  const networks = scans.map((scan) => ({
+  const networks: UnifiedAssetSnapshot['networks'] = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
