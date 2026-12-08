@@ -685,3 +685,35 @@ export async function importEncryptedKeystore(keystoreJson: string): Promise<Vau
 
   return record.metadata;
 }
+
+
+/**
+ * Read-only recovery of an existing EVM vault. Call only from an explicit
+ * local unlock flow. Never send the returned credentials to a server.
+ * No wallet creation, persistence, or replacement occurs here.
+ */
+export async function recoverExistingVaultCredentials(
+  vaultId: string,
+  vaultPassphrase: string,
+  expectedAddress: string,
+  bip39Passphrase = ''
+): Promise<{ address: string; privateKey: string; mnemonicPhrase: string | null; derivationPath: string | null }> {
+  const expected = ethers.getAddress(expectedAddress);
+  const { secrets, metadata } = await loadAndDecryptVault(vaultId, vaultPassphrase);
+  if (!metadata.address || ethers.getAddress(metadata.address) !== expected) {
+    throw new Error('Selected vault does not match the requested address.');
+  }
+  const phrase = secrets.mnemonic?.trim() || null;
+  const path = secrets.customFields?.derivationPath || metadata.derivationPath || STANDARD_HD_DERIVATION_PATH;
+  const stored = secrets.privateKey ? new ethers.Wallet(secrets.privateKey) : null;
+  const derived = phrase ? ethers.HDNodeWallet.fromPhrase(phrase, bip39Passphrase, path) : null;
+  if (!stored && !derived) throw new Error('Original credentials are unavailable in this vault.');
+  if ((stored && stored.address !== expected) || (derived && derived.address !== expected)) {
+    throw new Error('Original credentials do not match the requested address.');
+  }
+  if (stored && derived && stored.privateKey !== derived.privateKey) {
+    throw new Error('Stored and derived private keys disagree.');
+  }
+  const wallet = derived || stored!;
+  return { address: expected, privateKey: wallet.privateKey, mnemonicPhrase: phrase, derivationPath: derived ? path : null };
+}
