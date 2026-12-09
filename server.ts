@@ -14418,6 +14418,13 @@ async function startServer() {
       const amt = Number(amount);
       if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
 
+      if (sym === 'USDC') {
+        return res.status(409).json({
+          error: 'USDC_WALLET_APPROVAL_REQUIRED',
+          message: 'Send native USDC through the connected Ethereum Mainnet wallet.',
+        });
+      }
+
       const userId = req.user.id;
 
       const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
@@ -14432,7 +14439,7 @@ async function startServer() {
       db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
 
       let txHash = '';
-      if ((sym === 'ETH' || sym === 'USDC' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
+      if ((sym === 'ETH' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
         const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
         const provider = new ethers.JsonRpcProvider(providerUrl);
         const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);

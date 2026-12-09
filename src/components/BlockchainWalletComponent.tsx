@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ethers } from 'ethers';
+import QRCode from 'qrcode';
+import { ETHEREUM_USDC, sendNativeUsdc } from '../lib/native-usdc';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
@@ -25,7 +27,6 @@ import {
   Coins,
   ShieldCheck,
   AlertCircle,
-  QrCode,
   Lock,
   PlusCircle,
   Search,
@@ -132,7 +133,7 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
 ];
 
 const COMMON_ERC20_TOKENS = [
-  { symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
+  { symbol: 'USDC', name: 'USD Coin', address: ETHEREUM_USDC, decimals: 6, estimatedPrice: 1.0 },
   { symbol: 'USDF', name: 'Falcon USD', address: '0x32F7159c940E20D5aD0C92233f001716962A562B', decimals: 18, estimatedPrice: 1.0 },
   { symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
   { symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
@@ -666,7 +667,9 @@ export default function BlockchainWalletComponent({
 
       // Combine Common + User Imported
       const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token =>
-        ethers.isAddress(token.address) && token.address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
+        ethers.isAddress(token.address) && token.address.toLowerCase() !== ethers.ZeroAddress.toLowerCase() &&
+        (token.symbol.toUpperCase() !== 'USDC' ||
+          (selectedNetwork.chainId === 1 && ethers.getAddress(token.address) === ETHEREUM_USDC))
       );
 
       // Multi-call batching simulation
@@ -776,16 +779,60 @@ export default function BlockchainWalletComponent({
     }
   };
 
+  const sendInProgress = useRef(false);
+  const [usdcBroadcastHash, setUsdcBroadcastHash] = useState('');
+  const [receiveQr, setReceiveQr] = useState<{ address: string; url: string }>();
+  const authorizedReceiveAddress = selectedNetwork.chainId === 1 && browserWalletAccount && isBrowserWalletConnected
+    ? browserWalletAccount : '';
+
+  useEffect(() => {
+    if (activeTab !== 'receive' || !authorizedReceiveAddress) return;
+    const wallet = (window as Window & { ethereum?: ethers.Eip1193Provider }).ethereum;
+    if (!wallet) return;
+    let active = true;
+    setReceiveQr(undefined);
+    async function createReceiveQr() {
+      if (!wallet) return;
+      const [accounts, chain] = await Promise.all([
+        wallet.request({ method: 'eth_accounts' }),
+        wallet.request({ method: 'eth_chainId' }),
+      ]);
+      if (!Array.isArray(accounts) || !accounts[0] ||
+          ethers.getAddress(accounts[0]) !== ethers.getAddress(authorizedReceiveAddress) ||
+          typeof chain !== 'string' || BigInt(chain) !== 1n) return;
+      const url = await QRCode.toDataURL(authorizedReceiveAddress, { width: 224, margin: 4 });
+      if (active) setReceiveQr({ address: authorizedReceiveAddress, url });
+    }
+    void createReceiveQr().catch(() => { if (active) setReceiveQr(undefined); });
+    return () => { active = false; };
+  }, [activeTab, authorizedReceiveAddress]);
+
   // Handle Send Transaction
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!recipientAddress || !sendAmount) return;
+    if (!recipientAddress || !sendAmount || sendInProgress.current) return;
 
+    sendInProgress.current = true;
     setIsSending(true);
     setTxError(null);
     setTxSuccessHash(null);
 
     try {
+      if (selectedToken === 'USDC') {
+        const wallet = (window as Window & { ethereum?: ethers.Eip1193Provider }).ethereum;
+        if (selectedNetwork.chainId !== 1 || !wallet || !isBrowserWalletConnected || !browserWalletAccount) {
+          throw new Error('Connect your authorized wallet on Ethereum Mainnet to send native USDC.');
+        }
+        setUsdcBroadcastHash('');
+        const hash = await sendNativeUsdc(wallet, browserWalletAccount, recipientAddress, sendAmount, setUsdcBroadcastHash);
+        setTxSuccessHash(hash);
+        setUsdcBroadcastHash('');
+        setSendAmount('');
+        setRecipientAddress('');
+        onTransactionSuccess?.(hash);
+        void fetchBlockchainBalances();
+        return;
+      }
       const { provider } = await getResilientProvider(activeRpc);
       const sendRpcNetwork = await provider.getNetwork();
       if (Number(sendRpcNetwork.chainId) !== selectedNetwork.chainId) {
@@ -845,6 +892,7 @@ export default function BlockchainWalletComponent({
     } catch (err: any) {
       setTxError(err.message || 'Transaction failed');
     } finally {
+      sendInProgress.current = false;
       setIsSending(false);
     }
   };
@@ -1214,7 +1262,13 @@ export default function BlockchainWalletComponent({
                       <div className="w-6 h-6 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-white text-[10px]">Ξ</div>
                       <div className="text-xs font-bold">{selectedNetwork.symbol}</div>
                     </button>
-                    {tokenBalances.slice(0, 1).map(b => (
+                    {selectedNetwork.chainId === 1 && (
+                      <button type="button" onClick={() => setSelectedToken('USDC')}
+                        className={`p-3 rounded-xl border text-left text-xs font-bold ${selectedToken === 'USDC' ? 'border-blue-500 text-blue-400' : 'border-slate-700 text-slate-300'}`}>
+                        Native USDC
+                      </button>
+                    )}
+                    {tokenBalances.filter(b => b.symbol !== 'USDC').slice(0, 1).map(b => (
                       <button
                         key={`sel-${b.symbol}`}
                         type="button"
@@ -1285,8 +1339,11 @@ export default function BlockchainWalletComponent({
               <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl flex items-start gap-3">
                  <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0" />
                  <div>
-                    <p className="text-[10px] text-white font-bold mb-0.5">Automated Risk Protection Active</p>
-                    <p className="text-[9px] text-slate-400">All transactions are scanned for known malicious contracts and drained-wallet patterns before broadcasting.</p>
+                    {selectedToken === 'USDC' ? (
+                      <p className="text-xs text-slate-300">Native USDC on Ethereum Mainnet. Confirm the recipient and amount in your wallet. ETH is required for network fees.</p>
+                    ) : (
+                      <p className="text-xs text-slate-300">Verify the destination network, address and amount before signing.</p>
+                    )}
                  </div>
               </div>
 
@@ -1309,6 +1366,13 @@ export default function BlockchainWalletComponent({
                 </div>
               )}
 
+              {usdcBroadcastHash && (
+                <p role="status" className="text-xs text-slate-300">
+                  USDC broadcast. Check the
+                  {' '}<a href={`https://etherscan.io/tx/${usdcBroadcastHash}`} target="_blank" rel="noreferrer" className="underline">Ethereum receipt</a>
+                  {' '}before retrying.
+                </p>
+              )}
               {txSuccessHash && (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex flex-col gap-2">
                   <div className="flex items-center gap-2 text-emerald-400">
@@ -1416,21 +1480,27 @@ export default function BlockchainWalletComponent({
       {/* TAB 4: RECEIVE QR COMPONENT */}
       {activeTab === 'receive' && (
         <div className="p-8 flex flex-col items-center justify-center text-center space-y-6">
-           <div className="p-6 bg-white rounded-3xl shadow-2xl border-8 border-slate-800">
-              <QrCode className="h-48 w-48 text-slate-900" />
-           </div>
+           {receiveQr && receiveQr.address === authorizedReceiveAddress && (
+             <img src={receiveQr.url} width={224} height={224} alt="Authorized Ethereum wallet receiving address QR code" className="rounded-2xl" />
+           )}
 
            <div className="space-y-2">
               <h3 className="text-sm font-black text-white uppercase tracking-wider">Your Receiving Address</h3>
               <p className="text-xs text-slate-400 font-medium max-w-xs leading-relaxed">
-                Use this address to receive ETH or any ERC-20 tokens on <strong className="text-blue-400">{selectedNetwork.name}</strong>.
+                {authorizedReceiveAddress
+                  ? 'Receive native USDC or ETH on Ethereum Mainnet using the authorized wallet address below.'
+                  : 'Verify the displayed address and network. Connect your wallet on Ethereum Mainnet for a native USDC receiving QR.'}
               </p>
            </div>
 
            <div className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-3 group">
-              <span className="font-mono text-xs text-blue-300 font-semibold truncate select-all">{walletAddress}</span>
+              <span className="font-mono text-xs text-blue-300 font-semibold truncate select-all">{authorizedReceiveAddress || walletAddress}</span>
               <button
-                onClick={handleCopyAddress}
+                onClick={authorizedReceiveAddress ? async () => {
+                  await navigator.clipboard.writeText(authorizedReceiveAddress);
+                  setCopiedAddress(true);
+                  setTimeout(() => setCopiedAddress(false), 1500);
+                } : handleCopyAddress}
                 className="p-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-slate-400 hover:text-white transition shrink-0 cursor-pointer"
               >
                 {copiedAddress ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
@@ -1439,7 +1509,7 @@ export default function BlockchainWalletComponent({
 
            <div className="flex items-center gap-2 px-4 py-2 bg-blue-500/10 border border-blue-500/20 rounded-full">
               <ShieldCheck className="h-3.5 w-3.5 text-blue-400" />
-              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Address display only — verify network before receiving</span>
+              <span className="text-[10px] font-extrabold text-blue-400 uppercase tracking-tighter">Verify the sender uses the same network</span>
            </div>
         </div>
       )}
