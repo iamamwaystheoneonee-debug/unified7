@@ -160,7 +160,9 @@ const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 // Do not point the active ledger at an unmounted /data directory: on Render Free
 // this may be an ephemeral directory and startup must remain available in standby.
-const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+const canUseConfiguredPath = process.env.NODE_ENV === 'test' ||
+  (configuredPath.startsWith('/data/') && persistentMountAvailable);
+const DB_FILE_PATH = configuredPath && canUseConfiguredPath
   ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
