@@ -98,48 +98,56 @@ export const RPC_FALLBACK_MATRIX: Record<string, ChainRpcMatrix> = {
 const endpointHealthMap: Map<string, RpcEndpointStatus> = new Map();
 
 /**
- * Probes endpoint latency with a lightweight json-rpc blockNumber or health check call.
+ * Probes an RPC using a method supported by its network family.
+ * EVM endpoints use eth_blockNumber; Solana endpoints use getHealth.
+ * The probe is read-only and records health under the supplied chain name.
  */
-export async function probeRpcLatency(url: string, timeoutMs = 3500): Promise<number> {
+export async function probeRpcLatency(url: string, timeoutMs = 3500, chainName = 'Ethereum'): Promise<number> {
   const start = performance.now();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const isSolana = chainName.toLowerCase().startsWith('solana');
+  const method = isSolana ? 'getHealth' : 'eth_blockNumber';
 
   try {
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'eth_blockNumber', params: [], id: 1 }),
+      body: JSON.stringify({ jsonrpc: '2.0', method, params: [], id: 1 }),
       signal: controller.signal
     });
-
-    clearTimeout(timeoutId);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = await res.json() as { error?: { message?: string }; result?: unknown };
     if (data.error) throw new Error(data.error.message || 'RPC Error');
+
+    const validResult = isSolana
+      ? data.result === 'ok'
+      : typeof data.result === 'string' && /^0x[0-9a-f]+$/i.test(data.result);
+    if (!validResult) throw new Error('RPC returned an invalid health-check result');
 
     const latency = Math.round(performance.now() - start);
     endpointHealthMap.set(url, {
       url,
-      chain: 'EVM',
+      chain: chainName,
       latencyMs: latency,
       lastChecked: Date.now(),
       isHealthy: true,
       errorCount: 0
     });
     return latency;
-  } catch (err) {
-    clearTimeout(timeoutId);
+  } catch {
     const existing = endpointHealthMap.get(url);
     endpointHealthMap.set(url, {
       url,
-      chain: 'EVM',
+      chain: chainName,
       latencyMs: 99999,
       lastChecked: Date.now(),
       isHealthy: false,
       errorCount: (existing?.errorCount || 0) + 1
     });
     return 99999;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 

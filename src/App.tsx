@@ -1098,6 +1098,23 @@ export default function App() {
     showToast('Session expired. Please sign in again.', 'info');
   };
 
+  const confirmAuthExpired = async () => {
+    const headers = buildAuthHeaders();
+    if (!headers.Authorization) return;
+    try {
+      const response = await fetch(buildApiUrl('/api/auth/session'), {
+        headers,
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (response.status === 401 && buildAuthHeaders().Authorization === headers.Authorization) {
+        handleAuthExpired();
+      }
+    } catch {
+      // A network failure cannot confirm expiry.
+    }
+  };
+
   const syncWiseLiveBalance = async () => {
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
@@ -1137,7 +1154,7 @@ export default function App() {
         cache: 'no-store'
       });
       if (res.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!res.ok) return;
@@ -1162,7 +1179,7 @@ export default function App() {
         credentials: 'include'
       });
       if (configRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!configRes.ok) return;
@@ -1183,7 +1200,7 @@ export default function App() {
         credentials: 'include'
       });
       if (balRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
 
@@ -1639,7 +1656,7 @@ export default function App() {
           credentials: 'include'
         });
         if (res.status === 401) {
-          handleAuthExpired();
+          void confirmAuthExpired();
           return;
         }
         if (res.status === 403) {
@@ -1737,63 +1754,8 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
-  useEffect(() => {
-    let cancelled = false;
-    const autoLogin = async (attempt = 1) => {
-      const hasToken = hasSessionToken();
-      const explicitLogout = localStorage.getItem('cb_explicit_logout') === 'true';
+  // Require explicit sign-in after session expiry; never automatically re-enter a rejected session.
 
-      if (!isAuthenticated && !hasToken && !explicitLogout && !isAutoLoggingIn.current) {
-        isAutoLoggingIn.current = true;
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/auto-login'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' })
-          });
-          if (cancelled) return;
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.token) {
-              sessionStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_authenticated', 'true');
-              localStorage.setItem('cb_auth_email', data.user.email);
-              localStorage.setItem('cb_auth_name', data.user.name);
-
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 3);
-              setIsAuthenticated(true);
-              showToast('Successfully signed in to your live profile & account!', 'success');
-            }
-          } else if (attempt < 3) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } catch (error) {
-          if ((import.meta as any).env?.DEV) {
-            console.debug(`[Auto Login Mount Notice] Attempt ${attempt} failed:`, error);
-          }
-          if (attempt < 3 && !cancelled) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } finally {
-          isAutoLoggingIn.current = false;
-        }
-      }
-    };
-    autoLogin();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
 
   // Capture PWA installation prompts
   useEffect(() => {
@@ -2429,27 +2391,19 @@ export default function App() {
     note: string
   ): Promise<boolean> => {
     if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
+      if (!Number.isFinite(amount) || amount <= 0 || !recipient.trim()) {
+        showToast('Enter a valid cash amount and recipient.', 'error');
         return false;
       }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
+      if (liveCashBalance < amount) {
+        showToast(`Insufficient cash balance for QR payment of ${amount.toFixed(2)} ${assetSymbol}`, 'error');
+        return false;
       }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
+      // No authenticated merchant/acquirer settlement adapter is connected to
+      // this QR path. Never debit a displayed balance or mark a cash payment
+      // complete without an independent provider authorization/settlement.
+      showToast('QR cash payments are unavailable until a live payment provider confirms authorization. No balance was changed and no payment was sent.', 'error');
+      return false;
     } else {
       const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
       return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);

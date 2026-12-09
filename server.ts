@@ -1633,25 +1633,15 @@ async function enforceProductionReadiness() {
 }
 
 function getTokenFromRequest(req: any): string | null {
-  const authHeader = req.headers?.authorization;
-  if (authHeader && typeof authHeader === 'string') {
-    if (IS_PRODUCTION) {
-      logSecurityEvent('UNAUTHORIZED_ACCESS', { message: 'Authorization header rejected in production, cookie-based session required' });
-      return null;
-    }
-    if (authHeader.startsWith('Bearer ')) {
+  // The browser sends both credentials. Production transaction routes use the session cookie.
+  if (!IS_PRODUCTION) {
+    const authHeader = req.headers?.authorization;
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
       return authHeader.substring('Bearer '.length).trim();
     }
   }
 
-  const cookieHeader = req.headers?.cookie;
-  if (!cookieHeader || typeof cookieHeader !== 'string') return null;
-  const cookiePart = cookieHeader
-    .split(';')
-    .map((part: string) => part.trim())
-    .find((part: string) => part.startsWith('cb_session='));
-  if (!cookiePart) return null;
-  return decodeURIComponent(cookiePart.substring('cb_session='.length));
+  return getCookieValue(req, 'cb_session');
 }
 
 /**
@@ -1860,6 +1850,7 @@ app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
+app.use('/api/assets', requireAuth);
 app.use(unifiedAssetsRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
@@ -7406,6 +7397,11 @@ app.post('/api/auth/reset-password', async (req, res) => {
   } catch (error: any) {
     return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
   }
+});
+
+app.get('/api/auth/session', requireAuth, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(204).end();
 });
 
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {

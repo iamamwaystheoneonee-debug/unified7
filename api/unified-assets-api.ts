@@ -1,5 +1,4 @@
 import express from 'express';
-import { authenticateSession } from './auth-session.js';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
@@ -11,10 +10,12 @@ import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snap
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 export const unifiedAssetsRouter = express.Router();
-unifiedAssetsRouter.use(authenticateSession);
 
 function requireAuthenticatedUser(req: any, res: any, next: any) {
-  if (!req.user?.id) return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Authentication required' });
+  const userId = req.user?.id;
+  if (!userId || !db.execute('SELECT * FROM users WHERE id = ?', [userId])?.length) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Authentication required' });
+  }
   next();
 }
 
