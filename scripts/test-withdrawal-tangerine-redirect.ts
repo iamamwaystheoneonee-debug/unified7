@@ -1,4 +1,9 @@
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import fetch from 'node-fetch';
+import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 function parseCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -9,15 +14,19 @@ async function run() {
   process.env.NODE_ENV = 'production';
   process.env.PORT = '4011';
   process.env.BYPASS_EMAIL_VERIFICATION = 'true';
-  if (!process.env.SOVEREIGN_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY.trim().length < 32) {
-    process.env.SOVEREIGN_ENCRYPTION_KEY = 'abcdefghijklmnopqrstuvwxyzABCDEF012345';
-  }
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 32) {
-    process.env.JWT_SECRET = 'abcdefghijklmnopqrstuvwxyzABCDEF012345';
-  }
-  if (!process.env.SOVEREIGN_ADMIN_EMAILS) {
-    process.env.SOVEREIGN_ADMIN_EMAILS = 'admin@secure.local';
-  }
+  process.env.SOVEREIGN_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+  process.env.SOVEREIGN_DB_ENCRYPTION_KEY = process.env.SOVEREIGN_ENCRYPTION_KEY;
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  process.env.SOVEREIGN_ADMIN_EMAILS = 'admin@secure.local';
+  delete process.env.SOVEREIGN_DB_FILE_PATH;
+
+  const dbDirectory = join(process.cwd(), 'src', 'db');
+  mkdirSync(dbDirectory, { recursive: true });
+  EncryptedStorage.writeEncryptedFile(
+    join(dbDirectory, 'database.json'),
+    JSON.stringify({ users: [], wallets: [], transactions: [], auditLogs: [], yieldDestinations: [] }),
+    process.env.SOVEREIGN_DB_ENCRYPTION_KEY,
+  );
 
   await import('../server.ts');
   await new Promise((resolve) => setTimeout(resolve, 4500));
@@ -85,13 +94,28 @@ async function run() {
   }
 
   console.log('status', initRes.status);
-  console.log('state', state);
-  console.log('redirect', redirectUrl);
   console.log('operation_type', opType);
   console.log('operation', operation);
 }
 
-run()
+const repoRoot = process.cwd();
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'unified7-withdrawal-redirect-'));
+async function runWithFixture() {
+  try {
+    mkdirSync(join(fixtureRoot, 'config'));
+    copyFileSync(join(repoRoot, 'config', 'BankRegistry.json'), join(fixtureRoot, 'config', 'BankRegistry.json'));
+    symlinkSync(join(repoRoot, 'node_modules'), join(fixtureRoot, 'node_modules'), 'dir');
+    process.chdir(fixtureRoot);
+    process.env.ASSET_SYNC_SNAPSHOT_PATH = join(fixtureRoot, 'asset-snapshots.enc');
+    process.env.LEDGER_DB_PATH = join(fixtureRoot, 'ledger.sqlite');
+    await run();
+  } finally {
+    process.chdir(repoRoot);
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
+}
+
+runWithFixture()
   .then(() => {
     console.log('Tangerine withdrawal redirect smoke test passed.');
     process.exit(0);
