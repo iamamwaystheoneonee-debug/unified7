@@ -11,6 +11,7 @@ import { postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSessi
 
 import express from 'express';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
+import { rejectUnreconciledLiveExecution } from './api/live-execution-gate.js';
 import compression from 'compression';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -3582,7 +3583,7 @@ app.post('/api/exchanges/secrets', (req, res) => {
  * Signs and broadcasts an ETH/ERC-20 transfer using the server-configured Marshall Private Key.
  * Securely signs the transaction using the user's on-chain keys.
  */
-app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
+app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), rejectUnreconciledLiveExecution('server_wallet_send'), async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute wallet transfers.' });
   }
@@ -3735,7 +3736,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
 /**
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
  */
-app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, rejectUnreconciledLiveExecution('server_settle_broadcast'), async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute settlement broadcasts.' });
   }
@@ -4218,7 +4219,7 @@ app.post('/internal/exchanges/sync', requireAuth, requireMfa, async (req: any, r
  * Live Trade endpoint for Buy and Sell operations.
  * If credentials exist, executes live trades on Coinbase or Kraken.
  */
-app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), rejectUnreconciledLiveExecution('exchange_trade'), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -4478,7 +4479,7 @@ app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requ
 /**
  * Swapping assets directly on exchange platforms.
  */
-app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), rejectUnreconciledLiveExecution('exchange_swap'), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -10449,7 +10450,7 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async (req: any, res) => {
+app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, rejectUnreconciledLiveExecution('coinbase_trade'), async (req: any, res) => {
   const { side, symbol, amount, fiatAmount, targetSymbol, targetAmount } = req.body;
   const normalizedSide = String(side || '').toUpperCase();
   if (normalizedSide !== 'BUY' && normalizedSide !== 'SELL' && normalizedSide !== 'CONVERT') {
@@ -10605,7 +10606,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   }
 });
 
-app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
+app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), rejectUnreconciledLiveExecution('server_key_send'), async (req: any, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
   }

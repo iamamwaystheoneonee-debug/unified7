@@ -92,6 +92,7 @@ import {
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
+import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -748,7 +749,7 @@ export default function App() {
 
   // --- Global Portfolio Store Synchronization ---
   // Connects the universal background data pipeline to the App's local state
-  const { balances: storeBalances } = usePortfolioStore();
+  const { balances: storeBalances, activeAddresses } = usePortfolioStore();
 
   useEffect(() => {
     if (storeBalances && Object.keys(storeBalances).length > 0) {
@@ -2227,7 +2228,8 @@ export default function App() {
     amount: number,
     fiatAmount: number,
     details: string,
-    recipientAddress?: string
+    recipientAddress?: string,
+    exactAmountInput?: string | null
   ) => {
     const coin = coins.find((c) => c && c.symbol === symbol);
     if (!coin) return false;
@@ -2263,31 +2265,112 @@ export default function App() {
             return false;
           }
           const signer = await provider.getSigner();
+          const signerAddress = await signer.getAddress();
+          if (!exactAmountInput || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(exactAmountInput)) {
+            throw new Error('EXACT_CRYPTO_AMOUNT_REQUIRED: enter the asset amount directly; fiat conversion is not accepted for signing.');
+          }
+          const feeData = await provider.getFeeData();
+          const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
+          if (feePerGas === null) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
+          const feeOverrides = feeData.maxFeePerGas !== null
+            ? {
+                maxFeePerGas: feeData.maxFeePerGas,
+                ...(feeData.maxPriorityFeePerGas !== null ? { maxPriorityFeePerGas: feeData.maxPriorityFeePerGas } : {})
+              }
+            : { gasPrice: feeData.gasPrice! };
           let txResponse: ethers.TransactionResponse;
+          let expectedValue = 0n;
+          let expectedTokenAmount = 0n;
+          let expectedTo = recipient;
+          let expectedData = '0x';
+          const usdcInterface = new ethers.Interface([
+            'function transfer(address to, uint256 amount) returns (bool)',
+            'function balanceOf(address owner) view returns (uint256)',
+            'function decimals() view returns (uint8)',
+            'event Transfer(address indexed from, address indexed to, uint256 value)'
+          ]);
+
           if (symbol === 'ETH') {
-            txResponse = await signer.sendTransaction({
-              to: recipient,
-              value: ethers.parseEther(String(amount))
+            expectedValue = ethers.parseUnits(exactAmountInput, 18);
+            if (expectedValue <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
+            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: recipient, value: expectedValue });
+            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
+            const maximumFee = gasLimit * feePerGas;
+            const balance = await provider.getBalance(signerAddress);
+            if (balance < expectedValue + maximumFee) throw new Error('INSUFFICIENT_ONCHAIN_BALANCE_AFTER_GAS');
+            await verifyWalletSignerForExecution(signer, {
+              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
+              connectedWalletAddress: activeAddresses.connectedWallet,
+              operationContext: `UNIFIED7_SEND:${network.chainId}:ETH:${recipient}:${exactAmountInput}`
             });
+            txResponse = await signer.sendTransaction({ to: recipient, value: expectedValue, gasLimit, ...feeOverrides });
           } else {
-            const usdc = new ethers.Contract(
-              '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
-              ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
-              signer
-            );
-            const decimals = Number(await usdc.decimals());
-            txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
+            const tokenAddress = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+            const usdc = new ethers.Contract(tokenAddress, usdcInterface, provider);
+            const [decimalsRaw, tokenBalance] = await Promise.all([
+              usdc.decimals(),
+              usdc.balanceOf(signerAddress)
+            ]);
+            const decimals = Number(decimalsRaw);
+            if (decimals !== 6) throw new Error('UNEXPECTED_USDC_DECIMALS');
+            expectedTokenAmount = ethers.parseUnits(exactAmountInput, decimals);
+            if (expectedTokenAmount <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
+            if (BigInt(tokenBalance.toString()) < expectedTokenAmount) throw new Error('INSUFFICIENT_ONCHAIN_USDC_BALANCE');
+            expectedTo = tokenAddress;
+            expectedData = usdcInterface.encodeFunctionData('transfer', [recipient, expectedTokenAmount]);
+            const simulationResult = await provider.call({ from: signerAddress, to: tokenAddress, data: expectedData });
+            const [simulationSuccess] = usdcInterface.decodeFunctionResult('transfer', simulationResult);
+            if (simulationSuccess !== true) throw new Error('USDC_TRANSFER_SIMULATION_FAILED');
+            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: tokenAddress, data: expectedData });
+            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
+            const maximumFee = gasLimit * feePerGas;
+            if (await provider.getBalance(signerAddress) < maximumFee) throw new Error('INSUFFICIENT_ETH_FOR_GAS');
+            await verifyWalletSignerForExecution(signer, {
+              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
+              connectedWalletAddress: activeAddresses.connectedWallet,
+              operationContext: `UNIFIED7_SEND:${network.chainId}:USDC:${recipient}:${exactAmountInput}`
+            });
+            txResponse = await signer.sendTransaction({ to: tokenAddress, data: expectedData, gasLimit, ...feeOverrides });
           }
 
+          if (txResponse.from.toLowerCase() !== signerAddress.toLowerCase() ||
+              !txResponse.to || txResponse.to.toLowerCase() !== expectedTo.toLowerCase() ||
+              txResponse.value !== expectedValue || txResponse.data.toLowerCase() !== expectedData.toLowerCase()) {
+            throw new Error('SUBMITTED_TRANSACTION_MISMATCH');
+          }
           txHash = txResponse.hash;
-          showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for one Ethereum confirmation.`, 'info');
+          showToast(`Review and approve ${symbol} transfer in your wallet (${txHash.slice(0, 12)}…).`, 'info');
           const receipt = await txResponse.wait(1);
-          if (!receipt || receipt.status !== 1) {
-            showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
-            return false;
+          if (!receipt || receipt.status !== 1 || receipt.hash.toLowerCase() !== txResponse.hash.toLowerCase() ||
+              receipt.from.toLowerCase() !== signerAddress.toLowerCase() || !receipt.to ||
+              receipt.to.toLowerCase() !== expectedTo.toLowerCase()) {
+            throw new Error('TRANSACTION_RECEIPT_VERIFICATION_FAILED');
+          }
+          const minedBlock = await provider.getBlock(receipt.blockNumber);
+          if (!minedBlock?.hash || minedBlock.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) {
+            throw new Error('MINED_BLOCK_HASH_VERIFICATION_FAILED');
+          }
+          if (symbol === 'ETH') {
+            if (!receipt.to || receipt.to.toLowerCase() !== recipient.toLowerCase() || txResponse.value !== expectedValue) {
+              throw new Error('NATIVE_TRANSFER_RECEIPT_MISMATCH');
+            }
+          } else {
+            const transferTopic = usdcInterface.getEvent('Transfer')!.topicHash.toLowerCase();
+            const matchingTransfer = receipt.logs.some((log) => {
+              if (log.address.toLowerCase() !== expectedTo.toLowerCase() || log.topics[0]?.toLowerCase() !== transferTopic) return false;
+              try {
+                const parsed = usdcInterface.parseLog({ topics: log.topics, data: log.data });
+                return parsed?.args.from.toLowerCase() === signerAddress.toLowerCase() &&
+                  parsed.args.to.toLowerCase() === recipient.toLowerCase() &&
+                  BigInt(parsed.args.value.toString()) === expectedTokenAmount;
+              } catch {
+                return false;
+              }
+            });
+            if (!matchingTransfer) throw new Error('USDC_TRANSFER_EVENT_VERIFICATION_FAILED');
           }
           broadcastSuccess = true;
-          showToast(`Confirmed ${amount} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
+          showToast(`Confirmed ${exactAmountInput} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
         } catch (err: any) {
           console.error('[Local wallet send failed]:', err);
           showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');

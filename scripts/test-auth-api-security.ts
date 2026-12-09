@@ -203,9 +203,11 @@ async function main() {
     });
     const tradeBody2 = await tradeAttempt2.json();
 
-    assert(tradeAttempt1.status === 400, `Expected first trade attempt 400, got ${tradeAttempt1.status}`);
-    assert(tradeAttempt2.status === 400, `Expected idempotent replay 400, got ${tradeAttempt2.status}`);
-    assert(JSON.stringify(tradeBody1) === JSON.stringify(tradeBody2), 'Expected replayed idempotency response body to match original cached response.');
+    assert(tradeAttempt1.status === 503, `Expected first trade attempt to fail closed with 503, got ${tradeAttempt1.status}`);
+    assert(tradeAttempt2.status === 503, `Expected replayed trade attempt to fail closed with 503, got ${tradeAttempt2.status}`);
+    assert(tradeBody1.error === 'LIVE_EXECUTION_RECONCILIATION_REQUIRED', 'Trade must remain disabled until provider fills are reconciled.');
+    assert(tradeBody1.transactionExecuted === false, 'Blocked trade must report that no transaction executed.');
+    assert(JSON.stringify(tradeBody1) === JSON.stringify(tradeBody2), 'Expected repeated blocked attempts to return the same fail-closed response.');
 
     console.log('Auth API security integration tests passed.');
   } finally {
