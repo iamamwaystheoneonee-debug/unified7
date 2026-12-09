@@ -16,6 +16,7 @@ import SmartRebalanceWidget from './components/SmartRebalanceWidget';
 import YieldOptimizationView from './components/YieldOptimizationView';
 import AssetDetailModal from './components/AssetDetailModal';
 import EarnRewards from './components/EarnRewards';
+import AavePanel from './components/AavePanel';
 import CoinbaseCard from './components/CoinbaseCard';
 import DeploymentDashboard from './pages/DeploymentDashboard';
 import SendReceiveModal from './components/SendReceiveModal';
@@ -3194,25 +3195,28 @@ export default function App() {
 
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
-          <YieldOptimizationView
-            coins={coins}
-            holdings={holdings}
-            usdBalance={usdBalance}
-            unifiedAssetSnapshot={unifiedAssetSnapshot}
-            onUpdateHoldings={(newHoldings) => {
-              setHoldings(newHoldings);
-              localStorage.setItem('cb_holdings', JSON.stringify(newHoldings));
-            }}
-            onAddTransaction={(tx) => {
-              setTransactions((prev) => [tx, ...prev]);
-              localStorage.setItem('cb_transactions', JSON.stringify([tx, ...transactions]));
-            }}
-            showToast={showToast}
-            onOpenTradeModal={(symbol) => {
-              setSelectedAssetSymbol(symbol);
-              setCurrentTab('trade');
-            }}
-          />
+          <div className="space-y-6">
+            <AavePanel />
+            <YieldOptimizationView
+              coins={coins}
+              holdings={holdings}
+              usdBalance={usdBalance}
+              unifiedAssetSnapshot={unifiedAssetSnapshot}
+              onUpdateHoldings={(newHoldings) => {
+                setHoldings(newHoldings);
+                localStorage.setItem('cb_holdings', JSON.stringify(newHoldings));
+              }}
+              onAddTransaction={(tx) => {
+                setTransactions((prev) => [tx, ...prev]);
+                localStorage.setItem('cb_transactions', JSON.stringify([tx, ...transactions]));
+              }}
+              showToast={showToast}
+              onOpenTradeModal={(symbol) => {
+                setSelectedAssetSymbol(symbol);
+                setCurrentTab('trade');
+              }}
+            />
+          </div>
         )}
 
         {/* --- Tab 2: Trade marketplace --- */}
@@ -3436,6 +3440,7 @@ export default function App() {
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
           <div className="max-w-7xl mx-auto space-y-6">
+            <AavePanel />
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
