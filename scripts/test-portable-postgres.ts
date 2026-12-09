@@ -52,8 +52,9 @@ try {
 
   const tampered = path.join(archive, 'tampered.json');
   const envelope = JSON.parse(readFileSync(file, 'utf8'));
-  envelope.ciphertext = envelope.ciphertext.slice(0, -1) + (envelope.ciphertext.endsWith('A') ? 'B' : 'A');
-  writeFileSync(tampered, JSON.stringify(envelope));
+  const tamperedEnvelope = { ...envelope };
+  tamperedEnvelope.ciphertext = tamperedEnvelope.ciphertext.slice(0, -1) + (tamperedEnvelope.ciphertext.endsWith('A') ? 'B' : 'A');
+  writeFileSync(tampered, JSON.stringify(tamperedEnvelope));
   assert.notEqual(runTool('verify', tampered).status, 0);
 
   const restoreDb = `${dbName}_restore`;
