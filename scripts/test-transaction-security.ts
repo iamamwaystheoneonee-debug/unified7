@@ -4,6 +4,7 @@ import { spawn } from 'child_process';
 import net from 'net';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
+import { checkAllNonStripeGateways } from '../server/non-stripe-gateways-health.js';
 
 const repoRoot = process.cwd();
 const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
@@ -78,7 +79,36 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
   });
 }
 
+async function verifyCircleSandboxConfiguration() {
+  const originalKey = process.env.Circle_sandbox_key;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    for (const [key, expectedStatus] of [
+      [undefined, 'unconfigured'],
+      ['   ', 'unconfigured'],
+      [' synthetic-fixture ', 'configured'],
+    ] as const) {
+      if (key === undefined) delete process.env.Circle_sandbox_key;
+      else process.env.Circle_sandbox_key = key;
+
+      const gateways = await checkAllNonStripeGateways();
+      const circle = gateways.find(gateway => gateway.gateway === 'circle');
+      assert(circle?.status === expectedStatus, 'Unexpected Circle sandbox configuration status');
+      assert(circle?.endpoint === 'https://api-sandbox.circle.com/v1', 'Expected the Circle sandbox endpoint');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.Circle_sandbox_key;
+    else process.env.Circle_sandbox_key = originalKey;
+  }
+
+  console.log('Circle sandbox configuration checks passed.');
+}
+
 async function main() {
+  await verifyCircleSandboxConfiguration();
   console.log('Running transaction security integration tests...');
 
   const originalDb = readFileIfExists(dbPath);
