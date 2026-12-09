@@ -3,13 +3,16 @@ import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
 import crypto from 'crypto';
+import { runInNewContext } from 'node:vm';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
+import { checkAllNonStripeGateways } from '../server/non-stripe-gateways-health.js';
 
 const repoRoot = process.cwd();
 const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
 const verificationPath = path.join(repoRoot, 'src', 'db', 'email_verifications.json');
 const nodeExecPath = process.execPath;
 const tsxCliPath = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const testEncryptionKey = 'abcdefghijklmnopqrstuvwxyzABCDEF';
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -77,7 +80,86 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
   });
 }
 
+async function verifyCircleSandboxConfiguration() {
+  const originalKey = process.env.Circle_sandbox_key;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    for (const [key, expectedStatus] of [
+      [undefined, 'unconfigured'],
+      ['   ', 'unconfigured'],
+      [' synthetic-fixture ', 'configured'],
+    ] as const) {
+      if (key === undefined) delete process.env.Circle_sandbox_key;
+      else process.env.Circle_sandbox_key = key;
+
+      const gateways = await checkAllNonStripeGateways();
+      const circle = gateways.find(gateway => gateway.gateway === 'circle');
+      assert(circle?.status === expectedStatus, 'Unexpected Circle sandbox configuration status');
+      assert(circle?.endpoint === 'https://api-sandbox.circle.com/v1', 'Expected the Circle sandbox endpoint');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.Circle_sandbox_key;
+    else process.env.Circle_sandbox_key = originalKey;
+  }
+
+  console.log('Circle sandbox configuration checks passed.');
+}
+
+async function verifyCircleSandboxStartup() {
+  const launcher = fs.readFileSync(path.join(repoRoot, 'start.cjs'), 'utf8');
+  const invocation = /\bvoid verifyCircleSandboxKey\(\);\s*$/;
+  assert(invocation.test(launcher), 'Expected the Circle probe to run at startup');
+  const awaitableLauncher = launcher.replace(invocation, 'verifyCircleSandboxKey();');
+
+  for (const [key, status, expectedMessage] of [
+    [undefined, 200, 'Authentication check skipped'],
+    [' synthetic-fixture ', 200, 'Authentication verified'],
+    ['synthetic-fixture', 401, 'returned HTTP 401'],
+  ] as const) {
+    let calls = 0;
+    let request: { url: string; options: RequestInit } | undefined;
+    const messages: string[] = [];
+    await runInNewContext(awaitableLauncher, {
+      __dirname: repoRoot,
+      require: (id: string) => {
+        if (id === 'fs') return { existsSync: () => true };
+        if (id === 'path') return path;
+        if (id === 'child_process') return {};
+        if (id === path.join(repoRoot, 'dist', 'server.cjs')) return {};
+        throw new Error('Unexpected startup dependency in the test');
+      },
+      process: { env: { Circle_sandbox_key: key } },
+      console: {
+        log: () => {},
+        info: (message: string) => messages.push(message),
+        warn: (message: string) => messages.push(message),
+      },
+      AbortSignal,
+      fetch: async (url: string, options: RequestInit) => {
+        calls++;
+        request = { url, options };
+        return new Response(null, { status });
+      },
+    });
+
+    assert(messages.some(message => message.includes(expectedMessage)), 'Unexpected Circle startup probe result');
+    assert(calls === (key ? 1 : 0), 'Unexpected number of sandbox requests');
+    if (key) {
+      assert(request?.url === 'https://api-sandbox.circle.com/v1/configuration', 'Expected the sandbox configuration endpoint');
+      assert(request?.options.redirect === 'error', 'Expected Circle redirects to be rejected');
+      assert(new Headers(request?.options.headers).get('authorization') === 'Bearer synthetic-fixture', 'Expected synthetic sandbox authorization');
+    }
+  }
+
+  console.log('Circle sandbox startup probe checks passed.');
+}
+
 async function main() {
+  await verifyCircleSandboxStartup();
+  await verifyCircleSandboxConfiguration();
   console.log('Running transaction security integration tests...');
 
   const originalDb = readFileIfExists(dbPath);
@@ -104,7 +186,8 @@ async function main() {
         NODE_ENV: 'test',
         PORT: String(port),
         JWT_SECRET: '12345678901234567890123456789012',
-        SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_ENCRYPTION_KEY: testEncryptionKey,
+        SOVEREIGN_DB_ENCRYPTION_KEY: testEncryptionKey,
         SOVEREIGN_ADMIN_EMAILS: 'tx@test.local'
       }
     });
@@ -149,9 +232,9 @@ async function main() {
       const rawFile = fs.readFileSync(dbPath, 'utf-8');
       dbData = JSON.parse(rawFile);
     } catch {
-      const encKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      dbData = decrypted ? JSON.parse(decrypted) : db.getState();
+      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, testEncryptionKey);
+      if (!decrypted) throw new Error('Could not read the transaction test ledger.');
+      dbData = JSON.parse(decrypted);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);
     assert(Boolean(user), 'Expected registered user in database.json');
