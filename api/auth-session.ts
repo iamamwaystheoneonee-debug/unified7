@@ -1,8 +1,9 @@
 import { db } from '../src/db/ledger.js';
 import { verifySessionToken } from '../src/lib/auth-security.js';
 
-// Resolve at request time: Secret Manager bootstrap completes after modules are imported.
 function getJwtSecret(): string {
+  // Resolve at request time: server startup loads Secrets Manager values after
+  // static module imports have already been evaluated.
   return String(process.env.JWT_SECRET || '').trim();
 }
 
@@ -10,19 +11,18 @@ function getJwtSecret(): string {
 export const activeSessions = new Set<string>();
 
 export function authenticateSession(req: any, res: any, next: any) {
-  let token = '';
-  const cookieHeader = req.headers.cookie;
-  if (cookieHeader) {
-    const cookies = cookieHeader.split(';').reduce((acc: Record<string, string>, c: string) => {
-      const [name, ...valParts] = c.trim().split('=');
-      if (name) acc[name] = decodeURIComponent(valParts.join('='));
-      return acc;
-    }, {});
-    token = cookies['cb_session'] || '';
-  }
-  if (!token && req.headers.authorization) {
-    const authParts = req.headers.authorization.split(' ');
-    if (authParts[0] === 'Bearer' && authParts[1]) token = authParts[1];
+  // Explicit bearer credentials take precedence over stale browser cookies.
+  const authorization = String(req.headers.authorization || '');
+  const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);
+  let token = bearer?.[1] || '';
+  if (!token && req.headers.cookie) {
+    for (const part of String(req.headers.cookie).split(';')) {
+      const [name, ...value] = part.trim().split('=');
+      if (name === 'cb_session') {
+        try { token = decodeURIComponent(value.join('=')); } catch { token = ''; }
+        break;
+      }
+    }
   }
   if (!token) return next();
   const jwtSecret = getJwtSecret();
