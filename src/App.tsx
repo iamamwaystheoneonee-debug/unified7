@@ -1098,6 +1098,23 @@ export default function App() {
     showToast('Session expired. Please sign in again.', 'info');
   };
 
+  const confirmAuthExpired = async () => {
+    const headers = buildAuthHeaders();
+    if (!headers.Authorization) return;
+    try {
+      const response = await fetch(buildApiUrl('/api/auth/session'), {
+        headers,
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (response.status === 401 && buildAuthHeaders().Authorization === headers.Authorization) {
+        handleAuthExpired();
+      }
+    } catch {
+      // A network failure cannot confirm expiry.
+    }
+  };
+
   const syncWiseLiveBalance = async () => {
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
@@ -1137,7 +1154,7 @@ export default function App() {
         cache: 'no-store'
       });
       if (res.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!res.ok) return;
@@ -1162,7 +1179,7 @@ export default function App() {
         credentials: 'include'
       });
       if (configRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!configRes.ok) return;
@@ -1183,7 +1200,7 @@ export default function App() {
         credentials: 'include'
       });
       if (balRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
 
@@ -1639,7 +1656,7 @@ export default function App() {
           credentials: 'include'
         });
         if (res.status === 401) {
-          handleAuthExpired();
+          void confirmAuthExpired();
           return;
         }
         if (res.status === 403) {
@@ -1737,63 +1754,8 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
-  useEffect(() => {
-    let cancelled = false;
-    const autoLogin = async (attempt = 1) => {
-      const hasToken = hasSessionToken();
-      const explicitLogout = localStorage.getItem('cb_explicit_logout') === 'true';
+  // Require explicit sign-in after session expiry; never automatically re-enter a rejected session.
 
-      if (!isAuthenticated && !hasToken && !explicitLogout && !isAutoLoggingIn.current) {
-        isAutoLoggingIn.current = true;
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/auto-login'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' })
-          });
-          if (cancelled) return;
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.token) {
-              sessionStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_authenticated', 'true');
-              localStorage.setItem('cb_auth_email', data.user.email);
-              localStorage.setItem('cb_auth_name', data.user.name);
-
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 3);
-              setIsAuthenticated(true);
-              showToast('Successfully signed in to your live profile & account!', 'success');
-            }
-          } else if (attempt < 3) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } catch (error) {
-          if ((import.meta as any).env?.DEV) {
-            console.debug(`[Auto Login Mount Notice] Attempt ${attempt} failed:`, error);
-          }
-          if (attempt < 3 && !cancelled) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } finally {
-          isAutoLoggingIn.current = false;
-        }
-      }
-    };
-    autoLogin();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
 
   // Capture PWA installation prompts
   useEffect(() => {
@@ -2274,104 +2236,89 @@ export default function App() {
 
     if (type === 'SEND') {
       if (symbol !== 'BTC') {
-        // Attempt Direct Client-Side Signing if Private Key or Browser Wallet is available AND user has gas
+        // EVM sends must be signed by the user's connected wallet on-device.
+        // Never read a private key from localStorage or silently fall back to
+        // the server's treasury signer for an ordinary user send.
+        const recipient = String(recipientAddress || details || '').trim();
+        if (!['ETH', 'USDC'].includes(symbol)) {
+          showToast(`Sending ${symbol} is not enabled on this Ethereum-only wallet path. No transaction was submitted.`, 'error');
+          return false;
+        }
+        if (!ethers.isAddress(recipient)) {
+          showToast('Enter a valid Ethereum recipient address.', 'error');
+          return false;
+        }
+        const win = window as any;
+        if (!win.ethereum) {
+          showToast('Connect your wallet to sign this transfer locally. No server-side private-key fallback is used.', 'error');
+          return false;
+        }
+
         try {
-          const clientPrivKey = localStorage.getItem('web3_active_private_key');
-          const win = window as any;
-          const gasBalance = holdings.find(h => h.symbol === 'ETH' || h.symbol === 'POL' || h.symbol === 'BNB')?.amount || 0;
-
-          // If user has 0 gas, we skip client-side signing and use the Sovereign Sponsored (Server-Side) path
-          const hasGas = gasBalance > 0.0001;
-
-          if (hasGas && win.ethereum) {
-            const browserProvider = new ethers.BrowserProvider(win.ethereum);
-            const accounts = await browserProvider.listAccounts();
-            if (accounts.length > 0) {
-              showToast(`Preparing to sign ${amount} ${symbol} via connected browser wallet...`, 'info');
-              const signer = await browserProvider.getSigner();
-              const txResponse = await signer.sendTransaction({
-                to: String(recipientAddress || details || '').trim(),
-                value: ethers.parseEther(amount.toString())
-              });
-              broadcastSuccess = true;
-              txHash = txResponse.hash;
-              showToast(`Successfully broadcast ${amount} ${symbol} via browser wallet!`, 'success');
-            }
+          const provider = new ethers.BrowserProvider(win.ethereum);
+          const network = await provider.getNetwork();
+          if (network.chainId !== 1n) {
+            showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
+            return false;
+          }
+          const signer = await provider.getSigner();
+          let txResponse: ethers.TransactionResponse;
+          if (symbol === 'ETH') {
+            txResponse = await signer.sendTransaction({
+              to: recipient,
+              value: ethers.parseEther(String(amount))
+            });
+          } else {
+            const usdc = new ethers.Contract(
+              '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+              ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'],
+              signer
+            );
+            const decimals = Number(await usdc.decimals());
+            txResponse = await usdc.transfer(recipient, ethers.parseUnits(String(amount), decimals));
           }
 
-          if (!broadcastSuccess && hasGas && clientPrivKey && clientPrivKey.startsWith('0x')) {
-            showToast(`Signing ${amount} ${symbol} with self-custody private key...`, 'info');
-            const providerUrl = (import.meta as any).env?.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-            const provider = new ethers.JsonRpcProvider(providerUrl);
-            const wallet = new ethers.Wallet(clientPrivKey, provider);
-            const txResponse = await wallet.sendTransaction({
-              to: String(recipientAddress || details || '').trim(),
-              value: ethers.parseEther(amount.toString())
-            });
+          txHash = txResponse.hash;
+          showToast(`Transaction submitted (${txHash.slice(0, 12)}…). Waiting for one Ethereum confirmation.`, 'info');
+          const receipt = await txResponse.wait(1);
+          if (!receipt || receipt.status !== 1) {
+            showToast('The Ethereum transaction did not receive a successful confirmation.', 'error');
+            return false;
+          }
+          broadcastSuccess = true;
+          showToast(`Confirmed ${amount} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
+        } catch (err: any) {
+          console.error('[Local wallet send failed]:', err);
+          showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');
+          return false;
+        }
+      } else {
+        // Bitcoin continues through its existing dedicated UTXO signer route.
+        try {
+          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
+          const response = await fetch(buildApiUrl('/api/wallet/send'), {
+            method: 'POST',
+            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'include',
+            body: JSON.stringify({
+              assetSymbol: 'BTC',
+              amount,
+              recipientAddress: String(recipientAddress || '').trim()
+            })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (response.ok && data.success) {
             broadcastSuccess = true;
-            txHash = txResponse.hash;
-            showToast(`Successfully broadcast ${amount} ${symbol} with private key authority!`, 'success');
+            txHash = data.txHash || data.hash;
+            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
+            syncCoinbaseBalances();
+          } else {
+            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
+            return false;
           }
         } catch (err: any) {
-          console.error('[Web3 Direct Sign Error]:', err);
-          // Fall through to server-side signing if client-side fails or is not configured
-        }
-      }
-
-      if (!broadcastSuccess) {
-        // Sovereign Sponsored Path (Server pays gas)
-        if (symbol === 'BTC') {
-          try {
-            showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-            const response = await fetch(buildApiUrl('/api/wallet/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({
-                assetSymbol: 'BTC',
-                amount,
-                recipientAddress: String(recipientAddress || '').trim()
-              })
-            });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.txHash || data.hash;
-              showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            }
-          } catch {
-            // Error handled below
-          }
-        } else {
-          try {
-            showToast(`Broadcasting transfer of ${amount} ${symbol} to blockchain via server...`, 'info');
-            const response = await fetch(buildApiUrl('/api/coinbase/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({
-                'Content-Type': 'application/json'
-              }),
-              credentials: 'include',
-              body: JSON.stringify({
-                symbol,
-                amount,
-                toAddress: String(recipientAddress || details || '').trim()
-              })
-            });
-
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.hash || 'pending';
-              showToast(`Successfully sent ${amount.toFixed(5)} ${symbol}! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            } else if (data.error) {
-              showToast(`Server Broadcast Failed: ${data.message || data.error}`, 'error');
-              return false;
-            }
-          } catch (err: any) {
-            console.error('[Server Broadcast Error]:', err);
-          }
+          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
+          return false;
         }
       }
 
@@ -2390,9 +2337,9 @@ export default function App() {
         timestamp: Date.now(),
         status: 'pending',
         stage: 'INITIATED',
-        stageLabel: 'Mempool Broadcast Confirmed',
+        stageLabel: 'One On-Chain Confirmation Received',
         progressPercent: 33,
-        confirmations: 0,
+        confirmations: 1,
         requiredConfirmations: 3,
         hash: txHash,
         details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
@@ -2444,30 +2391,22 @@ export default function App() {
     note: string
   ): Promise<boolean> => {
     if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
+      if (!Number.isFinite(amount) || amount <= 0 || !recipient.trim()) {
+        showToast('Enter a valid cash amount and recipient.', 'error');
         return false;
       }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
+      if (liveCashBalance < amount) {
+        showToast(`Insufficient cash balance for QR payment of ${amount.toFixed(2)} ${assetSymbol}`, 'error');
+        return false;
       }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
+      // No authenticated merchant/acquirer settlement adapter is connected to
+      // this QR path. Never debit a displayed balance or mark a cash payment
+      // complete without an independent provider authorization/settlement.
+      showToast('QR cash payments are unavailable until a live payment provider confirms authorization. No balance was changed and no payment was sent.', 'error');
+      return false;
     } else {
-      await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * 10, recipient);
-      return true;
+      const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
+      return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);
     }
   };
 
