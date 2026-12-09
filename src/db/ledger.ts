@@ -156,10 +156,40 @@ export interface LedgerIntegrityReport {
 
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
-const DB_FILE_PATH = configuredDbFilePath
-  ? path.resolve(process.cwd(), configuredDbFilePath)
+const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
+const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
+// Do not point the active ledger at an unmounted /data directory: on Render Free
+// this may be an ephemeral directory and startup must remain available in standby.
+const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+  ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
+
+/**
+ * Preserve the legacy ledger byte-for-byte when a persistent mount is available.
+ * Never overwrite an existing persistent target; leave the original untouched.
+ */
+function preserveLegacyLedgerOnPersistentMount() {
+  if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
+  if (!fs.existsSync(defaultDbFilePath)) return;
+  const legacyBytes = fs.readFileSync(defaultDbFilePath);
+  if (legacyBytes.length === 0) return;
+  const tempPath = DB_FILE_PATH + '.migration-tmp';
+  fs.writeFileSync(tempPath, legacyBytes, { flag: 'wx' });
+  const copiedBytes = fs.readFileSync(tempPath);
+  if (!legacyBytes.equals(copiedBytes)) {
+    fs.unlinkSync(tempPath);
+    throw new Error('PERSISTENT_LEDGER_COPY_VERIFICATION_FAILED: legacy ledger was not copied byte-for-byte.');
+  }
+  fs.renameSync(tempPath, DB_FILE_PATH);
+  console.warn('[LEDGER DATABASE] Preserved legacy ledger byte-for-byte on persistent mount. Original retained.', {
+    source: defaultDbFilePath, destination: DB_FILE_PATH, bytes: legacyBytes.length
+  });
+}
+if (configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
+  console.error('[LEDGER DATABASE] Persistent mount unavailable. Falling back to legacy project-path ledger; data persistence is NOT guaranteed.');
+}
+preserveLegacyLedgerOnPersistentMount();
 
 class RelationalLedgerDatabase {
   private state: DatabaseState;

@@ -16,7 +16,7 @@ import { enrichAssetPrices } from './unified-asset-pricing';
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string }> {
+export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string; outputPath: string }> {
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
@@ -49,6 +49,13 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       }
     }
     const byUser = new Map<string, Array<Record<string, any>>>();
+    // Seed the per-user snapshot map from authenticated account records first.
+    // Accounts with no wallet rows still receive an empty, correctly scoped
+    // snapshot; a later public-address registration can populate it safely.
+    for (const user of users) {
+      const userId = String(user.id || '').trim();
+      if (userId) byUser.set(userId, []);
+    }
     for (const wallet of wallets) {
       const userId = String(wallet.userId || wallet.user_id || '');
       if (!userId) continue;
