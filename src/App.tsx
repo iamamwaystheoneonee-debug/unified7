@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ethers } from 'ethers';
 import {
   TrendingUp, TrendingDown, Wallet, Clock, Search, ListFilter, Star, ArrowUpRight, 
@@ -9,29 +9,30 @@ import {
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
-import SovereignIntelligenceView from './components/SovereignIntelligenceView';
+const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
 import { hashPin, encryptData, decryptData } from './lib/crypto';
-import TradeWidget from './components/TradeWidget';
-import SmartRebalanceWidget from './components/SmartRebalanceWidget';
-import YieldOptimizationView from './components/YieldOptimizationView';
+const TradeWidget = lazy(() => import('./components/TradeWidget'));
+const SmartRebalanceWidget = lazy(() => import('./components/SmartRebalanceWidget'));
+const YieldOptimizationView = lazy(() => import('./components/YieldOptimizationView'));
 import AssetDetailModal from './components/AssetDetailModal';
-import EarnRewards from './components/EarnRewards';
-import CoinbaseCard from './components/CoinbaseCard';
-import DeploymentDashboard from './pages/DeploymentDashboard';
+const EarnRewards = lazy(() => import('./components/EarnRewards'));
+const CoinbaseCard = lazy(() => import('./components/CoinbaseCard'));
+const DeploymentDashboard = lazy(() => import('./pages/DeploymentDashboard'));
 import SendReceiveModal from './components/SendReceiveModal';
 import CoinChart from './components/CoinChart';
 import CashTransferModal from './components/CashTransferModal';
-import AddressHub from './components/AddressHub';
-import BlockchainWalletComponent from './components/BlockchainWalletComponent';
-import DeveloperHub from './components/DeveloperHub';
-import IntegrationsHub from './components/IntegrationsHub';
-import CopilotHub from './components/CopilotHub';
+const AddressHub = lazy(() => import('./components/AddressHub'));
+const BlockchainWalletComponent = lazy(() => import('./components/BlockchainWalletComponent'));
+const DeveloperHub = lazy(() => import('./components/DeveloperHub'));
+const IntegrationsHub = lazy(() => import('./components/IntegrationsHub'));
+const CopilotHub = lazy(() => import('./components/CopilotHub'));
 import OnboardingKyc from './components/OnboardingKyc';
 import AuthScreen from './components/AuthScreen';
-import EmailInbox, { InboxEmail } from './components/EmailInbox';
-import GooglePayAndPassHub from './components/GooglePayAndPassHub';
-import WiseCardDashboard from './components/WiseCardDashboard';
-import GoogleDriveFolderHub from './components/GoogleDriveFolderHub';
+const EmailInbox = lazy(() => import('./components/EmailInbox'));
+import type { InboxEmail } from './components/EmailInbox';
+const GooglePayAndPassHub = lazy(() => import('./components/GooglePayAndPassHub'));
+const WiseCardDashboard = lazy(() => import('./components/WiseCardDashboard'));
+const GoogleDriveFolderHub = lazy(() => import('./components/GoogleDriveFolderHub'));
 import QrPayModal from './components/QrPayModal';
 import MonthlyReportModal from './components/MonthlyReportModal';
 import AppDownloadModal from './components/AppDownloadModal';
@@ -39,8 +40,8 @@ import RealtimeProofModal from './components/RealtimeProofModal';
 import PlaidLinkModal from './components/PlaidLinkModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { AndroidInstallPromptBanner } from './components/AndroidInstallPromptBanner';
-import UserProfileHub from './components/UserProfileHub';
-import BitcoinAtmHub from './components/BitcoinAtmHub';
+const UserProfileHub = lazy(() => import('./components/UserProfileHub'));
+const BitcoinAtmHub = lazy(() => import('./components/BitcoinAtmHub'));
 import CameraQrScannerModal from './components/CameraQrScannerModal';
 import AtmOrderRecoveryModal from './components/AtmOrderRecoveryModal';
 import { parseQrOrDeepLink, ParsedQrResult } from './lib/qrProtocolParser';
@@ -48,14 +49,14 @@ import { SettlementConfirmationDialog, SettlementConfirmationData } from './comp
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
 import { debouncedStorageSetItem } from './lib/sync-to-storage';
-import { SecretsManagerView } from './components/SecretsManagerView';
-import ServerlessEmailHub from './components/ServerlessEmailHub';
-import { DiligenceVdrView } from './components/DiligenceVdrView';
-import { BuyerPipelineView } from './components/BuyerPipelineView';
-import { FinancialModelView } from './components/FinancialModelView';
-import { TermSheetLoiView } from './components/TermSheetLoiView';
-import CategoriesDirectory from './components/CategoriesDirectory';
-import DocumentsView from './components/DocumentsView';
+const SecretsManagerView = lazy(() => import('./components/SecretsManagerView').then((module) => ({ default: module.SecretsManagerView })));
+const ServerlessEmailHub = lazy(() => import('./components/ServerlessEmailHub'));
+const DiligenceVdrView = lazy(() => import('./components/DiligenceVdrView').then((module) => ({ default: module.DiligenceVdrView })));
+const BuyerPipelineView = lazy(() => import('./components/BuyerPipelineView').then((module) => ({ default: module.BuyerPipelineView })));
+const FinancialModelView = lazy(() => import('./components/FinancialModelView').then((module) => ({ default: module.FinancialModelView })));
+const TermSheetLoiView = lazy(() => import('./components/TermSheetLoiView').then((module) => ({ default: module.TermSheetLoiView })));
+const CategoriesDirectory = lazy(() => import('./components/CategoriesDirectory'));
+const DocumentsView = lazy(() => import('./components/DocumentsView'));
 import QuickActionBar from './components/QuickActionBar';
 import VoiceCommandModal from './components/VoiceCommandModal';
 import LiveMarketTickerBar from './components/LiveMarketTickerBar';
@@ -67,15 +68,15 @@ import { safeCopyToClipboard } from './lib/clipboard';
 import { TransactionStatusTracker } from './components/TransactionStatusTracker';
 import { AssetRow } from './components/AssetRow';
 import { CommandPalette } from './components/CommandPalette';
-import { PortfolioHistory } from './components/PortfolioHistory';
+const PortfolioHistory = lazy(() => import('./components/PortfolioHistory').then((module) => ({ default: module.PortfolioHistory })));
 import { SovereignHeirPanel } from './components/SovereignHeirPanel';
 import { SovereignSentinel } from './components/SovereignSentinel';
-import { InstitutionalProofOfBacking } from './components/InstitutionalProofOfBacking';
+const InstitutionalProofOfBacking = lazy(() => import('./components/InstitutionalProofOfBacking').then((module) => ({ default: module.InstitutionalProofOfBacking })));
 import { NotificationCenter, AppNotification } from './components/NotificationCenter';
 import TransactionQrModal from './components/TransactionQrModal';
 import { VaultSecurityPanel } from './components/VaultSecurityPanel';
 import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
-import CrossChainControlCenter from './components/CrossChainControlCenter';
+const CrossChainControlCenter = lazy(() => import('./components/CrossChainControlCenter'));
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
 import { InteracSovereignHub } from './components/InteracSovereignHub';
 import { KeystoreBackupModal } from './components/KeystoreBackupModal';
@@ -2574,6 +2575,7 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
+      <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
       <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
         <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
@@ -2680,10 +2682,12 @@ export default function App() {
           </div>
         )}
       </div>
+      </Suspense>
     );
   }
 
   return (
+    <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
     <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
       {/* Dynamic Toast Notifications */}
       {toast && (
@@ -5457,5 +5461,6 @@ export default function App() {
         showToast={showToast}
       />
     </div>
+    </Suspense>
   );
 }
