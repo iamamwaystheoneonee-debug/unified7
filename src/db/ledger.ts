@@ -172,6 +172,7 @@ const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstra
  * Never overwrite an existing persistent target; leave the original untouched.
  */
 function preserveLegacyLedgerOnPersistentMount() {
+  if (process.env.NODE_ENV === 'test') return;
   if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
   if (!fs.existsSync(defaultDbFilePath)) return;
   const legacyBytes = fs.readFileSync(defaultDbFilePath);
