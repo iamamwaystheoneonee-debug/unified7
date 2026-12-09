@@ -1,4 +1,10 @@
 import fetch from 'node-fetch';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const testDataDirectory = mkdtempSync(path.join(tmpdir(), 'u7-tangerine-redirect-'));
+process.on('exit', () => rmSync(testDataDirectory, { recursive: true, force: true }));
 
 function parseCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -6,7 +12,8 @@ function parseCookie(setCookieHeader: string | null): string {
 }
 
 async function run() {
-  process.env.NODE_ENV = 'production';
+  process.env.NODE_ENV = 'test';
+  process.env.SOVEREIGN_DB_FILE_PATH = path.join(testDataDirectory, 'database.json');
   process.env.PORT = '4011';
   process.env.BYPASS_EMAIL_VERIFICATION = 'true';
   if (!process.env.SOVEREIGN_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY.trim().length < 32) {
