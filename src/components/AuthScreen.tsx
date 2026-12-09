@@ -29,8 +29,8 @@ export default function AuthScreen({
   // Form State
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [email, setEmail] = useState('mlaframboisemm@gmail.com');
-  const [password, setPassword] = useState('Password123456!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [region, setRegion] = useState<'US' | 'CA'>('US');

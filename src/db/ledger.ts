@@ -160,7 +160,9 @@ const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 // Do not point the active ledger at an unmounted /data directory: on Render Free
 // this may be an ephemeral directory and startup must remain available in standby.
-const DB_FILE_PATH = configuredPath && configuredPath.startsWith('/data/') && persistentMountAvailable
+const canUseConfiguredPath = process.env.NODE_ENV === 'test' ||
+  (configuredPath.startsWith('/data/') && persistentMountAvailable);
+const DB_FILE_PATH = configuredPath && canUseConfiguredPath
   ? configuredPath
   : defaultDbFilePath;
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
@@ -170,6 +172,7 @@ const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstra
  * Never overwrite an existing persistent target; leave the original untouched.
  */
 function preserveLegacyLedgerOnPersistentMount() {
+  if (process.env.NODE_ENV === 'test') return;
   if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
   if (!fs.existsSync(defaultDbFilePath)) return;
   const legacyBytes = fs.readFileSync(defaultDbFilePath);
@@ -195,6 +198,11 @@ class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
   private lastLoadedAt = 0;
+  private lastPersistedState: DatabaseState;
+
+  private cloneState(state: DatabaseState): DatabaseState {
+    return JSON.parse(JSON.stringify(state)) as DatabaseState;
+  }
 
   private hasBootstrapEnvConfigured(): boolean {
     return Boolean(
@@ -220,6 +228,7 @@ class RelationalLedgerDatabase {
       auditLogs: [],
       yieldDestinations: []
     };
+    this.lastPersistedState = this.cloneState(this.state);
     this.load();
     const fileExists = fs.existsSync(DB_FILE_PATH);
     let fileBytes = 0;
@@ -246,46 +255,28 @@ class RelationalLedgerDatabase {
     });
   }
 
-  /**
-   * Read the ledger without ever treating a failed decryption as permission to
-   * overwrite or reinterpret ciphertext. Legacy plaintext JSON remains
-   * readable for recovery compatibility, but all subsequent writes require
-   * an encryption key and are encrypted.
-   */
+  // Synchronous load to simplify initialization
   private readLedgerFile(): string {
-    const fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-    const encryptionKey = String(
-      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
-    ).trim();
-
-    if (encryptionKey) {
-      const decrypted = EncryptedStorage.decrypt(fileContent, encryptionKey);
-      if (decrypted !== null) {
-        console.info('[LEDGER DATABASE] Encrypted ledger successfully authenticated and decrypted.');
-        return decrypted;
-      }
+    const content = fs.readFileSync(DB_FILE_PATH, 'utf8');
+    const key = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
+    if (key) {
+      const decrypted = EncryptedStorage.decrypt(content, key);
+      if (decrypted !== null) return decrypted;
     }
-
-    // Permit only a structurally valid legacy JSON object as plaintext input.
-    // Invalid JSON, encrypted data with a missing/wrong key, and truncated
-    // ciphertext all fail closed without modifying the source file.
     try {
-      const parsed = JSON.parse(fileContent);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        console.warn('[LEDGER DATABASE] Legacy plaintext ledger opened read-only until an encryption key is configured.');
-        return fileContent;
-      }
-    } catch {
-      // Continue to the fail-closed error below.
-    }
-
-    throw new Error(
-      'LEDGER_DECRYPTION_FAILED: encrypted ledger could not be authenticated. Verify the configured ledger encryption key; the source file was not changed.'
-    );
+      const parsed = JSON.parse(content);
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.wallets) && Array.isArray(parsed.transactions)) return content;
+    } catch { /* reject invalid plaintext and unauthenticated ciphertext */ }
+    throw new Error('LEDGER_DECRYPTION_FAILED: source file preserved');
   }
 
-  // Synchronous load to simplify initialization
   private load() {
+    // In production, a missing ledger file is a recovery incident, not permission
+    // to create a fresh empty database at the configured path.
+    if (!fs.existsSync(DB_FILE_PATH) && process.env.NODE_ENV === 'production') {
+      throw new Error('JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED');
+    }
+
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -294,14 +285,17 @@ class RelationalLedgerDatabase {
     if (fs.existsSync(DB_FILE_PATH)) {
       const fileContent = this.readLedgerFile();
       this.state = this.normalizeState(JSON.parse(fileContent));
+      this.lastPersistedState = this.cloneState(this.state);
       this.enforceBootstrapEnvGuard();
       this.maybeBootstrapAdminUser();
       this.maybeBootstrapUserMlaframboise();
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
+      this.lastPersistedState = this.cloneState(this.state);
       return;
     }
 
     this.initializeEmptyState();
+    this.lastPersistedState = this.cloneState(this.state);
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
     this.save();
@@ -354,30 +348,64 @@ class RelationalLedgerDatabase {
     };
   }
 
-  // Save state to disk
+  // Persist atomically. A failed write restores the last successfully persisted
+  // in-memory snapshot and is surfaced to the caller; it is never acknowledged.
   private save() {
+    const dir = path.dirname(DB_FILE_PATH);
+    const tempPath = `${DB_FILE_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    const encryptionKey = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
+    const jsonState = JSON.stringify(this.state, null, 2);
+
+    // Production financial state must never silently fall back to plaintext.
+    // Existing data remains readable for recovery, but writes require an
+    // explicitly configured owner-controlled encryption key.
+    if ((process.env.NODE_ENV === 'production' || encryptionKey) && encryptionKey.length < 32) {
+      this.state = this.cloneState(this.lastPersistedState);
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
+    }
+
     try {
-      const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
 
-      const encryptionKey = String(
-        process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
-      ).trim();
-      if (encryptionKey.length < 32) {
-        throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: configure a strong ledger encryption key (at least 32 characters) before writing ledger data.');
+      if (encryptionKey) {
+        EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
+      } else {
+        const fd = fs.openSync(tempPath, 'wx', 0o600);
+        try {
+          fs.fchmodSync(fd, 0o600);
+          fs.writeFileSync(fd, jsonState, 'utf-8');
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tempPath, DB_FILE_PATH);
+        try {
+          const directoryFd = fs.openSync(dir, 'r');
+          try {
+            fs.fsyncSync(directoryFd);
+          } finally {
+            fs.closeSync(directoryFd);
+          }
+        } catch {
+          // Some filesystems do not support directory fsync; file bytes are flushed.
+        }
       }
 
-      const jsonState = JSON.stringify(this.state, null, 2);
-      EncryptedStorage.writeEncryptedFile(DB_FILE_PATH, jsonState, encryptionKey);
-
+      this.lastPersistedState = this.cloneState(this.state);
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
-    } catch (e) {
-      console.error('Failed to save relational database to disk:', e);
-      throw e;
+    } catch {
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+      } catch {
+        // A leftover temporary file is not the authoritative ledger.
+      }
+      this.state = this.cloneState(this.lastPersistedState);
+      console.error('[LEDGER DATABASE] Persistence failed; in-memory state reverted to the last persisted snapshot.');
+      throw new Error('LEDGER_PERSISTENCE_FAILED');
     }
   }
 
@@ -464,10 +492,9 @@ class RelationalLedgerDatabase {
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
-    // Never synthesize user identity or KYC status from wallet metadata.
-    // Keep orphaned wallet records intact so they can be reconciled through an
-    // authorized recovery process; getIntegrityReport() flags missing owners.
-
+    // Never synthesize an identity, KYC level, verification timestamp, or
+    // authentication profile from a wallet row. Keep every wallet untouched;
+    // getIntegrityReport() reports an orphan owner reference for explicit recovery.
     return {
       users,
       wallets,
@@ -711,31 +738,29 @@ class RelationalLedgerDatabase {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to commit.');
     }
-
-    const pendingState = this.transactionSnapshot;
-    const previousState = this.state;
-    this.state = pendingState;
+    const stagedState = this.transactionSnapshot;
+    this.state = stagedState;
     this.transactionSnapshot = null;
-
     try {
       this.save();
-      console.log('[LEDGER DATABASE] Transaction committed successfully. Disk synced.');
     } catch (error) {
-      // Keep the transaction available for an explicit retry or rollback if
-      // persistence fails. Never report a commit that was not durably saved.
-      this.state = previousState;
-      this.transactionSnapshot = pendingState;
+      // save() restores this.state to the last persisted snapshot. Discard the
+      // failed staged transaction so subsequent reads cannot observe an
+      // uncommitted balance or transaction after commit reports failure.
+      this.transactionSnapshot = null;
       throw error;
     }
+    console.log('[LEDGER DATABASE] Transaction committed and persisted successfully.');
   }
 
   public rollback() {
     if (this.transactionSnapshot === null) {
       throw new Error('No transaction in progress to roll back.');
     }
-    this.state = this.transactionSnapshot;
+    // Staged changes live only in transactionSnapshot until commit. Discard
+    // them; never copy uncommitted state into the authoritative ledger.
     this.transactionSnapshot = null;
-    console.log('[LEDGER DATABASE] Transaction rolled back. State safely reverted.');
+    console.log('[LEDGER DATABASE] Transaction rolled back. Persisted state unchanged.');
   }
 
   /**
@@ -1250,6 +1275,7 @@ class RelationalLedgerDatabase {
 
     const fileContent = this.readLedgerFile();
     this.state = this.normalizeState(JSON.parse(fileContent));
+    this.lastPersistedState = this.cloneState(this.state);
     this.lastLoadedAt = stats.mtimeMs;
   }
 
