@@ -58,7 +58,10 @@
     "test:unified-asset-registry": "tsx scripts/test-unified-asset-registry.ts",
     "assets:sync": "tsx scripts/sync-unified-assets.ts",
     "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
-    "test:rpc-fallback": "tsx scripts/test-rpc-fallback.ts"
+    "test:rpc-fallback": "tsx scripts/test-rpc-fallback.ts",
+    "u7d:compile": "node scripts/compile-u7d-contract.mjs",
+    "u7d:prepare-deployment": "node scripts/prepare-u7d-deployment.mjs",
+    "u7d:verify-settlement": "node scripts/verify-u7d-settlement.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
@@ -114,6 +117,7 @@
     "sqlite3": "^6.0.1"
   },
   "devDependencies": {
+    "@openzeppelin/contracts": "5.6.1",
     "@types/d3": "^7.4.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
@@ -124,6 +128,7 @@
     "@types/ws": "^8.18.1",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "solc": "0.8.39",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

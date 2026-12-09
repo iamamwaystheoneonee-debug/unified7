@@ -31,6 +31,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Compile U7D Ethereum contract
+        run: npm run --silent u7d:compile > /dev/null
       - name: TypeScript validation
         run: npm run lint
       - name: Existing authentication and financial security suites
