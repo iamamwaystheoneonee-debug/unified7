@@ -111,9 +111,18 @@ export function buildUnifiedAssetSnapshot(
     const key = item.audit.network + ':' + address;
     if (!uniqueBitcoinAudits.has(key)) uniqueBitcoinAudits.set(key, item);
   }
+  const watchOnlyWalletIds = new Set(ledgerWallets
+    .filter((wallet) => String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase().startsWith('WATCH_'))
+    .map((wallet) => String(wallet.id ?? ''))
+    .filter(Boolean));
+  const addressEvidenceForWallet = (walletRecordId: string): string =>
+    watchOnlyWalletIds.has(walletRecordId) || walletRecordId.startsWith('watch-')
+      ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+      : 'AUTHENTICATED_USER_WALLET_RECORD';
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
+    if (symbol.startsWith('WATCH_')) continue; // Watch targets are not financial ledger assets.
     const amount = String(wallet.balance ?? '0');
     const walletRecordId = String(wallet.id ?? '');
     if (!symbol || !walletRecordId || walletRecordId.startsWith('watch-') || !/^-?\d+(\.\d+)?$/.test(amount)) continue;
@@ -136,7 +145,8 @@ export function buildUnifiedAssetSnapshot(
       if (seen.has(id)) continue;
       seen.add(id);
       observations.push({
-        id, source: 'ONCHAIN_RPC', network: item.chainName, chainId: item.chainId,
+        id, source: item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED' ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
+        network: item.chainName, chainId: item.chainId,
         walletRecordId: item.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
@@ -160,7 +170,7 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', spendability: 'NOT_ASSERTED',
+      addressEvidence: addressEvidenceForWallet(walletRecordId), spendability: 'NOT_ASSERTED',
       confirmationStatus: 'CONFIRMED_UTXO_SUM',
       confirmationDetails: `${audit.confirmedUtxoCount} provider-confirmed UTXOs; ${audit.unconfirmedUtxoCount} unconfirmed excluded; audit ${audit.status}`
     });
@@ -177,7 +187,7 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: item.addressEvidence, spendability: 'NOT_ASSERTED',
+        addressEvidence: addressEvidenceForWallet(scan.addressId), spendability: 'NOT_ASSERTED',
         confirmationStatus: 'RPC_CONFIRMED_COMMITMENT',
         confirmationDetails: `Balance read with Solana confirmed commitment at slot ${item.slot}`
       });

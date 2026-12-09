@@ -1126,8 +1126,14 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, requireWiseO
 withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) => {
   try {
     const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [String(req.user?.id || '')]) as any[];
-    const balances = wallets.reduce((acc: Record<string, number>, wallet: any) => {
-      const symbol = String(wallet.assetSymbol || 'UNKNOWN');
+    // Public watch targets share the legacy wallet store but are not ledger assets.
+    // Keep them out of this user's financial balances and wallet count.
+    const financialWallets = wallets.filter((wallet: any) =>
+      !String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_')
+    );
+    const watchAddressCount = wallets.length - financialWallets.length;
+    const balances = financialWallets.reduce((acc: Record<string, number>, wallet: any) => {
+      const symbol = String(wallet.assetSymbol || wallet.asset_symbol || 'UNKNOWN');
       const amount = Number(wallet.balance || 0);
       acc[symbol] = (acc[symbol] || 0) + amount;
       return acc;
@@ -1137,7 +1143,8 @@ withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res: any) 
       success: true,
       source: 'ledger',
       balances,
-      walletCount: wallets.length
+      walletCount: financialWallets.length,
+      watchAddressCount
     });
   } catch (err: any) {
     return res.status(500).json({

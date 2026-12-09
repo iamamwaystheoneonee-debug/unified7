@@ -10,6 +10,7 @@ const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
 const verificationPath = path.join(repoRoot, 'src', 'db', 'email_verifications.json');
 const nodeExecPath = process.execPath;
 const tsxCliPath = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+const testEncryptionKey = 'abcdefghijklmnopqrstuvwxyzABCDEF';
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -104,7 +105,8 @@ async function main() {
         NODE_ENV: 'test',
         PORT: String(port),
         JWT_SECRET: '12345678901234567890123456789012',
-        SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF', SOVEREIGN_DB_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_ENCRYPTION_KEY: testEncryptionKey,
+        SOVEREIGN_DB_ENCRYPTION_KEY: testEncryptionKey,
         SOVEREIGN_ADMIN_EMAILS: 'tx@test.local'
       }
     });
@@ -149,9 +151,8 @@ async function main() {
       const rawFile = fs.readFileSync(dbPath, 'utf-8');
       dbData = JSON.parse(rawFile);
     } catch {
-      const encKey = 'abcdefghijklmnopqrstuvwxyzABCDEF';
-      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, encKey);
-      if (!decrypted) throw new Error('TEST_DATABASE_DECRYPTION_FAILED');
+      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, testEncryptionKey);
+      if (!decrypted) throw new Error('Could not read the transaction test ledger.');
       dbData = JSON.parse(decrypted);
     }
     const user = (dbData.users || []).find((u: any) => u.email === email);

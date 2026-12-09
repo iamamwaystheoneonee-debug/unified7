@@ -50,6 +50,13 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       }
     }
     const byUser = new Map<string, Array<Record<string, any>>>();
+    // Seed the per-user snapshot map from authenticated account records first.
+    // Accounts with no wallet rows still receive an empty, correctly scoped
+    // snapshot; a later public-address registration can populate it safely.
+    for (const user of users) {
+      const userId = String(user.id || '').trim();
+      if (userId) byUser.set(userId, []);
+    }
     for (const wallet of wallets) {
       const userId = String(wallet.userId || wallet.user_id || '');
       if (!userId) continue;
@@ -69,7 +76,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     for (const [userId, rows] of byUser) {
       const userEvmTargets = buildEvmWatchTargetsFromUserWallets(rows.map((wallet) => ({
         id: String(wallet.id || ''),
-        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+        assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || '')
       })));
       const evmTargets = assetOwner && userId === String(assetOwner.id)
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)

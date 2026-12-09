@@ -138,6 +138,7 @@ async function main() {
     assert(loginBody?.success === true, 'Expected login success body.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
+    const browserHeaders = { cookie, authorization: `Bearer ${loginBody.token}` };
     const post = (endpoint: string, payload: object) => fetch(base + endpoint, {
       method: 'POST',
       headers: { cookie, 'Content-Type': 'application/json' },
@@ -180,12 +181,25 @@ async function main() {
     assert(otcBody.success === false && otcBody.error === 'OTC_PROVIDER_UNAVAILABLE', 'Expected unavailable OTC provider response.');
     assert(!('quoteId' in otcBody) && !('settlement' in otcBody), 'Expected no quote or settlement claim.');
 
+    const assetSnapshot = await fetch(`${base}/api/assets/unified`, {
+      headers: browserHeaders
+    });
+    assert(assetSnapshot.status === 200, `Expected asset snapshot after login, got ${assetSnapshot.status}.`);
+
+    const session = await fetch(`${base}/api/auth/session`, { headers: browserHeaders });
+    assert(session.status === 204, `Expected an active browser session, got ${session.status}.`);
+
     const logoutRes = await fetch(`${base}/api/auth/logout`, {
       method: 'POST',
       headers: { cookie }
     });
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
+
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified']) {
+      const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
+      assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
+    }
 
     const protectedAfterLogoutRes = await fetch(`${base}/api/messaging/emails`, {
       headers: { cookie }

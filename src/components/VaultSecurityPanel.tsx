@@ -26,7 +26,8 @@ import {
 import { ethers } from 'ethers';
 import { 
   generateAndVaultBip39Wallet, 
-  loadAndDecryptVault, 
+  loadAndDecryptVault,
+  getVaultDeterministicSigner,
   listVaultMetadata, 
   VaultMetadata, 
   VaultSecrets,
@@ -44,6 +45,9 @@ import {
   formatWormholeRecipientAddress
 } from '../lib/wormhole-bridge';
 import { KeystoreBackupModal } from './KeystoreBackupModal';
+
+const VAULT_PROOF_SIGNER = '0x4d88CBF1dcBc0eC58799EE7C3eDB3F554B52cfB7';
+const VAULT_PROOF_HASH = '0x4c31a83fab6fb2d96993477a551d92482658adf81d4b56eed3df17854cb58f4c';
 
 export const VaultSecurityPanel: React.FC = () => {
   const [vaults, setVaults] = useState<VaultMetadata[]>([]);
@@ -71,6 +75,8 @@ export const VaultSecurityPanel: React.FC = () => {
     signature: string;
   } | null>(null);
   const [isVerifyingSync, setIsVerifyingSync] = useState<boolean>(false);
+  const [isSigningVaultProof, setIsSigningVaultProof] = useState(false);
+  const [vaultProofSignature, setVaultProofSignature] = useState<string | null>(null);
 
   // Web3 Provider & Live Balance State
   const [connectedAccount, setConnectedAccount] = useState<string | null>(null);
@@ -84,6 +90,7 @@ export const VaultSecurityPanel: React.FC = () => {
   const [vaultSendAsset, setVaultSendAsset] = useState<'ETH' | 'USDC'>('ETH');
   const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC' } | null>(null);
   const [isVaultSendPending, setIsVaultSendPending] = useState<boolean>(false);
+  const [isRegisteringWatchAddress, setIsRegisteringWatchAddress] = useState<boolean>(false);
 
   // Wormhole Cross-Chain Bridging State
   const [sourceChain, setSourceChain] = useState<string>('ethereum');
@@ -202,7 +209,7 @@ export const VaultSecurityPanel: React.FC = () => {
       setDecryptedSecrets({
         mnemonic: result.mnemonicPhrase
       });
-      setShowPhrase(true);
+      setShowPhrase(false);
     } catch (err: any) {
       setError(err.message || 'Failed to generate vault.');
     } finally {
@@ -243,7 +250,7 @@ export const VaultSecurityPanel: React.FC = () => {
         mnemonic: result.derivation.mnemonicPhrase,
         privateKey: result.derivation.privateKey
       });
-      setShowPhrase(true);
+      setShowPhrase(false);
       setShowDeterministicModal(false);
       setDeterministicSeedInput('');
     } catch (err: any) {
@@ -261,7 +268,7 @@ export const VaultSecurityPanel: React.FC = () => {
       let activeSigner: ethers.Wallet | ethers.HDNodeWallet | ethers.Signer | null = null;
 
       if (decryptedSecrets?.mnemonic) {
-        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, STANDARD_HD_DERIVATION_PATH);
+        activeSigner = createDeterministicSigner(decryptedSecrets.mnemonic, selectedVault?.derivationPath || STANDARD_HD_DERIVATION_PATH);
       } else if (decryptedSecrets?.privateKey) {
         activeSigner = createDeterministicSigner(decryptedSecrets.privateKey);
       } else if (typeof window !== 'undefined' && (window as any).ethereum) {
@@ -293,6 +300,46 @@ export const VaultSecurityPanel: React.FC = () => {
     }
   };
 
+  const handleSignVaultProof = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || !selectedVaultId || !passphrase || isSigningVaultProof) return;
+
+    setIsSigningVaultProof(true);
+    setVaultProofSignature(null);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      if (file.size !== 256) {
+        setError('Choose the original 256-byte UNIFIED7 vault proof challenge.');
+        return;
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (ethers.hashMessage(bytes) !== VAULT_PROOF_HASH) {
+        setError('Choose the original 256-byte UNIFIED7 vault proof challenge.');
+        return;
+      }
+
+      const { signer, metadata } = await getVaultDeterministicSigner(selectedVaultId, passphrase);
+      if (ethers.getAddress(await signer.getAddress()) !== VAULT_PROOF_SIGNER ||
+          !metadata.address || ethers.getAddress(metadata.address) !== VAULT_PROOF_SIGNER) {
+        setError('Select the stored vault for ' + VAULT_PROOF_SIGNER + '.');
+        return;
+      }
+
+      const signature = await signer.signMessage(bytes);
+      if (ethers.verifyMessage(bytes, signature) !== VAULT_PROOF_SIGNER) {
+        setError('The proof signature did not recover the designated vault address.');
+        return;
+      }
+      setVaultProofSignature(signature);
+    } catch {
+      setError('The proof could not be signed. Check the selected vault and passphrase.');
+    } finally {
+      setIsSigningVaultProof(false);
+    }
+  };
+
   // Unlock and decrypt existing vault from local IndexedDB
   const handleUnlockVault = async () => {
     if (!selectedVaultId) {
@@ -311,7 +358,7 @@ export const VaultSecurityPanel: React.FC = () => {
     try {
       const { secrets } = await loadAndDecryptVault(selectedVaultId, passphrase);
       setDecryptedSecrets(secrets);
-      setShowPhrase(true);
+      setShowPhrase(false);
       setSuccessMessage('Vault successfully unlocked and decrypted in memory.');
     } catch (err: any) {
       setRevealedPrivateKey(null);
@@ -467,12 +514,18 @@ export const VaultSecurityPanel: React.FC = () => {
           ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
           signer
         );
+        const tokenAddress = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+        if (!(await rpc.getCode(tokenAddress)).length || (await rpc.getCode(tokenAddress)) === '0x') {
+          throw new Error('The canonical USDC contract is not present on the selected network.');
+        }
         const decimals = Number(await token.decimals());
+        if (decimals !== 6) throw new Error('Unexpected USDC contract decimals; refusing to submit.');
         const value = ethers.parseUnits(vaultSendReview.amount, decimals);
         const tokenBalance = await token.balanceOf(signerAddress);
         if (tokenBalance < value) throw new Error('Vault USDC balance is insufficient.');
         const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
+        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice;
+        if (!gasPrice || gasPrice <= 0n) throw new Error('Ethereum fee data is unavailable; refusing to estimate an unsafe fee.');
         const gasLimit = await token.transfer.estimateGas(vaultSendReview.recipient, value);
         const nativeBalance = await rpc.getBalance(signerAddress);
         if (nativeBalance < gasLimit * gasPrice) {
@@ -487,6 +540,19 @@ export const VaultSecurityPanel: React.FC = () => {
       if (!receipt || receipt.status !== 1) {
         throw new Error('The Ethereum network did not return a successful transaction receipt.');
       }
+      if (vaultSendReview.asset === 'USDC') {
+        const transferInterface = new ethers.Interface(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+        const transferEvent = receipt.logs
+          .filter((log) => log.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48')
+          .map((log) => { try { return transferInterface.parseLog(log); } catch { return null; } })
+          .find((event) => event
+            && String(event.args.from).toLowerCase() === signerAddress.toLowerCase()
+            && String(event.args.to).toLowerCase() === vaultSendReview.recipient.toLowerCase()
+            && event.args.value === ethers.parseUnits(vaultSendReview.amount, 6));
+        if (!transferEvent) {
+          throw new Error('Transaction mined, but the expected USDC Transfer event was not found. Check the transaction hash before retrying.');
+        }
+      }
       setSuccessMessage(`Confirmed on Ethereum in block ${receipt.blockNumber}. Transaction: ${tx.hash}`);
       setVaultSendReview(null);
       setVaultSendAmount('');
@@ -495,6 +561,36 @@ export const VaultSecurityPanel: React.FC = () => {
       setError(err?.shortMessage || err?.message || 'Vault transfer failed.');
     } finally {
       setIsVaultSendPending(false);
+    }
+  };
+
+  // Register only the public address, after an explicit user action.
+  // No private key, mnemonic, passphrase, or signing material is transmitted.
+  const handleRegisterWatchAddress = async () => {
+    if (!selectedVault?.address || !/^0x[a-fA-F0-9]{40}$/.test(selectedVault.address)) {
+      setError('The selected vault does not contain a valid Ethereum public address.');
+      return;
+    }
+    setIsRegisteringWatchAddress(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/assets/wallet-addresses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: ethers.getAddress(selectedVault.address) }] })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.message || data.error || 'Public address registration failed.');
+      }
+      setSuccessMessage(data.added > 0
+        ? 'Public Ethereum address registered for read-only on-chain balance scanning. No funds or private keys were transmitted.'
+        : 'This public Ethereum address is already registered for read-only scanning. No funds or private keys were transmitted.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to register public address.');
+    } finally {
+      setIsRegisteringWatchAddress(false);
     }
   };
 
@@ -676,6 +772,19 @@ export const VaultSecurityPanel: React.FC = () => {
         </div>
       </div>
 
+      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <label className="block text-xs font-semibold text-slate-300">
+          <span>{isSigningVaultProof ? 'Signing vault proof…' : 'Sign vault proof file'}</span>
+          <input type="file" accept=".txt,text/plain" onChange={handleSignVaultProof}
+            disabled={isSigningVaultProof || !selectedVaultId || !passphrase}
+            className="mt-2 block max-w-full text-xs text-slate-300 disabled:opacity-50" />
+        </label>
+        {vaultProofSignature && (
+          <textarea aria-label="Verified public vault signature" readOnly rows={3} value={vaultProofSignature}
+            className="w-full rounded border border-slate-800 bg-slate-950 p-2 font-mono text-xs text-slate-200" />
+        )}
+      </div>
+
       {/* Action Controls */}
       <div className="flex flex-wrap gap-3">
         <button
@@ -788,14 +897,14 @@ export const VaultSecurityPanel: React.FC = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-2">
               <Key className="w-4 h-4 text-amber-400" />
-              <span className="text-sm font-medium text-slate-200">12-Word Recovery Phrase (Decrypted In-Memory)</span>
+              <span className="text-sm font-medium text-slate-200">{words.length}-Word Seed Phrase (Recovery Words)</span>
             </div>
             <button 
               onClick={() => setShowPhrase(!showPhrase)}
               className="text-xs text-slate-400 hover:text-white flex items-center space-x-1"
             >
               {showPhrase ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{showPhrase ? 'Hide Words' : 'Show Words'}</span>
+              <span>{showPhrase ? 'Hide Seed Phrase' : 'Show Seed Phrase'}</span>
             </button>
           </div>
 
@@ -813,7 +922,7 @@ export const VaultSecurityPanel: React.FC = () => {
             </div>
           ) : (
             <div className="p-4 bg-slate-900/50 rounded-lg text-center text-xs text-slate-500 italic">
-              Recovery words are hidden for screen privacy. Click "Show Words" above to reveal.
+              Recovery words are hidden for screen privacy. Click "Show Seed Phrase" above to reveal.
             </div>
           )}
         </div>
@@ -825,6 +934,7 @@ export const VaultSecurityPanel: React.FC = () => {
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-sm font-semibold text-white">Vault Private Key</div>
+              <p className="text-xs text-slate-400 break-all">Derivation path: {selectedVault.derivationPath || STANDARD_HD_DERIVATION_PATH}</p>
               <p className="text-xs text-slate-400 mt-1">Decrypted locally only after unlock. Verify the address before revealing.</p>
             </div>
             {revealedPrivateKey ? (
@@ -837,7 +947,7 @@ export const VaultSecurityPanel: React.FC = () => {
               </button>
             )}
           </div>
-          <div className="text-xs text-slate-500 font-mono">Verified address: {selectedVault.address}</div>
+          <div className="text-xs text-slate-500 font-mono">Vault address: {selectedVault.address}</div>
           {revealedPrivateKey ? (
             <div className="p-3 rounded-lg border border-amber-500/30 bg-black/40 break-all select-all font-mono text-sm text-amber-200" aria-live="polite">
               {revealedPrivateKey}
@@ -948,6 +1058,13 @@ export const VaultSecurityPanel: React.FC = () => {
         ) : (
           <>
             <p className="text-xs text-slate-400 font-mono">Source: {selectedVault.address}</p>
+            <button
+              onClick={handleRegisterWatchAddress}
+              disabled={isRegisteringWatchAddress || !/^0x[a-fA-F0-9]{40}$/.test(selectedVault.address)}
+              className="px-3 py-2 border border-sky-700/60 bg-sky-950/30 hover:bg-sky-900/40 disabled:opacity-40 text-sky-100 text-xs rounded-lg"
+            >
+              {isRegisteringWatchAddress ? 'Registering public address…' : 'Register public address for read-only asset scanning'}
+            </button>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <select
                 value={vaultSendAsset}

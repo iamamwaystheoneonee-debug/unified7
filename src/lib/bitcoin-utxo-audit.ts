@@ -457,8 +457,11 @@ export async function auditBitcoinAddressUtxos(
       throw new Error('expectedLedgerSats must be null or a non-negative safe integer.');
     }
     const bitcoinNetwork = network === 'testnet' ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
-    // Address parsing checks the actual network and checksum, not just a prefix regex.
-    bitcoin.address.toOutputScript(options.address, bitcoinNetwork);
+    try {
+      bitcoin.address.toOutputScript(options.address, bitcoinNetwork);
+    } catch {
+      throw new Error(`Invalid Bitcoin address for ${network}.`);
+    }
 
     const [heightResponse, hashResponse, utxoResponse, addressResponse] = await Promise.all([
       safeFetch(fetcher, `${baseUrl}/blocks/tip/height`, options.signal),

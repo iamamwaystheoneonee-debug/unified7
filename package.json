@@ -22,6 +22,7 @@
     "test:auth-security": "tsx scripts/test-auth-security.ts",
     "test:bootstrap-security": "tsx scripts/test-bootstrap-security.ts",
     "test:auth-api-security": "tsx scripts/test-auth-api-security.ts",
+    "test:auth-runtime-secret": "tsx scripts/test-auth-runtime-secret.ts",
     "test:transaction-security": "tsx scripts/test-transaction-security.ts",
     "test:wise-live": "tsx test-wise-live.ts",
     "test:wise-outbound-e2e": "tsx test-wise-outbound-e2e.ts",
@@ -35,6 +36,7 @@
     "test:wise-operator-report": "tsx wise-outbound-ready.ts",
     "test:wise-auth-health": "tsx test-wise-auth-health.ts",
     "test:ledger-integrity": "tsx test-ledger-integrity.ts",
+    "test:double-entry-invariants": "tsx scripts/test-double-entry-ledger-invariants.ts",
     "test:wise-production-suite": "tsx test-wise-production-suite.ts",
     "test:wise-production-suite:deep": "tsx test-wise-production-suite.ts --deep",
     "test:extended-suite": "tsx test-extended-suite.ts",
@@ -54,7 +56,8 @@
     "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
     "test:withdrawal-security": "node scripts/test-withdrawal-router-security.cjs",
     "preview": "vite preview",
-    "dev:full": "concurrently \"npx tsx server.ts\" \"vite\""
+    "dev:full": "concurrently \"npx tsx server.ts\" \"vite\"",
+    "test:rpc-fallback": "tsx scripts/test-rpc-fallback.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

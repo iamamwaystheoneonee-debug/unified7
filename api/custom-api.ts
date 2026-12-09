@@ -406,7 +406,8 @@ customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
     const userWalletTargets = buildEvmWatchTargetsFromUserWallets(
       ledgerWallets.map((wallet: any) => ({
         id: String(wallet.id || ''),
-        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+        assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || '')
       }))
     );
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
