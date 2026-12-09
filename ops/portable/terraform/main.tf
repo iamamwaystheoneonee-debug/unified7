@@ -71,6 +71,7 @@ resource "google_service_account" "app" {
 }
 
 resource "google_project_iam_member" "sql" {
+  project = var.project_id
   role   = "roles/cloudsql.client"
   member = "serviceAccount:${google_service_account.app.email}"
 }
@@ -90,7 +91,9 @@ resource "random_password" "database" {
 
 resource "google_secret_manager_secret" "database_password" {
   secret_id = "unified7-portable-database-password"
-  replication { auto {} }
+  replication {
+    auto {}
+  }
   depends_on = [google_project_service.apis]
 }
 
