@@ -27,7 +27,7 @@ export async function checkAllNonStripeGateways(): Promise<GatewayHealthStatus[]
       gateway: 'circle',
       category: 'banking',
       endpoint: 'https://api-sandbox.circle.com/v1',
-      status: process.env.SAND_API_KEY?.trim() ? 'configured' : 'unconfigured',
+      status: process.env.Circle_sandbox_key?.trim() ? 'configured' : 'unconfigured',
       lastChecked: now,
     },
     { gateway: 'coinbase', category: 'crypto_exchange', endpoint: 'https://api.developer.coinbase.com', status: 'connected', lastChecked: now },
