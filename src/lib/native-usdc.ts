@@ -20,13 +20,13 @@ export async function verifyNativeUsdcReceipt(
       transaction.blockHash !== receipt.blockHash) {
     throw new Error('The Ethereum receipt does not match the requested USDC transfer.');
   }
-  const [canonical, confirmations] = await Promise.all([
-    provider.getBlock(receipt.blockNumber), receipt.confirmations(),
+  const [canonical, confirmations, finalized] = await Promise.all([
+    provider.getBlock(receipt.blockNumber), receipt.confirmations(), provider.getBlock('finalized'),
   ]);
   const expected = usdc.encodeEventLog(usdc.getEvent('Transfer')!, [from, to, amount]);
   const settled = receipt.logs.some(log => log.address === ETHEREUM_USDC && log.data === expected.data &&
     log.topics.length === expected.topics.length && log.topics.every((topic, i) => topic === expected.topics[i]));
-  if (canonical?.hash !== receipt.blockHash || confirmations < 2 || !settled) {
+  if (canonical?.hash !== receipt.blockHash || confirmations < 2 || !finalized || finalized.number < receipt.blockNumber || !settled) {
     throw new Error('The USDC settlement event or its confirmations could not be verified.');
   }
   return receipt;
