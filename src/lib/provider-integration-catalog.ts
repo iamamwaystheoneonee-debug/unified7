@@ -13,7 +13,7 @@ export interface ProviderCapability {
 export interface ProviderIntegration {
   id: string;
   name: string;
-  category: 'exchange' | 'onramp_offramp' | 'wallet' | 'defi';
+  category: 'exchange' | 'onramp_offramp' | 'wallet' | 'defi' | 'data';
   connectionState: ProviderConnectionState;
   accountLinked: false;
   capabilities: ProviderCapability[];
@@ -46,6 +46,30 @@ export const PROVIDER_INTEGRATION_CATALOG: readonly ProviderIntegration[] = [
       { id: 'transfers.write', label: 'Transfer or withdraw assets', state: 'not_implemented' }
     ],
     connectionRequirements: ['Per-user read-only API key or provider-supported authorization', 'Verified account and permission response']
+  },
+  {
+    id: 'circle-wallets',
+    name: 'Circle Programmable Wallets',
+    category: 'wallet',
+    connectionState: 'adapter_present_user_connection_required',
+    accountLinked: false,
+    capabilities: [
+      { id: 'balances.read', label: 'Read production wallet token balances', state: 'available_after_authorized_connection' },
+      { id: 'transfers.write', label: 'Submit wallet transfers', state: 'not_implemented' }
+    ],
+    connectionRequirements: ['Production Circle API credentials and configured wallet ID', 'Explicit owner binding; sandbox credentials are not used']
+  },
+  {
+    id: 'alchemy',
+    name: 'Alchemy RPC',
+    category: 'data',
+    connectionState: 'read_only_adapter_present',
+    accountLinked: false,
+    capabilities: [
+      { id: 'balances.read', label: 'Read balances for configured public addresses', state: 'available_after_authorized_connection' },
+      { id: 'tokens.discover', label: 'Discover ERC-20 balances through indexed RPC', state: 'available_after_authorized_connection' }
+    ],
+    connectionRequirements: ['Alchemy-compatible indexed JSON-RPC endpoint', 'Address records are watch targets and do not prove ownership or spendability']
   },
   {
     id: 'binance',

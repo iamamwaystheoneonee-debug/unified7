@@ -1,7 +1,7 @@
 import { OAuth2Client } from 'google-auth-library';
 import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActive, normalizeIntegrationApiScopes } from './src/lib/integration-api-keys.js';
 import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
-import { hasCoinbaseReadOnlyPermissions, normalizeCoinbaseAccountSnapshot } from './src/lib/coinbase-readonly.js';
+import { fetchCoinbaseReadOnlyBalances } from './src/lib/coinbase-readonly.js';
 import { PROVIDER_INTEGRATION_CATALOG } from './src/lib/provider-integration-catalog.js';
 import { postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession } from './src/db/postgres-ledger.js';
 /**
@@ -9528,8 +9528,8 @@ app.post('/api/integrations/initiate-auth', requireAuth, (_req: any, res: any) =
 
 app.post('/api/integrations/coinbase/connect', requireAuth, requireMfa, strictLimiter, async (req: any, res: any) => {
   if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_AUTHORIZATION_REQUIRED' });
-  const keyId = String(process.env.COINBASE_READONLY_API_KEY_ID || '').trim();
-  const keySecret = String(process.env.COINBASE_READONLY_API_SECRET_RAW || '').trim();
+  const keyId = String(process.env.COINBASE_READONLY_API_KEY_ID || process.env.COINBASE_API_KEY_ID || process.env.CDP_API_KEY_NAME || '').trim();
+  const keySecret = String(process.env.COINBASE_READONLY_API_SECRET_RAW || process.env.COINBASE_API_SECRET_RAW || process.env.CDP_API_KEY_PRIVATE_KEY || '').trim();
   if (!keyId || !keySecret || keySecret.includes('••••')) {
     return res.status(503).json({ success: false, status: 'COINBASE_READ_ONLY_KEY_NOT_CONFIGURED', error: 'READ_ONLY_PROVIDER_KEY_REQUIRED' });
   }
@@ -9538,14 +9538,11 @@ app.post('/api/integrations/coinbase/connect', requireAuth, requireMfa, strictLi
     return res.status(503).json({ success: false, status: 'COINBASE_CDP_KEY_INVALID', error: 'VALID_CDP_EC_KEY_REQUIRED' });
   }
   try {
-    const permissions = await coinbaseRequest({ method: 'GET', path: '/api/v3/brokerage/key_permissions', keyId, secretRaw: keySecret });
-    if (!permissions.ok) return res.status(502).json({ success: false, status: 'COINBASE_PERMISSION_CHECK_FAILED', error: 'PROVIDER_PERMISSION_CHECK_FAILED', providerStatus: permissions.status });
-    if (!hasCoinbaseReadOnlyPermissions(permissions.data)) {
-      return res.status(403).json({ success: false, status: 'COINBASE_KEY_NOT_READ_ONLY', error: 'KEY_MUST_HAVE_VIEW_ONLY_PERMISSION' });
-    }
-    const accountResponse = await coinbaseRequest({ method: 'GET', path: '/api/v3/brokerage/accounts', keyId, secretRaw: keySecret });
-    if (!accountResponse.ok) return res.status(502).json({ success: false, status: 'COINBASE_ACCOUNT_READ_FAILED', error: 'PROVIDER_ACCOUNT_READ_FAILED', providerStatus: accountResponse.status });
-    const accounts = normalizeCoinbaseAccountSnapshot(accountResponse.data);
+    const balances = await fetchCoinbaseReadOnlyBalances({ keyId, secretRaw: keySecret, request: coinbaseRequest });
+    const accounts = balances.map((balance) => ({
+      currency: balance.currency, available: balance.available, hold: balance.hold,
+      accountId: balance.providerAccountRef, amount: balance.amount
+    }));
     const verifiedAt = new Date().toISOString();
     const authorizationId = `coinbase-readonly-${crypto.randomUUID()}`;
     const record: any = {
@@ -9573,7 +9570,10 @@ app.post('/api/integrations/coinbase/connect', requireAuth, requireMfa, strictLi
     };
     res.setHeader('Cache-Control', 'no-store');
     return res.json({ success: true, record });
-  } catch {
+  } catch (error: any) {
+    if (error?.message === 'COINBASE_KEY_NOT_READ_ONLY') {
+      return res.status(403).json({ success: false, status: 'COINBASE_KEY_NOT_READ_ONLY', error: 'KEY_MUST_HAVE_VIEW_ONLY_PERMISSION' });
+    }
     return res.status(502).json({ success: false, status: 'COINBASE_READ_ONLY_CONNECT_FAILED', error: 'PROVIDER_VERIFICATION_FAILED' });
   }
 });

@@ -30,15 +30,18 @@ const snapshot = buildUnifiedAssetSnapshot(
   }],
   [],
   [],
-  [{ provider: 'Wise', profileType: 'business', currency: 'CAD', amount: 123.45, observedAt: '2026-11-26T00:00:30.000Z' }],
+  [
+    { provider: 'Wise', profileType: 'business', currency: 'CAD', amount: 123.45, observedAt: '2026-11-26T00:00:30.000Z' },
+    { provider: 'Coinbase', profileType: 'spot', currency: 'USDC', amount: '12.50', available: '12.00', hold: '0.50', providerAccountRef: 'coinbase-account-1', observedAt: '2026-11-26T00:00:30.000Z' }
+  ],
   '2026-11-26T00:01:00.000Z'
 );
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
 assert.equal(snapshot.sourceCounts.IMPORTED_REGISTRY, 1);
-assert.equal(snapshot.sourceCounts.PROVIDER_API, 1);
-assert.equal(snapshot.observations.length, 5);
+assert.equal(snapshot.sourceCounts.PROVIDER_API, 2);
+assert.equal(snapshot.observations.length, 6);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
 assert.equal(snapshot.valuation.total, null);
 assert.equal(snapshot.ownership, 'NOT_ASSERTED');
@@ -49,6 +52,11 @@ assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERI
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
+assert.equal(snapshot.observations[5].amount, '12.50');
+assert.equal(snapshot.observations[5].availableAmount, '12.00');
+assert.equal(snapshot.observations[5].heldAmount, '0.50');
+assert.equal(snapshot.observations[5].providerAccountRef, 'coinbase-account-1');
+assert.equal(snapshot.observations[5].spendability, 'NOT_ASSERTED');
 
 const watchOnlySnapshot = buildUnifiedAssetSnapshot(
   [
