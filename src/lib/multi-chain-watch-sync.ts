@@ -39,6 +39,7 @@ export interface EvmBalanceObservation {
   blockNumber: number;
   blockHash: string;
   blockTimestamp: number;
+  finality: 'FINALIZED' | 'LATEST';
   providerObservedAt: string; // server-side observation time, not a provider-supplied timestamp
   evidence: 'RPC_READ_AT_BLOCK';
   addressEvidence: EvmWatchTarget['addressEvidence'];
@@ -250,9 +251,10 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (Number(network.chainId) !== chainId) {
         throw new Error('RPC_CHAIN_ID_MISMATCH: expected ' + chainId + ', received ' + network.chainId);
       }
-      const blockNumber = await provider.getBlockNumber();
-      const block = await provider.getBlock(blockNumber);
+      const finality = chainId === 1 ? 'FINALIZED' as const : 'LATEST' as const;
+      const block = await provider.getBlock(finality === 'FINALIZED' ? 'finalized' : 'latest');
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
+      const blockNumber = block.number;
       const observedAt = new Date().toISOString();
       const discoveredTokens: EvmWatchToken[] = [];
       // Alchemy's indexed method discovers ERC-20 holdings that are not present
@@ -294,7 +296,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: chain.nativeSymbol, contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
-            blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
+            blockTimestamp: block.timestamp, finality, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });
         } catch {
@@ -320,7 +322,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: token.symbol, contractAddress: token.address, decimals,
             rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
-            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
+            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp, finality,
             providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });
