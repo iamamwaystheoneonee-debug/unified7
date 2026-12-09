@@ -14,6 +14,7 @@ function parseCookie(setCookieHeader: string | null): string {
 async function run() {
   process.env.NODE_ENV = 'test';
   process.env.SOVEREIGN_DB_FILE_PATH = path.join(testDataDirectory, 'database.json');
+  process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE = path.join(testDataDirectory, 'email-verifications.json');
   process.env.PORT = '4011';
   process.env.BYPASS_EMAIL_VERIFICATION = 'true';
   if (!process.env.SOVEREIGN_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY.trim().length < 32) {
