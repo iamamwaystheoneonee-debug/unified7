@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ethers } from 'ethers';
 import QRCode from 'qrcode';
-import { ETHEREUM_USDC, sendNativeUsdc } from '../lib/native-usdc';
+import { ETHEREUM_USDC, sendNativeUsdc, verifyNativeUsdcReceipt } from '../lib/native-usdc';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
@@ -781,6 +781,7 @@ export default function BlockchainWalletComponent({
 
   const sendInProgress = useRef(false);
   const [usdcBroadcastHash, setUsdcBroadcastHash] = useState('');
+  const [pendingUsdc, setPendingUsdc] = useState<{hash: string; from: string; to: string; amount: bigint} | null>(null);
   const [receiveQr, setReceiveQr] = useState<{ address: string; url: string }>();
   const authorizedReceiveAddress = selectedNetwork.chainId === 1 && browserWalletAccount && isBrowserWalletConnected
     ? browserWalletAccount : '';
@@ -819,12 +820,17 @@ export default function BlockchainWalletComponent({
 
     try {
       if (selectedToken === 'USDC') {
+        if (pendingUsdc) throw new Error('Recheck the existing USDC transfer before sending again.');
         const wallet = (window as Window & { ethereum?: ethers.Eip1193Provider }).ethereum;
         if (selectedNetwork.chainId !== 1 || !wallet || !isBrowserWalletConnected || !browserWalletAccount) {
           throw new Error('Connect your authorized wallet on Ethereum Mainnet to send native USDC.');
         }
         setUsdcBroadcastHash('');
-        const hash = await sendNativeUsdc(wallet, browserWalletAccount, recipientAddress, sendAmount, setUsdcBroadcastHash);
+        const hash = await sendNativeUsdc(wallet, browserWalletAccount, recipientAddress, sendAmount, hash => {
+          setUsdcBroadcastHash(hash);
+          setPendingUsdc({ hash, from: ethers.getAddress(browserWalletAccount), to: ethers.getAddress(recipientAddress.trim()), amount: ethers.parseUnits(sendAmount, 6) });
+        });
+        setPendingUsdc(null);
         setTxSuccessHash(hash);
         setUsdcBroadcastHash('');
         setSendAmount('');
@@ -1348,7 +1354,7 @@ export default function BlockchainWalletComponent({
               </div>
 
               <button
-                disabled={isSending || !sendAmount || !recipientAddress}
+                disabled={isSending || !sendAmount || !recipientAddress || (selectedToken === 'USDC' && !!pendingUsdc)}
                 className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-lg shadow-blue-900/20 disabled:opacity-50 cursor-pointer"
               >
                 {isSending ? (
@@ -1371,6 +1377,25 @@ export default function BlockchainWalletComponent({
                   USDC broadcast. Check the
                   {' '}<a href={`https://etherscan.io/tx/${usdcBroadcastHash}`} target="_blank" rel="noreferrer" className="underline">Ethereum receipt</a>
                   {' '}before retrying.
+                  {pendingUsdc && <button type="button" disabled={isSending} className="ml-2 underline" onClick={async () => {
+                    if (sendInProgress.current) return;
+                    sendInProgress.current = true;
+                    setIsSending(true);
+                    try {
+                      const wallet = (window as Window & { ethereum?: ethers.Eip1193Provider }).ethereum;
+                      if (!wallet) throw new Error('Reconnect your Ethereum wallet.');
+                      await verifyNativeUsdcReceipt(new ethers.BrowserProvider(wallet), pendingUsdc.hash, pendingUsdc.from, pendingUsdc.to, pendingUsdc.amount);
+                      setPendingUsdc(null);
+                      setUsdcBroadcastHash('');
+                      setTxError(null);
+                      setTxSuccessHash(pendingUsdc.hash);
+                      setSendAmount('');
+                      setRecipientAddress('');
+                      onTransactionSuccess?.(pendingUsdc.hash);
+                      void fetchBlockchainBalances();
+                    } catch { setTxError('Settlement not verified. Check the existing transaction; do not resend.'); }
+                    finally { sendInProgress.current = false; setIsSending(false); }
+                  }}>Recheck settlement</button>}
                 </p>
               )}
               {txSuccessHash && (
