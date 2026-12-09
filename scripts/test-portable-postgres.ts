@@ -71,7 +71,13 @@ try {
     assert.equal(restored.status, 0, restored.stderr);
     assert.equal(spawnSync('psql', ['-XqAt', '-d', restoreDb, '-c', 'SELECT revision FROM unified7_ledger;'], {
       env: process.env, encoding: 'utf8',
-    }).stdout.trim(), '2');
+    }).stdout.trim(), '1', 'A restored snapshot starts at its initial revision.');
+    const restoredCiphertext = spawnSync('psql', ['-XqAt', '-d', restoreDb, '-c', 'SELECT ciphertext FROM unified7_ledger;'], {
+      env: process.env, encoding: 'utf8',
+    }).stdout.trim();
+    assert.equal(restoredCiphertext, envelope.ciphertext, 'Restore must preserve the verified encrypted snapshot.');
+    const restoredState = JSON.parse(EncryptedStorage.decrypt(restoredCiphertext, key) || 'null');
+    assert.equal(restoredState.transactions[0].id, 'synthetic-tx-1');
     const secondRestore = spawnSync(process.execPath, ['dist/ledger-tool.cjs', 'restore', file], {
       env: { ...process.env, PGDATABASE: restoreDb }, encoding: 'utf8', timeout: 30_000,
     });
