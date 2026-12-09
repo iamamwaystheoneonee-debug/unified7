@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 function rememberEnv(keys: string[]): Record<string, string | undefined> {
@@ -47,8 +48,9 @@ async function main() {
     }
 
     // A missing production ledger must fail closed without creating a new file.
-    const missingProductionPath = path.join(tempRoot, 'missing-production', 'database.json');
-    const childCode = `import('./src/db/ledger.js').then(() => process.exit(3)).catch((error) => { if (error?.message === 'JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED') process.exit(0); console.error(error); process.exit(2); });`;
+    const missingProductionPath = path.join(tempRoot, 'src', 'db', 'database.json');
+    const ledgerSource = pathToFileURL(path.resolve('src/db/ledger.ts')).href;
+    const childCode = `process.chdir(${JSON.stringify(tempRoot)}); import(${JSON.stringify(ledgerSource)}).then(() => process.exit(3)).catch((error) => { if (error?.message === 'JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED') process.exit(0); console.error(error); process.exit(2); });`;
     const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode], {
       cwd: process.cwd(),
       encoding: 'utf8',
