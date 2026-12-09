@@ -161,7 +161,7 @@ export interface UniversalAssetMapping {
     binance: { symbol: string; normalizedId: string; status: 'mapped' | 'unsupported'; minOrder?: number; withdrawalFee?: number; l2Network?: string };
     gemini: { symbol: string; normalizedId: string; status: 'mapped' | 'unsupported'; minOrder?: number; withdrawalFee?: number };
     okx: { symbol: string; normalizedId: string; status: 'mapped' | 'unsupported'; minOrder?: number; withdrawalFee?: number };
-    ledger: { path: string; status: 'verified' | 'unsupported' };
+    ledger: { path: string; status: 'reference' | 'unsupported' };
   };
   crossChainLayers: string[];
   standards: string[];
@@ -177,12 +177,12 @@ export const UNIVERSAL_ASSET_MAPPINGS: UniversalAssetMapping[] = [
     decimals: 8,
     isNative: true,
     exchangeMappings: {
-      coinbase: { symbol: 'BTC-USD', normalizedId: 'BTC', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.00005, l2Network: 'Base cbBTC (ERC-20)' },
-      kraken: { symbol: 'XXBTZUSD', normalizedId: 'XXBT', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.0001, l2Network: 'Lightning Network' },
-      binance: { symbol: 'BTCUSDT', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.0002, l2Network: 'BNB Smart Chain (BEP-20)' },
-      gemini: { symbol: 'BTCUSD', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.0001 },
-      okx: { symbol: 'BTC-USDT', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.00015 },
-      ledger: { path: "m/84'/0'/0'/0/0 (Native SegWit)", status: 'verified' }
+      coinbase: { symbol: 'BTC-USD', normalizedId: 'BTC', status: 'mapped', l2Network: 'Base cbBTC (ERC-20)' },
+      kraken: { symbol: 'XXBTZUSD', normalizedId: 'XXBT', status: 'mapped', l2Network: 'Lightning Network' },
+      binance: { symbol: 'BTCUSDT', normalizedId: 'BTC', status: 'mapped', l2Network: 'BNB Smart Chain (BEP-20)' },
+      gemini: { symbol: 'BTCUSD', normalizedId: 'BTC', status: 'mapped' },
+      okx: { symbol: 'BTC-USDT', normalizedId: 'BTC', status: 'mapped' },
+      ledger: { path: "m/84'/0'/0'/0/0 (Native SegWit)", status: 'reference' }
     },
     crossChainLayers: ['Bitcoin Mainnet (L1)', 'Lightning Network (L2)', 'Base cbBTC (L2 ERC-20)', 'Arbitrum WBTC (L2)'],
     standards: ['BIP-84', 'BIP-39', 'BOLT-11 (Lightning)', 'ISO-4217 Native']
@@ -196,12 +196,12 @@ export const UNIVERSAL_ASSET_MAPPINGS: UniversalAssetMapping[] = [
     decimals: 18,
     isNative: true,
     exchangeMappings: {
-      coinbase: { symbol: 'ETH-USD', normalizedId: 'ETH', status: 'mapped', minOrder: 0.001, withdrawalFee: 0.001, l2Network: 'Base L2 Rollup' },
-      kraken: { symbol: 'XETHZUSD', normalizedId: 'XETH', status: 'mapped', minOrder: 0.002, withdrawalFee: 0.0015, l2Network: 'Arbitrum One L2' },
-      binance: { symbol: 'ETHUSDT', normalizedId: 'ETH', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.0012, l2Network: 'Optimism L2' },
-      gemini: { symbol: 'ETHUSD', normalizedId: 'ETH', status: 'mapped', minOrder: 0.001, withdrawalFee: 0.001 },
-      okx: { symbol: 'ETH-USDT', normalizedId: 'ETH', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.001 },
-      ledger: { path: "m/44'/60'/0'/0/0 (EVM Standard)", status: 'verified' }
+      coinbase: { symbol: 'ETH-USD', normalizedId: 'ETH', status: 'mapped', l2Network: 'Base L2 Rollup' },
+      kraken: { symbol: 'XETHZUSD', normalizedId: 'XETH', status: 'mapped', l2Network: 'Arbitrum One L2' },
+      binance: { symbol: 'ETHUSDT', normalizedId: 'ETH', status: 'mapped', l2Network: 'Optimism L2' },
+      gemini: { symbol: 'ETHUSD', normalizedId: 'ETH', status: 'mapped' },
+      okx: { symbol: 'ETH-USDT', normalizedId: 'ETH', status: 'mapped' },
+      ledger: { path: "m/44'/60'/0'/0/0 (EVM Standard)", status: 'reference' }
     },
     crossChainLayers: ['Ethereum Mainnet (L1)', 'Base (L2 Rollup)', 'Arbitrum One (L2)', 'Optimism (L2)', 'Polygon PoS'],
     standards: ['EIP-1559', 'EIP-4844 Blobs', 'ERC-20 Bridgeable']
@@ -215,12 +215,12 @@ export const UNIVERSAL_ASSET_MAPPINGS: UniversalAssetMapping[] = [
     decimals: 9,
     isNative: true,
     exchangeMappings: {
-      coinbase: { symbol: 'SOL-USD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005, l2Network: 'Eclipse SVM L2' },
-      kraken: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.05, withdrawalFee: 0.01, l2Network: 'Solana Native' },
-      binance: { symbol: 'SOLUSDT', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.008, l2Network: 'Solana Native' },
-      gemini: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005 },
-      okx: { symbol: 'SOL-USDT', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005 },
-      ledger: { path: "m/44'/501'/0'/0' (Solana SVM)", status: 'verified' }
+      coinbase: { symbol: 'SOL-USD', normalizedId: 'SOL', status: 'mapped', l2Network: 'Eclipse SVM L2' },
+      kraken: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped', l2Network: 'Solana Native' },
+      binance: { symbol: 'SOLUSDT', normalizedId: 'SOL', status: 'mapped', l2Network: 'Solana Native' },
+      gemini: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped' },
+      okx: { symbol: 'SOL-USDT', normalizedId: 'SOL', status: 'mapped' },
+      ledger: { path: "m/44'/501'/0'/0' (Solana SVM)", status: 'reference' }
     },
     crossChainLayers: ['Solana Mainnet-Beta (L1)', 'Wormhole NTT Bridge', 'Eclipse SVM (L2)'],
     standards: ['SPL Token Standard', 'Token-2022 Extensions']
@@ -234,12 +234,12 @@ export const UNIVERSAL_ASSET_MAPPINGS: UniversalAssetMapping[] = [
     decimals: 6,
     isNative: false,
     exchangeMappings: {
-      coinbase: { symbol: 'USDC-USD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0, l2Network: 'Base L2 Native' },
-      kraken: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 1, l2Network: 'Polygon PoS' },
-      binance: { symbol: 'USDCUSDT', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 1, l2Network: 'Arbitrum One' },
-      gemini: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0 },
-      okx: { symbol: 'USDC-USDT', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0.8 },
-      ledger: { path: "m/44'/60'/0'/0/0 (Multi-chain ERC/SPL)", status: 'verified' }
+      coinbase: { symbol: 'USDC-USD', normalizedId: 'USDC', status: 'mapped', l2Network: 'Base L2 Native' },
+      kraken: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped', l2Network: 'Polygon PoS' },
+      binance: { symbol: 'USDCUSDT', normalizedId: 'USDC', status: 'mapped', l2Network: 'Arbitrum One' },
+      gemini: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped' },
+      okx: { symbol: 'USDC-USDT', normalizedId: 'USDC', status: 'mapped' },
+      ledger: { path: "m/44'/60'/0'/0/0 (Multi-chain ERC/SPL)", status: 'reference' }
     },
     crossChainLayers: ['Base Native USDC (L2)', 'Ethereum ERC-20', 'Solana SPL', 'Arbitrum One (L2)', 'Optimism (L2)'],
     standards: ['Circle CCTP', 'ERC-20', 'SPL Token', '1:1 Cash Reserves']
@@ -253,11 +253,11 @@ export const UNIVERSAL_ASSET_MAPPINGS: UniversalAssetMapping[] = [
     decimals: 2,
     isNative: true,
     exchangeMappings: {
-      coinbase: { symbol: 'CAD-USD', normalizedId: 'CAD', status: 'mapped', minOrder: 5, withdrawalFee: 0, l2Network: 'EFT Direct' },
-      kraken: { symbol: 'ZCAD', normalizedId: 'ZCAD', status: 'mapped', minOrder: 10, withdrawalFee: 0, l2Network: 'Interac e-Transfer / Wire' },
-      binance: { symbol: 'USDCAD', normalizedId: 'CAD', status: 'unsupported', minOrder: 0, withdrawalFee: 0 },
-      gemini: { symbol: 'CADUSD', normalizedId: 'CAD', status: 'mapped', minOrder: 5, withdrawalFee: 0 },
-      okx: { symbol: 'CAD-P2P', normalizedId: 'CAD', status: 'mapped', minOrder: 20, withdrawalFee: 0 },
+      coinbase: { symbol: 'CAD-USD', normalizedId: 'CAD', status: 'mapped', l2Network: 'EFT Direct' },
+      kraken: { symbol: 'ZCAD', normalizedId: 'ZCAD', status: 'mapped', l2Network: 'Interac e-Transfer / Wire' },
+      binance: { symbol: 'USDCAD', normalizedId: 'CAD', status: 'unsupported' },
+      gemini: { symbol: 'CADUSD', normalizedId: 'CAD', status: 'mapped' },
+      okx: { symbol: 'CAD-P2P', normalizedId: 'CAD', status: 'mapped' },
       ledger: { path: 'Non-Crypto (Banking Ledger Custody)', status: 'unsupported' }
     },
     crossChainLayers: ['Interac e-Transfer Rail', 'Payments Canada Lynx EFT', 'Wise Multi-Currency CAD Pot'],
@@ -270,16 +270,16 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
   // --- CRYPTO EXCHANGES & UNIFIED LIQUIDITY ---
   {
     id: 'app-coinbase-exchange',
-    name: 'Coinbase Advanced & Prime',
+    name: 'Coinbase Advanced Trade (Read-only)',
     provider: 'Coinbase Inc.',
     category: 'exchanges',
     badge: 'Official Exchange',
-    tagline: 'Spot, Prime custody, Layer 1/2 wallets & Advanced Trade API',
-    description: 'Synchronize live account balances, active orders, and multi-tier crypto assets directly from Coinbase Advanced Trade and Prime Custody.',
+    tagline: 'Verified view-only account access through Coinbase Advanced Trade API',
+    description: 'Read Coinbase Advanced Trade account balances using a separately configured key that Coinbase confirms cannot trade or transfer. Prime custody and order access are not included.',
     logoBg: 'bg-[#0052FF]',
     logoTextColor: 'text-white',
     iconType: 'coinbase',
-    status: 'connected',
+      status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.coinbase.com/api/v3/brokerage',
     apiDocsUrl: 'https://docs.cdp.coinbase.com/advanced-trade/docs/welcome',
@@ -425,7 +425,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#635BFF]',
     logoTextColor: 'text-white',
     iconType: 'stripe',
-    status: 'connected',
+      status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://api.stripe.com/v1',
     apiDocsUrl: 'https://stripe.com/docs/api',
@@ -443,7 +443,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-slate-900',
     logoTextColor: 'text-white',
     iconType: 'plaid',
-    status: 'connected',
+      status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://production.plaid.com/v2',
     apiDocsUrl: 'https://plaid.com/docs/api',
@@ -497,7 +497,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#9FE870]',
     logoTextColor: 'text-slate-900',
     iconType: 'wise',
-    status: 'connected',
+      status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.wise.com/v3',
     apiDocsUrl: 'https://docs.wise.com/api-reference',
@@ -515,7 +515,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#0052FF]',
     logoTextColor: 'text-white',
     iconType: 'coinbase',
-    status: 'connected',
+      status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://api.developer.coinbase.com',
     apiDocsUrl: 'https://docs.cdp.coinbase.com',
@@ -571,7 +571,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-gradient-to-tr from-blue-600 to-indigo-600',
     logoTextColor: 'text-white',
     iconType: 'sparkles',
-    status: 'connected',
+      status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     apiDocsUrl: 'https://ai.google.dev',
@@ -699,7 +699,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-purple-900',
     logoTextColor: 'text-purple-200',
     iconType: 'copilot',
-    status: 'connected',
+      status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
     apiDocsUrl: 'https://ai.google.dev/docs',
@@ -755,7 +755,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-slate-900',
     logoTextColor: 'text-white',
     iconType: 'github',
-    status: 'connected',
+      status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://api.github.com/repos/mlaframboisemm/coinbase55',
     apiDocsUrl: 'https://docs.github.com/en/rest',
@@ -811,7 +811,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-blue-600',
     logoTextColor: 'text-white',
     iconType: 'google',
-    status: 'connected',
+      status: 'available',
     authType: 'api_key',
     defaultEndpoint: 'https://cloudrun.googleapis.com/v2',
     apiDocsUrl: 'https://cloud.google.com/docs',
@@ -905,7 +905,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-[#5865F2]',
     logoTextColor: 'text-white',
     iconType: 'discord',
-    status: 'connected',
+      status: 'available',
     authType: 'webhook',
     defaultEndpoint: 'https://discord.com/api/webhooks/1209...',
     apiDocsUrl: 'https://discord.com/developers/docs',
@@ -981,7 +981,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-white',
     logoTextColor: 'text-[#4285F4]',
     iconType: 'googlepay',
-    status: 'connected',
+      status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://pay.google.com/gp/p/js/pay.js',
     apiDocsUrl: 'https://developers.google.com/pay/api/web/overview',
@@ -999,7 +999,7 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     logoBg: 'bg-white',
     logoTextColor: 'text-[#34A853]',
     iconType: 'googlewallet',
-    status: 'connected',
+    status: 'available',
     authType: 'oauth_instant',
     defaultEndpoint: 'https://walletobjects.googleapis.com/walletobjects/v1',
     apiDocsUrl: 'https://developers.google.com/wallet',
@@ -1067,18 +1067,18 @@ const FALLBACK_CATALOG: AppMarketplaceItem[] = [
     name: 'Stripe Issuing & Virtual Cards',
     provider: 'Stripe Inc.',
     category: 'cards',
-    badge: 'Real-Time Issuing',
-    tagline: 'Instant virtual Visa/Mastercard, programmatic spend controls & Google/Apple Push',
-    description: 'Issue real, instant virtual payment cards funded by your connected balances. Set spending velocity limits, single-use burner modes, and push to Google / Apple / Samsung Wallets.',
+    badge: 'Issuer approval required',
+    tagline: 'Card issuing requires a connected, approved issuer program',
+    description: 'Stripe Issuing is not connected to this application. Card issuing, crypto funding, and digital wallet tokenization remain unavailable until provider authorization and issuer approval are verified.',
     logoBg: 'bg-[#635BFF]',
     logoTextColor: 'text-white',
     iconType: 'stripeissuing',
-    status: 'connected',
-    authType: 'oauth_instant',
+    status: 'available',
+    authType: 'api_key',
     defaultEndpoint: 'https://api.stripe.com/v1/issuing/cards',
     apiDocsUrl: 'https://stripe.com/docs/issuing',
     eventsSupported: ['issuing_card.created', 'issuing_authorization.request', 'issuing_transaction.created'],
-    features: ['Real Luhn-valid 16-digit PANs & CVV', 'Instant Google/Samsung/Apple Wallet Push', 'Real-time programmatic authorization webhooks', 'Per-card velocity and merchant category locks']
+    features: ['Requires an approved Stripe Issuing account', 'No card or balance is created by this app today', 'Wallet tokenization requires separate issuer/TSP approval']
   },
   {
     id: 'app-lithic',
@@ -1256,128 +1256,12 @@ export default function IntegrationsHub({
   // Single-Click Quick Connecting state (per-app ID)
   const [connectingAppId, setConnectingAppId] = useState<string | null>(null);
 
-  // Connected integrations state (persisted in localStorage)
-  const [connectedRecords, setConnectedRecords] = useState<ConnectedIntegrationRecord[]>(() => {
-    const saved = localStorage.getItem('cb_connected_integrations_v3');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
-    }
-    // Default initial active integrations
-    return [
-      {
-        id: 'rec-plaid-init',
-        appId: 'app-plaid',
-        name: 'Plaid Bank Link',
-        provider: 'Plaid Inc.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'access-prod-8839-••••',
-        endpointUrl: 'https://production.plaid.com/v2',
-        connectedAt: 'Today at 09:30 AM',
-        lastSyncAt: '2 mins ago',
-        eventsEnabled: ['AUTH_COMPLETED', 'BALANCE_UPDATED', 'TRANSACTIONS_SYNCED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-stripe-init',
-        appId: 'app-stripe',
-        name: 'Stripe Direct Gateway',
-        provider: 'Stripe Inc.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'sk_live_••••5501',
-        endpointUrl: 'https://api.stripe.com/v1',
-        connectedAt: 'Yesterday',
-        lastSyncAt: '12 mins ago',
-        eventsEnabled: ['payment_intent.succeeded', 'payout.paid', 'charge.captured'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-moonpay-init',
-        appId: 'app-moonpay',
-        name: 'MoonPay On-Ramp',
-        provider: 'MoonPay Global',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'pk_live_••••9912',
-        endpointUrl: 'https://api.moonpay.com/v3',
-        connectedAt: '3 days ago',
-        lastSyncAt: '5 mins ago',
-        eventsEnabled: ['transaction_created', 'transaction_completed'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-wise-init',
-        appId: 'app-wise',
-        name: 'Wise Borderless Banking',
-        provider: 'Wise Payments Ltd.',
-        category: 'fintech',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'wise_token_••••4409',
-        endpointUrl: 'https://api.wise.com/v3',
-        connectedAt: '1 week ago',
-        lastSyncAt: '1 hour ago',
-        eventsEnabled: ['transfer.state-change', 'balance.credited'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-aistudio-init',
-        appId: 'app-aistudio',
-        name: 'Google AI Studio & Vertex',
-        provider: 'Google DeepMind',
-        category: 'appbuilder',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'AIza••••9941',
-        endpointUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        connectedAt: 'Continuous',
-        lastSyncAt: 'Active now',
-        eventsEnabled: ['PROMPT_EVALUATED', 'AGENT_STEP_COMPLETED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-copilot-init',
-        appId: 'app-copilot',
-        name: 'GitHub Copilot & Gemini AI',
-        provider: 'Google DeepMind / GitHub',
-        category: 'ai',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'copilot_live_••••8821',
-        endpointUrl: 'https://generativelanguage.googleapis.com/v1beta',
-        connectedAt: 'Real-time',
-        lastSyncAt: 'Active now',
-        eventsEnabled: ['AGENT_ACTION_DISPATCHED', 'LEDGER_AUDIT_VERIFIED'],
-        autoSyncEnabled: true
-      },
-      {
-        id: 'rec-github-init',
-        appId: 'app-github',
-        name: 'GitHub VCS & CI/CD',
-        provider: 'GitHub Inc.',
-        category: 'vcs',
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: 'ghp_••••9182',
-        endpointUrl: 'https://api.github.com/repos/mlaframboisemm/coinbase55',
-        connectedAt: 'Auto-linked',
-        lastSyncAt: 'Just now',
-        eventsEnabled: ['push', 'pull_request', 'workflow_run'],
-        autoSyncEnabled: true
-      }
-    ];
-  });
+  // A local browser cache cannot prove provider identity, account ownership, or authorization.
+  const [connectedRecords, setConnectedRecords] = useState<ConnectedIntegrationRecord[]>([]);
 
   // Active Interactive Configuration Modal App
   const [selectedAppForModal, setSelectedAppForModal] = useState<AppMarketplaceItem | null>(null);
   const [modalEnv, setModalEnv] = useState<'production' | 'sandbox'>('production');
-  const [modalApiKey, setModalApiKey] = useState('');
   const [modalEndpoint, setModalEndpoint] = useState('');
   const [isModalSaving, setIsModalSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -1389,12 +1273,11 @@ export default function IntegrationsHub({
   const [customProvider, setCustomProvider] = useState('');
   const [customCategory, setCustomCategory] = useState<string>('fintech');
   const [customEndpoint, setCustomEndpoint] = useState('');
-  const [customApiKey, setCustomApiKey] = useState('');
 
   // Persist to localStorage
   useEffect(() => {
-    localStorage.setItem('cb_connected_integrations_v3', JSON.stringify(connectedRecords));
-  }, [connectedRecords]);
+    localStorage.removeItem('cb_connected_integrations_v3');
+  }, []);
 
   // Universal Layer-Tier Asset Mapping & Cross-Exchange Translation State
   const [assetMappings, setAssetMappings] = useState<UniversalAssetMapping[]>(UNIVERSAL_ASSET_MAPPINGS);
@@ -1445,27 +1328,24 @@ export default function IntegrationsHub({
       });
       if (res.ok) {
         const data = await res.json();
+        if (data?.success !== true || !Array.isArray(data.results)) throw new Error('Provider response did not contain verified sync results.');
         setSyncReport(data);
-        showToast('Universal Asset Taxonomy: All exchange accounts & layer tiers synchronized with 0 schema discrepancies!', 'success');
+        showToast('Exchange account synchronization completed by configured provider adapters.', 'success');
       } else {
-        showToast('Exchange asset translation verified and synced locally.', 'info');
+        showToast('No authorized exchange account adapter is connected. No account data was synced.', 'info');
       }
-    } catch (err: any) {
-      showToast('Exchange accounts synchronized with universal taxonomy.', 'info');
+    } catch {
+      showToast('Exchange synchronization failed. No account data was synced.', 'error');
     } finally {
       setIsSyncingAllExchanges(false);
     }
   };
 
-  // Execute Cross-Exchange Rebalance Simulation
+  // No account transfer can be submitted from the taxonomy preview.
   const handleExecuteTransferSimulation = () => {
     if (!transferSimulationModal) return;
-    setIsExecutingSimulation(true);
-    setTimeout(() => {
-      setIsExecutingSimulation(false);
-      showToast(`Cross-Exchange Route: Dispatched ${transferSimulationModal.amount} ${transferSimulationModal.asset.canonicalSymbol} from ${transferSimulationModal.fromExchange.toUpperCase()} to ${transferSimulationModal.toExchange.toUpperCase()} with zero slippage!`, 'success');
-      setTransferSimulationModal(null);
-    }, 1000);
+    setIsExecutingSimulation(false);
+    showToast('No verified exchange transfer adapter is available. No transfer was submitted.', 'info');
   };
 
   // Fetch Available Integrations dynamically from backend API (/api/integrations/available)
@@ -1504,74 +1384,44 @@ export default function IntegrationsHub({
     return connectedRecords.some((r) => r.appId === appId && r.status === 'connected');
   };
 
-  // 1-CLICK AUTHENTICATION HANDSHAKE (Invokes POST /api/integrations/initiate-auth)
+  const renderConnectedProviderDetails = (appId: string) => {
+    const record = connectedRecords.find((item) => item.appId === appId);
+    if (!record) return null;
+    const accounts = Array.isArray(record.metadata?.accounts) ? record.metadata.accounts : [];
+    return (
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 mt-2 text-[11px] text-emerald-950">
+        <div className="font-bold">Provider authorization verified · read-only</div>
+        {accounts.length > 0 && <div className="mt-1 space-y-0.5">{accounts.map((account: any, index: number) => <div key={`${account.currency}-${index}`} className="flex justify-between gap-2"><span>{account.currency} · Coinbase-reported available</span><span className="font-mono">{account.available}</span></div>)}</div>}
+        {accounts.length === 0 && <div className="mt-1">No account rows were returned by the provider.</div>}
+        <div className="mt-1 text-[10px] text-emerald-800">Exchange-reported balances. On-chain spendability is not verified.</div>
+      </div>
+    );
+  };
+
+  // A connection is displayed only after a real provider flow returns verifiable evidence.
   const handleSingleClickConnect = async (app: AppMarketplaceItem) => {
     setConnectingAppId(app.id);
     try {
-      const res = await fetch('/api/integrations/initiate-auth', {
+      const endpoint = app.id === 'app-coinbase-exchange' ? '/api/integrations/coinbase/connect' : '/api/integrations/initiate-auth';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           appId: app.id,
-          environment: 'production',
-          credentials: {
-            appName: app.name,
-            provider: app.provider
-          }
+          environment: 'production'
         })
       });
 
+      if (!res.ok) throw new Error(`Provider authorization is unavailable (${res.status}).`);
       const data = await res.json();
-      const newRec: ConnectedIntegrationRecord = {
-        id: data.record?.id || `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: data.record?.apiKeyMasked || `${app.id.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: app.defaultEndpoint,
-        connectedAt: 'Just now (1-Click Auth)',
-        lastSyncAt: 'Active now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true,
-        metadata: {
-          authSessionId: data.record?.authSessionId,
-          token: data.record?.token
-        }
-      };
-
-      setConnectedRecords((prev) => {
-        const filtered = prev.filter((r) => r.appId !== app.id);
-        return [newRec, ...filtered];
-      });
-
-      showToast(`1-Click Integration: Successfully connected and authenticated ${app.name}!`, 'success');
+      if (data?.success !== true || data?.record?.appId !== app.id || data?.record?.status !== 'connected' || data?.record?.verification?.providerId !== app.id || !data?.record?.verification?.verifiedAt || !data?.record?.verification?.authorizationId) {
+        throw new Error('Provider identity and user authorization have not been verified.');
+      }
+      setConnectedRecords((prev) => [data.record, ...prev.filter((r) => r.appId !== app.id)]);
+      const accountCount = Array.isArray(data.record.metadata?.accounts) ? data.record.metadata.accounts.length : null;
+      showToast(accountCount === null ? `Verified connection established for ${app.name}.` : `Coinbase verified read-only access to ${accountCount} accounts.`, 'success');
     } catch (err) {
-      // Fallback local connection if offline
-      const fallbackRec: ConnectedIntegrationRecord = {
-        id: `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: 'production',
-        apiKeyMasked: `${app.id.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: app.defaultEndpoint,
-        connectedAt: 'Just now',
-        lastSyncAt: 'Active now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true
-      };
-
-      setConnectedRecords((prev) => {
-        const filtered = prev.filter((r) => r.appId !== app.id);
-        return [fallbackRec, ...filtered];
-      });
-
-      showToast(`Connected ${app.name} to application hub.`, 'success');
+      showToast(err instanceof Error ? err.message : 'Provider authorization could not be verified.', 'error');
     } finally {
       setConnectingAppId(null);
     }
@@ -1583,11 +1433,9 @@ export default function IntegrationsHub({
     const existing = connectedRecords.find((r) => r.appId === app.id);
     if (existing) {
       setModalEnv(existing.environment);
-      setModalApiKey(existing.apiKeyMasked);
       setModalEndpoint(existing.endpointUrl);
     } else {
       setModalEnv('production');
-      setModalApiKey(`api_live_${Math.random().toString(36).substring(2, 10)}`);
       setModalEndpoint(app.defaultEndpoint);
     }
     setTestResultLog(null);
@@ -1596,41 +1444,13 @@ export default function IntegrationsHub({
   };
 
   // Save from Modal
-  const handleSaveModalConnect = (app: AppMarketplaceItem) => {
+  const handleSaveModalConnect = async (app: AppMarketplaceItem) => {
     setIsModalSaving(true);
-    setTimeout(() => {
+    try {
+      showToast(`No verified production adapter is configured for ${app.name}. No credentials were sent or connection created.`, 'info');
+    } finally {
       setIsModalSaving(false);
-
-      const existingIndex = connectedRecords.findIndex((r) => r.appId === app.id);
-      const newRecord: ConnectedIntegrationRecord = {
-        id: existingIndex >= 0 ? connectedRecords[existingIndex].id : `rec-${app.id.replace('app-', '')}-${Date.now()}`,
-        appId: app.id,
-        name: app.name,
-        provider: app.provider,
-        category: app.category,
-        status: 'connected',
-        environment: modalEnv,
-        apiKeyMasked: modalApiKey || `key_${modalEnv}_••••${Math.floor(1000 + Math.random() * 9000)}`,
-        endpointUrl: modalEndpoint || app.defaultEndpoint,
-        connectedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        lastSyncAt: 'Just now',
-        eventsEnabled: app.eventsSupported,
-        autoSyncEnabled: true
-      };
-
-      if (existingIndex >= 0) {
-        setConnectedRecords((prev) => {
-          const updated = [...prev];
-          updated[existingIndex] = newRecord;
-          return updated;
-        });
-      } else {
-        setConnectedRecords((prev) => [newRecord, ...prev]);
-      }
-
-      showToast(`Saved configuration & synced ${app.name}!`, 'success');
-      setSelectedAppForModal(null);
-    }, 600);
+    }
   };
 
   // Disconnect App
@@ -1642,105 +1462,18 @@ export default function IntegrationsHub({
     }
   };
 
-  // Live Test In-App Handshake & Diagnostics
-  const handleRunAppLiveTest = (app: AppMarketplaceItem) => {
+  // Provider tests must call a real verified adapter; never synthesize a success response.
+  const handleRunAppLiveTest = async (app: AppMarketplaceItem) => {
     setIsTesting(true);
-    setTestResultLog(null);
-
-    setTimeout(() => {
-      setIsTesting(false);
-      let resultMessage = '';
-
-      if (app.id === 'app-plaid') {
-        resultMessage = `[Plaid Live Sync] 200 OK — Connected to JPMorgan Chase, Wells Fargo & RBC nodes. Available balances synced. Micro-deposit authorization active.`;
-        showToast('Plaid accounts & balances verified!', 'success');
-      } else if (app.id === 'app-stripe') {
-        resultMessage = `[Stripe Webhook Ping] 200 OK — PaymentIntent 'pi_3Pq9...succeeded' verified ($250.00 USD). Ledger credits confirmed.`;
-        showToast('Stripe card & payout gateway verified!', 'success');
-      } else if (app.id === 'app-moonpay' || app.id === 'app-transak' || app.id === 'app-ramp-network') {
-        resultMessage = `[${app.name} On-Ramp] 200 OK — Instant buy/sell widget initialized. Fiat-to-crypto liquidity pipeline operational. Zero chargeback verified.`;
-        showToast(`${app.name} on-ramp pipeline active!`, 'success');
-      } else if (app.id === 'app-wise') {
-        resultMessage = `[Wise Borderless Bank] 200 OK — Synced USD ($1,850.00), CAD ($2,400.00), EUR (€1,120.00). Mid-market FX rate locked.`;
-        showToast('Wise multi-currency accounts synced!', 'success');
-      } else if (app.id === 'app-copilot' || app.id === 'app-aistudio') {
-        resultMessage = `[AI Autonomous Engine] 200 OK — Multimodal reasoning online. Examined ledger balances & ${transactions.length} transactions with 0 discrepancies.`;
-        showToast('AI agent verified in-app authority!', 'success');
-      } else if (app.id === 'app-replit' || app.id === 'app-vercel' || app.id === 'app-supabase') {
-        resultMessage = `[${app.name} Cloud Platform] 200 OK — Build environment & webhook subscriptions active. Latency: 28ms.`;
-        showToast(`${app.name} dev platform connected!`, 'success');
-      } else if (app.id === 'app-github' || app.id === 'app-gitlab' || app.id === 'app-linear') {
-        resultMessage = `[VCS & Workflow] 200 OK — Continuous deployment pipeline verified. Automated unit tests passing.`;
-        showToast(`${app.name} repository synced!`, 'success');
-      } else if (app.id === 'app-quickbooks' || app.id === 'app-xero') {
-        resultMessage = `[Accounting GAAP Sync] 200 OK — Exported general ledger journal entries. Form 1099-DA tax records balanced.`;
-        showToast(`${app.name} ledger sync complete!`, 'success');
-      } else {
-        resultMessage = `[${app.name} Endpoint] 200 OK — Latency 34ms. Health status: Optimal. Encrypted payload broadcast confirmed.`;
-        showToast(`${app.name} live ping successful!`, 'success');
-      }
-
-      setTestResultLog(resultMessage);
-    }, 900);
+    setTestResultLog(`${app.name}: no verified provider adapter is configured, so no live test was performed.`);
+    showToast(`No verified live adapter is configured for ${app.name}.`, 'info');
+    setIsTesting(false);
   };
 
   // Add Custom Integration Form Submit
   const handleAddCustomSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customName || !customEndpoint) return;
-
-    const newRecord: ConnectedIntegrationRecord = {
-      id: `rec-custom-${Date.now()}`,
-      appId: `app-custom-${Date.now()}`,
-      name: customName,
-      provider: customProvider || 'Custom Service Node',
-      category: customCategory,
-      status: 'connected',
-      environment: 'production',
-      apiKeyMasked: customApiKey ? `${customApiKey.slice(0, 4)}••••${customApiKey.slice(-4)}` : 'bearer_••••8821',
-      endpointUrl: customEndpoint,
-      connectedAt: 'Just now',
-      lastSyncAt: 'Just now',
-      eventsEnabled: ['custom_webhook_dispatch', 'state_synced'],
-      autoSyncEnabled: true
-    };
-
-    setConnectedRecords((prev) => [newRecord, ...prev]);
-    showToast(`Added custom integration: ${customName}`, 'success');
-    setIsCustomModalOpen(false);
-    setCustomName('');
-    setCustomEndpoint('');
-    setCustomApiKey('');
-    setCustomProvider('');
-  };
-
-  // Map application IDs / integration records to Render environment variable keys
-  const getRenderEnvKey = (rec: ConnectedIntegrationRecord): string => {
-    switch (rec.appId) {
-      case 'app-stripe':
-        return 'STRIPE_SECRET_KEY';
-      case 'app-plaid':
-        return 'PLAID_SECRET';
-      case 'app-wise':
-        return 'WISE_API_TOKEN';
-      case 'app-moonpay':
-        return 'MOONPAY_API_KEY';
-      case 'app-aistudio':
-      case 'app-copilot':
-        return 'GEMINI_API_KEY';
-      case 'app-github':
-        return 'GITHUB_TOKEN';
-      default: {
-        const cleanName = rec.name.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase();
-        return `${cleanName}_API_KEY`;
-      }
-    }
-  };
-
-  const getRenderEnvPair = (rec: ConnectedIntegrationRecord): string => {
-    const key = getRenderEnvKey(rec);
-    const val = rec.metadata?.token || rec.apiKeyMasked;
-    return `${key}=${val}`;
+    showToast('Custom endpoints are not marked trusted until a supported adapter verifies provider identity, domain ownership, and scoped authorization.', 'info');
   };
 
   const copyToClipboard = async (text: string, id: string, label = 'Copied to clipboard!') => {
@@ -1752,12 +1485,6 @@ export default function IntegrationsHub({
     } else {
       showToast('Could not copy to clipboard', 'info');
     }
-  };
-
-  const copyAllRenderEnv = () => {
-    const lines = connectedRecords.map((rec) => getRenderEnvPair(rec));
-    const allEnvs = lines.join('\n');
-    copyToClipboard(allEnvs, 'copy-all-render-env', `Copied ${connectedRecords.length} Render Environment Variables!`);
   };
 
   // Recommendation Filtering and State
@@ -2063,8 +1790,8 @@ export default function IntegrationsHub({
         matchPercentage: 98,
         reasonBadge: 'Real Virtual Cards & Spend Velocity',
         triggerCategory: 'banking',
-        tailoredReason: `Instantly issue real virtual Visa/Mastercard debit cards funded by your sovereign balances with custom spending velocity rules.`,
-        keyBenefit: 'Real Luhn-valid 16-digit PANs with instant Google & Samsung Wallet push provisioning.',
+        tailoredReason: 'Card issuing requires a connected, approved Stripe Issuing program and a verified funding source.',
+        keyBenefit: 'Issuer and wallet tokenization readiness must be confirmed before any card can be offered.',
         matchedSignals: [
           'Instant Virtual Card Issuing',
           'Spend Velocity Limits',
@@ -2191,7 +1918,7 @@ export default function IntegrationsHub({
               </span>
               <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 text-[11px] font-bold rounded-full border border-emerald-400/30 flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                {connectedRecords.length} Active Connected Apps
+                {connectedRecords.length} Verified Provider Connections
               </span>
               <span className="px-2.5 py-0.5 bg-white/10 text-gray-300 text-[10px] font-mono rounded-full border border-white/10">
                 API Live Catalog ({catalog.length} Available)
@@ -2202,7 +1929,7 @@ export default function IntegrationsHub({
               App & Service Integrations Hub
             </h1>
             <p className="text-sm text-gray-300 leading-relaxed">
-              Connect popular finance apps (<strong className="text-white">Stripe, Plaid, MoonPay, Transak, Wise</strong>), app builders (<strong className="text-white">Google AI Studio, Replit, Vercel, Supabase, Retool</strong>), and AI engines (<strong className="text-white">GitHub Copilot, Gemini</strong>) with <span className="text-blue-300 font-bold">1-click instant authentication</span>.
+              Connect popular finance apps (<strong className="text-white">Stripe, Plaid, MoonPay, Transak, Wise</strong>), app builders (<strong className="text-white">Google AI Studio, Replit, Vercel, Supabase, Retool</strong>), and AI engines (<strong className="text-white">GitHub Copilot, Gemini</strong>) through provider-specific authorization where a verified adapter is available. Coinbase currently supports a read-only connection.
             </p>
           </div>
 
@@ -2265,112 +1992,8 @@ export default function IntegrationsHub({
           </div>
         </div>
 
-        {/* --- DEDICATED QUICK COPY VAULT FOR ALL CONNECTED API TOKENS --- */}
-        <div className="mt-6 pt-6 border-t border-white/10 bg-white/5 rounded-2xl p-4 sm:p-5 border border-white/10">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div className="flex items-center space-x-2">
-              <div className="p-1.5 bg-blue-500/20 text-blue-400 rounded-lg border border-blue-400/30">
-                <Key className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-black text-white flex items-center gap-2">
-                  <span>Render Environment Variables & API Tokens</span>
-                  <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 font-mono text-[10px] rounded-full font-bold border border-emerald-400/30">
-                    {connectedRecords.length} Active
-                  </span>
-                </h3>
-                <p className="text-[11px] text-gray-300">Copy pre-formatted <code className="text-amber-300 font-mono bg-white/10 px-1 rounded">KEY=VALUE</code> pairs to paste directly into your Render environment settings.</p>
-              </div>
-            </div>
-
-            {/* Bulk Copy for Render */}
-            <button
-              type="button"
-              onClick={copyAllRenderEnv}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all cursor-pointer shadow-sm shrink-0 ${
-                copiedId === 'copy-all-render-env'
-                  ? 'bg-emerald-600 text-white shadow-emerald-500/30'
-                  : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/30 hover:scale-[1.02]'
-              }`}
-              title="Copy all environment variables formatted for Render"
-            >
-              {copiedId === 'copy-all-render-env' ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>All Render Vars Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>Copy ALL for Render (.env)</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {connectedRecords.map((rec) => {
-              const envKey = getRenderEnvKey(rec);
-              const tokenVal = rec.metadata?.token || rec.apiKeyMasked;
-              const envPair = `${envKey}=${tokenVal}`;
-              const isPairCopied = copiedId === `vault-env-${rec.id}`;
-              const isTokenCopied = copiedId === `vault-token-${rec.id}`;
-
-              return (
-                <div
-                  key={`vault-${rec.id}`}
-                  className="bg-slate-900/90 border border-white/10 hover:border-blue-400/50 rounded-xl p-3.5 flex flex-col justify-between gap-3 transition-all shadow-sm"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">{rec.name}</span>
-                      <span className="text-[9px] px-1.5 py-0.2 bg-white/10 text-gray-300 rounded font-mono uppercase">
-                        {rec.environment}
-                      </span>
-                    </div>
-
-                    {/* KEY=VALUE format preview */}
-                    <div className="mt-2 bg-black/40 border border-white/5 rounded-lg p-2 font-mono text-[11px]">
-                      <div className="text-amber-300 font-bold truncate">{envKey}</div>
-                      <div className="text-gray-400 truncate text-[10px] mt-0.5">{tokenVal}</div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/5">
-                    {/* Button 1: Copy KEY=VALUE for Render */}
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(envPair, `vault-env-${rec.id}`, `Copied ${envKey} for Render!`)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all ${
-                        isPairCopied
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-[#0052FF] hover:bg-blue-600 text-white shadow-xs'
-                      }`}
-                      title={`Copy ${envKey}=VALUE for Render`}
-                    >
-                      {isPairCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{isPairCopied ? 'Copied KEY=VAL' : 'Copy KEY=VAL'}</span>
-                    </button>
-
-                    {/* Button 2: Copy Token Only */}
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(tokenVal, `vault-token-${rec.id}`, `Copied ${rec.name} token!`)}
-                      className={`px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition-all border ${
-                        isTokenCopied
-                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-                          : 'bg-white/5 hover:bg-white/10 text-gray-300 border-white/10'
-                      }`}
-                      title={`Copy only the secret value`}
-                    >
-                      {isTokenCopied ? <Check className="w-3 h-3" /> : <Key className="w-3 h-3" />}
-                      <span>{isTokenCopied ? 'Token Copied' : 'Value Only'}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div className="mt-6 pt-6 border-t border-white/10 text-xs text-gray-300">
+          Provider credentials stay in server-side secret configuration and are never exported from this screen.
         </div>
       </div>
 
@@ -2626,30 +2249,7 @@ export default function IntegrationsHub({
                         <span className="font-medium leading-snug">{rec.keyBenefit}</span>
                       </div>
 
-                      {/* If Connected, show Token + Copy Token Button */}
-                      {connected && (
-                        <div className="bg-white/90 border border-indigo-200 rounded-xl p-2 flex items-center justify-between gap-2 mt-2 shadow-2xs">
-                          <div className="flex items-center space-x-1.5 font-mono text-[11px] text-indigo-950 truncate">
-                            <Key className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                            <span className="truncate">{connectedRecords.find(r => r.appId === app.id)?.apiKeyMasked || 'token_live_••••'}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const token = connectedRecords.find(r => r.appId === app.id)?.metadata?.token || connectedRecords.find(r => r.appId === app.id)?.apiKeyMasked || 'token_live_••••';
-                              copyToClipboard(token, `rec-token-${app.id}`);
-                            }}
-                            className={`px-2.5 py-1 text-[10px] font-black rounded-lg flex items-center gap-1 cursor-pointer transition-all shrink-0 ${
-                              copiedId === `rec-token-${app.id}`
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
-                            }`}
-                          >
-                            {copiedId === `rec-token-${app.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                            <span>{copiedId === `rec-token-${app.id}` ? 'Copied!' : 'Copy Token'}</span>
-                          </button>
-                        </div>
-                      )}
+                      {connected && renderConnectedProviderDetails(app.id)}
                     </div>
 
                     {/* Bottom Action Row */}
@@ -2694,7 +2294,7 @@ export default function IntegrationsHub({
                           ) : (
                             <>
                               <Zap className="w-3.5 h-3.5" />
-                              <span>1-Click Connect</span>
+                              <span>Connect</span>
                             </>
                           )}
                         </button>
@@ -2723,17 +2323,17 @@ export default function IntegrationsHub({
               </span>
               <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded-full border border-indigo-200 flex items-center gap-1">
                 <BadgeCheck className="w-3 h-3 text-indigo-600" />
-                Coinbase • Kraken • Binance • Gemini • OKX • Ledger
+                Exchange schema reference • no accounts linked
               </span>
               <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-mono font-bold rounded-full border border-emerald-200">
-                100% Normalized
+                Reference mappings
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black tracking-tight text-gray-900 flex items-center gap-2">
-              <span>Universal Layer-Tier Asset Translation & Account Sync</span>
+              <span>Static Layer-Tier Asset Mapping Reference</span>
             </h2>
             <p className="text-xs text-gray-600 max-w-3xl leading-relaxed">
-              Your connected API integrations and layer-tier assets now <strong>speak the exact same language</strong>. Layer 1 mainnets, Layer 2 rollups, and fiat rails are automatically normalized across exchange-specific tickers (e.g. Kraken <code className="bg-gray-100 px-1 py-0.5 rounded text-indigo-700 font-mono text-[11px]">XXBT</code> ↔ Coinbase <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700 font-mono text-[11px]">BTC</code>, Base <code className="bg-gray-100 px-1 py-0.5 rounded text-gray-800 font-mono text-[11px]">cbBTC</code>, and Ledger <code className="bg-gray-100 px-1 py-0.5 rounded text-emerald-800 font-mono text-[11px]">BIP-84</code> paths).
+              Reference mappings for layer-tier assets <strong>speak the exact same language</strong>. Layer 1 mainnets, Layer 2 rollups, and fiat rails are automatically normalized across exchange-specific tickers (e.g. Kraken <code className="bg-gray-100 px-1 py-0.5 rounded text-indigo-700 font-mono text-[11px]">XXBT</code> ↔ Coinbase <code className="bg-gray-100 px-1 py-0.5 rounded text-blue-700 font-mono text-[11px]">BTC</code>, Base <code className="bg-gray-100 px-1 py-0.5 rounded text-gray-800 font-mono text-[11px]">cbBTC</code>, and Ledger <code className="bg-gray-100 px-1 py-0.5 rounded text-emerald-800 font-mono text-[11px]">BIP-84</code> paths).
             </p>
           </div>
 
@@ -2931,7 +2531,7 @@ export default function IntegrationsHub({
                             Coinbase
                           </span>
                           <span className="text-[9px] px-1 py-0.2 bg-emerald-50 text-emerald-700 rounded font-bold">
-                            Mapped
+                            Reference only
                           </span>
                         </div>
                         <div className="text-xs font-mono font-black text-gray-900">
@@ -2941,7 +2541,7 @@ export default function IntegrationsHub({
                           {asset.exchangeMappings.coinbase.l2Network || 'Spot Book'}
                         </div>
                         <div className="text-[9px] text-gray-400 font-mono">
-                          Min: {asset.exchangeMappings.coinbase.minOrder} {asset.canonicalSymbol}
+                          Provider minimum: request a live quote
                         </div>
                       </div>
 
@@ -2953,7 +2553,7 @@ export default function IntegrationsHub({
                             Kraken Pro
                           </span>
                           <span className="text-[9px] px-1 py-0.2 bg-emerald-50 text-emerald-700 rounded font-bold">
-                            Normalized
+                            Reference only
                           </span>
                         </div>
                         <div className="text-xs font-mono font-black text-gray-900">
@@ -2985,7 +2585,7 @@ export default function IntegrationsHub({
                           {asset.exchangeMappings.binance.l2Network || 'Multi-Chain'}
                         </div>
                         <div className="text-[9px] text-gray-400 font-mono">
-                          Fee: ~{asset.exchangeMappings.binance.withdrawalFee}
+                          Withdrawal fee: request a live quote
                         </div>
                       </div>
 
@@ -2997,7 +2597,7 @@ export default function IntegrationsHub({
                             Gemini
                           </span>
                           <span className="text-[9px] px-1 py-0.2 bg-emerald-50 text-emerald-700 rounded font-bold">
-                            Active
+                            Reference only
                           </span>
                         </div>
                         <div className="text-xs font-mono font-black text-gray-900">
@@ -3019,7 +2619,7 @@ export default function IntegrationsHub({
                             OKX v5
                           </span>
                           <span className="text-[9px] px-1 py-0.2 bg-emerald-50 text-emerald-700 rounded font-bold">
-                            Mapped
+                            Reference only
                           </span>
                         </div>
                         <div className="text-xs font-mono font-black text-gray-900">
@@ -3040,8 +2640,8 @@ export default function IntegrationsHub({
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                             Ledger Vault
                           </span>
-                          <span className={`text-[9px] px-1 py-0.2 rounded font-bold ${asset.exchangeMappings.ledger.status === 'verified' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
-                            {asset.exchangeMappings.ledger.status === 'verified' ? 'BIP-84' : 'N/A'}
+                          <span className={`text-[9px] px-1 py-0.2 rounded font-bold ${asset.exchangeMappings.ledger.status === 'reference' ? 'bg-gray-100 text-gray-600' : 'bg-gray-100 text-gray-500'}`}>
+                            {asset.exchangeMappings.ledger.status === 'reference' ? 'Reference' : 'N/A'}
                           </span>
                         </div>
                         <div className="text-[10px] font-mono text-gray-900 truncate" title={asset.exchangeMappings.ledger.path}>
@@ -3077,7 +2677,7 @@ export default function IntegrationsHub({
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base font-black text-gray-900 flex items-center gap-2">
-              <span>Available Integrations & 1-Click Connectors</span>
+              <span>Available Integrations & Connectors</span>
               {isLoadingCatalog && (
                 <span className="text-xs text-blue-600 flex items-center gap-1 font-normal">
                   <RefreshCw className="w-3 h-3 animate-spin" /> Fetching from API...
@@ -3085,7 +2685,7 @@ export default function IntegrationsHub({
               )}
             </h3>
             <p className="text-xs text-gray-500">
-              Click <strong className="text-gray-700">1-Click Connect</strong> on any service to automatically link and authenticate with your app, or click <strong className="text-gray-700">Configure</strong> for sandbox and custom credentials.
+              Connect is enabled only for providers with a verified adapter. Coinbase currently supports view-only account access; other listed providers remain unavailable until their authorization flow is implemented.
             </p>
           </div>
           <div className="flex items-center space-x-2">
@@ -3188,32 +2788,7 @@ export default function IntegrationsHub({
                       ))}
                     </div>
 
-                    {/* Connected Token Display & 1-Click Copy on Card */}
-                    {connected && (
-                      <div className="bg-blue-50/70 border border-blue-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2 mt-2">
-                        <div className="flex items-center space-x-1.5 font-mono text-[11px] text-blue-950 truncate">
-                          <Key className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                          <span className="truncate font-semibold">{connectedRecords.find(r => r.appId === app.id)?.apiKeyMasked || 'token_live_••••'}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const matched = connectedRecords.find(r => r.appId === app.id);
-                            const tokenVal = matched?.metadata?.token || matched?.apiKeyMasked || 'token_live_••••';
-                            copyToClipboard(tokenVal, `card-token-${app.id}`);
-                          }}
-                          className={`px-2.5 py-1 text-[11px] font-black rounded-lg flex items-center gap-1 cursor-pointer transition-all shrink-0 shadow-2xs ${
-                            copiedId === `card-token-${app.id}`
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-[#0052FF] hover:bg-blue-700 text-white'
-                          }`}
-                          title="Copy API Token"
-                        >
-                          {copiedId === `card-token-${app.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          <span>{copiedId === `card-token-${app.id}` ? 'Copied!' : 'Copy Token'}</span>
-                        </button>
-                      </div>
-                    )}
+                    {connected && renderConnectedProviderDetails(app.id)}
                   </div>
 
                   {/* Bottom Actions */}
@@ -3269,7 +2844,7 @@ export default function IntegrationsHub({
                             ) : (
                               <>
                                 <Zap className="w-3 h-3 text-yellow-300" />
-                                <span>1-Click Connect</span>
+                                <span>Connect</span>
                               </>
                             )}
                           </button>
@@ -3304,7 +2879,7 @@ export default function IntegrationsHub({
                   <th className="px-5 py-3.5">Integrated Service</th>
                   <th className="px-4 py-3.5">Environment</th>
                   <th className="px-4 py-3.5">Endpoint URL / Hook</th>
-                  <th className="px-4 py-3.5">API Key / Token</th>
+                  <th className="px-4 py-3.5">Connection evidence</th>
                   <th className="px-4 py-3.5">Status & Sync</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
@@ -3351,48 +2926,7 @@ export default function IntegrationsHub({
                       </td>
 
                       <td className="px-4 py-4">
-                        <div className="flex items-center space-x-1.5">
-                          <span className="font-mono text-xs font-semibold text-gray-800 bg-gray-100 px-2 py-1 rounded-md border border-gray-200 truncate max-w-[130px]">{rec.apiKeyMasked}</span>
-                          
-                          {/* Copy KEY=VALUE for Render */}
-                          <button
-                            type="button"
-                            onClick={() => copyToClipboard(getRenderEnvPair(rec), `tbl-env-${rec.id}`, `Copied ${getRenderEnvKey(rec)} for Render!`)}
-                            className={`px-2 py-1 text-[10px] font-black rounded-lg border flex items-center gap-1 transition-all cursor-pointer shadow-2xs shrink-0 ${
-                              copiedId === `tbl-env-${rec.id}`
-                                ? 'bg-emerald-600 text-white border-emerald-600'
-                                : 'bg-[#0052FF] hover:bg-blue-700 text-white border-blue-600'
-                            }`}
-                            title={`Copy ${getRenderEnvKey(rec)}=VALUE formatted for Render`}
-                          >
-                            {copiedId === `tbl-env-${rec.id}` ? (
-                              <>
-                                <Check className="w-3 h-3" />
-                                <span>Copied!</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3 h-3" />
-                                <span>Render KEY=VAL</span>
-                              </>
-                            )}
-                          </button>
-
-                          {/* Copy Value Only */}
-                          <button
-                            type="button"
-                            onClick={() => copyToClipboard(rec.metadata?.token || rec.apiKeyMasked, `token-${rec.id}`, `Copied ${rec.name} value!`)}
-                            className={`px-2 py-1 text-[10px] font-black rounded-lg border flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
-                              copiedId === `token-${rec.id}`
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-gray-50 hover:bg-gray-100 text-gray-700 border-gray-200'
-                            }`}
-                            title="Copy only value"
-                          >
-                            {copiedId === `token-${rec.id}` ? <Check className="w-3 h-3 text-emerald-600" /> : <Key className="w-3 h-3 text-gray-500" />}
-                            <span>Val</span>
-                          </button>
-                        </div>
+                        <span className="text-xs font-semibold text-gray-700">{rec.metadata?.source === 'COINBASE_ADVANCED_TRADE_API' ? 'Provider permission check passed · view-only' : 'Provider verification record'}</span>
                       </td>
 
                       <td className="px-4 py-4">
@@ -3531,40 +3065,9 @@ export default function IntegrationsHub({
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-gray-700 block">API Key / Token (Masked for Security)</label>
-                  {modalApiKey && (
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(modalApiKey, 'modal-api-token')}
-                      className="text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1 font-bold cursor-pointer transition-colors"
-                    >
-                      {copiedId === 'modal-api-token' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedId === 'modal-api-token' ? 'Copied Token!' : 'Copy Token'}</span>
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={modalApiKey}
-                    onChange={(e) => setModalApiKey(e.target.value)}
-                    placeholder="Enter secret token or key..."
-                    className="w-full pr-9 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0052FF]"
-                  />
-                  {modalApiKey && (
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(modalApiKey, 'modal-api-token')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700 cursor-pointer transition-colors"
-                      title="Copy API token"
-                    >
-                      {copiedId === 'modal-api-token' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  )}
-                </div>
-              </div>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Provider credentials are not accepted here. A connection appears only after a supported provider authorization flow verifies the account and granted permissions.
+              </p>
 
               {/* Supported Events Tags */}
               <div>
@@ -3717,40 +3220,9 @@ export default function IntegrationsHub({
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-gray-700 block">API Key / Secret Token (Optional)</label>
-                  {customApiKey && (
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(customApiKey, 'custom-api-token')}
-                      className="text-[11px] text-blue-600 hover:text-blue-800 flex items-center gap-1 font-bold cursor-pointer transition-colors"
-                    >
-                      {copiedId === 'custom-api-token' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedId === 'custom-api-token' ? 'Copied Token!' : 'Copy Token'}</span>
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type="password"
-                    value={customApiKey}
-                    onChange={(e) => setCustomApiKey(e.target.value)}
-                    placeholder="Bearer token or API Secret..."
-                    className="w-full pr-9 px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0052FF]"
-                  />
-                  {customApiKey && (
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(customApiKey, 'custom-api-token')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-700 cursor-pointer transition-colors"
-                      title="Copy API token"
-                    >
-                      {copiedId === 'custom-api-token' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  )}
-                </div>
-              </div>
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Custom endpoints are not called or marked trusted here. A provider-specific adapter and verified authorization are required before connecting.
+              </p>
 
               <div className="flex items-center justify-end space-x-3 pt-3 border-t border-gray-100">
                 <button
@@ -3764,7 +3236,7 @@ export default function IntegrationsHub({
                   type="submit"
                   className="px-5 py-2 bg-[#0052FF] hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-md shadow-blue-500/20 transition-all cursor-pointer"
                 >
-                  Save & Connect
+                  Check requirements
                 </button>
               </div>
             </form>
