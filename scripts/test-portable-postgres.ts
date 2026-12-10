@@ -75,6 +75,7 @@ assert.equal(revokeTrustGrant({ id: grantId, subjectId: 'synthetic-user-1', acto
 assert.equal(trustGrantAuthorized({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), false);
 assert.equal(trustGrantProviderConnection({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), null);
 assert.deepEqual(listTrustGrants('synthetic-user-1').filter((grant) => grant.id === grantId).map((grant) => grant.state), ['REVOKED']);
+assert.equal(listTrustGrants('synthetic-user-1').find((grant) => grant.id === grantId)?.providerPropagation, 'PENDING');
 assert.equal(psql(`SELECT state FROM unified7_trust_revocation_outbox WHERE grant_id='${grantId}';`), 'PENDING');
 assert.equal(psql(`SELECT count(*) FROM unified7_trust_grant_audit WHERE grant_id='${grantId}' AND event_type='REVOKED';`), '1');
 const revocationDeliveries = claimTrustRevocations('synthetic-worker', 5);
@@ -83,6 +84,7 @@ assert.equal(revocationDeliveries[0].providerConnectionId, 'fixture-connection')
 assert.equal(claimTrustRevocations('second-synthetic-worker', 5).length, 0, 'Concurrent workers cannot claim an active revocation lease');
 assert.equal(completeTrustRevocation(revocationDeliveries[0], 'synthetic-worker', true), true);
 assert.equal(psql(`SELECT state FROM unified7_trust_revocation_outbox WHERE grant_id='${grantId}';`), 'DELIVERED');
+assert.equal(listTrustGrants('synthetic-user-1').find((grant) => grant.id === grantId)?.providerPropagation, 'DELIVERED');
 assert.equal(completeTrustRevocation(revocationDeliveries[0], 'synthetic-worker', true), false, 'Delivery completion is fenced by its one-time attempt');
 assert.equal(createTrustGrant({
   id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', providerConnectionId: 'fixture-connection',

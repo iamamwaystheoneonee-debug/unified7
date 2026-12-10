@@ -113,16 +113,18 @@ export type TrustGrantSummary = {
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
+  providerPropagation: 'PENDING' | 'DELIVERED' | 'RETRY' | null;
 };
 
 export function listTrustGrants(subjectId: string): TrustGrantSummary[] {
   if (!subjectId.trim() || subjectId.length > 255) throw new Error('INVALID_TRUST_GRANT_SUBJECT');
   const rows = ledgerSql(`SELECT COALESCE(json_agg(json_build_object(
-      'id',id,'provider',provider,'providerConnectionId',provider_connection_id,
-      'capabilities',capabilities,'state',state,'createdAt',created_at,
-      'expiresAt',expires_at,'revokedAt',revoked_at
-    ) ORDER BY created_at DESC),'[]'::json)::text
-    FROM unified7_trust_grant WHERE subject_id=${sqlText(subjectId)};`);
+      'id',g.id,'provider',g.provider,'providerConnectionId',g.provider_connection_id,
+      'capabilities',g.capabilities,'state',g.state,'createdAt',g.created_at,
+      'expiresAt',g.expires_at,'revokedAt',g.revoked_at,'providerPropagation',o.state
+    ) ORDER BY g.created_at DESC),'[]'::json)::text
+    FROM unified7_trust_grant g LEFT JOIN unified7_trust_revocation_outbox o ON o.grant_id=g.id AND o.provider=g.provider
+    WHERE g.subject_id=${sqlText(subjectId)};`);
   try {
     const result: unknown = JSON.parse(rows);
     if (!Array.isArray(result)) throw new Error('invalid grant list');

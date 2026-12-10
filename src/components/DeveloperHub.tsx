@@ -55,6 +55,7 @@ interface TrustMeshGrant {
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
+  providerPropagation: 'PENDING' | 'DELIVERED' | 'RETRY' | null;
 }
 
 export default function DeveloperHub({
@@ -124,7 +125,7 @@ export default function DeveloperHub({
       const result = response.status === 202 ? await response.json() : null;
       if (response.status !== 202 || result?.state !== 'REVOKED') throw new Error('Trust Mesh could not revoke this permission.');
       setTrustGrants((previous) => previous.map((item) => item.id === grant.id
-        ? { ...item, state: 'REVOKED', revokedAt: new Date().toISOString() }
+        ? { ...item, state: 'REVOKED', revokedAt: new Date().toISOString(), providerPropagation: 'PENDING' }
         : item));
       showToast('UNIFIED7 revoked this permission and queued provider revocation.', 'success');
     } catch (error) {
@@ -833,6 +834,7 @@ export default function DeveloperHub({
                       </div>
                       <p className="text-[10px] text-gray-500">Connection ···{grant.providerConnectionId.slice(-6)} · Actions: {grant.capabilities.join(', ')}</p>
                       <p className="text-[10px] text-gray-400">Expires {new Date(grant.expiresAt).toLocaleString()}{grant.revokedAt ? ` · Revoked ${new Date(grant.revokedAt).toLocaleString()}` : ''}</p>
+                      {grant.revokedAt && <p className="text-[10px] text-gray-500">Provider revocation: {grant.providerPropagation === 'DELIVERED' ? 'delivered' : grant.providerPropagation === 'RETRY' ? 'retry queued' : 'awaiting delivery'}</p>}
                     </div>
                     {grant.state === 'ACTIVE' && (
                       <button type="button" onClick={() => handleRevokeTrustGrant(grant)} disabled={revokingTrustGrantId === grant.id}
