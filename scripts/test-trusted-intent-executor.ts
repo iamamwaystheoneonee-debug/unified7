@@ -18,6 +18,7 @@ let settlements = 0;
 let reviews = 0;
 const store: TrustedExecutionStore = {
   isAuthorized: () => authorized,
+  providerConnection: () => 'provider-connection-1',
   claim: () => { claims++; return { status: 'CLAIMED', attempt: 1 }; },
   settle: () => { settlements++; },
   review: () => { reviews++; },
@@ -28,8 +29,9 @@ const adapter: TrustProviderAdapter = {
   id: 'provider-1',
   status: async () => 'LIVE_VERIFIED',
   capabilities: async () => ['withdraw'],
-  execute: async (_intent, idempotencyKey) => {
+  execute: async (_intent, idempotencyKey, providerConnectionId?: string) => {
     assert.equal(idempotencyKey, signedIntent.intent.idempotencyKey);
+    assert.equal(providerConnectionId, 'provider-connection-1', 'Provider execution must use the exact connection authorized by the claimed grant');
     executes++;
     return evidence;
   },
@@ -49,16 +51,26 @@ assert.equal(claims, 1);
 assert.equal(executes, 1);
 assert.equal(settlements, 1);
 
+let unboundAdapterCalls = 0;
+const unboundExecutor = createTrustedIntentExecutor({
+  adapters: new Map([[adapter.id, { ...adapter, execute: async () => { unboundAdapterCalls++; return evidence; } }]]),
+  issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem,
+  store: { ...store, providerConnection: () => null },
+});
+await assert.rejects(unboundExecutor({ signedIntent, actor: 'test' }), /TRUST_GRANT_CONNECTION_UNAVAILABLE/);
+assert.equal(unboundAdapterCalls, 0, 'An unbound grant must not reach its provider adapter');
+assert.equal(claims, 2, 'Connection binding is resolved only after durable intent claim');
+
 const simulatedExecutor = createTrustedIntentExecutor({
   adapters: new Map([[adapter.id, { ...adapter, status: async () => 'SIMULATED' }]]),
   issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, store,
 });
 await assert.rejects(simulatedExecutor({ signedIntent, actor: 'test' }), /NOT_LIVE_VERIFIED/);
-assert.equal(claims, 1);
+assert.equal(claims, 2);
 
 authorized = false;
 await assert.rejects(executeTrustedIntent({ signedIntent, actor: 'test' }), /GRANT_REVOKED_OR_EXPIRED/);
-assert.equal(claims, 1);
+assert.equal(claims, 2);
 
 authorized = true;
 const badSettlementExecutor = createTrustedIntentExecutor({
@@ -66,7 +78,7 @@ const badSettlementExecutor = createTrustedIntentExecutor({
   issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, store,
 });
 await assert.rejects(badSettlementExecutor({ signedIntent, actor: 'test' }), /EVIDENCE_UNVERIFIED/);
-assert.equal(reviews, 1);
+assert.equal(reviews, 2);
 assert.equal(settlements, 1);
 
 const unregisteredExecutor = createTrustedIntentExecutor({

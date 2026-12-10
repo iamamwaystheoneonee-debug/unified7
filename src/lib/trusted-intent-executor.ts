@@ -4,6 +4,7 @@ import {
   recordTrustIntentReview,
   recordTrustIntentSettlement,
   trustGrantAuthorized,
+  trustGrantProviderConnection,
 } from '../db/postgres-ledger.js';
 import {
   hashSignedTransactionIntent,
@@ -15,6 +16,7 @@ import type { TrustProviderAdapter } from './trust-provider.js';
 export type TrustedExecutionStore = {
   claim: typeof claimTrustIntent;
   isAuthorized: typeof trustGrantAuthorized;
+  providerConnection: typeof trustGrantProviderConnection;
   settle: typeof recordTrustIntentSettlement;
   review: typeof recordTrustIntentReview;
 };
@@ -22,6 +24,7 @@ export type TrustedExecutionStore = {
 const postgresStore: TrustedExecutionStore = {
   claim: claimTrustIntent,
   isAuthorized: trustGrantAuthorized,
+  providerConnection: trustGrantProviderConnection,
   settle: recordTrustIntentSettlement,
   review: recordTrustIntentReview,
 };
@@ -91,7 +94,18 @@ export function createTrustedIntentExecutor(config: {
       throw new Error('TRUST_GRANT_REVOKED_OR_EXPIRED');
     }
 
-    const evidence = await adapter.execute(signed, intent.idempotencyKey);
+    const providerConnectionId = store.providerConnection({
+      id: intent.grantId,
+      subjectId: intent.subject,
+      provider: intent.provider,
+      operation: intent.operation,
+    });
+    if (!providerConnectionId) {
+      store.review({ nonce: intent.nonce, attempt, reason: 'authorized provider connection unavailable', actor: input.actor });
+      throw new Error('TRUST_GRANT_CONNECTION_UNAVAILABLE');
+    }
+
+    const evidence = await adapter.execute(signed, intent.idempotencyKey, providerConnectionId);
     if (evidence.provider !== intent.provider || !evidence.reference || evidence.status !== 'settled' ||
         !Number.isFinite(Date.parse(evidence.settledAt))) {
       store.review({ nonce: intent.nonce, attempt, reason: 'provider settlement evidence malformed', actor: input.actor });

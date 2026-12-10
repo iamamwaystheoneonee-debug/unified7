@@ -16,7 +16,7 @@ export interface TrustProviderAdapter {
   readonly id: string;
   status(): Promise<ProviderConnectionStatus>;
   capabilities(): Promise<readonly ProviderCapability[]>;
-  execute(intent: SignedTransactionIntent, idempotencyKey: string): Promise<ProviderSettlementEvidence>;
+  execute(intent: SignedTransactionIntent, idempotencyKey: string, providerConnectionId: string): Promise<ProviderSettlementEvidence>;
   verifySettlement(evidence: ProviderSettlementEvidence): Promise<boolean>;
   revoke?(connectionId: string): Promise<void>;
 }

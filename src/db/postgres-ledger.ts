@@ -132,6 +132,18 @@ export function trustGrantAuthorized(input: { id: string; subjectId: string; pro
     AND capabilities ? ${sqlText(input.operation)};`) === '1';
 }
 
+/** Resolve the grant's exact connected provider account after authorization. */
+export function trustGrantProviderConnection(input: { id: string; subjectId: string; provider: string; operation: TrustGrant['capabilities'][number] }, nowSeconds = Math.floor(Date.now() / 1000)): string | null {
+  if (!input.id || !input.subjectId || !input.provider || !TRUST_OPERATIONS.includes(input.operation) || !Number.isSafeInteger(nowSeconds)) return null;
+  const encoded = ledgerSql(`SELECT encode(convert_to(provider_connection_id,'UTF8'),'base64')
+    FROM unified7_trust_grant WHERE id=${sqlText(input.id)} AND subject_id=${sqlText(input.subjectId)}
+      AND provider=${sqlText(input.provider)} AND state='ACTIVE' AND expires_at > to_timestamp(${nowSeconds})
+      AND capabilities ? ${sqlText(input.operation)};`);
+  if (!encoded) return null;
+  const connectionId = Buffer.from(encoded, 'base64').toString('utf8');
+  return connectionId.length > 0 && connectionId.length <= 255 ? connectionId : null;
+}
+
 export function revokeTrustGrant(input: { id: string; subjectId: string; actor: string }): boolean {
   if (!input.id || !input.subjectId || !input.actor || input.actor.length > 128) throw new Error('INVALID_TRUST_GRANT_REVOCATION');
   const id = sqlText(input.id);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
-import { PostgresLedger, ledgerSql, postgresSessionRevoked, revokePostgresSession, claimTrustIntent, recordTrustIntentSettlement, createTrustGrant, trustGrantAuthorized, revokeTrustGrant, claimTrustRevocations, completeTrustRevocation } from '../src/db/postgres-ledger.js';
+import { PostgresLedger, ledgerSql, postgresSessionRevoked, revokePostgresSession, claimTrustIntent, recordTrustIntentSettlement, createTrustGrant, trustGrantAuthorized, trustGrantProviderConnection, revokeTrustGrant, claimTrustRevocations, completeTrustRevocation } from '../src/db/postgres-ledger.js';
 
 const dbName = process.env.PGDATABASE || '';
 assert.match(dbName, /^unified7_portable_test(?:_[a-z0-9]+)?$/, 'Only the isolated portable test database may be used');
@@ -28,6 +28,7 @@ assert.equal(createTrustGrant({
   capabilities: ['withdraw'], expiresAtSeconds: intentNow + 86400, actor: 'synthetic-test'
 }, intentNow), false, 'A grant ID cannot be overwritten');
 assert.equal(trustGrantAuthorized({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), true);
+assert.equal(trustGrantProviderConnection({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), 'fixture-connection');
 const intent = {
   nonce: randomUUID(), idempotencyKey: randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, ''),
   intentHash: 'a'.repeat(64), grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider',
@@ -64,6 +65,7 @@ assert.equal(psql(`SELECT state FROM unified7_transaction_intent WHERE nonce='${
 assert.equal(psql(`SELECT count(*) FROM unified7_trust_audit WHERE nonce='${intent.nonce}' AND event_type='SETTLED';`), '1');
 assert.equal(revokeTrustGrant({ id: grantId, subjectId: 'synthetic-user-1', actor: 'synthetic-test' }), true);
 assert.equal(trustGrantAuthorized({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), false);
+assert.equal(trustGrantProviderConnection({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), null);
 assert.equal(psql(`SELECT state FROM unified7_trust_revocation_outbox WHERE grant_id='${grantId}';`), 'PENDING');
 assert.equal(psql(`SELECT count(*) FROM unified7_trust_grant_audit WHERE grant_id='${grantId}' AND event_type='REVOKED';`), '1');
 const revocationDeliveries = claimTrustRevocations('synthetic-worker', 5);
