@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { createTransactionIntent } from '../src/lib/transaction-intent.js';
-import { executeTrustedIntent, type TrustedExecutionStore } from '../src/lib/trusted-intent-executor.js';
+import { createTrustedIntentExecutor, type TrustedExecutionStore } from '../src/lib/trusted-intent-executor.js';
 import type { TrustProviderAdapter } from '../src/lib/trust-provider.js';
 
 const pair = generateKeyPairSync('ed25519');
 const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-const now = 1_800_000_000_000;
+const now = Date.now();
 const signedIntent = createTransactionIntent({
   issuer: 'https://sovereigns.ca', audience: 'https://provider.example', privateKeyPem,
   subject: 'user-1', grantId: 'grant-1', provider: 'provider-1', operation: 'withdraw',
-  asset: 'CAD', amount: '12.00', network: 'INTERAC', destination: 'acct-1', now,
+  asset: 'CAD', amount: '12.00', network: 'INTERAC', destination: 'acct-1',
 });
 let authorized = true;
 let claims = 0;
@@ -35,22 +35,47 @@ const adapter: TrustProviderAdapter = {
   },
   verifySettlement: async () => true,
 };
+const registeredAdapters = new Map([[adapter.id, adapter]]);
+const executeTrustedIntent = createTrustedIntentExecutor({
+  adapters: registeredAdapters,
+  issuer: 'https://sovereigns.ca', audience: 'https://provider.example',
+  signingPrivateKeyPem: privateKeyPem, store,
+});
+registeredAdapters.clear(); // Runtime registry changes after boot cannot replace execution adapters.
 
-const result = await executeTrustedIntent({ signedIntent, adapter, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store });
+const result = await executeTrustedIntent({ signedIntent, actor: 'test' });
 assert.deepEqual(result, { status: 'SETTLED', providerReference: 'ref-1', attempt: 1 });
 assert.equal(claims, 1);
 assert.equal(executes, 1);
 assert.equal(settlements, 1);
 
-await assert.rejects(executeTrustedIntent({ signedIntent, adapter: { ...adapter, status: async () => 'SIMULATED' }, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /NOT_LIVE_VERIFIED/);
+const simulatedExecutor = createTrustedIntentExecutor({
+  adapters: new Map([[adapter.id, { ...adapter, status: async () => 'SIMULATED' }]]),
+  issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, store,
+});
+await assert.rejects(simulatedExecutor({ signedIntent, actor: 'test' }), /NOT_LIVE_VERIFIED/);
 assert.equal(claims, 1);
 
 authorized = false;
-await assert.rejects(executeTrustedIntent({ signedIntent, adapter, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /GRANT_REVOKED_OR_EXPIRED/);
+await assert.rejects(executeTrustedIntent({ signedIntent, actor: 'test' }), /GRANT_REVOKED_OR_EXPIRED/);
 assert.equal(claims, 1);
 
 authorized = true;
-await assert.rejects(executeTrustedIntent({ signedIntent, adapter: { ...adapter, verifySettlement: async () => false }, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /EVIDENCE_UNVERIFIED/);
+const badSettlementExecutor = createTrustedIntentExecutor({
+  adapters: new Map([[adapter.id, { ...adapter, verifySettlement: async () => false }]]),
+  issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, store,
+});
+await assert.rejects(badSettlementExecutor({ signedIntent, actor: 'test' }), /EVIDENCE_UNVERIFIED/);
 assert.equal(reviews, 1);
 assert.equal(settlements, 1);
+
+const unregisteredExecutor = createTrustedIntentExecutor({
+  adapters: new Map(), issuer: 'https://sovereigns.ca', audience: 'https://provider.example',
+  signingPrivateKeyPem: privateKeyPem, store,
+});
+await assert.rejects(unregisteredExecutor({ signedIntent, actor: 'test' }), /PROVIDER_NOT_REGISTERED/);
+assert.throws(() => createTrustedIntentExecutor({
+  adapters: new Map([['spoofed', adapter]]), issuer: 'https://sovereigns.ca', audience: 'https://provider.example',
+  signingPrivateKeyPem: privateKeyPem, store,
+}), /REGISTRY_INVALID/);
 console.log('Trusted transaction execution boundary tests passed.');
