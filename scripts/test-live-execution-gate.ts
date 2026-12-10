@@ -32,4 +32,7 @@ for (const route of [
   /app\.post\('\/api\/plaid\/exchange-public-token', requireAuth, rejectUnreconciledLiveExecution\('bank_account_link'\)\);/
 ]) assert.match(serverSource, route, 'bank account linking and ACH execution must remain unavailable without verified provider integration');
 
-console.log('PASS: unverified exchange, send, bank withdrawal, bank linking, bank deposits, and card routes fail closed without execution.');
+assert.match(serverSource, /app\.post\('\/api\/exchanges\/etransfer\/autodeposit\/check', requireAuth, requireMfa, \(_req: any, res: any\) => \{\s*return res\.status\(503\)/,
+  'Interac auto-deposit status must not be inferred from the email address');
+
+console.log('PASS: unverified exchange, send, bank withdrawal, bank linking, bank deposits, Interac auto-deposit, and card routes fail closed without execution.');

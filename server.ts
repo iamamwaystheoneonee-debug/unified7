@@ -5109,16 +5109,14 @@ app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, asy
 });
 
 // Check if an email has Auto-Deposit enabled
-app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (req: any, res: any) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: 'Email is required' });
-  
-  const cleanedInput = String(email).toLowerCase().replace(/[^a-z0-9@\.]/g, '');
-  const isAuto = cleanedInput.includes('auto') || 
-                 cleanedInput === 'mlaframboisemm@gmail.com' || 
-                 cleanedInput === 'marcel-auto@sovereign.com' || 
-                 cleanedInput.replace(/[^0-9]/g, '') === '9057184275';
-  res.json({ success: true, email, autodeposit: isAuto });
+app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).setHeader('Cache-Control', 'no-store').json({
+    success: false,
+    error: 'INTERAC_AUTODEPOSIT_PROVIDER_NOT_CONNECTED',
+    autodeposit: null,
+    verified: false,
+    message: 'Auto-deposit status is unavailable until an authenticated Interac or bank provider is connected.'
+  });
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
