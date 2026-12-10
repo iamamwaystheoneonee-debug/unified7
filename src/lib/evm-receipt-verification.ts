@@ -1,6 +1,9 @@
 import { Interface, isAddress, JsonRpcProvider, type JsonRpcProvider as JsonRpcProviderType } from 'ethers';
 
-const TRANSFER_INTERFACE = new Interface(['event Transfer(address indexed from,address indexed to,uint256 value)']);
+const TRANSFER_INTERFACE = new Interface([
+  'function transfer(address to,uint256 value) returns (bool)',
+  'event Transfer(address indexed from,address indexed to,uint256 value)',
+]);
 
 export type EvmReceiptExpectation = {
   chainId: number;
@@ -49,6 +52,7 @@ export async function verifyAvalancheReceipt(
         String(receipt.hash).toLowerCase() !== expected.transactionHash.toLowerCase()) {
       throw new Error('AVALANCHE_TRANSACTION_HASH_MISMATCH');
     }
+    if (Number((transaction as any).chainId) !== 43114) throw new Error('AVALANCHE_TRANSACTION_CHAIN_MISMATCH');
     const blockNumber = Number(receipt.blockNumber);
     if (!Number.isSafeInteger(blockNumber) || blockNumber < 0) throw new Error('INVALID_AVALANCHE_RECEIPT_BLOCK');
     if (Number(receipt.status) !== 1) return { status: 'FAILED', transactionHash: expected.transactionHash, blockNumber };
@@ -72,6 +76,19 @@ export async function verifyAvalancheReceipt(
     let settledTo: string;
     let settledAmount: bigint;
     if (expected.tokenAddress) {
+      if (!transaction.to || transaction.to.toLowerCase() !== expected.tokenAddress.toLowerCase()) {
+        throw new Error('AVALANCHE_TOKEN_CONTRACT_MISMATCH');
+      }
+      let calldata: ReturnType<typeof TRANSFER_INTERFACE.decodeFunctionData>;
+      try {
+        calldata = TRANSFER_INTERFACE.decodeFunctionData('transfer', (transaction as any).data);
+      } catch {
+        throw new Error('AVALANCHE_TOKEN_CALLDATA_INVALID');
+      }
+      if (String(calldata[0]).toLowerCase() !== expected.to.toLowerCase() ||
+          BigInt(calldata[1]).toString() !== expected.amountRaw || BigInt((transaction as any).value ?? 0) !== 0n) {
+        throw new Error('AVALANCHE_TOKEN_CALLDATA_MISMATCH');
+      }
       const matching = receipt.logs.flatMap((log: any) => {
         if (String(log.address).toLowerCase() !== expected.tokenAddress!.toLowerCase()) return [];
         try {
