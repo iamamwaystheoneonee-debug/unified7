@@ -10,7 +10,6 @@ import { fetchLiveExchangeRates } from '../lib/blockchain';
 import { canCoverWithdrawal, convertCadToUsd, convertUsdToCad } from '../lib/financial-hardening';
 import { StripePaymentElementModal } from './StripePaymentElementModal';
 import { StripeCanadaWireDeposit } from './StripeCanadaWireDeposit';
-import { SettlementConfirmationDialog, SettlementConfirmationData } from './SettlementConfirmationDialog';
 
 const bankUrls: Record<string, string> = {
   'Manulife Bank': 'https://www.manulifebank.ca',
@@ -144,7 +143,6 @@ export default function CashTransferModal({
   const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('instant');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawProgressStep, setWithdrawProgressStep] = useState(0);
-  const [showStripePayoutConfirm, setShowStripePayoutConfirm] = useState<boolean>(false);
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [usdCadRate, setUsdCadRate] = useState<number>(1.365);
@@ -2475,7 +2473,7 @@ export default function CashTransferModal({
                               <span>Direct Stripe Connected Account Payout</span>
                             </h4>
                             <p className="text-[10px] text-emerald-700 leading-relaxed font-medium">
-                              This will trigger a manual payout of your Stripe balance directly to your own connected bank account in Canada. The funds will be settled instantly or within 1-2 business days depending on your bank.
+                              Bank withdrawals are unavailable until an authenticated bank payout adapter is configured and can verify the destination and settlement.
                             </p>
                           </div>
 
@@ -2500,7 +2498,7 @@ export default function CashTransferModal({
                                 setLocalError(`Insufficient USD cash balance. You have US$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} available.`);
                                 return;
                               }
-                              setShowStripePayoutConfirm(true);
+                              setLocalError('Bank withdrawal is unavailable: no owner-bound bank payout adapter is connected. No funds were sent.');
                             }}
                             disabled={!withdrawAmount || isWithdrawing}
                             className="w-full py-3 bg-[#635BFF] hover:bg-[#4E46E5] disabled:bg-gray-300 text-white font-bold rounded-xl text-xs sm:text-sm cursor-pointer transition-colors flex items-center justify-center space-x-2"
@@ -2508,31 +2506,7 @@ export default function CashTransferModal({
                             <span>{isWithdrawing ? 'Dispatching Stripe Payout...' : 'Submit Stripe Payout Request'}</span>
                           </button>
 
-                          {/* STRIPE SETTLEMENT CONFIRMATION DIALOG WITH REAL-TIME PROGRESS RECONCILIATION */}
-                          <SettlementConfirmationDialog
-                            isOpen={showStripePayoutConfirm}
-                            onClose={() => setShowStripePayoutConfirm(false)}
-                            onConfirm={() => {
-                              handleExecuteStripePayout();
-                            }}
-                            isProcessing={isWithdrawing}
-                            data={{
-                              requestedAmountCad: parseFloat(withdrawAmount) || 0,
-                              requestedAmountUsd: cadToUsd(parseFloat(withdrawAmount) || 0),
-                              exchangeRate: usdCadRate,
-                              bankName: activeSelectedBankName || 'Tangerine Bank / Chequing Account (Connected)',
-                              accountMask: '•••••••• 6812',
-                              accountHolder: 'Marcel Laframboise',
-                              clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                              stripePrimaryAvailableUsd: 1475.20,
-                              stripeConnectedAvailableUsd: 850.00,
-                              treasuryReserveUsd: 5000.00,
-                              payoutId: `po_stripe_${Date.now().toString(36)}`,
-                              auditHash: `audit_${crypto.randomUUID().replace(/-/g, '')}`,
-                              timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-                              status: isWithdrawing ? 'processing' : 'preview'
-                            }}
-                          />
+
                         </div>
                       ) : (
                         /* INTERAC E-TRANSFER WITHDRAW VIEW */

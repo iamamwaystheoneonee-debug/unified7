@@ -1463,28 +1463,7 @@ export default function App() {
 
   const handleTriggerStripePayout = async (amountNum: number) => {
     setStripePayoutError(null);
-    setStripePayoutSuccess(null);
     setIsProcessingStripePayout(true);
-    setStripePayoutStep('processing');
-    setPayoutProgress(15);
-    setPayoutProgressStatus('Securing cryptographic ledger lock & verifying funds...');
-
-    const intervalId = setInterval(() => {
-      setPayoutProgress((prev) => {
-        if (prev < 40) {
-          setPayoutProgressStatus('Routing interbank transfer via Stripe ACH Express...');
-          return prev + 12;
-        } else if (prev < 80) {
-          setPayoutProgressStatus('Executing ACH dispatch & submitting bank clearing queue...');
-          return prev + 10;
-        } else if (prev < 95) {
-          setPayoutProgressStatus('Finalizing interbank settlement queue & generating receipt...');
-          return prev + 3;
-        }
-        return prev;
-      });
-    }, 250);
-
     try {
       const res = await fetch(buildApiUrl('/api/stripe/payout'), {
         method: 'POST',
@@ -1492,58 +1471,13 @@ export default function App() {
         body: JSON.stringify({ amount: amountNum })
       });
       const data = await res.json();
-      clearInterval(intervalId);
-
-      if (res.ok) {
-        setPayoutProgress(100);
-        setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
-
-        const receiptObj = {
-          payoutId: data.payoutId || data.id || `po_stripe_ach_${Date.now().toString(36)}`,
-          amountCad: amountNum,
-          amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
-          bankName: 'TD Canada Trust / Connected Checking',
-          accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
-          timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-          status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
-          clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-          auditHash: `audit_${(typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2)}`,
-          message: data.message || 'Payout reserved from ledger and queued for interbank settlement.'
-        };
-        setStripePayoutReceipt(receiptObj);
-
-        if (data.status === 'syncing') {
-          setStripePayoutSuccess(data.message || 'Liquidity buffer replenishing. Payout will execute automatically.');
-        } else if (data.status === 'PENDING_EXTERNAL_SETTLEMENT' || data.status === 'PENDING_MANUAL_SETTLEMENT') {
-          setStripePayoutSuccess(data.message || 'Payout reserved from ledger and queued for external settlement.');
-        } else {
-          setStripePayoutSuccess(`Payout of CA$${amountNum.toFixed(2)} initiated successfully to your connected bank account!`);
-        }
-        showToast(`Stripe payout of CA$${amountNum.toFixed(2)} queued for interbank settlement!`, 'success');
-
-        const paidUsd = amountNum / DEFAULT_USD_CAD_RATE;
-        setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
-        setStripeTotal((prev) => Math.max(0, prev - paidUsd));
-        setUsdBalance((prev) => Math.max(0, prev - paidUsd));
-
-        setStripePayoutAmount('');
-        fetchStripeBalance(true);
-        syncCoinbaseBalances();
-
-        setTimeout(() => {
-          setStripePayoutStep('receipt');
-        }, 600);
-      } else {
-        const errorMsg = typeof data.error === 'object' && data.error !== null
-          ? (data.error.message || data.error.code || JSON.stringify(data.error))
-          : (data.message || data.error || 'Failed to dispatch Stripe payout.');
-        setStripePayoutError(errorMsg);
-        setStripePayoutStep('preview');
-      }
+      const message = typeof data.error === 'object' && data.error !== null
+        ? (data.error.message || data.error.code || 'Bank withdrawal is unavailable.')
+        : (data.message || data.error || 'Bank withdrawal is unavailable.');
+      setStripePayoutError(message);
+      setStripePayoutStep('preview');
     } catch (err: any) {
-      clearInterval(intervalId);
-      setStripePayoutError(err.message || 'Payout request failed.');
+      setStripePayoutError(err.message || 'Bank withdrawal is unavailable.');
       setStripePayoutStep('preview');
     } finally {
       setIsProcessingStripePayout(false);

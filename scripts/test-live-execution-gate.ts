@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { UnreconciledLiveOperation } from '../api/live-execution-gate';
 
 const { rejectUnreconciledLiveExecution } = await import('../api/live-execution-gate');
@@ -17,5 +19,9 @@ for (const operation of ['exchange_trade', 'exchange_swap', 'coinbase_trade', 's
   assert.equal(response.body.transactionExecuted, false);
   assert.equal(typeof response.body.message, 'string');
 }
+
+const serverSource = readFileSync(fileURLToPath(new URL('../server.ts', import.meta.url)), 'utf8');
+assert.match(serverSource, /app\.post\('\/api\/stripe\/payout',\s*requireAuth,\s*requireMfa,\s*rejectUnreconciledLiveExecution\('bank_withdrawal'\)\);/,
+  'Stripe payouts must stop at the verified bank settlement gate until an owner-bound payout adapter exists');
 
 console.log('PASS: unverified exchange, send, bank withdrawal, and card routes fail closed without execution.');
