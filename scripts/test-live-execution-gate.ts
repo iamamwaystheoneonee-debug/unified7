@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import type { UnreconciledLiveOperation } from '../api/live-execution-gate';
 
 const { rejectUnreconciledLiveExecution } = await import('../api/live-execution-gate');
-for (const operation of ['exchange_trade', 'exchange_swap', 'coinbase_trade', 'server_key_send', 'server_wallet_send', 'server_settle_broadcast']) {
+for (const operation of ['exchange_trade', 'exchange_swap', 'coinbase_trade', 'server_key_send', 'server_wallet_send', 'server_settle_broadcast', 'bank_withdrawal', 'card_pos'] as UnreconciledLiveOperation[]) {
   let nextCalled = false;
   const response: { status?: number; body?: any } = {};
   const gate = rejectUnreconciledLiveExecution(operation as any);
@@ -14,6 +15,7 @@ for (const operation of ['exchange_trade', 'exchange_swap', 'coinbase_trade', 's
   assert.equal(response.body.success, false);
   assert.equal(response.body.operation, operation);
   assert.equal(response.body.transactionExecuted, false);
+  assert.equal(typeof response.body.message, 'string');
 }
 
-console.log('PASS: unreconciled exchange, swap, and server-key send routes fail closed without executing.');
+console.log('PASS: unverified exchange, send, bank withdrawal, and card routes fail closed without execution.');

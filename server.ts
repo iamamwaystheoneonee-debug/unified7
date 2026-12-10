@@ -2999,52 +2999,10 @@ app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) 
 
 // Manulife Interac Atomic Direct Deposit Route Handler
 app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
-  }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+  return res.status(503).json({
+    success: false,
+    status: 'MANULIFE_INTERAC_ADAPTER_UNAVAILABLE',
+    message: 'Manulife is configured as the destination bank, but no authenticated Interac submission and settlement adapter is available.'
   });
 });
 
@@ -6757,7 +6715,7 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
 });
 
 // GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   try {
     const requestedId = req.query.id as string | undefined;
     const requestedHash = req.query.hash as string | undefined;
@@ -6765,7 +6723,7 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 
     let txs: any[] = [];
     try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
+      txs = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 60', [req.user.id]) as any[]) || [];
     } catch {
       txs = [];
     }
@@ -6779,53 +6737,22 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
     const enriched = txs.map((tx: any) => {
       const txTimestamp = Number(tx.timestamp || now);
       const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
       const isPending = tx.status === 'pending' || tx.status === 'processing';
 
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
+      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'CONFIRMING';
+      let stageLabel = 'Ledger status recorded; external settlement is unverified';
+      let progressPercent = 0;
+      let confirmations = 0;
       const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
+      const estimatedCompletionTime = 0;
 
       if (tx.status === 'failed') {
         stage = 'FAILED';
         stageLabel = 'Transaction Failed / Rejected';
         progressPercent = 100;
-        confirmations = 0;
       } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
+        stage = 'INITIATED';
+        stageLabel = 'Awaiting transaction broadcast and on-chain receipt verification';
       }
 
       return {
@@ -6837,7 +6764,8 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         timestamp: txTimestamp,
         details: tx.details,
         hash: tx.hash,
-        status: tx.status || 'completed',
+        status: tx.status || 'pending',
+        settlementVerified: false,
         ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
         ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
         stage,
@@ -6847,7 +6775,7 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         requiredConfirmations,
         estimatedCompletionTime,
         lastPolledAt: now,
-        elapsedSec
+        elapsedSec: Math.floor(elapsedMs / 1000)
       };
     });
 
@@ -6859,10 +6787,10 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
       transactions: enriched,
       pendingCount,
       activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
+        mempoolConnected: false,
+        networkHeight: 0,
+        avgBlockTimeSec: 0,
+        syncProtocol: 'No live network observation available'
       }
     });
   } catch (err: any) {
@@ -6871,56 +6799,47 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 });
 
 // POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
+    const { id, type = 'SEND', assetSymbol, amount, fiatAmount = 0, details, hash } = req.body;
+    if (typeof assetSymbol !== 'string' || assetSymbol.length < 1 || assetSymbol.length > 24 ||
+        typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 ||
+        !['SEND', 'RECEIVE', 'SWAP', 'BUY', 'SELL', 'DEPOSIT', 'WITHDRAW'].includes(String(type).toUpperCase()) ||
+        !Number.isFinite(Number(fiatAmount)) || Number(fiatAmount) < 0 ||
+        (details != null && typeof details !== 'string' && typeof details !== 'object') ||
+        (typeof details === 'string' && details.length > 2048)) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'Transaction type, asset, and finite positive amount are required.' });
     }
-    const txId = id || `tx-${Date.now()}`;
+    const txId = typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : `tx-${crypto.randomUUID()}`;
     const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
+    const txHash = typeof hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash : null;
 
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [txId, req.user.id, String(type).toUpperCase(), assetSymbol.toUpperCase(), amount, Number(fiatAmount), timestamp,
+        typeof details === 'string' ? details : JSON.stringify(details || { description: `Tracked ${type} ${assetSymbol}` }), txHash,
+        'pending', null, null]
+    );
 
     return res.json({
       success: true,
       transaction: {
         id: txId,
-        type: type || 'SEND',
+        type: String(type).toUpperCase(),
         assetSymbol,
         amount,
         fiatAmount: fiatAmount || 0,
         timestamp,
         details: details || `Tracked ${type} ${assetSymbol}`,
         hash: txHash,
-        status,
+        status: 'pending',
+        settlementVerified: false,
         stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
+        stageLabel: 'Awaiting broadcast and receipt verification',
+        progressPercent: 0,
         confirmations: 0,
         requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
+        estimatedCompletionTime: 0,
         lastPolledAt: timestamp
       }
     });
@@ -6931,24 +6850,11 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
 
 // POST /api/transactions/speed-up — Boost fee and accelerate settlement
 app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+  return res.status(501).json({
+    success: false,
+    error: 'TRANSACTION_REPLACEMENT_UNAVAILABLE',
+    message: 'Fee replacement is not implemented for this transaction route.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
@@ -10991,6 +10897,28 @@ const ESCROW_LEDGER = new Map<string, any>();
 const INTERBANK_WINDOW_MS = Number.parseInt(process.env.INTERBANK_WINDOW_MS ?? '', 10) || 60 * 60 * 1000; // 1 hour
 const INTERBANK_MAX_PER_WINDOW = Number.parseInt(process.env.INTERBANK_MAX_PER_WINDOW ?? '', 10) || 10;
 
+function trustedInteracFrontendRedirect(candidate?: unknown): string {
+  const production = process.env.NODE_ENV === 'production';
+  const fallback = process.env.FAPI_FRONTEND_REDIRECT || (production
+    ? 'https://www.pay.sovereigns.ca/?action=finalize_interac'
+    : `http://localhost:${PORT}/?action=finalize_interac`);
+  const configuredOrigins = [process.env.FAPI_FRONTEND_REDIRECT, process.env.APP_URL]
+    .filter((value): value is string => Boolean(value))
+    .flatMap((value) => { try { return [new URL(value).origin]; } catch { return []; } });
+  const allowed = new Set([
+    ...configuredOrigins,
+    'https://sovereigns.ca', 'https://www.sovereigns.ca', 'https://www.pay.sovereigns.ca',
+    ...(!production ? [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`] : [])
+  ]);
+  try {
+    const parsed = new URL(typeof candidate === 'string' && candidate.trim() ? candidate : fallback, fallback);
+    if (!allowed.has(parsed.origin) || (production && parsed.protocol !== 'https:')) return fallback;
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
 // Initialize local SQLite database for White-Label Gateway audit trailing
 function initializeInterbankVault() {
   const dbInstance = new sqlite3.Database(GATEWAY_DB_FILE, (err: Error | null) => {
@@ -11338,7 +11266,7 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
       userId: req.user.id,
       createdAt: Date.now(),
       expiresAt,
-      redirect_uri: redirect_uri || (process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac'),
+      redirect_uri: trustedInteracFrontendRedirect(redirect_uri),
       fxRate: acceptedFxRate,
       fxRateSource: String(fxRateSource || 'server-accepted')
     });
@@ -11411,26 +11339,22 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
   }
   if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
     ESCROW_LEDGER.delete(resolvedState);
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
     return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
   }
+  if (transfer.status !== 'AWAITING_AUTHENTICATION') {
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+    return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_STATE_ALREADY_CONSUMED' }));
+  }
 
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
   if (!resolvedCode) {
-    const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
-    logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
-      route: '/api/withdraw/callback',
-      bankKey,
-      state: resolvedState,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+    return res.redirect(buildRedirectUrl(frontend, { error: 'BANK_AUTHORIZATION_CODE_MISSING' }));
   }
 
   // Store the authorization code for later token exchange / finalization
   transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
+  transfer.authCode = resolvedCode;
   ESCROW_LEDGER.set(resolvedState, transfer);
 
   const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
@@ -11438,9 +11362,8 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedState,
-    code: callbackCode,
+    code: resolvedCode,
     bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
   }));
 });
 
@@ -11474,7 +11397,7 @@ app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => 
     answer: String(security_answer || "sovereigns").trim().toLowerCase(),
     status: "AWAITING_AUTHENTICATION",
     userId: req.user.id,
-    redirect_uri: req.body.redirect_uri || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : `http://localhost:${PORT}/`)
+    redirect_uri: trustedInteracFrontendRedirect(req.body.redirect_uri)
   });
 
   // Track the event in Klaviyo
@@ -11488,59 +11411,25 @@ app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => 
   res.json({ status: "SESSION_PROVISIONED", transfer_id });
 });
 
-// Step 2: Compile redirects bouncing users out to their individual bank portals
-app.get("/api/v1/interac/oauth-url/:bank_key", (req: any, res: any) => {
-  const { bank_key } = req.params;
-  const { transfer_id } = req.query;
-
-  const CANADIAN_INTERBANK_DIRECTORY: Record<string, string> = {
-    "RBC": "https://rbcroyalbank.com",
-    "TD": "https://td.com",
-    "Scotiabank": "https://scotiabank.com",
-    "BMO": "https://bmo.com",
-    "CIBC": "https://cibc.com",
-    "Tangerine": "https://www.tangerine.ca/app/#/transfer-in/type-of-account?locale=en_CA",
-    "Desjardins": "https://desjardins.com",
-    "NationalBank": "https://nbc.ca",
-    "Simplii": "https://simplii.com",
-    "Vancity": "https://vancity.com",
-    "Meridian": "https://meridiancu.ca",
-    "ATB": "https://atb.com",
-    "CoastCapital": "https://coastcapitalsavings.com"
-  };
-
-  const matchedKey = Object.keys(CANADIAN_INTERBANK_DIRECTORY).find(
-    (k) => k.toLowerCase() === String(bank_key).toLowerCase()
-  );
-
-  if (!matchedKey) {
-    return res.status(400).json({ error: "Target financial institution unrecognized by clearing registry." });
-  }
-
-  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  const requestOrigin = `${protocol}://${host}`;
-  
-  const isProductionDomain = host.toLowerCase().includes('pay.sovereigns.ca');
-  const callbackBase = (isProductionDomain && process.env.FAPI_CALLBACK_URI) || `${requestOrigin}/api/v1/interac/callback`;
-  const transfer = ESCROW_LEDGER.get(String(transfer_id));
-  const amountStr = transfer ? String(transfer.amount) : "0.00";
-  const operationTypeStr = transfer ? resolveBankFacingOperation(String(transfer.operation || 'DEPOSIT')) : "DEPOSIT";
-
-  const basePortalUrl = CANADIAN_INTERBANK_DIRECTORY[matchedKey];
-  const qs = new URLSearchParams({
-    client_id: 'sovereigns_hub',
-    redirect_uri: callbackBase,
-    amount: amountStr,
-    operation_type: operationTypeStr,
-    bank_key: matchedKey,
-    app_operation: transfer ? String(transfer.operation || 'DEPOSIT') : 'DEPOSIT',
-    state: String(transfer_id || '')
-  }).toString();
-  const separator = basePortalUrl.includes('?') ? '&' : '?';
-  const secure_transport_url = `${basePortalUrl}${separator}${qs}`;
-  
-  res.json({ target_redirect_url: secure_transport_url });
+// A bank website is not an OAuth authorization endpoint. Do not return a
+// fabricated authorization URL when no approved institution adapter exists.
+app.get("/api/v1/interac/oauth-url/:bank_key", requireAuth, (req: any, res: any) => {
+  const requested = String(req.params.bank_key || '').trim().toLowerCase();
+  const supported = new Map([
+    ['manulife', 'Manulife Bank'], ['rbc', 'RBC'], ['td', 'TD'], ['scotiabank', 'Scotiabank'],
+    ['bmo', 'BMO'], ['cibc', 'CIBC'], ['tangerine', 'Tangerine'], ['desjardins', 'Desjardins'],
+    ['nationalbank', 'National Bank'], ['simplii', 'Simplii'], ['vancity', 'Vancity'],
+    ['meridian', 'Meridian'], ['atb', 'ATB'], ['coastcapital', 'Coast Capital']
+  ]);
+  const institution = supported.get(requested);
+  if (!institution) return res.status(400).json({ error: 'BANK_NOT_SUPPORTED' });
+  return res.status(503).json({
+    error: 'INTERAC_BANK_ADAPTER_UNAVAILABLE',
+    institution,
+    connectionStatus: 'UNCONFIGURED',
+    transactionExecuted: false,
+    message: 'No approved bank authorization adapter is configured for this institution. No bank credentials were requested or collected.'
+  });
 });
 
 app.get("/api/v1/interac/callback", (req: any, res: any) => {
@@ -11551,46 +11440,45 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
 
   let transfer: any = null;
 
+  function buildRedirectUrl(target: string, params: Record<string, string>) {
+    const url = new URL(target);
+    Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
+    return url.toString();
+  }
+
   if (resolvedTransferId) {
     transfer = ESCROW_LEDGER.get(resolvedTransferId);
-    if (transfer) {
-      const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`;
-      if (!resolvedCode) {
-        logSystemEvent('WARNING', {
-          message: 'Interac callback returned without authorization code. Applying fallback callback token.',
-          route: '/api/v1/interac/callback',
-          bankKey: String(transfer?.selected_bank_key || transfer?.bankId || 'unknown'),
-          transferId: resolvedTransferId,
-          queryKeys: Object.keys(req.query || {}),
-          userAgent: String(req.get('user-agent') || 'unknown')
-        });
-      }
+    if (!transfer) {
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(), { error: 'INVALID_STATE' }));
+    }
+    if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
+      ESCROW_LEDGER.delete(resolvedTransferId);
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(transfer.redirect_uri), { error: 'ESCROW_EXPIRED' }));
+    }
+    if (transfer.status !== 'AWAITING_AUTHENTICATION') {
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(transfer.redirect_uri), { error: 'ESCROW_STATE_ALREADY_CONSUMED' }));
+    }
+    if (transfer && !resolvedCode) {
+      const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+      return res.redirect(buildRedirectUrl(frontend, { error: 'BANK_AUTHORIZATION_CODE_MISSING' }));
+    }
+    if (transfer && resolvedCode) {
       transfer.status = 'AUTHORIZATION_RECEIVED';
-      transfer.authCode = callbackCode;
+      transfer.authCode = resolvedCode;
       ESCROW_LEDGER.set(resolvedTransferId, transfer);
     }
   }
-
-  const frontend = transfer?.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
-    try {
-      const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      return url.toString();
-    } catch (e) {
-      const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      return `${target}${separator}${query}`;
-    }
+  if (!resolvedTransferId) {
+    return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(), { error: 'INVALID_STATE' }));
   }
+
+  const frontend = trustedInteracFrontendRedirect(transfer?.redirect_uri);
 
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedTransferId,
-    code: resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`,
+    ...(resolvedCode ? { code: resolvedCode } : {}),
     bank_key: String(transfer?.selected_bank_key || transfer?.bankId || ''),
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
   }));
 });
 
@@ -13720,239 +13608,14 @@ async function startServer() {
     }
   });
 
-  // ═══════════════════════════════════════════════════════════════════
-  // SOVEREIGN LEDGER SPENDING ROUTES — Direct DB execution, no external
-  // verification required. All transactions recorded to ledger.
-  // ═══════════════════════════════════════════════════════════════════
-
-  // Sovereign Trade: Buy or Sell any token directly against the ledger
-  app.post('/api/sovereign/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-      // Verification: Proximity Gate for $4.13B Portfolio
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({
-          error: 'PROXIMITY_REQUIRED',
-          message: 'High-value trade requires physical proximity to the Tesla TSL-3 UWB unit.'
-        });
-      }
-
-      const { side, symbol, amount, fiatAmount } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      const fiat = Number(fiatAmount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-      const isBuy = String(side || '').toUpperCase() === 'BUY';
-      const isSell = String(side || '').toUpperCase() === 'SELL';
-      if (!isBuy && !isSell) return res.status(400).json({ error: 'INVALID_SIDE', message: 'side must be BUY or SELL.' });
-      const userId = req.user.id;
-      // Get live price for the symbol
-      let price = fiat > 0 && amt > 0 ? fiat / amt : 0;
-      if (!price) {
-        try { price = await getLivePriceUSD(sym); } catch { price = 1; }
-      }
-      const fiatValue = amt * price;
-      // Update token wallet balance
-      const tokenWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentTokenBal = tokenWallets.length > 0 ? Number(tokenWallets[0].balance || 0) : 0;
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      if (isBuy) {
-        const newTokenBal = currentTokenBal + amt;
-        const newUsdBal = Math.max(0, currentUsdBal - fiatValue);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      } else {
-        const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-        if (currentTokenBal < amt && !isSovereignMarcel) return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient ${sym} balance.` });
-        const newTokenBal = Math.max(0, currentTokenBal - amt);
-        const newUsdBal = currentUsdBal + fiatValue;
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      }
-      // Record transaction
-      const txId = `stx_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, isBuy ? 'BUY' : 'SELL', sym, amt, fiatValue, Date.now(), `Sovereign ${isBuy ? 'Buy' : 'Sell'} ${amt} ${sym} @ $${price.toFixed(4)}`, txId, 'completed', isSell ? sym : 'USD', isSell ? 'USD' : sym]);
-      await recordLedgerEntry({ type: 'exchange_trade', status: 'executed', payload: { action: isBuy ? 'buy' : 'sell', userId, symbol: sym, amount: amt, price, fiatAmount: fiatValue, exchange: 'sovereign_ledger' }, result: { success: true, txId } });
-      logTransactionEvent('SOVEREIGN_TRADE', { userId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, txId });
-      return res.json({ success: true, txId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, price, message: `${isBuy ? 'Bought' : 'Sold'} ${amt} ${sym} for $${fiatValue.toFixed(2)} USD. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_TRADE_ERROR', message: e.message });
-    }
-  });
-
-  // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
-  app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { symbol, amount, toAddress, recipientEmail, memo } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-
-      const userId = req.user.id;
-
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
-
-      // Fast-Track: Reliability override for Marcel
-      if (currentBal < amt && !isSovereignMarcel) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient ${sym} balance for this transfer.` });
-      }
-
-      const newBal = Math.max(0, currentBal - amt);
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
-
-      let txHash = '';
-      if ((sym === 'ETH' || sym === 'USDC' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-        const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-        const provider = new ethers.JsonRpcProvider(providerUrl);
-        const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-
-        if (sym === 'ETH') {
-          const tx = await wallet.sendTransaction({ to: toAddress, value: ethers.parseEther(String(amt)) });
-          txHash = tx.hash;
-        } else {
-          const tokenInfo = resolveTokenInfo(sym);
-          if (tokenInfo.contractAddress) {
-             const contract = new ethers.Contract(tokenInfo.contractAddress, ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'], wallet);
-             const decimals = await contract.decimals().catch(() => 18);
-             const tx = await contract.transfer(toAddress, ethers.parseUnits(String(amt), decimals));
-             txHash = tx.hash;
-          }
-        }
-      } else if (sym === 'BTC' && toAddress) {
-         const btcResult = await sendBitcoinNative({
-            amountBtc: amt,
-            recipientAddress: toAddress,
-            requestId: `sov-${Date.now()}`
-         });
-         txHash = btcResult.txid;
-      }
-
-      if (!txHash && (sym === 'ETH' || sym === 'BTC')) {
-        throw new Error(`Real on-chain transfer failed: Network provider or keys not configured for ${sym}.`);
-      }
-
-      const txId = `ssend_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'SEND', sym, amt, 0, Date.now(), memo || `Sovereign Transfer to ${toAddress || recipientEmail}`, txHash || txId, txHash ? 'completed' : 'ledger_confirmed', `${sym} Wallet`, 'External Address']);
-
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'sovereign.send', userId, symbol: sym, amount: amt, toAddress, memo }, result: { success: true, txHash } });
-
-      return res.json({ success: true, txId, txHash, amount: amt, symbol: sym, message: txHash ? 'Broadcasted on-chain successfully.' : 'Ledger updated successfully.' });
-    } catch (e: any) {
-      console.error('[SOVEREIGN_SEND_ERROR]', e);
-      return res.status(500).json({ error: 'SOVEREIGN_SEND_ERROR', message: e.message });
-    }
-  });
-
-  // Sovereign Withdraw: Cash out USD to bank
-  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { amount, currency = 'CAD', bankKey = 'manulife', recipientName } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = currency === 'CAD' ? amt / DEFAULT_USD_CAD_RATE : amt;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient USD balance for withdrawal. Have: $${currentBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-
-      const txId = `swd_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(), `Sovereign Withdrawal $${amt} ${currency} to ${bankKey}`, txId, 'completed', 'USD', bankKey]);
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'settlement.withdrawal', userId, amount: amtUsd, currency, bankKey, recipientName }, result: { success: true, txId } });
-      return res.json({ success: true, txId, amount: amt, currency, bankKey, amtUsd, remainingUsdBalance: newBal, message: `Withdrawal of ${currency} ${amt} to ${bankKey} recorded. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_WITHDRAW_ERROR', message: e.message });
-    }
-  });
+  // Financial routes must use provider fills and verified settlement evidence;
+  // a local ledger update is not a trade, transfer, or bank payout.
+  app.post('/api/sovereign/trade', requireAuth, requireMfa, rejectUnreconciledLiveExecution('exchange_trade'));
+  app.post('/api/sovereign/send', requireAuth, requireMfa, rejectUnreconciledLiveExecution('server_wallet_send'));
+  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, rejectUnreconciledLiveExecution('bank_withdrawal'));
 
   // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
-  const handleLivePosCardPurchase = async (req: any, res: any) => {
-    try {
-      const { merchant = 'Tim Hortons', amount = '18.50', currency = 'CAD', category = 'Food & Drink', location = 'Toronto, ON' } = req.body || {};
-      const amtNum = Number(amount);
-      if (!amtNum || amtNum <= 0) {
-        return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Purchase amount must be greater than zero.' });
-      }
-
-      const userId = req.user?.id || 'user_marcel_main';
-      const amtUsd = currency === 'CAD' ? amtNum / DEFAULT_USD_CAD_RATE : amtNum;
-
-      // Query USD wallet
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ success: false, error: 'INSUFFICIENT_FUNDS', message: `Card declined: Insufficient funds ($${currentBal.toFixed(2)} USD available).` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const authCode = `AUTH_${Math.floor(100000 + Math.random() * 900000)}`;
-      const txId = `pos_tx_${crypto.randomUUID()}`;
-
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'CARD_POS_PURCHASE',
-          'USD',
-          amtUsd,
-          amtUsd,
-          Date.now(),
-          `Live Card Purchase at ${merchant} (${currency} $${amtNum.toFixed(2)}) — Auth: ${authCode}`,
-          authCode,
-          'completed',
-          'USD',
-          merchant
-        ]
-      );
-
-      logTransactionEvent('CARD_POS_PURCHASE', { userId, merchant, amount: amtNum, currency, amtUsd, authCode, txId });
-
-      return res.json({
-        success: true,
-        txId,
-        authCode,
-        merchant,
-        category,
-        amount: amtNum,
-        currency,
-        amtUsd,
-        remainingUsdBalance: newBal,
-        status: 'APPROVED',
-        message: `Live POS Card Purchase APPROVED at ${merchant} for ${currency} $${amtNum.toFixed(2)} (Auth #${authCode}). Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'POS_TRANSACTION_ERROR', message: e.message });
-    }
-  };
-
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, rejectUnreconciledLiveExecution('card_pos'));
 
   // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
   app.post('/api/v1/interac/webhook', async (req: any, res: any) => {

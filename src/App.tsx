@@ -2624,7 +2624,7 @@ export default function App() {
       if (ledgerFilter === 'PENDING' && !(tx.status === 'pending' || tx.status === 'processing')) {
         return false;
       }
-      if (ledgerFilter === 'COMPLETED' && (tx.status === 'pending' || tx.status === 'processing' || tx.status === 'failed')) {
+      if (ledgerFilter === 'COMPLETED' && tx.settlementVerified !== true) {
         return false;
       }
       if (ledgerFilter === 'CRYPTO') {
@@ -3757,6 +3757,7 @@ export default function App() {
                   const isConvert = tx.type === 'CONVERT';
                   const isPending = tx.status === 'pending' || tx.status === 'processing';
                   const isFailed = tx.status === 'failed';
+                  const isSettlementVerified = tx.settlementVerified === true;
                   const txDate = new Date(tx.timestamp).toLocaleString(undefined, {
                     month: 'short',
                     day: 'numeric',
@@ -3820,10 +3821,14 @@ export default function App() {
                                 <span className="text-[10px] bg-red-100 text-red-700 font-bold px-2 py-0.5 rounded-full border border-red-200">
                                   Failed / Rejected
                                 </span>
-                              ) : (
+                              ) : isSettlementVerified ? (
                                 <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                  <span>Settled (3/3)</span>
+                                  <span>Settled & Reconciled</span>
+                                </span>
+                              ) : (
+                                <span className="text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-full border border-slate-200">
+                                  Ledger Entry · Settlement Unverified
                                 </span>
                               )}
 
@@ -3879,31 +3884,11 @@ export default function App() {
                           {/* In-Flight Real-Time Confirmation Progress Block */}
                           {isPending && (
                             <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-2">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-amber-900 flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-amber-600 animate-spin" />
-                                  Real-Time Settlement Progress: {tx.progressPercent || 25}%
-                                </span>
-                                <span className="font-mono text-[11px] text-amber-700 font-bold">
-                                  Stage: {tx.stageLabel || 'Mempool Relay'}
-                                </span>
-                              </div>
-
-                  
-                              <div className="w-full bg-amber-200/60 rounded-full h-2 overflow-hidden">
-                                <div 
-                                  className="bg-amber-500 h-full rounded-full transition-all duration-500" 
-                                  style={{ width: `${tx.progressPercent || 25}%` }} 
-                                />
-                              </div>
-
-                  
-                              <div className="flex items-center justify-between text-[10px] text-amber-700 font-mono">
-                                <span>Confirmations: {tx.confirmations || 0}/{tx.requiredConfirmations || 3} Blocks</span>
-                                <span>{tx.estimatedCompletionTime ? `Estimated Time: ~${tx.estimatedCompletionTime}s` : 'Settlement in progress...'}</span>
-                              </div>
-
-                  
+                              <span className="font-bold text-amber-900 flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                {tx.stageLabel || 'Awaiting broadcast and external receipt verification'}
+                              </span>
+                              <p className="text-[11px] text-amber-800">No progress or completion estimate is available until a network observer verifies the transaction.</p>
                             </div>
 
                   
@@ -3913,14 +3898,14 @@ export default function App() {
                             
                             {/* Blockchain section */}
                             <div className="bg-white p-3.5 rounded-xl border border-gray-150 space-y-2">
-                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">On-Chain Broadcast Details</span>
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Network Evidence</span>
                               
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Status:</span>
                                 <span className="col-span-2 font-bold flex items-center text-[11px]">
-                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${isPending ? 'bg-amber-500 animate-ping' : isFailed ? 'bg-red-500' : 'bg-green-500'}`} />
-                                  <span className={isPending ? 'text-amber-700' : isFailed ? 'text-red-700' : 'text-gray-800'}>
-                                    {isPending ? `Pending Confirmation (${tx.confirmations || 0}/3 Blocks)` : isFailed ? 'Transaction Rejected' : 'Broadcasted & Settled'}
+                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${isPending ? 'bg-amber-500' : isFailed ? 'bg-red-500' : isSettlementVerified ? 'bg-green-500' : 'bg-slate-500'}`} />
+                                  <span className={isPending ? 'text-amber-700' : isFailed ? 'text-red-700' : isSettlementVerified ? 'text-emerald-700' : 'text-slate-600'}>
+                                    {isPending ? 'Pending · receipt not verified' : isFailed ? 'Transaction Rejected' : isSettlementVerified ? 'Settled & Reconciled' : 'Ledger entry · settlement unverified'}
                                   </span>
                                 </span>
                               </div>
@@ -3930,7 +3915,7 @@ export default function App() {
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Block Height:</span>
                                 <span className="col-span-2 text-gray-700 font-mono font-semibold text-[11px]">
-                                  #{tx.blockHeight || (841029 + Math.floor(Math.random() * 500))}
+                                  {tx.blockHeight ?? 'Not observed'}
                                 </span>
                               </div>
 
@@ -3938,32 +3923,8 @@ export default function App() {
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Transaction Hash:</span>
-                                <span className="col-span-2 text-gray-700 font-mono text-[10px] truncate select-all" title={tx.hash || (() => {
-                                  const id = tx.id || '';
-                                  let hashVal = 0;
-                                  for (let i = 0; i < id.length; i++) {
-                                    hashVal = (hashVal << 5) - hashVal + id.charCodeAt(i);
-                                    hashVal |= 0;
-                                  }
-                                  const hex = Math.abs(hashVal).toString(16).padEnd(8, 'a') + 
-                                              Math.abs(hashVal * 31).toString(16).padEnd(8, 'b') + 
-                                              Math.abs(hashVal * 97).toString(16).padEnd(8, 'c') + 
-                                              Math.abs(hashVal * 157).toString(16).padEnd(8, 'd');
-                                  return '0x' + hex.substring(0, 40);
-                                })()}>
-                                  {tx.hash || (() => {
-                                    const id = tx.id || '';
-                                    let hashVal = 0;
-                                    for (let i = 0; i < id.length; i++) {
-                                      hashVal = (hashVal << 5) - hashVal + id.charCodeAt(i);
-                                      hashVal |= 0;
-                                    }
-                                    const hex = Math.abs(hashVal).toString(16).padEnd(8, 'a') + 
-                                                Math.abs(hashVal * 31).toString(16).padEnd(8, 'b') + 
-                                                Math.abs(hashVal * 97).toString(16).padEnd(8, 'c') + 
-                                                Math.abs(hashVal * 157).toString(16).padEnd(8, 'd');
-                                    return '0x' + hex.substring(0, 40);
-                                  })()}
+                                <span className="col-span-2 text-gray-700 font-mono text-[10px] truncate select-all" title={tx.hash || 'No transaction hash recorded'}>
+                                  {tx.hash || 'Not recorded'}
                                 </span>
                               </div>
 
@@ -3972,7 +3933,7 @@ export default function App() {
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">On-Chain Path:</span>
                                 <span className="col-span-2 text-gray-500 font-mono text-[10px] truncate">
-                                  {tx.fromAddress ? `${tx.fromAddress.slice(0, 8)}...` : 'Coinbase Hot Vault'} ➔ {tx.toAddress ? `${tx.toAddress.slice(0, 8)}...` : 'User Ledger Wallet'}
+                                  {tx.fromAddress ? `${tx.fromAddress.slice(0, 8)}…` : 'Unknown source'} ➔ {tx.toAddress ? `${tx.toAddress.slice(0, 8)}…` : 'Unknown destination'}
                                 </span>
                               </div>
 
@@ -3983,12 +3944,12 @@ export default function App() {
 
                             {/* Financial Accounting section */}
                             <div className="bg-white p-3.5 rounded-xl border border-gray-150 space-y-2">
-                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Double-Entry Audit Ledger</span>
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Accounting Reconciliation</span>
                               
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Ledger Debit (Dr):</span>
                                 <span className="col-span-2 text-blue-700 font-bold text-[11px]">
-                                  {tx.ledgerDebit || `${tx.type === 'BUY' ? 'Asset Inventory Account' : 'Fiat Cash Ledger'} (${tx.assetSymbol})`}
+                                  {tx.ledgerDebit || 'Not reconciled'}
                                 </span>
                               </div>
 
@@ -3997,7 +3958,7 @@ export default function App() {
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Ledger Credit (Cr):</span>
                                 <span className="col-span-2 text-emerald-700 font-bold text-[11px]">
-                                  {tx.ledgerCredit || `${tx.type === 'BUY' ? 'Cash Operational Reserve' : 'Asset Inventory Account'} (${tx.assetSymbol})`}
+                                  {tx.ledgerCredit || 'Not reconciled'}
                                 </span>
                               </div>
 
@@ -4006,16 +3967,16 @@ export default function App() {
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Clearing Method:</span>
                                 <span className="col-span-2 text-gray-700 font-semibold text-[11px]">
-                                  {tx.type === 'SEND' || tx.type === 'RECEIVE' ? 'Blockchain Settlement Layer' : 'Instant Internal Settlement Engine'}
+                                  {tx.network || 'Not recorded'}
                                 </span>
                               </div>
 
                   
 
                               <div className="grid grid-cols-3 gap-1">
-                                <span className="text-[10px] text-gray-400 font-bold">Compliance Log:</span>
+                                <span className="text-[10px] text-gray-400 font-bold">Compliance Evidence:</span>
                                 <span className="col-span-2 text-gray-500 text-[10px]">
-                                  Authorized under FinCEN and FINTRAC regional regulations.
+                                  {tx.settlementVerified ? 'Compliance evidence is attached to this settlement.' : 'No compliance evidence is attached to this transaction.'}
                                 </span>
                               </div>
 
@@ -4031,7 +3992,7 @@ export default function App() {
                           {/* Action footer in expanded transaction */}
                           <div className="flex items-center justify-between pt-2 border-t border-gray-200/80 flex-wrap gap-2">
                             <span className="text-[10px] text-gray-400 font-mono">
-                              Tx Audit Checksum: Validated & Signed
+                              {tx.settlementVerified ? 'Settlement evidence verified.' : 'Settlement evidence not verified.'}
                             </span>
                             <button
                               type="button"
@@ -4043,7 +4004,7 @@ export default function App() {
                               className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                             >
                               <QrCode className="w-3.5 h-3.5 text-blue-400" />
-                              <span>Share Verification QR</span>
+                              <span>{tx.settlementVerified ? 'Share Settlement Proof' : 'Share Transaction Record'}</span>
                             </button>
                           </div>
                         </div>

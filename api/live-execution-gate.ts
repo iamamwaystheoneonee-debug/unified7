@@ -1,4 +1,15 @@
-export type UnreconciledLiveOperation = 'exchange_trade' | 'exchange_swap' | 'coinbase_trade' | 'server_key_send' | 'server_wallet_send' | 'server_settle_broadcast';
+export type UnreconciledLiveOperation = 'exchange_trade' | 'exchange_swap' | 'coinbase_trade' | 'server_key_send' | 'server_wallet_send' | 'server_settle_broadcast' | 'bank_withdrawal' | 'card_pos';
+
+const REQUIREMENTS: Record<UnreconciledLiveOperation, string> = {
+  exchange_trade: 'A live quote, provider fill, and reconciled asset balances are required.',
+  exchange_swap: 'A live quote, slippage bounds, provider fill, and reconciled asset balances are required.',
+  coinbase_trade: 'An authenticated Coinbase order and reconciled fill record are required.',
+  server_key_send: 'A signer-bound intent and verified on-chain receipt are required.',
+  server_wallet_send: 'A signer-bound intent and verified on-chain receipt are required.',
+  server_settle_broadcast: 'An authenticated settlement record and verified on-chain receipt are required.',
+  bank_withdrawal: 'An authenticated bank payout adapter and provider settlement record are required.',
+  card_pos: 'An authenticated card processor authorization and settlement record are required.'
+};
 
 /**
  * Fail closed for legacy handlers that cannot prove authoritative settlement.
@@ -13,7 +24,7 @@ export function rejectUnreconciledLiveExecution(operation: UnreconciledLiveOpera
       error: 'LIVE_EXECUTION_RECONCILIATION_REQUIRED',
       operation,
       transactionExecuted: false,
-      message: 'This operation is unavailable until provider settlement or an on-chain receipt can be verified and durably reconciled.'
+      message: REQUIREMENTS[operation]
     });
   };
 }
