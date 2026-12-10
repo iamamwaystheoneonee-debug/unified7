@@ -64,7 +64,6 @@ import { secretsManager } from './src/lib/secrets-manager.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
-import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
 import { logLiveConnectionTelemetry, LIVE_GATEWAYS_TELEMETRY } from './src/lib/live-connection-logger.js';
 import { sendServerlessEmail } from './src/lib/serverless-email.js';
 import * as ValidationSchemas from './src/lib/validation-schemas.js';
@@ -2878,64 +2877,16 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
-// Interactive Wire Verification Endpoint
-app.get('/verify-wire/:ref', (req: any, res: any) => {
-  const { ref } = req.params;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
-  let foundTx: any = null;
-  try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
-    if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
-  }
-
-  const txId = foundTx?.id || ref;
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
-
-  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
-  const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-
-  res.setHeader('Content-Type', 'text/html');
-  return res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
-    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
-    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
-    .label { color: #64748b; font-weight: 600; }
-    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
-    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
-    <h1>Official Wire Transfer Verification</h1>
-    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
-    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
-    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
-    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
-    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
-    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
-    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
-    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
-    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
-    <div class="seal">
-      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
-      ${computedHmac}
-    </div>
-  </div>
-</body>
-</html>`);
+// Public wire verification is unavailable until an authenticated bank rail
+// adapter provides externally verifiable settlement records.
+app.get('/verify-wire/:ref', (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(503).json({
+    success: false,
+    status: 'BANK_SETTLEMENT_ADAPTER_NOT_CONNECTED',
+    externalSettlementStatus: 'NOT_VERIFIED',
+    message: 'No authenticated bank settlement record is available for verification.'
+  });
 });
 
 // Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
@@ -13682,31 +13633,19 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
-  app.post('/api/sovereign/confirmations/acknowledge', async (req: any, res: any) => {
-    try {
-      const ack = await processReceivingPartyConfirmation(req.body || {});
-      return res.json({ success: true, ack });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'CONFIRMATION_ACK_ERROR', message: e.message });
-    }
+  // Recipient acknowledgments require authenticated external settlement evidence.
+  app.post('/api/sovereign/confirmations/acknowledge', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false, status: 'EXTERNAL_SETTLEMENT_CONFIRMATION_UNAVAILABLE',
+      externalSettlementStatus: 'NOT_VERIFIED'
+    });
   });
 
-  // GET /api/sovereign/confirmations/receipt/:txId — Delivery & Receipt Verification Proof
-  app.get('/api/sovereign/confirmations/receipt/:txId', async (req: any, res: any) => {
-    try {
-      const { txId } = req.params;
-      const logs = db.execute('SELECT * FROM audit_logs WHERE id = ?', [`ack_${txId}`]) as any[];
-      return res.json({
-        success: true,
-        txId,
-        acknowledged: logs.length > 0,
-        proofDetails: logs[0] || null,
-        verifiedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR', message: e.message });
-    }
+  app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false, status: 'EXTERNAL_SETTLEMENT_CONFIRMATION_UNAVAILABLE',
+      externalSettlementStatus: 'NOT_VERIFIED'
+    });
   });
 
   // POST /api/sovereign/connections/audit — Audit & Log All 17 Live Gateway Connections
