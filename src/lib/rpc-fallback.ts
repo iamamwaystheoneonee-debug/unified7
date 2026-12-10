@@ -73,6 +73,15 @@ export const RPC_FALLBACK_MATRIX: Record<string, ChainRpcMatrix> = {
       'https://1rpc.io/matic'
     ]
   },
+  Avalanche: {
+    chainId: 43114,
+    chainName: 'Avalanche C-Chain',
+    endpoints: [
+      'https://api.avax.network/ext/bc/C/rpc',
+      'https://avalanche-c-chain-rpc.publicnode.com',
+      'https://1rpc.io/avax/c'
+    ]
+  },
   BNB: {
     chainId: 56,
     chainName: 'BNB Smart Chain',

@@ -10,7 +10,7 @@ import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
-export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
+export type EvmChainId = 1 | 10 | 56 | 137 | 43114 | 42161 | 8453;
 
 export interface EvmWatchTarget {
   addressId: string;
@@ -59,6 +59,7 @@ const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: s
   42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH', fallbackName: 'Arbitrum' },
   8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH', fallbackName: 'Base' },
   137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL', fallbackName: 'Polygon' },
+  43114: { name: 'Avalanche C-Chain', rpcEnv: 'EVM_RPC_URL_43114', nativeSymbol: 'AVAX', fallbackName: 'Avalanche' },
   56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB', fallbackName: 'BNB' },
 };
 
