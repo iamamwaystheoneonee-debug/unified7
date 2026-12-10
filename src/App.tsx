@@ -14,6 +14,7 @@ import { hashPin, encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
 const SmartRebalanceWidget = lazy(() => import('./components/SmartRebalanceWidget'));
 const YieldOptimizationView = lazy(() => import('./components/YieldOptimizationView'));
+const AaveV3Panel = lazy(() => import('./components/AaveV3Panel'));
 import AssetDetailModal from './components/AssetDetailModal';
 const EarnRewards = lazy(() => import('./components/EarnRewards'));
 const CoinbaseCard = lazy(() => import('./components/CoinbaseCard'));
@@ -3281,6 +3282,8 @@ export default function App() {
 
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
+          <div className="mx-auto max-w-7xl space-y-6">
+          <ErrorBoundary name="AaveV3EarnPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
           <YieldOptimizationView
             coins={coins}
             holdings={holdings}
@@ -3300,6 +3303,7 @@ export default function App() {
               setCurrentTab('trade');
             }}
           />
+          </div>
         )}
 
         {/* --- Tab 2: Trade marketplace --- */}
@@ -3523,6 +3527,7 @@ export default function App() {
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
           <div className="max-w-7xl mx-auto space-y-6">
+            <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
