@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { createTransactionIntent } from '../src/lib/transaction-intent.js';
+import { executeTrustedIntent, type TrustedExecutionStore } from '../src/lib/trusted-intent-executor.js';
+import type { TrustProviderAdapter } from '../src/lib/trust-provider.js';
+
+const pair = generateKeyPairSync('ed25519');
+const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const now = 1_800_000_000_000;
+const signedIntent = createTransactionIntent({
+  issuer: 'https://sovereigns.ca', audience: 'https://provider.example', privateKeyPem,
+  subject: 'user-1', grantId: 'grant-1', provider: 'provider-1', operation: 'withdraw',
+  asset: 'CAD', amount: '12.00', network: 'INTERAC', destination: 'acct-1', now,
+});
+let authorized = true;
+let claims = 0;
+let settlements = 0;
+let reviews = 0;
+const store: TrustedExecutionStore = {
+  isAuthorized: () => authorized,
+  claim: () => { claims++; return { status: 'CLAIMED', attempt: 1 }; },
+  settle: () => { settlements++; },
+  review: () => { reviews++; },
+};
+const evidence = { provider: 'provider-1', reference: 'ref-1', status: 'settled' as const, settledAt: new Date(now).toISOString(), evidence: { receipt: 'provider-signed' } };
+let executes = 0;
+const adapter: TrustProviderAdapter = {
+  id: 'provider-1',
+  status: async () => 'LIVE_VERIFIED',
+  capabilities: async () => ['withdraw'],
+  execute: async (_intent, idempotencyKey) => {
+    assert.equal(idempotencyKey, signedIntent.intent.idempotencyKey);
+    executes++;
+    return evidence;
+  },
+  verifySettlement: async () => true,
+};
+
+const result = await executeTrustedIntent({ signedIntent, adapter, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store });
+assert.deepEqual(result, { status: 'SETTLED', providerReference: 'ref-1', attempt: 1 });
+assert.equal(claims, 1);
+assert.equal(executes, 1);
+assert.equal(settlements, 1);
+
+await assert.rejects(executeTrustedIntent({ signedIntent, adapter: { ...adapter, status: async () => 'SIMULATED' }, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /NOT_LIVE_VERIFIED/);
+assert.equal(claims, 1);
+
+authorized = false;
+await assert.rejects(executeTrustedIntent({ signedIntent, adapter, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /GRANT_REVOKED_OR_EXPIRED/);
+assert.equal(claims, 1);
+
+authorized = true;
+await assert.rejects(executeTrustedIntent({ signedIntent, adapter: { ...adapter, verifySettlement: async () => false }, issuer: 'https://sovereigns.ca', audience: 'https://provider.example', signingPrivateKeyPem: privateKeyPem, actor: 'test', now, store }), /EVIDENCE_UNVERIFIED/);
+assert.equal(reviews, 1);
+assert.equal(settlements, 1);
+console.log('Trusted transaction execution boundary tests passed.');

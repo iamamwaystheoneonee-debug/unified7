@@ -1,0 +1,75 @@
+name: Trust Mesh PostgreSQL durability
+
+on:
+  pull_request:
+    paths:
+      - "ops/portable/sql/**"
+      - "src/db/postgres-ledger.ts"
+      - "src/lib/transaction-intent.ts"
+      - "src/lib/trust-provider.ts"
+      - "src/lib/trusted-intent-executor.ts"
+      - "src/lib/trust-revocation-worker.ts"
+      - "scripts/test-integration-trust.ts"
+      - "scripts/test-trusted-intent-executor.ts"
+      - "scripts/test-trust-revocation-worker.ts"
+      - "scripts/test-portable-postgres.ts"
+      - ".github/workflows/trust-mesh-postgres.yml"
+  push:
+    branches:
+      - "modernization/**"
+    paths:
+      - "ops/portable/sql/**"
+      - "src/db/postgres-ledger.ts"
+      - "src/lib/transaction-intent.ts"
+      - "src/lib/trust-provider.ts"
+      - "src/lib/trusted-intent-executor.ts"
+      - "src/lib/trust-revocation-worker.ts"
+      - "scripts/test-integration-trust.ts"
+      - "scripts/test-trusted-intent-executor.ts"
+      - "scripts/test-trust-revocation-worker.ts"
+      - "scripts/test-portable-postgres.ts"
+      - ".github/workflows/trust-mesh-postgres.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-durability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: unified7_portable_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d unified7_portable_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: test-only-password
+      PGDATABASE: unified7_portable_test
+      SOVEREIGN_DB_ENCRYPTION_KEY: trust-mesh-ci-only-encryption-key-not-for-production
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: TypeScript validation
+        run: npm run lint
+      - name: PostgreSQL migration, replay, recovery and revocation tests
+        run: npm run portable:test-postgres

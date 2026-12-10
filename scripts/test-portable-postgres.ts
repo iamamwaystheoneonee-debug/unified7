@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
-import { PostgresLedger, ledgerSql, postgresSessionRevoked, revokePostgresSession } from '../src/db/postgres-ledger.js';
+import { PostgresLedger, ledgerSql, postgresSessionRevoked, revokePostgresSession, claimTrustIntent, recordTrustIntentSettlement, createTrustGrant, trustGrantAuthorized, revokeTrustGrant, claimTrustRevocations, completeTrustRevocation } from '../src/db/postgres-ledger.js';
 
 const dbName = process.env.PGDATABASE || '';
 assert.match(dbName, /^unified7_portable_test(?:_[a-z0-9]+)?$/, 'Only the isolated portable test database may be used');
@@ -14,7 +14,70 @@ process.env.SOVEREIGN_DB_ENCRYPTION_KEY = key;
 const psql = (sql: string) => ledgerSql(sql);
 const migration = readFileSync(new URL('../ops/portable/sql/001-ledger.sql', import.meta.url), 'utf8');
 psql(migration);
+psql(readFileSync(new URL('../ops/portable/sql/002-trust-mesh.sql', import.meta.url), 'utf8'));
 assert.equal(psql('SELECT count(*) FROM unified7_ledger;'), '0', 'Test database must start empty');
+
+const intentNow = Math.floor(Date.now() / 1000);
+const grantId = 'grant-' + randomUUID();
+assert.equal(createTrustGrant({
+  id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', providerConnectionId: 'fixture-connection',
+  capabilities: ['withdraw'], expiresAtSeconds: intentNow + 86400, actor: 'synthetic-test'
+}, intentNow), true);
+assert.equal(createTrustGrant({
+  id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', providerConnectionId: 'fixture-connection',
+  capabilities: ['withdraw'], expiresAtSeconds: intentNow + 86400, actor: 'synthetic-test'
+}, intentNow), false, 'A grant ID cannot be overwritten');
+assert.equal(trustGrantAuthorized({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), true);
+const intent = {
+  nonce: randomUUID(), idempotencyKey: randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, ''),
+  intentHash: 'a'.repeat(64), grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider',
+  operation: 'withdraw' as const, expiresAtSeconds: intentNow + 300, actor: 'synthetic-test'
+};
+const readOnlyGrantId = 'grant-' + randomUUID();
+assert.equal(createTrustGrant({
+  id: readOnlyGrantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', providerConnectionId: 'read-only-connection',
+  capabilities: ['deposit'], expiresAtSeconds: intentNow + 86400, actor: 'synthetic-test'
+}, intentNow), true);
+assert.equal(trustGrantAuthorized({ id: readOnlyGrantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), false);
+assert.deepEqual(claimTrustIntent({ ...intent, nonce: randomUUID(), grantId: readOnlyGrantId }, intentNow), { status: 'AUTHORIZATION_DENIED' });
+const firstClaim = claimTrustIntent(intent, intentNow);
+const duplicateClaim = claimTrustIntent(intent, intentNow);
+const conflictingClaim = claimTrustIntent({ ...intent, intentHash: 'b'.repeat(64) }, intentNow);
+const recoveredClaim = claimTrustIntent(intent, intentNow + 121);
+const settlement = {
+  nonce: intent.nonce, providerReference: 'fixture-settlement-1',
+  evidence: { fixture: true }, actor: 'synthetic-test',
+};
+assert.throws(
+  () => recordTrustIntentSettlement({ ...settlement, attempt: 1 }),
+  /TRUST_INTENT_NOT_SETTLEABLE/,
+  'A worker whose lease was reclaimed cannot settle the intent',
+);
+assert.deepEqual(duplicateClaim, { status: 'DUPLICATE' });
+assert.deepEqual(conflictingClaim, { status: 'CONFLICT' });
+assert.deepEqual(claimTrustIntent({ ...intent, nonce: randomUUID() }, intentNow), { status: 'CONFLICT' });
+assert.deepEqual(claimTrustIntent({ ...intent, idempotencyKey: randomUUID() }, intentNow), { status: 'CONFLICT' });
+assert.deepEqual(firstClaim, { status: 'CLAIMED', attempt: 1 });
+assert.deepEqual(recoveredClaim, { status: 'RECOVERED', attempt: 2 });
+recordTrustIntentSettlement({ ...settlement, attempt: 2 });
+assert.equal(psql(`SELECT state FROM unified7_transaction_intent WHERE nonce='${intent.nonce}';`), 'SETTLED');
+assert.equal(psql(`SELECT count(*) FROM unified7_trust_audit WHERE nonce='${intent.nonce}' AND event_type='SETTLED';`), '1');
+assert.equal(revokeTrustGrant({ id: grantId, subjectId: 'synthetic-user-1', actor: 'synthetic-test' }), true);
+assert.equal(trustGrantAuthorized({ id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', operation: 'withdraw' }, intentNow), false);
+assert.equal(psql(`SELECT state FROM unified7_trust_revocation_outbox WHERE grant_id='${grantId}';`), 'PENDING');
+assert.equal(psql(`SELECT count(*) FROM unified7_trust_grant_audit WHERE grant_id='${grantId}' AND event_type='REVOKED';`), '1');
+const revocationDeliveries = claimTrustRevocations('synthetic-worker', 5);
+assert.equal(revocationDeliveries.length, 1);
+assert.equal(revocationDeliveries[0].providerConnectionId, 'fixture-connection');
+assert.equal(claimTrustRevocations('second-synthetic-worker', 5).length, 0, 'Concurrent workers cannot claim an active revocation lease');
+assert.equal(completeTrustRevocation(revocationDeliveries[0], 'synthetic-worker', true), true);
+assert.equal(psql(`SELECT state FROM unified7_trust_revocation_outbox WHERE grant_id='${grantId}';`), 'DELIVERED');
+assert.equal(completeTrustRevocation(revocationDeliveries[0], 'synthetic-worker', true), false, 'Delivery completion is fenced by its one-time attempt');
+assert.equal(createTrustGrant({
+  id: grantId, subjectId: 'synthetic-user-1', provider: 'fixture-provider', providerConnectionId: 'fixture-connection',
+  capabilities: ['withdraw'], expiresAtSeconds: intentNow + 86400, actor: 'synthetic-test'
+}, intentNow), false, 'A revoked grant ID cannot be reactivated');
+assert.equal(revokeTrustGrant({ id: grantId, subjectId: 'synthetic-user-1', actor: 'synthetic-test' }), false);
 
 const state = {
   users: [{ id: 'synthetic-user-1', name: 'Synthetic fixture', email: 'fixture@example.invalid' }],
