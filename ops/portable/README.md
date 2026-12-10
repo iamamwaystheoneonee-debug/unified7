@@ -29,6 +29,8 @@ For development only, initialize an empty ledger in this isolated database:
 
 Then run `up`. This starts one application writer and one isolated backup worker; application schedulers stay disabled to prevent duplicate or money-moving jobs. The application listens on localhost by default. The synthetic initializer creates empty collections only; do not use it against a production database.
 
+On an existing Compose deployment, use `update` to rebuild and restart the application. Both `up` and `update` wait for PostgreSQL and apply the Trust Mesh schema in a single transaction before starting the app and backup worker.
+
 ## 3. Back up and restore
 
 Management commands:

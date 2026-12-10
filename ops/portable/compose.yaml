@@ -18,7 +18,7 @@ services:
       - ledger_db:/var/lib/postgresql/data
       - ./sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "unified7", "-d", "unified7"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "unified7", "-d", "unified7"]
       interval: 5s
       timeout: 3s
       retries: 15

@@ -41,10 +41,12 @@ try {
       run('run', '--rm', '-e', 'PORTABLE_SYNTHETIC_INIT=yes', 'ledger', 'init-synthetic');
       break;
     case 'up':
-      run('up', '-d', '--wait', 'app', 'backup');
-      break;
     case 'update':
-      run('build', '--pull', 'app');
+      if (action === 'update') run('build', '--pull', 'app');
+      run('up', '-d', '--wait', 'postgres');
+      run('exec', '-T', 'postgres', 'psql', '-X', '-w', '--single-transaction',
+        '-v', 'ON_ERROR_STOP=1', '-U', 'unified7', '-d', 'unified7',
+        '-f', '/docker-entrypoint-initdb.d/002-trust-mesh.sql');
       run('up', '-d', '--wait', 'app', 'backup');
       break;
     case 'status':
