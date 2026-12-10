@@ -4,6 +4,7 @@ import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
 import { simulateAvalancheTransfer } from '../lib/avalanche-transfer-preflight';
+import { AVALANCHE_ERC20_ASSETS } from '../lib/avalanche-assets';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
 import {
   UNIVERSAL_TOKEN_REGISTRY,
@@ -166,8 +167,7 @@ const COMMON_ERC20_TOKENS: NetworkToken[] = [
   { symbol: 'TIA', name: 'Celestia', address: '0x0000000000000000000000000000000000000000', decimals: 18, estimatedPrice: 5.80 },
   { symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
   { symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15, chainId: 1 },
-  { symbol: 'USDC', name: 'USD Coin', address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', decimals: 6, estimatedPrice: 1.0, chainId: 43114 },
-  { symbol: 'USDT', name: 'Tether USD', address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', decimals: 6, estimatedPrice: 1.0, chainId: 43114 }
+  ...AVALANCHE_ERC20_ASSETS
 ];
 
 const POPULAR_TOKEN_PRICES: Record<string, number> = {
