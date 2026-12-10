@@ -45,6 +45,7 @@
     "test:production-suite": "tsx test-production-suite.ts",
     "test:final-comprehensive": "tsx test-final-comprehensive.ts",
     "portable:package": "node ops/portable/package.mjs",
+    "portable:test-installer": "node ops/portable/test-installer.mjs",
     "portable:test-postgres": "esbuild ops/portable/ledger-tool.ts --bundle --platform=node --format=cjs --outfile=dist/ledger-tool.cjs && tsx scripts/test-portable-postgres.ts",
     "test:integration-api-keys": "tsx scripts/test-integration-api-keys.ts",
     "test:integration-trust": "tsx scripts/test-integration-trust.ts",

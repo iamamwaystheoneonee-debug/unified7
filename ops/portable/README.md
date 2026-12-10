@@ -11,14 +11,14 @@ This branch prepares a self-hosted application and a separately gated Google Clo
 
 ## 2. Install an isolated local environment
 
-Run from the repository root:
+Run from the repository root. Node.js 22+, Docker, Docker Compose v2, and a running Docker engine are checked automatically before installation:
 
 | Platform | Command |
 | --- | --- |
 | Linux | `./ops/portable/manage.sh install` |
 | Windows | `./ops/portable/manage.ps1 install` |
 
-The installer creates `ops/portable/.portable.env` with generated database, ledger, session, and Ed25519 trust-signing secrets plus the owner email. Keep that file out of source control and protect it as a secret. It builds the container image and starts an empty local PostgreSQL database. It does not insert sample balances or connect to production.
+The installer creates `ops/portable/.portable.env` with generated database, ledger, session, and Ed25519 trust-signing secrets plus the owner email. It does not print secret values. On Unix it restricts the file to the current user; on Windows it removes inherited ACL entries and grants access to the current user, SYSTEM, and local Administrators. Keep the file out of source control and preserve it for recovery. Existing configuration is validated and retained; if it is incomplete, installation stops rather than replacing secrets. Installation builds the app image, starts PostgreSQL, applies the idempotent Trust Mesh schema, starts the app and backup worker, then checks `/api/health`.
 
 For development only, initialize an empty ledger in this isolated database:
 
@@ -29,7 +29,7 @@ For development only, initialize an empty ledger in this isolated database:
 
 Then run `up`. This starts one application writer and one isolated backup worker; application schedulers stay disabled to prevent duplicate or money-moving jobs. The application listens on localhost by default. The synthetic initializer creates empty collections only; do not use it against a production database.
 
-On an existing Compose deployment, use `update` to rebuild and restart the application. Both `up` and `update` wait for PostgreSQL and apply the Trust Mesh schema in a single transaction before starting the app and backup worker.
+On an existing Compose deployment, use `update` to rebuild and restart the application. `up` starts/reconciles existing services without rebuilding. `repair` rebuilds the app from the local source and reconciles services without pulling a new base image. These commands preserve the named database volume and do not run destructive database operations. All three wait for PostgreSQL, apply the Trust Mesh schema in a single transaction before starting the app and backup worker, and check `/api/health`.
 
 ## 3. Back up and restore
 
@@ -63,7 +63,11 @@ The installer and CI do not provision cloud resources. No cloud apply has been p
 
 After changes are reviewed and committed, run `npm run portable:package`. The packager rejects a dirty worktree and creates `dist/unified7-portable.zip` from the committed Git tree. It omits Git metadata, local environment files, credentials, archives, and production records.
 
-## 7. Integrations and production gates
+## 7. Installer validation
+
+Run `npm run portable:test-installer` for static checks of the supported installer actions, secret-preservation rules, health check, and non-destructive Compose operations. Also run `node --check ops/portable/manage.mjs`. A live install requires Node 22+, Docker Compose v2, a running Docker engine, and a supported host; those services are not available in every development environment. This repository does not claim a clean-device install validation or signed installer artifact.
+
+## 8. Integrations and production gates
 
 ### UNIFIED7 Connect trust receipts
 
