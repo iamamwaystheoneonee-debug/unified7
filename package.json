@@ -62,7 +62,7 @@
     "test:withdrawal:tangerine-fallback-finalize": "tsx scripts/test-tangerine-fallback-finalize-e2e.ts",
     "test:wise-e2e-local": "tsx scripts/test-wise-e2e-local.ts",
     "verify:prod-env": "node scripts/verify-production-env.mjs",
-    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security && npm run test:ledger-core-invariants && npm run test:integration-api-keys && npm run test:integration-trust && npm run test:coinbase-readonly && npm run test:kraken-readonly && npm run test:circle-wallet-readonly && npm run test:u7d-reserves-unverified && npm run test:evm-signer-authorization && npm run test:live-execution-gate && npm run test:aave-v3-transactions && npm run test:avalanche-assets",
+    "test": "npm run test:verification && npm run test:auth-security && npm run test:bootstrap-security && npm run test:auth-api-security && npm run test:transaction-security && npm run test:ledger-core-invariants && npm run test:integration-api-keys && npm run test:integration-trust && npm run test:coinbase-readonly && npm run test:kraken-readonly && npm run test:circle-wallet-readonly && npm run test:u7d-reserves-unverified && npm run test:evm-signer-authorization && npm run test:live-execution-gate && npm run test:aave-v3-transactions && npm run test:avalanche-assets && npm run test:multi-chain-watch-sync",
     "test:bitcoin-utxo-audit": "tsx scripts/test-bitcoin-utxo-audit.ts",
     "test:multi-chain-watch-sync": "tsx scripts/test-multi-chain-watch-sync.ts",
     "test:unified-asset-registry": "tsx scripts/test-unified-asset-registry.ts",

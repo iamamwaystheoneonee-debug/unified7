@@ -8,6 +8,7 @@
  */
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { getSortedEndpointsForChain } from './rpc-fallback';
+import { AVALANCHE_ERC20_ASSETS } from './avalanche-assets';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
 export type EvmChainId = 1 | 10 | 56 | 137 | 43114 | 42161 | 8453;
@@ -110,9 +111,12 @@ const BUILT_IN_EVM_WATCH_TOKENS: EvmWatchToken[] = [
     address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
     symbol: 'USDC',
   },
-  // Issuer-published native Avalanche assets (not legacy bridged USDC.e/USDT.e).
-  { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
-  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT' },
+  // Keep native USDC, native USDT, and bridged USDC.e separately identifiable.
+  ...AVALANCHE_ERC20_ASSETS.map((asset) => ({
+    chainId: asset.chainId,
+    address: asset.address,
+    symbol: asset.symbol.toUpperCase(),
+  })),
 ];
 
 /**

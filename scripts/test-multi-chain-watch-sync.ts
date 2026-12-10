@@ -9,7 +9,8 @@ assert.deepEqual(tokens, [
   { chainId: 1, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol: 'USDC' },
   { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
   { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT' },
-], 'Native Ethereum USDC and issuer-published native Avalanche USDC/USDT are scanned by default.');
+  { chainId: 43114, address: '0xA7D7079b0FEaD91F3e65f86E8915Cb59c1a4C664', symbol: 'USDC.E' },
+], 'Ethereum USDC and Avalanche native USDC, native USDT, and bridged USDC.e are reconciled as distinct assets.');
 assert.equal(tokens.filter((token) => token.chainId === 1 && token.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48').length, 1,
   'Ethereum USDC proxy must be scanned once, not duplicated as its implementation.');
 
