@@ -87,8 +87,7 @@ export function createTrustedIntentExecutor(config: {
     if (claim.status !== 'CLAIMED' && claim.status !== 'RECOVERED') throw new Error(`TRUST_INTENT_${claim.status}`);
     const attempt = claim.attempt;
 
-    // Re-check revocation immediately before external execution. Provider calls
-    // must honor the signed idempotency key to make lease recovery safe.
+    // Re-check revocation and account scope before calling the provider.
     if (!store.isAuthorized({ id: intent.grantId, subjectId: intent.subject, provider: intent.provider, operation: intent.operation })) {
       store.review({ nonce: intent.nonce, attempt, reason: 'grant revoked before provider execution', actor: input.actor });
       throw new Error('TRUST_GRANT_REVOKED_OR_EXPIRED');
@@ -105,15 +104,21 @@ export function createTrustedIntentExecutor(config: {
       throw new Error('TRUST_GRANT_CONNECTION_UNAVAILABLE');
     }
 
-    const evidence = await adapter.execute(signed, intent.idempotencyKey, providerConnectionId);
-    if (evidence.provider !== intent.provider || !evidence.reference || evidence.status !== 'settled' ||
+    const evidence = claim.status === 'RECOVERED'
+      ? await adapter.reconcileSettlement?.(signed, providerConnectionId)
+      : await adapter.execute(signed, intent.idempotencyKey, providerConnectionId);
+    if (!evidence && claim.status === 'RECOVERED') {
+      store.review({ nonce: intent.nonce, attempt, reason: 'provider settlement could not be reconciled', actor: input.actor });
+      throw new Error('TRUST_RECOVERY_REQUIRES_RECONCILIATION');
+    }
+    if (!evidence || evidence.provider !== intent.provider || !evidence.reference || evidence.status !== 'settled' ||
         !Number.isFinite(Date.parse(evidence.settledAt))) {
       store.review({ nonce: intent.nonce, attempt, reason: 'provider settlement evidence malformed', actor: input.actor });
       throw new Error('TRUST_SETTLEMENT_EVIDENCE_INVALID');
     }
     let verified = false;
-    try { verified = await adapter.verifySettlement(evidence); } catch { verified = false; }
-    if (!verified) {
+    try { verified = await adapter.verifySettlement(evidence, signed, providerConnectionId); } catch { verified = false; }
+    if (verified !== true) {
       store.review({ nonce: intent.nonce, attempt, reason: 'provider settlement evidence rejected', actor: input.actor });
       throw new Error('TRUST_SETTLEMENT_EVIDENCE_UNVERIFIED');
     }

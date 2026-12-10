@@ -17,6 +17,10 @@ export interface TrustProviderAdapter {
   status(): Promise<ProviderConnectionStatus>;
   capabilities(): Promise<readonly ProviderCapability[]>;
   execute(intent: SignedTransactionIntent, idempotencyKey: string, providerConnectionId: string): Promise<ProviderSettlementEvidence>;
-  verifySettlement(evidence: ProviderSettlementEvidence): Promise<boolean>;
+  // Read-only lookup by signed idempotency key and authorized account.
+  // Return null when manual review is required. Throw if the lookup can be retried.
+  reconcileSettlement?(intent: SignedTransactionIntent, providerConnectionId: string): Promise<ProviderSettlementEvidence | null>;
+  // Authenticate the receipt and match it to the signed intent and authorized account.
+  verifySettlement(evidence: ProviderSettlementEvidence, intent: SignedTransactionIntent, providerConnectionId: string): Promise<boolean>;
   revoke?(connectionId: string): Promise<void>;
 }
