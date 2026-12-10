@@ -3,6 +3,7 @@ import { ethers } from 'ethers';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
+import { simulateAvalancheTransfer } from '../lib/avalanche-transfer-preflight';
 import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
 import {
   UNIVERSAL_TOKEN_REGISTRY,
@@ -71,6 +72,8 @@ export interface NetworkConfig {
   isTestnet?: boolean;
 }
 
+type NetworkToken = { symbol: string; name: string; address: string; decimals: number; estimatedPrice?: number; chainId?: number };
+
 const SUPPORTED_NETWORKS: NetworkConfig[] = [
   {
     id: 'ethereum',
@@ -121,6 +124,14 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
     explorerUrl: 'https://bscscan.com'
   },
   {
+    id: 'avalanche',
+    name: 'Avalanche C-Chain',
+    chainId: 43114,
+    rpcUrl: 'https://api.avax.network/ext/bc/C/rpc',
+    symbol: 'AVAX',
+    explorerUrl: 'https://snowtrace.io'
+  },
+  {
     id: 'sepolia',
     name: 'Sepolia Testnet',
     chainId: 11155111,
@@ -131,9 +142,9 @@ const SUPPORTED_NETWORKS: NetworkConfig[] = [
   }
 ];
 
-const COMMON_ERC20_TOKENS = [
-  { symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0 },
-  { symbol: 'USDF', name: 'Falcon USD', address: '0x32F7159c940E20D5aD0C92233f001716962A562B', decimals: 18, estimatedPrice: 1.0 },
+const COMMON_ERC20_TOKENS: NetworkToken[] = [
+  { symbol: 'USDC', name: 'USD Coin', address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', decimals: 6, estimatedPrice: 1.0, chainId: 1 },
+  { symbol: 'USDF', name: 'Falcon USD', address: '0x32F7159c940E20D5aD0C92233f001716962A562B', decimals: 18, estimatedPrice: 1.0, chainId: 1 },
   { symbol: 'XAUT', name: 'Tether Gold', address: '0x68749665e9333944b33c378e9060000000000000', decimals: 6, estimatedPrice: 2350.0 },
   { symbol: 'USDT', name: 'Tether USD', address: '0xdAC17F958D2ee523a2206206994597C13D831ec7', decimals: 6, estimatedPrice: 1.0 },
   { symbol: 'DAI', name: 'Dai Stablecoin', address: '0x6B175474E89094C44Da98b954EedeAC495271d0F', decimals: 18, estimatedPrice: 1.0 },
@@ -154,7 +165,9 @@ const COMMON_ERC20_TOKENS = [
   { symbol: 'FLOKI', name: 'Floki', address: '0xcf0C122c6b955209Ee307f1682569C0b63D7f60A', decimals: 9, estimatedPrice: 0.00016 },
   { symbol: 'TIA', name: 'Celestia', address: '0x0000000000000000000000000000000000000000', decimals: 18, estimatedPrice: 5.80 },
   { symbol: 'GRT', name: 'The Graph', address: '0xc944E90C64B2c07662A292be6244BDf05Cda44a7', decimals: 18, estimatedPrice: 0.14 },
-  { symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15 }
+  { symbol: 'FET', name: 'Fetch.ai', address: '0xaea46A60368A7bD060eec7DF8CBa43b7EF41Ad85', decimals: 18, estimatedPrice: 1.15, chainId: 1 },
+  { symbol: 'USDC', name: 'USD Coin', address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', decimals: 6, estimatedPrice: 1.0, chainId: 43114 },
+  { symbol: 'USDT', name: 'Tether USD', address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', decimals: 6, estimatedPrice: 1.0, chainId: 43114 }
 ];
 
 const POPULAR_TOKEN_PRICES: Record<string, number> = {
@@ -272,9 +285,7 @@ export default function BlockchainWalletComponent({
   const [discoveredCount, setDiscoveredCount] = useState<number>(0);
 
   // Custom Imported Tokens
-  const [userImportedTokens, setUserImportedTokens] = useState<
-    Array<{ symbol: string; name: string; address: string; decimals: number; estimatedPrice?: number }>
-  >([]);
+  const [userImportedTokens, setUserImportedTokens] = useState<NetworkToken[]>([]);
   const [customContractInput, setCustomContractInput] = useState<string>('');
   const [showImportForm, setShowImportForm] = useState<boolean>(false);
   const [isImportingToken, setIsImportingToken] = useState<boolean>(false);
@@ -305,6 +316,8 @@ export default function BlockchainWalletComponent({
 
   // Gas Estimation state
   const [estimatedGasFeeUsd, setEstimatedGasFeeUsd] = useState<string>('0.85');
+  const [avalanchePreflight, setAvalanchePreflight] = useState<Awaited<ReturnType<typeof simulateAvalancheTransfer>> | null>(null);
+  const [avalanchePreflightError, setAvalanchePreflightError] = useState<string | null>(null);
 
   // Swap / Trade / Sell States
   const [swapFromToken, setSwapFromToken] = useState<string>('ETH');
@@ -318,6 +331,9 @@ export default function BlockchainWalletComponent({
   const [liveUsdRates, setLiveUsdRates] = useState<Record<string, number>>({});
   const [priceFeedStatus, setPriceFeedStatus] = useState<'loading' | 'live' | 'unavailable'>('loading');
   const [ethPriceUsd, setEthPriceUsd] = useState<number>(0);
+  const nativePriceUsd = selectedNetwork.symbol === 'ETH'
+    ? ethPriceUsd
+    : Number(liveUsdRates[selectedNetwork.symbol] || resolveTokenPrice(selectedNetwork.symbol));
 
   useEffect(() => {
     let disposed = false;
@@ -419,10 +435,10 @@ export default function BlockchainWalletComponent({
     );
     if (!unchanged) setTokenBalances(updated);
     const tokenTotal = updated.reduce((sum, token) => sum + token.fiatValueUsd, 0);
-    const nativeTotal = ethPriceUsd > 0 ? (Number(ethBalance) || 0) * ethPriceUsd : 0;
+    const nativeTotal = nativePriceUsd > 0 ? (Number(ethBalance) || 0) * nativePriceUsd : 0;
     setTotalPortfolioUsd(tokenTotal + nativeTotal);
     setEthUsdValue(nativeTotal);
-  }, [liveUsdRates, ethPriceUsd, ethBalance, tokenBalances]);
+  }, [liveUsdRates, ethPriceUsd, ethBalance, tokenBalances, nativePriceUsd]);
 
   // Automatic Network Alignment: Update active network when pay/swap token changes
   useEffect(() => {
@@ -464,16 +480,20 @@ export default function BlockchainWalletComponent({
 
   // Helper to get unit price of any token
   const getTokenUnitPrice = useCallback((symbol: string): number => {
-    if (symbol === 'ETH') return ethPriceUsd;
+    if (symbol.toUpperCase() === selectedNetwork.symbol.toUpperCase()) {
+      return liveUsdRates[symbol.toUpperCase()] || (symbol === 'ETH' ? ethPriceUsd : resolveTokenPrice(symbol));
+    }
     const existing = tokenBalances.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
     if (existing && existing.unitPriceUsd > 0) return existing.unitPriceUsd;
     return resolveTokenPrice(symbol);
-  }, [ethPriceUsd, tokenBalances, liveUsdRates]);
+  }, [ethPriceUsd, tokenBalances, liveUsdRates, selectedNetwork.symbol]);
 
   // Network Switch Handler
   const handleSwitchNetwork = (network: NetworkConfig) => {
     setSelectedNetwork(network);
     setActiveRpc(network.rpcUrl);
+    setSelectedToken(network.symbol);
+    setSwapFromToken(network.symbol);
   };
 
   // Connect Injected Web3 Wallet (MetaMask, Coinbase Wallet, etc.)
@@ -538,7 +558,7 @@ export default function BlockchainWalletComponent({
           const chainHex = await provider.request({ method: 'eth_chainId' });
           const chainId = Number.parseInt(String(chainHex), 16);
           const matchingNetwork = SUPPORTED_NETWORKS.find((network) => network.chainId === chainId);
-          if (matchingNetwork) { setSelectedNetwork(matchingNetwork); setActiveRpc(matchingNetwork.rpcUrl); }
+          if (matchingNetwork) { setSelectedNetwork(matchingNetwork); setActiveRpc(matchingNetwork.rpcUrl); setSelectedToken(matchingNetwork.symbol); setSwapFromToken(matchingNetwork.symbol); }
         } catch { /* account restoration can succeed without chain metadata */ }
         try {
           const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -568,7 +588,7 @@ export default function BlockchainWalletComponent({
     const handleChainChanged = (chainHex: string) => {
       const chainId = Number.parseInt(String(chainHex), 16);
       const network = SUPPORTED_NETWORKS.find((item) => item.chainId === chainId);
-      if (network) { setSelectedNetwork(network); setActiveRpc(network.rpcUrl); }
+      if (network) { setSelectedNetwork(network); setActiveRpc(network.rpcUrl); setSelectedToken(network.symbol); setSwapFromToken(network.symbol); }
     };
     void restoreAccount();
     provider.on?.('accountsChanged', handleAccountsChanged);
@@ -646,14 +666,18 @@ export default function BlockchainWalletComponent({
       }
 
       // 1. Fetch Native Currency Balance (ETH/POL/etc.)
-      const nativeBalance = await provider.getBalance(walletAddress);
+      const scanBlock = await provider.getBlock(selectedNetwork.chainId === 43114 ? 'finalized' : 'latest');
+      if (!scanBlock?.hash || !Number.isSafeInteger(scanBlock.number)) {
+        throw new Error(selectedNetwork.chainId === 43114 ? 'Avalanche finalized block is unavailable.' : 'Network block metadata is unavailable.');
+      }
+      const nativeBalance = await provider.getBalance(walletAddress, scanBlock.number);
       const nativeBalanceFormatted = ethers.formatEther(nativeBalance);
       setEthBalance(parseFloat(nativeBalanceFormatted).toFixed(4));
-      setEthUsdValue(parseFloat(nativeBalanceFormatted) * ethPriceUsd);
+      setEthUsdValue(parseFloat(nativeBalanceFormatted) * nativePriceUsd);
 
       // 2. Fetch Gas Price & Block Number
       const feeData = await provider.getFeeData();
-      const currentBlock = await provider.getBlockNumber();
+      const currentBlock = scanBlock.number;
       setBlockNumber(currentBlock);
 
       if (feeData.gasPrice) {
@@ -666,6 +690,7 @@ export default function BlockchainWalletComponent({
 
       // Combine Common + User Imported
       const allTokensToScan = [...COMMON_ERC20_TOKENS, ...userImportedTokens].filter(token =>
+        (token.chainId ?? 1) === selectedNetwork.chainId &&
         ethers.isAddress(token.address) && token.address.toLowerCase() !== ethers.ZeroAddress.toLowerCase()
       );
 
@@ -673,7 +698,7 @@ export default function BlockchainWalletComponent({
       const promises = allTokensToScan.map(async (token) => {
         try {
           const contract = new ethers.Contract(token.address, ERC20_ABI, provider);
-          const bal = await contract.balanceOf(walletAddress);
+          const bal = await contract.balanceOf(walletAddress, { blockTag: currentBlock });
 
           if (bal > 0n) {
             const formatted = ethers.formatUnits(bal, token.decimals);
@@ -699,12 +724,17 @@ export default function BlockchainWalletComponent({
       const resolvedBalances = await Promise.all(promises);
       resolvedBalances.forEach(b => { if (b) results.push(b); });
 
+      const confirmedBlock = await provider.getBlock(currentBlock);
+      if (!confirmedBlock?.hash || confirmedBlock.hash.toLowerCase() !== scanBlock.hash.toLowerCase()) {
+        throw new Error('Balance reads were discarded because the pinned block hash changed.');
+      }
+
       setTokenBalances(results);
       setDiscoveredCount(discovered);
 
       // 4. Calculate Total Portfolio USD
       const totalTokensVal = results.reduce((sum, b) => sum + b.fiatValueUsd, 0);
-      setTotalPortfolioUsd(ethPriceUsd > 0 ? totalTokensVal + (parseFloat(nativeBalanceFormatted) * ethPriceUsd) : 0);
+      setTotalPortfolioUsd(nativePriceUsd > 0 ? totalTokensVal + (parseFloat(nativeBalanceFormatted) * nativePriceUsd) : 0);
 
       setLastRefreshedAt(new Date().toLocaleTimeString());
 
@@ -761,7 +791,8 @@ export default function BlockchainWalletComponent({
         name,
         address: customContractInput,
         decimals: Number(decimals),
-        estimatedPrice: resolveTokenPrice(symbol)
+        estimatedPrice: resolveTokenPrice(symbol),
+        chainId: selectedNetwork.chainId
       };
 
       setUserImportedTokens(prev => [...prev, newToken]);
@@ -780,6 +811,10 @@ export default function BlockchainWalletComponent({
   const handleSendTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipientAddress || !sendAmount) return;
+    if (selectedNetwork.chainId === 43114) {
+      setTxError('Avalanche sending will unlock after the Trust Mesh authorizes and records the signer-bound transaction. Balance and receive support are available now.');
+      return;
+    }
 
     setIsSending(true);
     setTxError(null);
@@ -820,7 +855,7 @@ export default function BlockchainWalletComponent({
 
       let txHash = '';
 
-      if (selectedToken === 'ETH') {
+      if (selectedToken === selectedNetwork.symbol) {
         const tx = await signer.sendTransaction({
           to: recipientAddress,
           value: ethers.parseEther(sendAmount)
@@ -828,7 +863,7 @@ export default function BlockchainWalletComponent({
         txHash = tx.hash;
         await tx.wait();
       } else {
-        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t => t.symbol === selectedToken);
+        const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t => (t.chainId ?? 1) === selectedNetwork.chainId && t.symbol === selectedToken);
         if (!token) throw new Error('Token configuration not found');
         const contract = new ethers.Contract(token.address, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
         const tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
@@ -846,6 +881,29 @@ export default function BlockchainWalletComponent({
       setTxError(err.message || 'Transaction failed');
     } finally {
       setIsSending(false);
+    }
+  };
+
+  const handleAvalanchePreflight = async () => {
+    setAvalanchePreflight(null);
+    setAvalanchePreflightError(null);
+    try {
+      const token = selectedToken === selectedNetwork.symbol
+        ? undefined
+        : [...COMMON_ERC20_TOKENS, ...userImportedTokens].find((item) =>
+            (item.chainId ?? 1) === selectedNetwork.chainId && item.symbol === selectedToken
+          );
+      if (selectedToken !== selectedNetwork.symbol && !token) throw new Error('Avalanche token is not configured on this network.');
+      const result = await simulateAvalancheTransfer({
+        from: walletAddress,
+        to: recipientAddress,
+        amount: sendAmount,
+        assetSymbol: selectedToken,
+        ...(token ? { token: { address: token.address, decimals: token.decimals } } : {}),
+      }, (await getResilientProvider(activeRpc)).provider as any);
+      setAvalanchePreflight(result);
+    } catch (error: any) {
+      setAvalanchePreflightError(error?.message || 'Avalanche transaction simulation failed.');
     }
   };
 
@@ -1061,7 +1119,7 @@ export default function BlockchainWalletComponent({
                   <span className="font-semibold text-slate-300">{selectedNetwork.symbol}</span>
                   <span>•</span>
                   <span className="text-blue-400 font-mono">
-                    ${ethPriceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / {selectedNetwork.symbol}
+                    ${nativePriceUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / {selectedNetwork.symbol}
                   </span>
                 </div>
               </div>
@@ -1206,15 +1264,15 @@ export default function BlockchainWalletComponent({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedToken('ETH')}
+                      onClick={() => setSelectedToken(selectedNetwork.symbol)}
                       className={`p-3 rounded-xl border flex items-center gap-3 transition cursor-pointer ${
-                        selectedToken === 'ETH' ? 'bg-blue-600/10 border-blue-500/50 text-blue-400' : 'bg-slate-800/40 border-slate-700 text-slate-400'
+                        selectedToken === selectedNetwork.symbol ? 'bg-blue-600/10 border-blue-500/50 text-blue-400' : 'bg-slate-800/40 border-slate-700 text-slate-400'
                       }`}
                     >
-                      <div className="w-6 h-6 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-white text-[10px]">Ξ</div>
+                      <div className="w-6 h-6 rounded-lg bg-indigo-500 flex items-center justify-center font-bold text-white text-[10px]">{selectedNetwork.symbol.slice(0, 1)}</div>
                       <div className="text-xs font-bold">{selectedNetwork.symbol}</div>
                     </button>
-                    {tokenBalances.slice(0, 1).map(b => (
+                    {tokenBalances.map(b => (
                       <button
                         key={`sel-${b.symbol}`}
                         type="button"
@@ -1258,10 +1316,10 @@ export default function BlockchainWalletComponent({
                     <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">Amount ({selectedToken})</label>
                     <button
                       type="button"
-                      onClick={() => setSendAmount(selectedToken === 'ETH' ? ethBalance : (tokenBalances.find(b => b.symbol === selectedToken)?.balanceFormatted || '0'))}
+                      onClick={() => setSendAmount(selectedToken === selectedNetwork.symbol ? ethBalance : (tokenBalances.find(b => b.symbol === selectedToken)?.balanceFormatted || '0'))}
                       className="text-[10px] text-blue-400 hover:text-blue-300 font-bold cursor-pointer"
                     >
-                      MAX: {selectedToken === 'ETH' ? ethBalance : (tokenBalances.find(b => b.symbol === selectedToken)?.balanceFormatted || '0.00')}
+                      MAX: {selectedToken === selectedNetwork.symbol ? ethBalance : (tokenBalances.find(b => b.symbol === selectedToken)?.balanceFormatted || '0.00')}
                     </button>
                   </div>
                   <div className="relative">
@@ -1279,19 +1337,37 @@ export default function BlockchainWalletComponent({
                     </div>
                   </div>
                 </div>
+                {selectedNetwork.chainId === 43114 && (
+                  <div className="space-y-2">
+                    <button type="button" onClick={handleAvalanchePreflight} disabled={!walletAddress || !recipientAddress || !sendAmount}
+                      className="w-full rounded-xl border border-blue-500/40 bg-blue-500/10 px-4 py-3 text-xs font-bold text-blue-200 disabled:opacity-40">
+                      Simulate Avalanche transfer and check AVAX gas
+                    </button>
+                    {avalanchePreflight && (
+                      <div className="rounded-xl border border-slate-700 bg-slate-950 p-3 text-[10px] text-slate-300 space-y-1">
+                        <div className="font-bold text-white">Simulation: {avalanchePreflight.status.replaceAll('_', ' ')}</div>
+                        <div>Finalized block #{avalanchePreflight.blockNumber} · {avalanchePreflight.assetSymbol} raw amount {avalanchePreflight.amountRaw}</div>
+                        <div>Estimated gas {avalanchePreflight.gasLimit} · fee {avalanchePreflight.estimatedFeeWei} wei</div>
+                        <div>Asset balance {avalanchePreflight.sufficientAssetBalance ? 'sufficient' : 'insufficient'} · AVAX gas {avalanchePreflight.sufficientGasBalance ? 'sufficient' : 'insufficient'}</div>
+                        <div className="text-slate-500 font-mono break-all">Block hash {avalanchePreflight.blockHash}</div>
+                      </div>
+                    )}
+                    {avalanchePreflightError && <div role="alert" className="text-[10px] text-rose-300">{avalanchePreflightError}</div>}
+                  </div>
+                )}
               </div>
 
               {/* Security Banner */}
               <div className="p-3 bg-slate-950/60 border border-slate-800 rounded-xl flex items-start gap-3">
                  <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0" />
                  <div>
-                    <p className="text-[10px] text-white font-bold mb-0.5">Automated Risk Protection Active</p>
-                    <p className="text-[9px] text-slate-400">All transactions are scanned for known malicious contracts and drained-wallet patterns before broadcasting.</p>
+                    <p className="text-[10px] text-white font-bold mb-0.5">{selectedNetwork.chainId === 43114 ? 'Avalanche send is locked pending Trust Mesh authorization' : 'Review the network and recipient before signing'}</p>
+                    <p className="text-[9px] text-slate-400">{selectedNetwork.chainId === 43114 ? 'Avalanche balances and receive addresses are available. Transfers will unlock after signer authorization, simulation, replay protection and receipt reconciliation are connected.' : 'Confirm the selected network, asset, recipient and amount in your wallet before approving a transaction.'}</p>
                  </div>
               </div>
 
               <button
-                disabled={isSending || !sendAmount || !recipientAddress}
+                disabled={isSending || !sendAmount || !recipientAddress || selectedNetwork.chainId === 43114}
                 className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-lg shadow-blue-900/20 disabled:opacity-50 cursor-pointer"
               >
                 {isSending ? (
@@ -1299,7 +1375,7 @@ export default function BlockchainWalletComponent({
                     <RefreshCw className="h-4 w-4 animate-spin" />
                     <span>Broadcasting to {selectedNetwork.name}...</span>
                   </div>
-                ) : `Initiate Secure ${selectedToken} Transfer`}
+                ) : selectedNetwork.chainId === 43114 ? 'AVAX / Token Send Awaits Trust Mesh' : `Initiate Secure ${selectedToken} Transfer`}
               </button>
 
               {txError && (
@@ -1344,7 +1420,7 @@ export default function BlockchainWalletComponent({
                 <div className="bg-slate-900/80 border border-slate-700 p-4 rounded-xl">
                    <div className="flex justify-between items-center mb-3">
                       <span className="text-[10px] text-slate-400 font-bold uppercase">You Pay</span>
-                      <span className="text-[10px] text-slate-500 font-bold">Balance: {swapFromToken === 'ETH' ? ethBalance : (tokenBalances.find(b => b.symbol === swapFromToken)?.balanceFormatted || '0.00')}</span>
+                      <span className="text-[10px] text-slate-500 font-bold">Balance: {swapFromToken === selectedNetwork.symbol ? ethBalance : (tokenBalances.find(b => b.symbol === swapFromToken)?.balanceFormatted || '0.00')}</span>
                    </div>
                    <div className="flex justify-between items-center">
                       <input
@@ -1359,7 +1435,7 @@ export default function BlockchainWalletComponent({
                         onChange={(e) => setSwapFromToken(e.target.value)}
                         className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white outline-none"
                       >
-                         <option value="ETH">ETH</option>
+                         <option value={selectedNetwork.symbol}>{selectedNetwork.symbol}</option>
                          {tokenBalances.map(b => <option key={`from-${b.symbol}`} value={b.symbol}>{b.symbol}</option>)}
                       </select>
                    </div>
@@ -1386,7 +1462,8 @@ export default function BlockchainWalletComponent({
                         className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white outline-none"
                       >
                          <option value="USDC">USDC</option>
-                         <option value="ETH">ETH</option>
+                         <option value="USDT">USDT</option>
+                         <option value={selectedNetwork.symbol}>{selectedNetwork.symbol}</option>
                          <option value="XAUT">XAUT (Gold)</option>
                          <option value="PEPE">PEPE</option>
                          {tokenBalances.map(b => <option key={`to-${b.symbol}`} value={b.symbol}>{b.symbol}</option>)}

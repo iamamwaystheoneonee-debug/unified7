@@ -5,11 +5,11 @@ const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
 const tokens = loadTokenConfig();
 if (priorTokenConfig !== undefined) process.env.EVM_WATCH_TOKENS_JSON = priorTokenConfig;
-assert.deepEqual(tokens, [{
-  chainId: 1,
-  address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  symbol: 'USDC',
-}], 'Canonical Ethereum USDC proxy is included by default without requiring a deployment env var.');
+assert.deepEqual(tokens, [
+  { chainId: 1, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol: 'USDC' },
+  { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
+  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT' },
+], 'Native Ethereum USDC and issuer-published native Avalanche USDC/USDT are scanned by default.');
 assert.equal(tokens.filter((token) => token.chainId === 1 && token.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48').length, 1,
   'Ethereum USDC proxy must be scanned once, not duplicated as its implementation.');
 

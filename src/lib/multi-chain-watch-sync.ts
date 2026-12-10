@@ -110,6 +110,9 @@ const BUILT_IN_EVM_WATCH_TOKENS: EvmWatchToken[] = [
     address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
     symbol: 'USDC',
   },
+  // Issuer-published native Avalanche assets (not legacy bridged USDC.e/USDT.e).
+  { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
+  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT' },
 ];
 
 /**
@@ -252,7 +255,10 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (Number(network.chainId) !== chainId) {
         throw new Error('RPC_CHAIN_ID_MISMATCH: expected ' + chainId + ', received ' + network.chainId);
       }
-      const finality = chainId === 1 ? 'FINALIZED' as const : 'LATEST' as const;
+      // Avalanche C-Chain exposes finalized as the last settled block. Keep
+      // Polygon/Base/Optimism/BNB/Arbitrum explicitly at latest until a chain-
+      // specific finality policy is established for each provider.
+      const finality = chainId === 1 || chainId === 43114 ? 'FINALIZED' as const : 'LATEST' as const;
       const block = await provider.getBlock(finality === 'FINALIZED' ? 'finalized' : 'latest');
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const blockNumber = block.number;
