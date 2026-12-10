@@ -1,13 +1,18 @@
 import { Contract, Interface, JsonRpcProvider, parseEther, parseUnits, type TransactionRequest } from 'ethers';
 
-const ERC20 = new Interface(['function transfer(address to,uint256 amount)', 'function balanceOf(address owner) view returns (uint256)']);
+const ERC20 = new Interface([
+  'function transfer(address to,uint256 amount)',
+  'function balanceOf(address owner) view returns (uint256)',
+  'function symbol() view returns (string)',
+  'function decimals() view returns (uint8)',
+]);
 
 export type AvalancheTransferPreflightInput = {
   from: string;
   to: string;
   amount: string;
   assetSymbol: string;
-  token?: { address: string; decimals: number };
+  token?: { address: string; decimals: number; contractSymbol: string };
 };
 
 export type AvalancheTransferPreflight = {
@@ -36,13 +41,25 @@ export async function simulateAvalancheTransfer(
 ): Promise<AvalancheTransferPreflight> {
   if (!/^0x[0-9a-f]{40}$/i.test(input.from) || !/^0x[0-9a-f]{40}$/i.test(input.to) ||
       !/^(0|[1-9]\d*)(\.\d+)?$/.test(input.amount) || Number(input.amount) <= 0 ||
-      (input.token && (!/^0x[0-9a-f]{40}$/i.test(input.token.address) || !Number.isInteger(input.token.decimals) || input.token.decimals < 0 || input.token.decimals > 255))) {
+      (input.token && (!/^0x[0-9a-f]{40}$/i.test(input.token.address) || !Number.isInteger(input.token.decimals) || input.token.decimals < 0 || input.token.decimals > 255 ||
+        typeof input.token.contractSymbol !== 'string' || !input.token.contractSymbol.trim() || input.token.contractSymbol.length > 32))) {
     throw new Error('INVALID_AVALANCHE_PREFLIGHT_INPUT');
   }
   const network = await provider.getNetwork();
   if (Number(network.chainId) !== 43114) throw new Error('AVALANCHE_RPC_CHAIN_ID_MISMATCH');
   const block = await provider.getBlock('finalized');
   if (!block?.hash || !Number.isSafeInteger(block.number)) throw new Error('AVALANCHE_FINALIZED_HEIGHT_UNAVAILABLE');
+
+  if (input.token) {
+    const tokenContract = new Contract(input.token.address, ERC20, provider as any);
+    const [symbol, decimals] = await Promise.all([
+      tokenContract.symbol({ blockTag: block.number }) as Promise<string>,
+      tokenContract.decimals({ blockTag: block.number }) as Promise<bigint>,
+    ]);
+    if (symbol !== input.token.contractSymbol || Number(decimals) !== input.token.decimals) {
+      throw new Error('AVALANCHE_TOKEN_METADATA_MISMATCH');
+    }
+  }
 
   const amount = input.token ? parseUnits(input.amount, input.token.decimals) : parseEther(input.amount);
   const tx: TransactionRequest = input.token

@@ -73,7 +73,7 @@ export interface NetworkConfig {
   isTestnet?: boolean;
 }
 
-type NetworkToken = { symbol: string; name: string; address: string; decimals: number; estimatedPrice?: number; chainId?: number };
+type NetworkToken = { symbol: string; name: string; address: string; decimals: number; contractSymbol?: string; estimatedPrice?: number; chainId?: number };
 
 const SUPPORTED_NETWORKS: NetworkConfig[] = [
   {
@@ -899,7 +899,7 @@ export default function BlockchainWalletComponent({
         to: recipientAddress,
         amount: sendAmount,
         assetSymbol: selectedToken,
-        ...(token ? { token: { address: token.address, decimals: token.decimals } } : {}),
+        ...(token ? { token: { address: token.address, decimals: token.decimals, contractSymbol: token.contractSymbol ?? token.symbol } } : {}),
       }, (await getResilientProvider(activeRpc)).provider as any);
       setAvalanchePreflight(result);
     } catch (error: any) {
