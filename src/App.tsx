@@ -46,7 +46,6 @@ const BitcoinAtmHub = lazy(() => import('./components/BitcoinAtmHub'));
 import CameraQrScannerModal from './components/CameraQrScannerModal';
 import AtmOrderRecoveryModal from './components/AtmOrderRecoveryModal';
 import { parseQrOrDeepLink, ParsedQrResult } from './lib/qrProtocolParser';
-import { SettlementConfirmationDialog, SettlementConfirmationData } from './components/SettlementConfirmationDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
 import { debouncedStorageSetItem } from './lib/sync-to-storage';
@@ -488,14 +487,6 @@ export default function App() {
   const [isProcessingStripePayout, setIsProcessingStripePayout] = useState(false);
   const [stripePayoutAmount, setStripePayoutAmount] = useState('');
   const [stripePayoutError, setStripePayoutError] = useState<string | null>(null);
-  const [stripePayoutSuccess, setStripePayoutSuccess] = useState<string | null>(null);
-  const [showStripePayoutConfirmModal, setShowStripePayoutConfirmModal] = useState<boolean>(false);
-  const [stripePayoutStep, setStripePayoutStep] = useState<'preview' | 'processing' | 'receipt'>('preview');
-  const [stripePayoutReceipt, setStripePayoutReceipt] = useState<any>(null);
-  const [payoutProgress, setPayoutProgress] = useState<number>(0);
-  const [payoutProgressStatus, setPayoutProgressStatus] = useState<string>('Initializing interbank handshake...');
-  const [showSettlementSummaryDialog, setShowSettlementSummaryDialog] = useState<boolean>(false);
-  const [settlementSummaryData, setSettlementSummaryData] = useState<SettlementConfirmationData | null>(null);
 
   const [wiseLiveBalance, setWiseLiveBalance] = useState<{
     cadBalance: number;
@@ -1475,10 +1466,8 @@ export default function App() {
         ? (data.error.message || data.error.code || 'Bank withdrawal is unavailable.')
         : (data.message || data.error || 'Bank withdrawal is unavailable.');
       setStripePayoutError(message);
-      setStripePayoutStep('preview');
     } catch (err: any) {
       setStripePayoutError(err.message || 'Bank withdrawal is unavailable.');
-      setStripePayoutStep('preview');
     } finally {
       setIsProcessingStripePayout(false);
     }
@@ -4297,14 +4286,6 @@ export default function App() {
                   
                     )}
 
-                    {stripePayoutSuccess && (
-                      <div className="p-2.5 bg-green-50 border border-green-100 rounded-xl text-green-700 text-xs font-semibold flex items-center space-x-2">
-                        <Check className="h-4 w-4 shrink-0" />
-                        <span>{stripePayoutSuccess}</span>
-                      </div>
-
-                  
-                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                       <button
@@ -4315,8 +4296,7 @@ export default function App() {
                             setStripePayoutError('Please enter a valid payout amount.');
                             return;
                           }
-                          setStripePayoutError(null);
-                          setShowStripePayoutConfirmModal(true);
+                          handleTriggerStripePayout(amt);
                         }}
                         disabled={isProcessingStripePayout || !stripePayoutAmount || parseFloat(stripePayoutAmount) <= 0}
                         className="w-full bg-[#635BFF] hover:bg-[#4E46E5] text-white py-3 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer flex items-center justify-center space-x-2 shadow-md shadow-indigo-500/10"
@@ -4327,34 +4307,11 @@ export default function App() {
                             <span>Dispatching...</span>
                           </>
                         ) : (
-                          <span>Initiate Payout</span>
+                          <span>Request Bank Withdrawal</span>
                         )}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const amtCad = parseFloat(stripePayoutAmount) > 0 ? parseFloat(stripePayoutAmount) : (convertUsdToCad(usdBalance, DEFAULT_USD_CAD_RATE));
-                          setSettlementSummaryData({
-                            requestedAmountCad: amtCad,
-                            requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
-                            exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                            status: 'preview'
-                          });
-                          setShowSettlementSummaryDialog(true);
-                        }}
-                        className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center space-x-1.5 border border-slate-200"
-                      >
-                        <Scale className="h-3.5 w-3.5 text-[#635BFF]" />
-                        <span>Balance Breakdown</span>
-                      </button>
+
                     </div>
 
                   
@@ -4875,437 +4832,6 @@ export default function App() {
         </div>
       )}
 
-      {/* --- STRIPE PAYOUT CONFIRMATION, PROGRESS & RECEIPT MODAL --- */}
-      {showStripePayoutConfirmModal && (
-        <div id="stripe-payout-confirm-modal" className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border border-gray-100 space-y-5 relative animate-in zoom-in-95 duration-150 max-h-[90dvh] overflow-y-auto">
-            <button
-              onClick={() => {
-                setShowStripePayoutConfirmModal(false);
-                setStripePayoutStep('preview');
-              }}
-              className="absolute top-5 right-5 text-gray-400 hover:text-gray-600 p-1.5 rounded-full hover:bg-gray-100 transition-colors cursor-pointer z-10"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {/* STEP 1: PREVIEW SUMMARY */}
-            {stripePayoutStep === 'preview' && (
-              <>
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-[#635BFF]/10 text-[#635BFF] flex items-center justify-center shrink-0 border border-[#635BFF]/20">
-                    <CreditCard className="h-6 w-6" />
-                  </div>
-
-                  
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h3 className="text-base font-black text-gray-900">Verify Connected Account Payout</h3>
-                      <span className="bg-indigo-50 text-[#635BFF] text-[10px] font-black px-2 py-0.5 rounded-full border border-indigo-100">
-                        STEP 1 OF 2
-                      </span>
-                    </div>
-
-                  
-                    <p className="text-xs text-gray-500 font-medium">Stripe Connected Express Settlement Preview</p>
-                  </div>
-
-                  
-                </div>
-
-                {/* Payout Summary Breakdown Table */}
-                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
-                  <div className="flex justify-between items-baseline pb-3 border-b border-slate-200/60">
-                    <div>
-                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Requested Payout</span>
-                      <span className="text-[11px] text-gray-400">Direct Express Transfer</span>
-                    </div>
-
-                  
-                    <span className="text-2xl font-black text-gray-900 font-mono">
-                      CA${(parseFloat(stripePayoutAmount) || 0).toFixed(2)} CAD
-                    </span>
-                  </div>
-
-                  
-
-                  <div className="grid grid-cols-2 gap-2 text-xs py-1 border-b border-slate-200/60">
-                    <div>
-                      <span className="text-gray-400 font-medium block text-[10px] uppercase">Net USD Debit</span>
-                      <span className="font-bold text-gray-800 font-mono text-sm">
-                        US${((parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE).toFixed(2)} USD
-                      </span>
-                    </div>
-
-                  
-                    <div>
-                      <span className="text-gray-400 font-medium block text-[10px] uppercase">FX Settlement Rate</span>
-                      <span className="font-bold text-gray-700 font-mono">
-                        1.00 USD = {DEFAULT_USD_CAD_RATE} CAD
-                      </span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  {/* Destination Account Verification Details */}
-                  <div className="pt-1 space-y-2">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Destination Account Details</span>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Bank Institution:</span>
-                        <span className="font-bold text-gray-900 flex items-center space-x-1">
-                          <Building className="h-3.5 w-3.5 text-[#635BFF]" />
-                          <span>Tangerine Bank / Chequing Account (Connected)</span>
-                        </span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Routing / Transit:</span>
-                        <span className="font-mono text-gray-800 font-semibold">•••••••• 6812</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Beneficiary:</span>
-                        <span className="font-bold text-gray-800">{userName || 'Marcel Laframboise'}</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Transfer Speed / Fee:</span>
-                        <span className="font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 text-[10px]">
-                          Instant Settlement (CA$ 0.00 Fee)
-                        </span>
-                      </div>
-
-                  
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  {/* Visual Stripe Balance Allocation Card */}
-                  <div className="pt-1 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
-                        Stripe Balance Fulfillment Breakdown
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const amtCad = parseFloat(stripePayoutAmount) || 0;
-                          setSettlementSummaryData({
-                            requestedAmountCad: amtCad,
-                            requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
-                            exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                            status: 'preview'
-                          });
-                          setShowSettlementSummaryDialog(true);
-                        }}
-                        className="text-[10px] font-bold text-[#635BFF] hover:text-[#4E46E5] underline cursor-pointer"
-                      >
-                        Detailed Summary Dialog →
-                      </button>
-                    </div>
-
-                  
-
-                    <div className="bg-indigo-50/60 p-3 rounded-xl border border-indigo-100/80 space-y-2 text-xs">
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-[#635BFF]" />
-                          Primary Stripe Available:
-                        </span>
-                        <span className="font-mono font-bold text-slate-900">
-                          US${Math.min(stripeAvailable, (parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          Sovereign Vault Reserve Lock:
-                        </span>
-                        <span className="font-mono font-bold text-emerald-700">
-                          US${Math.max(0, ((parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE) - stripeAvailable).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-
-                  
-                      <div className="pt-1 border-t border-indigo-100 flex justify-between items-center text-[10px] text-indigo-700 font-semibold">
-                        <span>Total Fulfillment Coverage:</span>
-                        <span className="bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-extrabold">100% Backed</span>
-                      </div>
-
-                  
-                    </div>
-
-                  
-                  </div>
-
-                  
-                </div>
-
-                <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-start space-x-2.5">
-                  <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
-                    Please verify that the amount and destination account details above are accurate. Upon confirmation, funds will be immediately dispatched from your live Stripe balance.
-                  </p>
-                </div>
-
-                <div className="flex items-center space-x-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowStripePayoutConfirmModal(false)}
-                    className="w-1/2 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
-                  >
-                    Edit Amount
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleTriggerStripePayout(parseFloat(stripePayoutAmount));
-                    }}
-                    disabled={isProcessingStripePayout}
-                    className="w-1/2 py-3 bg-[#635BFF] hover:bg-[#4E46E5] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-indigo-500/20 cursor-pointer flex items-center justify-center space-x-1.5"
-                  >
-                    <Check className="h-4 w-4" />
-                    <span>Confirm & Dispatch Payout</span>
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* STEP 2: INTERBANK SETTLEMENT PROGRESS BAR */}
-            {stripePayoutStep === 'processing' && (
-              <div className="py-6 space-y-6 text-center animate-in fade-in duration-200">
-                <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full bg-indigo-100 animate-ping opacity-75" />
-                  <div className="w-16 h-16 rounded-full bg-indigo-50 border-2 border-[#635BFF] flex items-center justify-center relative z-10 text-[#635BFF]">
-                    <RefreshCw className="h-7 w-7 animate-spin" />
-                  </div>
-
-                  
-                </div>
-
-                <div>
-                  <h3 className="text-lg font-black text-gray-900">Executing Interbank Settlement</h3>
-                  <p className="text-xs text-gray-500 font-medium mt-1">{payoutProgressStatus}</p>
-                </div>
-
-                {/* VISUAL PROGRESS BAR */}
-                <div className="space-y-2 text-left">
-                  <div className="flex justify-between items-center text-xs font-bold text-gray-700 font-mono">
-                    <span className="flex items-center space-x-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#635BFF] animate-pulse" />
-                      <span>ACH Express Clearance</span>
-                    </span>
-                    <span className="text-[#635BFF] font-extrabold">{payoutProgress}%</span>
-                  </div>
-
-                  
-                  <div className="w-full bg-slate-100 rounded-full h-4 p-0.5 border border-slate-200 overflow-hidden relative shadow-inner">
-                    <div
-                      className="bg-gradient-to-r from-blue-600 via-[#635BFF] to-emerald-500 h-full rounded-full transition-all duration-300 ease-out shadow-sm"
-                      style={{ width: `${payoutProgress}%` }}
-                    />
-                  </div>
-
-                  
-                </div>
-
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 text-left space-y-2 text-xs">
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <ShieldCheck className={`h-4 w-4 ${payoutProgress > 30 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Cryptographic Ledger Verification</span>
-                  </div>
-
-                  
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <Building className={`h-4 w-4 ${payoutProgress > 60 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Stripe Express Bank Handshake</span>
-                  </div>
-
-                  
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <Check className={`h-4 w-4 ${payoutProgress >= 100 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Interbank Settlement Queue Confirmation</span>
-                  </div>
-
-                  
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: OFFICIAL INTERBANK SETTLEMENT RECEIPT */}
-            {stripePayoutStep === 'receipt' && stripePayoutReceipt && (
-              <div className="space-y-5 animate-in zoom-in-95 duration-200">
-                <div className="text-center space-y-2">
-                  <div className="w-14 h-14 rounded-full bg-emerald-50 border-2 border-emerald-400 text-emerald-600 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
-                    <Check className="h-8 w-8 stroke-[3]" />
-                  </div>
-
-                  
-                  <h3 className="text-lg font-black text-gray-900">Interbank Settlement Confirmed</h3>
-                  <p className="text-xs text-emerald-700 font-extrabold bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 inline-block">
-                    QUEUED FOR INTERBANK CLEARING
-                  </p>
-                </div>
-
-                {/* ANIMATED RECEIPT CARD */}
-                <div className="bg-slate-900 text-slate-100 rounded-2xl p-5 border border-slate-800 space-y-3 font-mono text-xs shadow-2xl relative overflow-hidden">
-                  <div className="absolute -top-10 -right-10 w-28 h-28 bg-[#635BFF]/20 rounded-full blur-2xl pointer-events-none" />
-
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">OFFICIAL RECEIPT</span>
-                    <span className="text-[10px] text-slate-400">{stripePayoutReceipt.timestamp}</span>
-                  </div>
-
-                  
-
-                  <div className="space-y-1">
-                    <span className="text-[10px] text-slate-400 uppercase block">Settlement Ref ID</span>
-                    <span className="text-xs font-bold text-emerald-400 font-mono tracking-wide">{stripePayoutReceipt.payoutId}</span>
-                  </div>
-
-                  
-
-                  <div className="grid grid-cols-2 gap-2 py-2 border-y border-slate-800/80">
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase block">Amount Settled</span>
-                      <span className="text-base font-black text-white">CA${stripePayoutReceipt.amountCad?.toFixed(2)} CAD</span>
-                    </div>
-
-                  
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase block">Net USD Debit</span>
-                      <span className="text-base font-black text-slate-300">US${stripePayoutReceipt.amountUsd?.toFixed(2)} USD</span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  <div className="space-y-1.5 text-[11px] pt-1">
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Destination:</span>
-                      <span className="font-bold text-white">{stripePayoutReceipt.bankName}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Account Transit:</span>
-                      <span className="font-mono text-slate-200">{stripePayoutReceipt.accountMask}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Beneficiary:</span>
-                      <span className="font-bold text-white">{stripePayoutReceipt.beneficiary}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Clearing Method:</span>
-                      <span className="text-emerald-400 font-bold">{stripePayoutReceipt.clearingMethod}</span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  <div className="pt-2 border-t border-slate-800/80 space-y-1">
-                    <span className="text-[9px] text-slate-500 uppercase block">Cryptographic Audit Hash</span>
-                    <p className="text-[9px] font-mono text-slate-400 break-all bg-slate-950 p-2 rounded border border-slate-800">
-                      {stripePayoutReceipt.auditHash}
-                    </p>
-                  </div>
-
-                  
-                </div>
-
-                <div className="flex items-center space-x-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const textToCopy = `OFFICIAL INTERBANK PAYOUT RECEIPT\nRef ID: ${stripePayoutReceipt.payoutId}\nAmount: CA$${stripePayoutReceipt.amountCad.toFixed(2)} CAD (US$${stripePayoutReceipt.amountUsd.toFixed(2)} USD)\nDestination: ${stripePayoutReceipt.bankName} (${stripePayoutReceipt.accountMask})\nBeneficiary: ${stripePayoutReceipt.beneficiary}\nStatus: QUEUED_FOR_INTERBANK_SETTLEMENT\nAudit Hash: ${stripePayoutReceipt.auditHash}`;
-                      const success = await safeCopyToClipboard(textToCopy);
-                      if (success) {
-                        showToast('Settlement receipt copied to clipboard!', 'success');
-                      }
-                    }}
-                    className="w-1/2 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-1"
-                  >
-                    <Check className="h-4 w-4" />
-                    <span>Copy Receipt</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettlementSummaryData({
-                        requestedAmountCad: stripePayoutReceipt.amountCad,
-                        requestedAmountUsd: stripePayoutReceipt.amountUsd,
-                        exchangeRate: DEFAULT_USD_CAD_RATE,
-                        bankName: stripePayoutReceipt.bankName,
-                        accountMask: stripePayoutReceipt.accountMask,
-                        accountHolder: stripePayoutReceipt.beneficiary,
-                        clearingMethod: stripePayoutReceipt.clearingMethod,
-                        stripePrimaryAvailableUsd: stripeAvailable,
-                        stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                        treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                        payoutId: stripePayoutReceipt.payoutId,
-                        auditHash: stripePayoutReceipt.auditHash,
-                        timestamp: stripePayoutReceipt.timestamp,
-                        status: 'confirmed'
-                      });
-                      setShowSettlementSummaryDialog(true);
-                    }}
-                    className="w-1/2 py-3 bg-indigo-50 hover:bg-indigo-100 text-[#635BFF] font-bold text-xs rounded-xl transition-all border border-indigo-200 cursor-pointer"
-                  >
-                    View Balance Proof
-                  </button>
-                </div>
-                
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowStripePayoutConfirmModal(false);
-                    setStripePayoutStep('preview');
-                  }}
-                  className="w-full py-3 bg-[#635BFF] hover:bg-[#4E46E5] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-indigo-500/20 cursor-pointer text-center"
-                >
-                  Done & Return to Dashboard
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* --- SETTLEMENT CONFIRMATION & STRIPE BALANCE BREAKDOWN DIALOG --- */}
-      {showSettlementSummaryDialog && settlementSummaryData && (
-        <SettlementConfirmationDialog
-          isOpen={showSettlementSummaryDialog}
-          onClose={() => setShowSettlementSummaryDialog(false)}
-          data={settlementSummaryData}
-        />
-      )}
 
       {/* --- QR PAY DIRECT SETTLEMENT MODAL --- */}
       <QrPayModal
