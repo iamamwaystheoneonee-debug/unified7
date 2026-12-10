@@ -104,6 +104,34 @@ export type TrustGrant = {
   actor: string;
 };
 
+export type TrustGrantSummary = {
+  id: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: TrustOperation[];
+  state: 'ACTIVE' | 'REVOKED';
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+};
+
+export function listTrustGrants(subjectId: string): TrustGrantSummary[] {
+  if (!subjectId.trim() || subjectId.length > 255) throw new Error('INVALID_TRUST_GRANT_SUBJECT');
+  const rows = ledgerSql(`SELECT COALESCE(json_agg(json_build_object(
+      'id',id,'provider',provider,'providerConnectionId',provider_connection_id,
+      'capabilities',capabilities,'state',state,'createdAt',created_at,
+      'expiresAt',expires_at,'revokedAt',revoked_at
+    ) ORDER BY created_at DESC),'[]'::json)::text
+    FROM unified7_trust_grant WHERE subject_id=${sqlText(subjectId)};`);
+  try {
+    const result: unknown = JSON.parse(rows);
+    if (!Array.isArray(result)) throw new Error('invalid grant list');
+    return result as TrustGrantSummary[];
+  } catch {
+    throw new Error('TRUST_GRANT_LIST_INVALID');
+  }
+}
+
 export function createTrustGrant(input: TrustGrant, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
   if (!input.id || input.id.length > 128 || !input.subjectId || input.subjectId.length > 255 ||
       !input.provider || input.provider.length > 128 || !input.providerConnectionId || input.providerConnectionId.length > 255 ||

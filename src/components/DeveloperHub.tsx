@@ -46,6 +46,17 @@ interface ApiKey {
   status: 'active' | 'revoked' | 'expired';
 }
 
+interface TrustMeshGrant {
+  id: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: string[];
+  state: 'ACTIVE' | 'REVOKED';
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+}
+
 export default function DeveloperHub({
   coins,
   holdings,
@@ -54,6 +65,9 @@ export default function DeveloperHub({
   onRefreshBalances
 }: DeveloperHubProps) {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [trustGrants, setTrustGrants] = useState<TrustMeshGrant[]>([]);
+  const [trustGrantLoadError, setTrustGrantLoadError] = useState('');
+  const [revokingTrustGrantId, setRevokingTrustGrantId] = useState<string | null>(null);
 
   // Key creation inputs
   const [newKeyName, setNewKeyName] = useState('');
@@ -88,7 +102,37 @@ export default function DeveloperHub({
     })));
   };
 
-  useEffect(() => { refreshApiKeys().catch(() => setApiKeys([])); }, []);
+  const refreshTrustGrants = async () => {
+    const response = await fetch('/api/v1/trust/grants', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'Sign in and complete MFA to view transaction permissions.' : 'Trust Mesh grant storage is unavailable.');
+    const data = await response.json();
+    setTrustGrants(Array.isArray(data.grants) ? data.grants : []);
+    setTrustGrantLoadError('');
+  };
+
+  useEffect(() => {
+    refreshApiKeys().catch(() => setApiKeys([]));
+    refreshTrustGrants().catch((error) => setTrustGrantLoadError(error instanceof Error ? error.message : 'Could not load transaction permissions.'));
+  }, []);
+
+  const handleRevokeTrustGrant = async (grant: TrustMeshGrant) => {
+    setRevokingTrustGrantId(grant.id);
+    try {
+      const response = await fetch(`/api/v1/trust/grants/${encodeURIComponent(grant.id)}`, {
+        method: 'DELETE', credentials: 'same-origin',
+      });
+      const result = response.status === 202 ? await response.json() : null;
+      if (response.status !== 202 || result?.state !== 'REVOKED') throw new Error('Trust Mesh could not revoke this permission.');
+      setTrustGrants((previous) => previous.map((item) => item.id === grant.id
+        ? { ...item, state: 'REVOKED', revokedAt: new Date().toISOString() }
+        : item));
+      showToast('UNIFIED7 revoked this permission and queued provider revocation.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Trust Mesh revocation failed.', 'error');
+    } finally {
+      setRevokingTrustGrantId(null);
+    }
+  };
 
   const handleCreateApiKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -763,6 +807,46 @@ export default function DeveloperHub({
                 )}
               </div>
             </div>
+
+            <section className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-gray-900 flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#0052FF]" />
+                    <span>Trust Mesh transaction permissions</span>
+                  </h4>
+                  <p className="mt-1 text-[10px] text-gray-500">Owner-approved provider access is bound to one connection and specific actions. Revocation blocks UNIFIED7 execution and queues provider propagation.</p>
+                </div>
+                <button type="button" onClick={() => refreshTrustGrants().catch((error) => setTrustGrantLoadError(error instanceof Error ? error.message : 'Could not refresh permissions.'))}
+                  className="shrink-0 rounded-lg border border-gray-200 px-3 py-2 text-[10px] font-bold text-gray-600 hover:bg-gray-50">
+                  Refresh
+                </button>
+              </div>
+              {trustGrantLoadError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{trustGrantLoadError}</p>}
+              <div className="divide-y divide-gray-100">
+                {trustGrants.map((grant) => (
+                  <div key={grant.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-gray-900">{grant.provider}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${grant.state === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{grant.state}</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500">Connection ···{grant.providerConnectionId.slice(-6)} · Actions: {grant.capabilities.join(', ')}</p>
+                      <p className="text-[10px] text-gray-400">Expires {new Date(grant.expiresAt).toLocaleString()}{grant.revokedAt ? ` · Revoked ${new Date(grant.revokedAt).toLocaleString()}` : ''}</p>
+                    </div>
+                    {grant.state === 'ACTIVE' && (
+                      <button type="button" onClick={() => handleRevokeTrustGrant(grant)} disabled={revokingTrustGrantId === grant.id}
+                        className="shrink-0 rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                        {revokingTrustGrantId === grant.id ? 'Revoking…' : 'Revoke permission'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {!trustGrantLoadError && trustGrants.length === 0 && (
+                  <p className="py-6 text-center text-xs text-gray-400">No transaction permissions have been created.</p>
+                )}
+              </div>
+            </section>
 
             {/* Webhook subscriptions */}
             <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">

@@ -13,6 +13,9 @@ on:
       - "scripts/test-trusted-intent-executor.ts"
       - "scripts/test-trust-revocation-worker.ts"
       - "scripts/test-portable-postgres.ts"
+      - "server.ts"
+      - "src/components/DeveloperHub.tsx"
+      - "package.json"
       - ".github/workflows/trust-mesh-postgres.yml"
   push:
     branches:
@@ -28,6 +31,9 @@ on:
       - "scripts/test-trusted-intent-executor.ts"
       - "scripts/test-trust-revocation-worker.ts"
       - "scripts/test-portable-postgres.ts"
+      - "server.ts"
+      - "src/components/DeveloperHub.tsx"
+      - "package.json"
       - ".github/workflows/trust-mesh-postgres.yml"
   workflow_dispatch:
 

@@ -3,7 +3,7 @@ import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActi
 import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
 import { fetchCoinbaseReadOnlyBalances } from './src/lib/coinbase-readonly.js';
 import { PROVIDER_INTEGRATION_CATALOG } from './src/lib/provider-integration-catalog.js';
-import { postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession } from './src/db/postgres-ledger.js';
+import { listTrustGrants, postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -6446,6 +6446,27 @@ app.post('/api/v1/trust/receipt', requireIntegrationApiKey, integrationApiLimite
     return res.json({ ...receipt, tokenType: 'JWT', issuer, audienceOrigin: grant.audienceOrigin, scopes: grant.scopes });
   } catch {
     return res.status(503).json({ error: 'TRUST_RECEIPT_UNAVAILABLE' });
+  }
+});
+
+app.get('/api/v1/trust/grants', requireAuth, requireMfa, (req: any, res: any) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ grants: listTrustGrants(String(req.user.id)) });
+  } catch {
+    return res.status(503).json({ error: 'TRUST_GRANT_STORE_UNAVAILABLE' });
+  }
+});
+
+app.delete('/api/v1/trust/grants/:id', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  const id = String(req.params.id || '');
+  if (!id || id.length > 128) return res.status(400).json({ error: 'INVALID_TRUST_GRANT_ID' });
+  try {
+    const revoked = revokeTrustGrant({ id, subjectId: String(req.user.id), actor: String(req.user.id) });
+    if (!revoked) return res.status(404).json({ error: 'TRUST_GRANT_NOT_FOUND' });
+    return res.status(202).json({ state: 'REVOKED', providerPropagation: 'QUEUED' });
+  } catch {
+    return res.status(503).json({ error: 'TRUST_GRANT_REVOCATION_UNAVAILABLE' });
   }
 });
 
