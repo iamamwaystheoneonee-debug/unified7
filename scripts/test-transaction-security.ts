@@ -305,17 +305,12 @@ async function main() {
     const spendabilityRes = await fetch(`${base}/api/transactions/spendability`, {
       headers: { cookie }
     });
-    assert(spendabilityRes.status === 200, `Expected spendability endpoint 200, got ${spendabilityRes.status}`);
-
-    const spendabilityBody = await spendabilityRes.json() as any;
-    assert(typeof spendabilityBody.assetsSafe === 'boolean', 'Expected assetsSafe boolean in spendability payload.');
-    assert(typeof spendabilityBody.allRailsSpendable === 'boolean', 'Expected allRailsSpendable boolean in spendability payload.');
-    assert(spendabilityBody.rails?.walletSend, 'Expected rails.walletSend in spendability payload.');
+    assert(spendabilityRes.status === 403, `Expected password-only spendability endpoint to require MFA with 403, got ${spendabilityRes.status}`);
 
     const unknownTransferRes = await fetch(`${base}/api/exchanges/etransfer/get/non-existent-transfer-id`, {
       headers: { cookie }
     });
-    assert(unknownTransferRes.status === 404, `Expected unknown e-transfer lookup 404, got ${unknownTransferRes.status}`);
+    assert(unknownTransferRes.status === 403, `Expected password-only e-transfer lookup to require MFA with 403, got ${unknownTransferRes.status}`);
 
     console.log('Transaction security integration tests passed.');
   } finally {

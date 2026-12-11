@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
 
 interface AuthScreenProps {
-  onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number }) => void;
+  onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number; mfaEnabled: boolean; mfaVerified: boolean }) => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
   onTriggerEmail: (subject: string, sender: string, senderEmail: string, bodyHtml: string, actionType?: string, actionPayload?: any) => void;
 }
@@ -97,7 +97,7 @@ export default function AuthScreen({
       }
 
       if (isSignUp) {
-        showToast('Account created. Vault is now locked to your identity.', 'success');
+        showToast('Account created. Sign in, then enroll an authenticator before using protected financial operations.', 'success');
         setIsSignUp(false);
         setPassword('');
         return;
@@ -115,9 +115,16 @@ export default function AuthScreen({
         email,
         region: result?.user?.citizenship === 'CA' ? 'CA' : 'US',
         isNewUser: false,
-        kycLevel: result?.user?.kycLevel
+        kycLevel: result?.user?.kycLevel,
+        mfaEnabled: Boolean(result?.user?.mfaEnabled),
+        mfaVerified: Boolean(result?.user?.mfa)
       });
-      showToast(`Welcome back, ${name}! Authority verified.`, 'success');
+      showToast(
+        result?.user?.mfaEnabled
+          ? result?.user?.mfa ? `Welcome back, ${name}. Authenticator verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
+          : `Welcome back, ${name}. Set up an authenticator before financial operations.`,
+        result?.user?.mfa ? 'success' : 'info'
+      );
 
     } catch (err: any) {
       showToast(err.message, 'error');
@@ -140,8 +147,8 @@ export default function AuthScreen({
           <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center shadow-lg">
             <ShieldCheck className="w-8 h-8 text-amber-500" />
           </div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Sovereign Hub</h2>
-          <p className="text-xs text-slate-500 font-medium">Institutional Command & Wealth Terminal</p>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight">UNIFIED7</h2>
+          <p className="text-xs text-slate-500 font-medium">Secure personal finance workspace</p>
         </div>
 
         {isLoading ? (
@@ -195,6 +202,21 @@ export default function AuthScreen({
                   {showPassword ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
                 </button>
               </div>
+              {!isSignUp && !isResetPassword && (
+                <div className="relative">
+                  <ShieldCheck className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="Authenticator code (if enabled)"
+                    value={mfaCode}
+                    onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-mono font-bold tracking-[0.3em]"
+                  />
+                </div>
+              )}
             </div>
 
             <button
@@ -259,7 +281,7 @@ export default function AuthScreen({
 
       <div className="mt-8 flex items-center gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-widest">
         <ShieldCheck className="w-4 h-4 text-emerald-500" />
-        Quantum-Hardened Session Active
+        Sign in to begin a protected session
       </div>
 
     </div>

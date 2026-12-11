@@ -29,6 +29,7 @@ const IntegrationsHub = lazy(() => import('./components/IntegrationsHub'));
 const CopilotHub = lazy(() => import('./components/CopilotHub'));
 import OnboardingKyc from './components/OnboardingKyc';
 import AuthScreen from './components/AuthScreen';
+import MfaEnrollmentPanel from './components/MfaEnrollmentPanel';
 const EmailInbox = lazy(() => import('./components/EmailInbox'));
 import type { InboxEmail } from './components/EmailInbox';
 const GooglePayAndPassHub = lazy(() => import('./components/GooglePayAndPassHub'));
@@ -594,17 +595,17 @@ export default function App() {
     return auth && hasSessionToken();
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_email') || 'mlaframboisemm@gmail.com';
+    return localStorage.getItem('cb_auth_email') || '';
   });
-  const [userPhone, setUserPhone] = useState<string>('+19057184275');
+  const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_name') || 'Marcel Laframboise';
+    return localStorage.getItem('cb_auth_name') || 'User';
   });
   const [citizenship, setCitizenship] = useState<string>(() => {
     return localStorage.getItem('cb_citizenship') || 'US';
   });
   const [kycLevel, setKycLevel] = useState<number>(() => {
-    return parseInt(localStorage.getItem('cb_kyc_level') || '3', 10);
+    return parseInt(localStorage.getItem('cb_kyc_level') || '0', 10);
   });
   const [isEmailInboxOpen, setIsEmailInboxOpen] = useState<boolean>(false);
   const [emails, setEmails] = useState<InboxEmail[]>(() => {
@@ -1078,7 +1079,7 @@ export default function App() {
     setCitizenship('US');
     setKycLevel(1);
     setRealCoinbaseMode(false); // Reset real mode
-    showToast('Signed out of Coinbase successfully.', 'info');
+    showToast('Signed out of UNIFIED7.', 'info');
   };
 
   const handleAuthExpired = () => {
@@ -1162,7 +1163,7 @@ export default function App() {
   };
 
   const syncCoinbaseBalances = async () => {
-    if (!hasSessionToken()) {
+    if (!isAuthenticated || !hasSessionToken()) {
       return;
     }
 
@@ -2590,7 +2591,7 @@ export default function App() {
             <svg className="w-8 h-8 text-[#0052FF]" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="12" cy="12" r="10" />
             </svg>
-            <span className="text-xl font-bold text-[#0052FF] tracking-tight">coinbase</span>
+            <span className="text-xl font-bold text-[#0052FF] tracking-tight">UNIFIED7</span>
           </div>
         </header>
 
@@ -2603,8 +2604,8 @@ export default function App() {
               setUserEmail(userData.email);
               setCitizenship(userData.region);
               setIsAuthenticated(true);
-              setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : (userData.isNewUser ? 1 : 2));
-              showToast(`Welcome to Coinbase, ${userData.name}!`, 'success');
+              setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : 0);
+              showToast(`Welcome to UNIFIED7, ${userData.name}!`, 'success');
             }}
             showToast={showToast}
             onTriggerEmail={(subject, sender, senderEmail, bodyHtml, actionType, actionPayload) => {
@@ -2625,20 +2626,6 @@ export default function App() {
             }}
           />
         </main>
-
-        {/* Global secure email client drawer */}
-        <EmailInbox
-          emails={emails}
-          onReadEmail={(id) => {
-            setEmails((prev) =>
-              prev.map((e) => (e.id === id ? { ...e, isRead: true } : e))
-            );
-          }}
-          onConfirmAction={handleConfirmEmailAction}
-          userEmail={userEmail}
-          isOpen={isEmailInboxOpen}
-          setIsOpen={setIsEmailInboxOpen}
-        />
 
         {showInstallBanner && (
           <div className="fixed bottom-6 left-6 z-50 bg-white border border-gray-250 rounded-2xl p-4 shadow-2xl space-y-3 max-w-xs animate-bounce flex flex-col animate-fade-in">
@@ -2741,6 +2728,8 @@ export default function App() {
         onMarkNotifRead={(id) => setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n))}
         onClearAllNotifs={() => setNotifications([])}
       />
+
+      <MfaEnrollmentPanel showToast={showToast} />
 
       {/* Real-Time Live Market Tickers & Gas Fee Bar */}
       <LiveMarketTickerBar />
@@ -3126,7 +3115,7 @@ export default function App() {
                   
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Marcel Laframboise'}</span>
+                      <span className="font-extrabold text-sm text-gray-900">{userName || 'User'}</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
                         Tier {kycLevel} Verified
                       </span>
@@ -3134,7 +3123,7 @@ export default function App() {
 
                   
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {userEmail || 'mlaframboisemm@gmail.com'}
+                      {userEmail}
                     </p>
                   </div>
 
@@ -4471,8 +4460,8 @@ export default function App() {
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
-            userName={userName || 'Marcel Laframboise'}
+            userEmail={userEmail}
+            userName={userName}
             showToast={showToast}
           />
         )}

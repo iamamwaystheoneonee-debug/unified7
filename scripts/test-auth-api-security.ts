@@ -1,12 +1,15 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
 import { generateTotpCode } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
-const dbPath = path.join(repoRoot, 'src', 'db', 'database.json');
-const lockPath = path.join(repoRoot, 'src', 'db', 'bootstrap.lock');
+const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
+const dbPath = path.join(testDataDirectory, 'database.json');
+const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
+
 async function getAvailablePort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
     const server = net.createServer();
@@ -21,18 +24,6 @@ async function getAvailablePort(): Promise<number> {
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
-}
-
-function readFileIfExists(filePath: string): string | null {
-  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : null;
-}
-
-function writeFileOrDelete(filePath: string, content: string | null) {
-  if (content === null) {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    return;
-  }
-  fs.writeFileSync(filePath, content, 'utf-8');
 }
 
 function parseCookie(setCookieHeader: string | null): string {
@@ -76,9 +67,6 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
 async function main() {
   console.log('Running auth API security integration tests...');
 
-  const originalDb = readFileIfExists(dbPath);
-  const originalLock = readFileIfExists(lockPath);
-
   let serverProc: ReturnType<typeof spawn> | null = null;
 
   try {
@@ -89,34 +77,79 @@ async function main() {
       JSON.stringify({ users: [], wallets: [], transactions: [], auditLogs: [] }, null, 2),
       'utf-8'
     );
-    if (fs.existsSync(lockPath)) {
-      fs.unlinkSync(lockPath);
-    }
+    fs.writeFileSync(verificationPath, '{}', 'utf-8');
 
-    serverProc = spawn('node', ['dist/server.cjs'], {
-      cwd: repoRoot,
-      shell: true,
+    serverProc = spawn(process.execPath, [path.join(repoRoot, 'dist', 'server.cjs')], {
+      cwd: testDataDirectory,
+      shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
-        ...process.env,
+        PATH: process.env.PATH || process.env.Path || '',
+        SystemRoot: process.env.SystemRoot || '',
+        WINDIR: process.env.WINDIR || '',
+        TEMP: testDataDirectory,
+        TMP: testDataDirectory,
         NODE_ENV: 'test',
         PORT: String(testPort),
+        SOVEREIGN_BIND_HOST: '127.0.0.1',
+        SOVEREIGN_DB_FILE_PATH: dbPath,
+        SOVEREIGN_EMAIL_VERIFICATIONS_FILE: verificationPath,
+        SOVEREIGN_LEDGER_PATH: path.join(testDataDirectory, 'ledger.json'),
+        LEDGER_DB_PATH: path.join(testDataDirectory, 'ledger.sqlite'),
         JWT_SECRET: '12345678901234567890123456789012',
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_DB_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
         BOOTSTRAP_ADMIN_PASSWORD: 'CorrectHorseBatteryStaple!42',
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
         BOOTSTRAP_ADMIN_NAME: 'Secure Admin',
         BOOTSTRAP_ADMIN_CITIZENSHIP: 'US',
-        BOOTSTRAP_ADMIN_KYC_LEVEL: '2',
-        COINBASE_API_KEY_ID: 'unit-test-key',
-        COINBASE_API_SECRET_RAW: 'not-a-valid-pem'
+        BOOTSTRAP_ADMIN_KYC_LEVEL: '2'
       }
     });
 
     await waitForServerReady(serverProc);
 
-    const base = `http://localhost:${testPort}`;
+    const base = `http://127.0.0.1:${testPort}`;
+    const passwordOnlyEmail = `mfa-gate-${Date.now()}@test.local`;
+    const passwordOnlyPassword = 'MfaGateSecurityPass2026!';
+    const registerResponse = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: passwordOnlyEmail,
+        password: passwordOnlyPassword,
+        firstName: 'MFA',
+        lastName: 'Gate',
+        citizenship: 'US'
+      })
+    });
+    assert(registerResponse.status === 201, `Expected password-only test account registration 201, got ${registerResponse.status}.`);
+
+    const passwordOnlyLogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: passwordOnlyEmail, password: passwordOnlyPassword })
+    });
+    const passwordOnlyLoginBody = await passwordOnlyLogin.json() as any;
+    const passwordOnlyCookie = parseCookie(passwordOnlyLogin.headers.get('set-cookie'));
+    assert(passwordOnlyLogin.status === 200, `Expected password-only sign-in 200, got ${passwordOnlyLogin.status}.`);
+    assert(passwordOnlyLoginBody?.user?.mfa === false, 'Password-only sign-in must not create an MFA-verified session.');
+    assert(Boolean(passwordOnlyCookie), 'Expected a session cookie for password-only sign-in.');
+
+    const blockedDisbursement = await fetch(`${base}/api/wallet/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        cookie: passwordOnlyCookie,
+        authorization: `Bearer ${passwordOnlyLoginBody.token}`
+      },
+      body: JSON.stringify({})
+    });
+    const blockedTransferBody = await blockedDisbursement.json();
+    assert(blockedDisbursement.status === 403, `Expected password-only wallet send to be blocked with 403, got ${blockedDisbursement.status}.`);
+    assert(blockedTransferBody?.error === 'MFA_REQUIRED', 'Expected the wallet send block to require MFA.');
+
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
     const loginRes = await fetch(`${base}/api/auth/login`, {
@@ -132,6 +165,7 @@ async function main() {
     }
     assert(loginRes.status === 200, `Expected login 200, got ${loginRes.status}`);
     assert(loginBody?.success === true, 'Expected login success body.');
+    assert(loginBody?.user?.mfa === true, 'Expected valid TOTP sign-in to create an MFA-verified session.');
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
     const browserHeaders = { cookie, authorization: `Bearer ${loginBody.token}` };
@@ -168,7 +202,7 @@ async function main() {
     const loginAgainRes = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'admin@secure.local', password: 'CorrectHorseBatteryStaple!42', mfaCode: generateTotpCode('JBSWY3DPEHPK3PXP') })
+      body: JSON.stringify({ email: 'admin@secure.local', password: 'CorrectHorseBatteryStaple!42', mfaCode: generateTotpCode('JBSWY3DPEHPK3PXP', Date.now() + 30000) })
     });
     const cookie2 = parseCookie(loginAgainRes.headers.get('set-cookie'));
     assert(loginAgainRes.status === 200 && Boolean(cookie2), 'Expected second login success with cookie.');
@@ -211,12 +245,15 @@ async function main() {
 
     console.log('Auth API security integration tests passed.');
   } finally {
-    if (serverProc && !serverProc.killed) {
-      serverProc.kill();
+    if (serverProc && serverProc.exitCode === null) {
+      const processToStop = serverProc;
+      await new Promise<void>(resolve => {
+        processToStop.once('exit', () => resolve());
+        processToStop.kill();
+      });
     }
 
-    writeFileOrDelete(dbPath, originalDb);
-    writeFileOrDelete(lockPath, originalLock);
+    fs.rmSync(testDataDirectory, { recursive: true, force: true });
   }
 }
 

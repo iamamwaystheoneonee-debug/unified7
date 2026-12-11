@@ -2,6 +2,16 @@
 
 Updated: 2026-12-10
 
+## Resume checkpoint - 2026-12-11
+
+- Fixed the MFA route rate limiter so it is scoped at module startup and available to both source and bundled server execution.
+- Completed the local TOTP enrollment and intent-bound transaction authorization path in the existing integration branch.
+- Password-only sessions remain fail-closed for protected wallet and transaction operations.
+- TOTP replay prevention and MFA gating are covered by passing authentication and transaction security integration tests.
+- Updated the local transaction security expectations for password-only spendability and e-transfer lookups.
+- Current validation: `npm run lint`, `npm run build`, `npm run test:auth-api-security`, and `npm run test:transaction-security` pass.
+- The work remains uncommitted until this resume checkpoint is finalized.
+
 ## Workspace and preservation
 
 - Local branch: `integration/local-development`, based on PR #208 commit `f88c9f189acf5bebfa136496fc9d0212d6b0db3f` (`modernization/portable-platform`).

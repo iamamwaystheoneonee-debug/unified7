@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
+import { encryptTotpSecret } from '../lib/auth-security.js';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -13,6 +14,13 @@ export interface DBUser {
   salt: string;
   twoFactorSecret: string;
   twoFactorEnabled: boolean;
+  pendingTwoFactorSecret?: string;
+  pendingTwoFactorExpiresAt?: number;
+  twoFactorLastCounter?: number;
+  mfaFailureCount?: number;
+  mfaFailureWindowStartedAt?: number;
+  mfaLockedUntil?: number;
+  mfaVersion?: number;
   kycLevel: number;
   citizenship: string;
   identityLocked: boolean;
@@ -349,6 +357,29 @@ class RelationalLedgerDatabase {
     return this.transactionSnapshot || this.state;
   }
 
+  public updateUserMfaState(
+    userId: string,
+    updates: Partial<Pick<DBUser,
+      | 'twoFactorSecret'
+      | 'twoFactorEnabled'
+      | 'pendingTwoFactorSecret'
+      | 'pendingTwoFactorExpiresAt'
+      | 'twoFactorLastCounter'
+      | 'mfaFailureCount'
+      | 'mfaFailureWindowStartedAt'
+      | 'mfaLockedUntil'
+      | 'mfaVersion'
+    >>
+  ): boolean {
+    this.reloadFromDiskIfNeeded();
+    const targetState = this.transactionSnapshot || this.state;
+    const user = targetState.users.find(candidate => candidate.id === userId);
+    if (!user) return false;
+    Object.assign(user, updates);
+    if (!this.transactionSnapshot) this.save();
+    return true;
+  }
+
   public addIntegrationApiKey(credential: DBIntegrationApiKey): void {
     const target = this.transactionSnapshot || this.state;
     if (!target.users.some(user => user.id === credential.userId)) throw new Error('API_KEY_OWNER_NOT_FOUND');
@@ -515,6 +546,13 @@ class RelationalLedgerDatabase {
       salt: String(user?.salt || ''),
       twoFactorSecret: String(user?.twoFactorSecret || ''),
       twoFactorEnabled: Boolean(user?.twoFactorEnabled),
+      pendingTwoFactorSecret: String(user?.pendingTwoFactorSecret || ''),
+      pendingTwoFactorExpiresAt: Number(user?.pendingTwoFactorExpiresAt || 0),
+      twoFactorLastCounter: Number.isSafeInteger(Number(user?.twoFactorLastCounter)) ? Number(user.twoFactorLastCounter) : -1,
+      mfaFailureCount: Number.isSafeInteger(Number(user?.mfaFailureCount)) ? Number(user.mfaFailureCount) : 0,
+      mfaFailureWindowStartedAt: Number(user?.mfaFailureWindowStartedAt || 0),
+      mfaLockedUntil: Number(user?.mfaLockedUntil || 0),
+      mfaVersion: Number.isSafeInteger(Number(user?.mfaVersion)) ? Number(user.mfaVersion) : 0,
       kycLevel: Number.isFinite(Number(user?.kycLevel)) ? Number(user?.kycLevel) : 1,
       citizenship: String(user?.citizenship || 'US').toUpperCase(),
       identityLocked: user?.identityLocked !== false,
@@ -659,6 +697,13 @@ class RelationalLedgerDatabase {
     if (!/^[A-Z2-7]{16,}$/.test(totpSecret)) {
       throw new Error('BOOTSTRAP_ADMIN_TOTP_SECRET must be a Base32 secret (A-Z2-7) with length >= 16.');
     }
+    const encryptedTotpSecret = encryptTotpSecret(
+      totpSecret,
+      process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY ||
+        process.env.SOVEREIGN_DB_ENCRYPTION_KEY ||
+        process.env.SOVEREIGN_ENCRYPTION_KEY ||
+        ''
+    );
 
     let existingAdmin = this.state.users.find(u => u.email.toLowerCase() === email);
     const salt = crypto.randomBytes(16).toString('hex');
@@ -668,8 +713,10 @@ class RelationalLedgerDatabase {
     if (existingAdmin) {
       existingAdmin.passwordHash = passwordHash;
       existingAdmin.salt = salt;
-      existingAdmin.twoFactorSecret = totpSecret;
+      existingAdmin.twoFactorSecret = encryptedTotpSecret;
       existingAdmin.twoFactorEnabled = true;
+      existingAdmin.twoFactorLastCounter = -1;
+      existingAdmin.mfaVersion = Number(existingAdmin.mfaVersion || 0) + 1;
     } else {
       const userId = `user_${crypto.randomUUID()}`;
       const newAdmin: DBUser = {
@@ -678,7 +725,7 @@ class RelationalLedgerDatabase {
         email,
         passwordHash,
         salt,
-        twoFactorSecret: totpSecret,
+        twoFactorSecret: encryptedTotpSecret,
         twoFactorEnabled: true,
         kycLevel,
         citizenship,

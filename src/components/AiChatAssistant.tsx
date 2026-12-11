@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Send, X, Sparkles, User, RefreshCw, MessageSquare, ArrowRight } from 'lucide-react';
 import { ChatMessage } from '../types';
+import { buildApiUrl } from '../lib/api-client';
 
 interface AiChatAssistantProps {
   isOpen: boolean;
@@ -27,7 +28,7 @@ export default function AiChatAssistant({
         id: 'msg-init',
         role: 'assistant',
         content:
-          'Welcome to Coinbase Intelligence! I am your AI Market Strategist powered by Gemini. Ask me anything about cryptocurrency market trends, token tokenomics, staking yields, portfolio diversification, or tax efficiency.',
+          'Welcome to UNIFIED7 Intelligence. I can help explain blockchain concepts, market terminology, and portfolio risk. Responses are informational, not financial advice.',
         timestamp: Date.now()
       }
     ];
@@ -64,9 +65,10 @@ export default function AiChatAssistant({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/v1/ai/chat', {
+      const res = await fetch(buildApiUrl('/api/v1/ai/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           message: query,
           history: newHistory.map((m) => ({ role: m.role, content: m.content }))
@@ -74,25 +76,27 @@ export default function AiChatAssistant({
       });
 
       const data = await res.json();
-      const replyContent = data.reply || 'Market analysis completed.';
+      if (!res.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
+        throw new Error('UNIFIED7 Intelligence is not available right now.');
+      }
 
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-ai-${Date.now()}`,
           role: 'assistant',
-          content: replyContent,
+          content: data.reply,
           timestamp: Date.now()
         }
       ]);
-    } catch (err) {
+    } catch {
+      showToast('UNIFIED7 Intelligence is unavailable. No AI response was generated.', 'error');
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-err-${Date.now()}`,
           role: 'assistant',
-          content:
-            'Coinbase Intelligence analyzes that current macro signals favor disciplined DCA and prudent risk management. Ethereum and Bitcoin institutional ETF inflows remain supportive over multi-month timeframes.',
+          content: 'UNIFIED7 Intelligence could not answer this message. Please try again later.',
           timestamp: Date.now()
         }
       ]);
@@ -114,9 +118,9 @@ export default function AiChatAssistant({
             </div>
             <div>
               <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
-                Coinbase AI Strategist
+                UNIFIED7 Intelligence
                 <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 text-[#0052FF]">
-                  Gemini 2.5
+                  AI assistant
                 </span>
               </h3>
               <p className="text-xs text-gray-400">Institutional Market & Blockchain Intelligence</p>

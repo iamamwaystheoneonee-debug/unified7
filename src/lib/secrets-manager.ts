@@ -19,6 +19,7 @@ class SovereignSecretsManager {
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
   private projectId: string;
   private isInitialized = false;
+  private hasWarnedAboutMissingGcpCredentials = false;
 
   constructor() {
     this.projectId =
@@ -60,6 +61,14 @@ class SovereignSecretsManager {
     const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
       Boolean(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER?.trim());
 
+    if (!credentialsJson && !credentialsPath && !useAdc) {
+      if (!this.hasWarnedAboutMissingGcpCredentials) {
+        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
+        this.hasWarnedAboutMissingGcpCredentials = true;
+      }
+      return;
+    }
+
     try {
       if (credentialsJson) {
         const credentials = JSON.parse(credentialsJson);
@@ -74,8 +83,6 @@ class SovereignSecretsManager {
         });
       } else if (useAdc) {
         this.gcpClient = new SecretManagerServiceClient({ projectId: configuredProjectId });
-      } else {
-        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
       }
     } catch (err: any) {
       console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);

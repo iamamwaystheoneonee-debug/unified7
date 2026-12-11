@@ -10,6 +10,7 @@ import { fetchLiveExchangeRates } from '../lib/blockchain';
 import { canCoverWithdrawal, convertCadToUsd, convertUsdToCad } from '../lib/financial-hardening';
 import { StripePaymentElementModal } from './StripePaymentElementModal';
 import { StripeCanadaWireDeposit } from './StripeCanadaWireDeposit';
+import { postWithTransactionMfa } from '../lib/transaction-mfa';
 
 const bankUrls: Record<string, string> = {
   'Manulife Bank': 'https://www.manulifebank.ca',
@@ -150,6 +151,7 @@ export default function CashTransferModal({
   const [withdrawSpeed, setWithdrawSpeed] = useState<'instant' | 'standard'>('instant');
   const [isWithdrawing, setIsWithdrawing] = useState(false);
   const [withdrawProgressStep, setWithdrawProgressStep] = useState(0);
+  const [transactionMfaCode, setTransactionMfaCode] = useState('');
 
   const [localError, setLocalError] = useState<string | null>(null);
   const [usdCadRate, setUsdCadRate] = useState<number>(1.365);
@@ -695,20 +697,15 @@ export default function CashTransferModal({
     setEtransferStep(1);
 
     try {
-      const response = await fetch(buildApiUrl('/api/coinbase/withdraw'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountUsd,
-          amountCad,
-          currency: 'CAD',
-          method: 'etransfer',
-          etransferEmail
-        })
-      });
+      const transactionBody = {
+        amount: amountUsd,
+        amountCad,
+        currency: 'CAD',
+        method: 'etransfer',
+        etransferEmail
+      };
+      const response = await postWithTransactionMfa('/api/coinbase/withdraw', transactionBody, transactionMfaCode);
+      setTransactionMfaCode('');
 
       const resData = await response.json();
       if (!response.ok) {
@@ -897,19 +894,14 @@ export default function CashTransferModal({
     setWithdrawProgressStep(1);
 
     try {
-      const response = await fetch(buildApiUrl('/api/coinbase/withdraw'), {
-        method: 'POST',
-        headers: buildAuthHeaders({
-          'Content-Type': 'application/json'
-        }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountNum,
-          method: 'bank',
-          bankName: bank.bankName,
-          speed: withdrawSpeed
-        })
-      });
+      const transactionBody = {
+        amount: amountNum,
+        method: 'bank',
+        bankName: bank.bankName,
+        speed: withdrawSpeed
+      };
+      const response = await postWithTransactionMfa('/api/coinbase/withdraw', transactionBody, transactionMfaCode);
+      setTransactionMfaCode('');
 
       const resData = await response.json();
       if (!response.ok) {
@@ -1062,18 +1054,15 @@ export default function CashTransferModal({
     localStorage.setItem('cb_active_selected_bank_name', bankName || bankKey);
 
     try {
-      const initRes = await fetch(buildApiUrl('/api/withdrawal/initiate'), {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify({
-          amount: amountCad,
-          bankId,
-          operation_type: 'DEPOSIT',
-          fxRate: usdCadRate,
-          fxRateSource: 'cash-transfer-modal'
-        })
-      });
+      const transactionBody = {
+        amount: amountCad,
+        bankId,
+        operation_type: 'DEPOSIT',
+        fxRate: usdCadRate,
+        fxRateSource: 'cash-transfer-modal'
+      };
+      const initRes = await postWithTransactionMfa('/api/withdrawal/initiate', transactionBody, transactionMfaCode);
+      setTransactionMfaCode('');
 
       if (!initRes.ok) {
         const err = await initRes.json();
@@ -1818,6 +1807,23 @@ export default function CashTransferModal({
                         </button>
                       </div>
 
+                      {depositMethod === 'bank' && (
+                        <label className="mb-3 block space-y-1">
+                          <span className="text-xs font-semibold text-gray-700">Authenticator code</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            pattern="[0-9]*"
+                            maxLength={6}
+                            value={transactionMfaCode}
+                            onChange={(event) => setTransactionMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                            aria-label="Authenticator code for bank transfer"
+                          />
+                        </label>
+                      )}
+
                       {depositMethod === 'stripe_wire' ? (
                         <StripeCanadaWireDeposit
                           usdBalance={usdBalance}
@@ -2293,6 +2299,21 @@ export default function CashTransferModal({
                           Stripe Payout
                         </button>
                       </div>
+
+                      <label className="mb-3 block space-y-1">
+                        <span className="text-xs font-semibold text-gray-700">Authenticator code</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          value={transactionMfaCode}
+                          onChange={(event) => setTransactionMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                          aria-label="Authenticator code for withdrawal"
+                        />
+                      </label>
 
                       {withdrawMethod === 'bank' ? (
                         <>

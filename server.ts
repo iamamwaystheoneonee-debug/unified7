@@ -43,7 +43,17 @@ import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
 import { getWiseApiToken } from './src/lib/wise-env.js';
-import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateSessionId,
+  generateTotpSecret,
+  isEncryptedTotpSecret,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+  verifyTotpCodeCounter
+} from './src/lib/auth-security.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
 import { createBitcoinInvoice, checkBitcoinInvoiceConfirmation, markPaid, getOrder } from './src/lib/bitcoin-invoice.js';
@@ -358,6 +368,7 @@ async function finalizeStripeCheckoutSession(params: {
       amountDelta: `+$${amountCad.toFixed(2)} CAD`
     }
   });
+
 
   return { success: true, amountUsd };
 }
@@ -1241,9 +1252,16 @@ interface ActiveSession {
   mfa: boolean;
   expiresAt: number;
 }
+interface TransactionAuthorizationGrant {
+  userId: string;
+  sessionId: string;
+  intentHash: string;
+  expiresAt: number;
+}
 const activeRequests = new Map<string, TrackingContext>();
 const activeSessions = new Map<string, ActiveSession>();
 const revokedSessions = new Set<string>();
+const transactionAuthorizationGrants = new Map<string, TransactionAuthorizationGrant>();
 
 function persistentSessionsEnabled() {
   return process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
@@ -1708,12 +1726,17 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     });
   }
 
+  const account = users[0];
+  const tokenMfaVersion = Number.isSafeInteger(Number(decoded.mfaVersion)) ? Number(decoded.mfaVersion) : 0;
+  const accountMfaVersion = Number.isSafeInteger(Number(account.mfaVersion)) ? Number(account.mfaVersion) : 0;
   req.user = {
     id: decoded.sub,
     email: decoded.email,
     name: decoded.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    iat: decoded.iat,
+    mfaVersion: tokenMfaVersion,
+    mfa: Boolean(decoded.mfa && account.twoFactorEnabled && tokenMfaVersion === accountMfaVersion)
   };
   next();
 }
@@ -1840,6 +1863,14 @@ const authLimiter = rateLimit({
 const withdrawalRateLimiter = PerUserWithdrawalLimiter();
 const tradeRateLimiter = PerUserTradeLimiter();
 const apiCallRateLimiter = PerUserApiCallLimiter();
+const mfaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: false,
+  message: { error: 'MFA_RATE_LIMITED', message: 'Too many MFA requests. Please try again later.' }
+});
 
 app.use('/api/', globalLimiter);
 app.use('/api/auth/login', authLimiter);
@@ -1847,6 +1878,7 @@ app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/auth/resend-verification', authLimiter);
 app.use('/api/auth/mfa/verify', authLimiter);
+app.use('/api/auth/mfa', mfaLimiter);
 app.use('/api/wallet/send', strictLimiter);
 app.use('/api/wallet/settle-broadcast', strictLimiter);
 app.use('/api/exchanges/sync', strictLimiter);
@@ -2052,13 +2084,18 @@ app.use('/api/settlement', settlementCallbackRouter);
 app.use('/api/runner', runnerControlRouter);
 
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
-app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/wallet/settle-broadcast', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/trade', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/swap', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/etransfer', enforceTransactionAuth, enforceTransactionMfa);
+app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/wallet/settle-broadcast', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/trade', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/swap', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/etransfer', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
 app.use('/api/atm', enforceTransactionAuth, enforceTransactionMfa);
 app.use('/api/trade/audit-risk', enforceTransactionAuth, enforceTransactionMfa);
+app.use('/api/coinbase/send', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/coinbase/withdraw', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/stripe/payout', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/withdrawal/initiate', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/withdrawal/wise/transfer-from-sovereign-cash', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
 
 app.use((req, res, next) => {
   const correlationIdRaw = req.headers['x-correlation-id'] || req.headers['x-request-id'] || 
@@ -4724,8 +4761,8 @@ async function sendETransferEmail(email: string, subject: string, htmlContent: s
 
   const targetEmail = email;
 
-  // In production, avoid persisting email previews to disk to reduce exposure of sensitive content.
-  if (!IS_PRODUCTION) {
+  // Avoid persisting email previews in test mode so auth tests stay isolated.
+  if (!IS_PRODUCTION && process.env.NODE_ENV !== 'test') {
     try {
       const emailsDir = path.join(process.cwd(), 'dist', 'emails');
       if (!fs.existsSync(emailsDir)) {
@@ -6122,7 +6159,10 @@ function getRequestToken(req: any): string | null {
   return null;
 }
 
-function issueSessionForUser(user: { id: string; email: string; name?: string }, mfa: boolean) {
+function issueSessionForUser(
+  user: { id: string; email: string; name?: string; mfaVersion?: number },
+  mfa: boolean
+) {
   const sessionId = generateSessionId();
   const ttlSeconds = process.env.SESSION_TTL_SECONDS ? parseInt(process.env.SESSION_TTL_SECONDS, 10) : 86400;
   const token = signSessionToken(
@@ -6131,7 +6171,8 @@ function issueSessionForUser(user: { id: string; email: string; name?: string },
       email: user.email,
       name: user.name,
       sid: sessionId,
-      mfa
+      mfa,
+      mfaVersion: Number.isSafeInteger(Number(user.mfaVersion)) ? Number(user.mfaVersion) : 0
     },
     JWT_SECRET,
     ttlSeconds
@@ -6147,14 +6188,175 @@ function issueSessionForUser(user: { id: string; email: string; name?: string },
   return { token, sessionId, expiresIn: ttlSeconds };
 }
 
-function generateBase32Secret(length = 24): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let out = '';
-  const bytes = crypto.randomBytes(length);
-  for (let i = 0; i < bytes.length; i += 1) {
-    out += alphabet[bytes[i] % alphabet.length];
+function getTotpEncryptionMasterKey(): string {
+  const key = String(
+    process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY ||
+    process.env.SOVEREIGN_DB_ENCRYPTION_KEY ||
+    process.env.SOVEREIGN_ENCRYPTION_KEY ||
+    ''
+  ).trim();
+  return Buffer.byteLength(key, 'utf8') >= 32 ? key : '';
+}
+
+function getStoredTotpSecret(storedValue: string): { secret: string; legacyPlaintext: boolean } | null {
+  const encryptionKey = getTotpEncryptionMasterKey();
+  if (!encryptionKey) return null;
+  const stored = String(storedValue || '');
+  if (isEncryptedTotpSecret(stored)) {
+    const secret = decryptTotpSecret(stored, encryptionKey);
+    return secret ? { secret, legacyPlaintext: false } : null;
   }
-  return out;
+  if (/^[A-Z2-7]{16,128}$/i.test(stored)) {
+    return { secret: stored.toUpperCase(), legacyPlaintext: true };
+  }
+  return null;
+}
+
+function recordMfaAudit(userId: string, action: string, status: 'success' | 'failure', details: string, ipAddress = 'unknown') {
+  db.execute(
+    'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [`audit_${crypto.randomUUID()}`, userId, action, Date.now(), ipAddress, status, details]
+  );
+}
+
+function getMfaLockRemaining(user: any, now = Date.now()): number {
+  const lockedUntil = Number(user?.mfaLockedUntil || 0);
+  return Number.isFinite(lockedUntil) && lockedUntil > now ? lockedUntil - now : 0;
+}
+
+function recordMfaFailure(userId: string, ipAddress: string): number {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
+  const user = users[0];
+  if (!user) return 0;
+
+  const now = Date.now();
+  const windowStartedAt = Number(user.mfaFailureWindowStartedAt || 0);
+  const withinWindow = windowStartedAt > 0 && now - windowStartedAt < 15 * 60 * 1000;
+  const failureCount = withinWindow ? Number(user.mfaFailureCount || 0) + 1 : 1;
+  const nextWindowStart = withinWindow ? windowStartedAt : now;
+  const lockedUntil = failureCount >= 5 ? now + 15 * 60 * 1000 : 0;
+
+  db.updateUserMfaState(userId, {
+    mfaFailureCount: failureCount,
+    mfaFailureWindowStartedAt: nextWindowStart,
+    mfaLockedUntil: lockedUntil
+  });
+  recordMfaAudit(userId, 'MFA_VERIFICATION', 'failure', 'TOTP verification failed', ipAddress);
+  return lockedUntil > now ? lockedUntil - now : 0;
+}
+
+function consumeUserTotpCode(user: any, code: string, ipAddress: string):
+  | { ok: true; counter: number }
+  | { ok: false; reason: 'invalid' | 'locked' | 'unavailable'; retryAfterMs?: number } {
+  const lockRemaining = getMfaLockRemaining(user);
+  if (lockRemaining > 0) return { ok: false, reason: 'locked', retryAfterMs: lockRemaining };
+
+  const parsed = getStoredTotpSecret(String(user?.twoFactorSecret || ''));
+  if (!parsed) return { ok: false, reason: 'unavailable' };
+  const lastCounter = Number.isSafeInteger(Number(user?.twoFactorLastCounter))
+    ? Number(user.twoFactorLastCounter)
+    : -1;
+  const counter = verifyTotpCodeCounter(parsed.secret, String(code || ''), lastCounter);
+  if (counter === null) {
+    const retryAfterMs = recordMfaFailure(String(user.id), ipAddress);
+    return retryAfterMs > 0
+      ? { ok: false, reason: 'locked', retryAfterMs }
+      : { ok: false, reason: 'invalid' };
+  }
+
+  const encryptedSecret = parsed.legacyPlaintext
+    ? encryptTotpSecret(parsed.secret, getTotpEncryptionMasterKey())
+    : String(user.twoFactorSecret);
+  db.updateUserMfaState(String(user.id), {
+    twoFactorSecret: encryptedSecret,
+    twoFactorLastCounter: counter,
+    mfaFailureCount: 0,
+    mfaFailureWindowStartedAt: 0,
+    mfaLockedUntil: 0
+  });
+  recordMfaAudit(String(user.id), 'MFA_VERIFICATION', 'success', 'TOTP verification succeeded', ipAddress);
+  return { ok: true, counter };
+}
+
+function sendMfaFailure(res: any, result: { ok: false; reason: 'invalid' | 'locked' | 'unavailable'; retryAfterMs?: number }) {
+  if (result.reason === 'locked') {
+    const retryAfter = Math.max(1, Math.ceil(Number(result.retryAfterMs || 0) / 1000));
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: 'MFA_RATE_LIMITED', message: 'Too many verification attempts. Please try again later.' });
+  }
+  if (result.reason === 'unavailable') {
+    return res.status(503).json({ error: 'MFA_ENCRYPTION_UNAVAILABLE', message: 'MFA is unavailable until encrypted secret storage is configured.' });
+  }
+  return res.status(401).json({ error: 'INVALID_MFA_CODE', message: 'MFA verification failed.' });
+}
+
+function recentAuthentication(req: any): boolean {
+  const issuedAt = Number(req.user?.iat);
+  if (!Number.isSafeInteger(issuedAt)) return false;
+  const ageMs = Date.now() - issuedAt * 1000;
+  return ageMs >= -60_000 && ageMs <= 5 * 60 * 1000;
+}
+
+const MFA_PROTECTED_TRANSACTION_PATHS = new Set([
+  '/api/wallet/send',
+  '/api/wallet/settle-broadcast',
+  '/api/exchanges/trade',
+  '/api/exchanges/swap',
+  '/api/exchanges/etransfer',
+  '/api/exchanges/etransfer/claim',
+  '/api/exchanges/etransfer/deposit-direct',
+  '/api/coinbase/send',
+  '/api/coinbase/withdraw',
+  '/api/stripe/payout',
+  '/api/withdrawal/initiate',
+  '/api/withdrawal/wise/transfer-from-sovereign-cash'
+]);
+
+function canonicalizeIntentValue(value: any): any {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(canonicalizeIntentValue);
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value).sort().map(key => [key, canonicalizeIntentValue(value[key])])
+    );
+  }
+  throw new Error('TRANSACTION_INTENT_BODY_INVALID');
+}
+
+function transactionIntentHash(userId: string, method: string, requestPath: string, body: unknown): string {
+  const canonicalBody = JSON.stringify(canonicalizeIntentValue(body ?? {}));
+  if (Buffer.byteLength(canonicalBody, 'utf8') > 64 * 1024) throw new Error('TRANSACTION_INTENT_BODY_TOO_LARGE');
+  return crypto.createHash('sha256')
+    .update(JSON.stringify({ userId, method: method.toUpperCase(), path: requestPath, body: canonicalBody }))
+    .digest('hex');
+}
+
+function enforceTransactionIntentAuthorization(req: any, res: any, next: any) {
+  const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+  if (String(req.method || '').toUpperCase() !== 'POST' || !MFA_PROTECTED_TRANSACTION_PATHS.has(requestPath)) {
+    return next();
+  }
+
+  let intentHash: string;
+  try {
+    intentHash = transactionIntentHash(String(req.user?.id || ''), String(req.method || ''), requestPath, req.body);
+  } catch {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_INVALID', message: 'The transaction details could not be authorized.' });
+  }
+
+  const token = String(req.headers['x-transaction-authorization'] || '');
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return res.status(403).json({ error: 'TRANSACTION_AUTHORIZATION_REQUIRED', message: 'Authorize this exact transaction before submitting it.' });
+  }
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const grant = transactionAuthorizationGrants.get(tokenHash);
+  if (grant) transactionAuthorizationGrants.delete(tokenHash);
+  if (!grant || grant.expiresAt <= Date.now() || grant.userId !== req.user?.id ||
+      grant.sessionId !== req.user?.sid || grant.intentHash !== intentHash) {
+    return res.status(403).json({ error: 'TRANSACTION_AUTHORIZATION_INVALID', message: 'The authorization does not match this transaction or has expired.' });
+  }
+  return next();
 }
 
 function requireAuth(req: any, res: any, next: any) {
@@ -6166,6 +6368,15 @@ function requireAuth(req: any, res: any, next: any) {
   const decoded = verifySessionToken(token, JWT_SECRET);
   if (!decoded || isSessionRevoked(decoded.sid)) {
     return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid or expired.' });
+  }
+
+  let mfaVerified = Boolean(decoded.mfa);
+  const tokenMfaVersion = Number.isSafeInteger(Number(decoded.mfaVersion)) ? Number(decoded.mfaVersion) : 0;
+  if (mfaVerified) {
+    const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+    const user = users[0];
+    const accountMfaVersion = Number.isSafeInteger(Number(user?.mfaVersion)) ? Number(user.mfaVersion) : 0;
+    mfaVerified = Boolean(user?.twoFactorEnabled && tokenMfaVersion === accountMfaVersion);
   }
 
   let activeSession = activeSessions.get(decoded.sid);
@@ -6190,7 +6401,9 @@ function requireAuth(req: any, res: any, next: any) {
     name: decoded.name,
     sid: decoded.sid,
     exp: decoded.exp,
-    mfa: decoded.mfa
+    iat: decoded.iat,
+    mfaVersion: tokenMfaVersion,
+    mfa: mfaVerified
   };
   next();
 }
@@ -6973,11 +7186,9 @@ app.post('/api/auth/register', validateRequest(ValidationSchemas.AuthRegisterSch
       : `user_${crypto.randomUUID()}`;
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = crypto.pbkdf2Sync(normalizedPassword, salt, 100000, 64, 'sha512').toString('hex');
-    const twoFactorSecret = generateBase32Secret();
-
     db.execute(
       'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, fullName, normalizedEmail, passwordHash, salt, twoFactorSecret, false, 1, normalizedCitizenship, true, 'live', true, normalizedEmail]
+      [userId, fullName, normalizedEmail, passwordHash, salt, '', false, 1, normalizedCitizenship, true, 'live', true, normalizedEmail]
     );
 
     const createdUser = (db.execute('SELECT * FROM users WHERE email = ?', [normalizedEmail]) as any[])[0];
@@ -7148,8 +7359,9 @@ app.post('/api/auth/auto-login', async (req, res) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
-      name: user.name
-    }, true);
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
+    }, false);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7162,7 +7374,9 @@ app.post('/api/auth/auto-login', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3,
+        mfa: false,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       }
     });
   } catch (err: any) {
@@ -7208,11 +7422,9 @@ app.post('/api/auth/google', async (req, res) => {
       const userId = `user_${crypto.randomUUID()}`;
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = crypto.pbkdf2Sync(crypto.randomBytes(24).toString('hex'), salt, 100000, 64, 'sha512').toString('hex');
-      const twoFactorSecret = generateBase32Secret();
-
       db.execute(
         'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, name, email, passwordHash, salt, twoFactorSecret, false, 0, 'CA', true, 'live', false, email]
+        [userId, name, email, passwordHash, salt, '', false, 0, 'CA', true, 'live', false, email]
       );
       
       // Auto lock account to identity for security
@@ -7237,7 +7449,8 @@ app.post('/api/auth/google', async (req, res) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
-      name: user.name
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
     }, false);
 
     const secureCookie = 'Secure; ';
@@ -7257,7 +7470,9 @@ app.post('/api/auth/google', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3,
+        mfa: false,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       }
     });
   } catch (err: any) {
@@ -7336,11 +7551,11 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Verify your email before signing in.' });
     }
 
-    let mfaVerified = !user.twoFactorEnabled;
+    let mfaVerified = false;
     if (user.twoFactorEnabled) {
-      if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
-        return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
-      }
+      if (!mfaCode) return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
+      const mfaResult = consumeUserTotpCode(user, String(mfaCode), ipAddress);
+      if (mfaResult.ok === false) return sendMfaFailure(res, mfaResult);
       mfaVerified = true;
     }
 
@@ -7400,7 +7615,12 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       }
     }
 
-    const { token, sessionId, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, mfaVerified);
+    const { token, sessionId, expiresIn } = issueSessionForUser({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
+    }, mfaVerified);
     // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7411,7 +7631,15 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
 
     db.execute(
       'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'LOGIN', Date.now(), ipAddress, 'success', 'Login successful with MFA verification']
+      [
+        `audit_${crypto.randomUUID()}`,
+        user.id,
+        'LOGIN',
+        Date.now(),
+        ipAddress,
+        'success',
+        mfaVerified ? 'Login successful with MFA verification' : 'Password sign-in successful; MFA verification pending'
+      ]
     );
 
     // Track user login in Klaviyo
@@ -7429,7 +7657,8 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
         email: user.email,
         name: user.name,
         kycLevel: user.kycLevel,
-        mfa: mfaVerified
+        mfa: mfaVerified,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       },
       sessionId
     };
@@ -7442,7 +7671,7 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
+app.post('/api/auth/reset-password', (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
@@ -7525,28 +7754,175 @@ app.post('/api/auth/logout', requireAuth, (req: any, res) => {
   return res.json({ success: true });
 });
 
-app.post('/api/auth/mfa/verify', requireAuth, (req: any, res) => {
-  const { code } = req.body || {};
-  if (!code) {
-    return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'MFA code is required.' });
+app.get('/api/auth/mfa/status', requireAuth, (req: any, res: any) => {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    enabled: Boolean(user.twoFactorEnabled),
+    enrollmentPending: Boolean(user.pendingTwoFactorSecret && Number(user.pendingTwoFactorExpiresAt) > Date.now()),
+    sessionVerified: Boolean(req.user.mfa)
+  });
+});
+
+app.post('/api/auth/mfa/enroll/start', requireAuth, (req: any, res: any) => {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!recentAuthentication(req)) {
+    return res.status(401).json({ error: 'RECENT_AUTHENTICATION_REQUIRED', message: 'Sign in again before changing your MFA settings.' });
   }
+  if (user.twoFactorEnabled && !req.user.mfa) {
+    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'Verify your current authenticator before changing MFA settings.' });
+  }
+  if (!getTotpEncryptionMasterKey()) {
+    return res.status(503).json({ error: 'MFA_ENCRYPTION_UNAVAILABLE', message: 'Encrypted MFA secret storage is not configured.' });
+  }
+
+  const secret = generateTotpSecret();
+  const pendingSecret = encryptTotpSecret(secret, getTotpEncryptionMasterKey());
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  if (!db.updateUserMfaState(user.id, {
+    pendingTwoFactorSecret: pendingSecret,
+    pendingTwoFactorExpiresAt: expiresAt
+  })) {
+    return res.status(503).json({ error: 'MFA_ENROLLMENT_PERSISTENCE_FAILED' });
+  }
+
+  recordMfaAudit(user.id, 'MFA_ENROLLMENT_STARTED', 'success', 'Authenticator enrollment started', String(req.ip || 'unknown'));
+  const label = encodeURIComponent(`UNIFIED7:${user.email}`);
+  const parameters = new URLSearchParams({
+    secret,
+    issuer: 'UNIFIED7',
+    algorithm: 'SHA1',
+    digits: '6',
+    period: '30'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    secret,
+    otpauthUrl: `otpauth://totp/${label}?${parameters.toString()}`,
+    expiresAt
+  });
+});
+
+app.post('/api/auth/mfa/enroll/confirm', requireAuth, (req: any, res: any) => {
+  const code = String(req.body?.code || '');
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!code) return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'Enter the current 6-digit authenticator code.' });
+  const lockRemaining = getMfaLockRemaining(user);
+  if (lockRemaining > 0) return sendMfaFailure(res, { ok: false, reason: 'locked', retryAfterMs: lockRemaining });
+
+  const encryptionKey = getTotpEncryptionMasterKey();
+  const pendingExpiresAt = Number(user.pendingTwoFactorExpiresAt || 0);
+  const pendingSecret = encryptionKey
+    ? decryptTotpSecret(String(user.pendingTwoFactorSecret || ''), encryptionKey)
+    : null;
+  if (!pendingSecret || pendingExpiresAt <= Date.now()) {
+    return res.status(409).json({ error: 'MFA_ENROLLMENT_EXPIRED', message: 'Start a new authenticator setup to continue.' });
+  }
+
+  const counter = verifyTotpCodeCounter(pendingSecret, code, -1);
+  if (counter === null) {
+    const retryAfterMs = recordMfaFailure(user.id, String(req.ip || 'unknown'));
+    return sendMfaFailure(res, retryAfterMs > 0
+      ? { ok: false, reason: 'locked', retryAfterMs }
+      : { ok: false, reason: 'invalid' });
+  }
+
+  const nextVersion = (Number(user.mfaVersion) || 0) + 1;
+  db.updateUserMfaState(user.id, {
+    twoFactorSecret: String(user.pendingTwoFactorSecret),
+    twoFactorEnabled: true,
+    pendingTwoFactorSecret: '',
+    pendingTwoFactorExpiresAt: 0,
+    twoFactorLastCounter: counter,
+    mfaFailureCount: 0,
+    mfaFailureWindowStartedAt: 0,
+    mfaLockedUntil: 0,
+    mfaVersion: nextVersion
+  });
+  recordMfaAudit(user.id, 'MFA_ENROLLMENT_CONFIRMED', 'success', 'Authenticator enrollment confirmed', String(req.ip || 'unknown'));
+
+  const { token, expiresIn } = issueSessionForUser({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    mfaVersion: nextVersion
+  }, true);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${expiresIn}`);
+  return res.json({ success: true, token, expiresIn, mfa: true, mfaEnabled: true });
+});
+
+app.post('/api/auth/mfa/verify', requireAuth, (req: any, res: any) => {
+  const code = String(req.body?.code || '');
+  if (!code) return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'MFA code is required.' });
 
   const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
   const user = users[0];
-  if (!user || !user.twoFactorSecret || !verifyTotpCode(user.twoFactorSecret, String(code))) {
-    return res.status(401).json({ error: 'INVALID_MFA_CODE', message: 'MFA verification failed.' });
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!user.twoFactorEnabled) {
+    return res.status(409).json({ error: 'MFA_NOT_ENROLLED', message: 'Set up an authenticator before verifying MFA.' });
   }
 
-  const { token, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, true);
-  // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
-  const secureCookie = 'Secure; ';
-  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-  const responsePayload: any = {
-    success: true,
-    expiresIn,
-    mfa: true
-  };
-  return res.json(responsePayload);
+  const result = consumeUserTotpCode(user, code, String(req.ip || 'unknown'));
+  if (result.ok === false) return sendMfaFailure(res, result);
+
+  const { token, expiresIn } = issueSessionForUser({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    mfaVersion: Number(user.mfaVersion || 0)
+  }, true);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${expiresIn}`);
+  return res.json({ success: true, token, expiresIn, mfa: true, mfaEnabled: true });
+});
+
+app.post('/api/auth/mfa/transaction-authorization', requireAuth, (req: any, res: any) => {
+  const requestPath = String(req.body?.path || '');
+  const method = String(req.body?.method || '').toUpperCase();
+  if (method !== 'POST' || !MFA_PROTECTED_TRANSACTION_PATHS.has(requestPath)) {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_NOT_SUPPORTED' });
+  }
+  if (!req.user.mfa) return res.status(403).json({ error: 'MFA_REQUIRED' });
+
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user?.twoFactorEnabled) return res.status(403).json({ error: 'MFA_REQUIRED' });
+  const result = consumeUserTotpCode(user, String(req.body?.code || ''), String(req.ip || 'unknown'));
+  if (result.ok === false) return sendMfaFailure(res, result);
+
+  let intentHash: string;
+  try {
+    intentHash = transactionIntentHash(user.id, method, requestPath, req.body?.intent);
+  } catch {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_INVALID' });
+  }
+
+  const now = Date.now();
+  for (const [hash, grant] of transactionAuthorizationGrants) {
+    if (grant.expiresAt <= now) transactionAuthorizationGrants.delete(hash);
+  }
+  if (transactionAuthorizationGrants.size >= 10000) {
+    return res.status(503).json({ error: 'TRANSACTION_AUTHORIZATION_UNAVAILABLE' });
+  }
+
+  const authorization = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = crypto.createHash('sha256').update(authorization).digest('hex');
+  transactionAuthorizationGrants.set(tokenHash, {
+    userId: user.id,
+    sessionId: String(req.user.sid),
+    intentHash,
+    expiresAt: now + 90 * 1000
+  });
+  recordMfaAudit(user.id, 'MFA_TRANSACTION_AUTHORIZED', 'success', `Transaction authorization issued for ${requestPath}`, String(req.ip || 'unknown'));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ authorization, expiresAt: now + 90 * 1000 });
 });
 
 /**
@@ -7716,8 +8092,9 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: userToAuth.id,
       email: userToAuth.email,
-      name: userToAuth.name
-    }, true);
+      name: userToAuth.name,
+      mfaVersion: Number(userToAuth.mfaVersion || 0)
+    }, false);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7740,7 +8117,9 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
         email: userToAuth.email,
         name: userToAuth.name,
         region: userToAuth.citizenship || 'CA',
-        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2
+        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2,
+        mfa: false,
+        mfaEnabled: Boolean(userToAuth.twoFactorEnabled)
       }
     });
   } catch (err: any) {
@@ -7751,7 +8130,7 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
 
 if (ENABLE_DEV_TEST_TOKEN) {
   app.post('/api/auth/test-token', (req, res) => {
-    const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, true);
+    const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, false);
     return res.json({ success: true, token });
   });
 }
@@ -14583,7 +14962,9 @@ async function startServer() {
   }
 
   const startListener = (port: number, attemptedPorts = new Set<number>()) => {
-    const server = app.listen(port, '0.0.0.0', () => {
+    const host = process.env.SOVEREIGN_BIND_HOST ||
+      (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+    const server = app.listen(port, host, () => {
       console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
       // Secret Manager initialization is awaited in startServer() before listen().
       logSystemEvent('STARTUP', {
