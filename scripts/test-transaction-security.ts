@@ -81,28 +81,33 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
 }
 
 async function verifyCircleSandboxConfiguration() {
-  const originalKey = process.env.Circle_sandbox_key;
-  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.CIRCLE_PRODUCTION_API_KEY;
+  const originalWalletId = process.env.CIRCLE_PRODUCTION_WALLET_ID;
 
   try {
-    globalThis.fetch = async () => new Response(null, { status: 503 });
     for (const [key, expectedStatus] of [
       [undefined, 'unconfigured'],
       ['   ', 'unconfigured'],
       [' synthetic-fixture ', 'configured'],
     ] as const) {
-      if (key === undefined) delete process.env.Circle_sandbox_key;
-      else process.env.Circle_sandbox_key = key;
+      if (key === undefined || key.trim().length === 0) {
+        delete process.env.CIRCLE_PRODUCTION_API_KEY;
+        delete process.env.CIRCLE_PRODUCTION_WALLET_ID;
+      } else {
+        process.env.CIRCLE_PRODUCTION_API_KEY = key;
+        process.env.CIRCLE_PRODUCTION_WALLET_ID = 'synthetic-wallet';
+      }
 
       const gateways = await checkAllNonStripeGateways();
       const circle = gateways.find(gateway => gateway.gateway === 'circle');
       assert(circle?.status === expectedStatus, 'Unexpected Circle sandbox configuration status');
-      assert(circle?.endpoint === 'https://api-sandbox.circle.com/v1', 'Expected the Circle sandbox endpoint');
+      assert(circle?.endpoint === 'https://api.circle.com/v1/w3s', 'Expected the production Circle wallet endpoint');
     }
   } finally {
-    globalThis.fetch = originalFetch;
-    if (originalKey === undefined) delete process.env.Circle_sandbox_key;
-    else process.env.Circle_sandbox_key = originalKey;
+    if (originalApiKey === undefined) delete process.env.CIRCLE_PRODUCTION_API_KEY;
+    else process.env.CIRCLE_PRODUCTION_API_KEY = originalApiKey;
+    if (originalWalletId === undefined) delete process.env.CIRCLE_PRODUCTION_WALLET_ID;
+    else process.env.CIRCLE_PRODUCTION_WALLET_ID = originalWalletId;
   }
 
   console.log('Circle sandbox configuration checks passed.');

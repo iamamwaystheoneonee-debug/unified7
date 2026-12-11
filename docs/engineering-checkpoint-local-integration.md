@@ -4,6 +4,8 @@ Updated: 2026-12-10
 
 ## Resume checkpoint - 2026-12-11
 
+- Corrected the transaction security test to verify production Circle credential configuration and the `https://api.circle.com/v1/w3s` wallet endpoint; the separate startup probe continues to validate only the sandbox configuration endpoint.
+- Consolidated validation passed after correction: `npm run lint`, `npm run test:transaction-security`, `npm run test:circle-wallet-readonly`, `npm run test:circle-wallet-settlement`, and `npm run build`.
 - Corrected gateway diagnostics to distinguish configured credentials from authenticated connectivity; health tests now use injected local fixtures and do not probe financial providers.
 - Stripe payout client now rejects failed or malformed responses and only records server-returned, validated payout receipts. The payout route remains fail-closed until bank settlement evidence exists.
 - Documented provider execution boundaries: Plaid account-link/ACH routes, Coinbase/Kraken trading and send routes, and bank payout remain gated; Circle wallet reads and Wise owner-bound live operations remain distinct from health reporting.
