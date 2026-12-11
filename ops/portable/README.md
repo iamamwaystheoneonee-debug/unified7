@@ -11,25 +11,38 @@ This branch prepares a self-hosted application and a separately gated Google Clo
 
 ## 2. Install an isolated local environment
 
-Run from the repository root:
+Run from the repository root (the npm commands work from Windows, macOS, and Linux):
 
-| Platform | Command |
-| --- | --- |
-| Linux | `./ops/portable/manage.sh install` |
-| Windows | `./ops/portable/manage.ps1 install` |
+```sh
+npm run portable:install
+```
+
+The equivalent direct launchers are `./ops/portable/manage.sh install` on Linux/macOS and `.\ops\portable\manage.ps1 install` in Windows PowerShell.
 
 The installer creates `ops/portable/.portable.env` with generated database, ledger, session, and Ed25519 trust-signing secrets plus the owner email. Keep that file out of source control and protect it as a secret. It builds the container image and starts an empty local PostgreSQL database. It does not insert sample balances or connect to production.
 
-For development only, initialize an empty ledger in this isolated database:
+The installer does not overwrite an existing `.portable.env` or Docker database volume. Keep using the same portable directory and its existing encryption/session keys when reopening an installation. For an existing encrypted ledger archive, verify it first, ensure `PORTABLE_LEDGER_KEY` in `.portable.env` matches the archive's original encryption key, and restore it into the empty local database before starting the application:
 
-| Platform | Command |
-| --- | --- |
-| Linux | `./ops/portable/manage.sh init-synthetic` |
-| Windows | `./ops/portable/manage.ps1 init-synthetic` |
+Place the archive in `ops/portable/archives`; these commands take its filename, not a path.
 
-Then run `up`. This starts one application writer and one isolated backup worker; application schedulers stay disabled to prevent duplicate or money-moving jobs. The application listens on localhost by default. The synthetic initializer creates empty collections only; do not use it against a production database.
+```sh
+npm run portable -- verify ARCHIVE.json
+npm run portable -- restore ARCHIVE.json
+npm run portable:up
+```
 
-On an existing Compose deployment, use `update` to rebuild and restart the application. Both `up` and `update` wait for PostgreSQL and apply the Trust Mesh schema in a single transaction before starting the app and backup worker.
+Restore refuses to overwrite an existing ledger. Do not initialize a synthetic ledger on a database intended for real data.
+
+For a brand-new development database only, initialize an explicitly synthetic empty ledger, then start the application:
+
+```sh
+npm run portable:init-synthetic
+npm run portable:up
+```
+
+The synthetic initializer creates empty collections only; it does not create sample balances or transactions. It is explicitly gated and refuses to replace an existing ledger. `portable:up` starts one application writer and one isolated backup worker; application schedulers stay disabled to prevent duplicate or money-moving jobs. The application listens on localhost by default.
+
+On an existing Compose deployment, use `npm run portable:update` to rebuild and restart the application. Both `up` and `update` wait for PostgreSQL and apply the Trust Mesh schema in a single transaction before starting the app and backup worker.
 
 ## 3. Back up and restore
 
