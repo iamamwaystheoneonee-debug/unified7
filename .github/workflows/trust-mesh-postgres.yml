@@ -68,9 +68,9 @@ jobs:
       SOVEREIGN_DB_ENCRYPTION_KEY: trust-mesh-ci-only-encryption-key-not-for-production
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
