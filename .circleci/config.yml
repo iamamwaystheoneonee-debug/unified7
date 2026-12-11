@@ -37,8 +37,61 @@ jobs:
       - run:
           name: Security and verification tests
           command: npm test
+      - run:
+          name: Build portable source archive
+          command: npm run portable:package
+          when: on_success
+
+  portable-postgres:
+    docker:
+      - image: cimg/node:22
+      - image: cimg/postgres:16.2
+        environment:
+          POSTGRES_DB: unified7_portable_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: portable-test-only
+    environment:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGDATABASE: unified7_portable_test
+      PGUSER: postgres
+      PGPASSWORD: portable-test-only
+      SOVEREIGN_DB_ENCRYPTION_KEY: portable-integration-test-key-only-0123456789
+    steps:
+      - checkout
+      - run:
+          name: Install locked dependencies
+          command: npm ci --ignore-scripts
+      - run:
+          name: Install PostgreSQL client
+          command: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run:
+          name: Wait for isolated PostgreSQL test service
+          command: until pg_isready -h 127.0.0.1 -p 5432 -U postgres; do sleep 2; done
+      - run:
+          name: Initialize isolated PostgreSQL test schema
+          command: psql -v ON_ERROR_STOP=1 -f ops/portable/sql/001-ledger.sql
+      - run:
+          name: Build production server and portable ledger utility
+          command: npm run build && ./node_modules/.bin/esbuild ops/portable/ledger-tool.ts --bundle --platform=node --format=cjs --outfile=dist/ledger-tool.cjs
+      - run:
+          name: Test encrypted PostgreSQL writes, conflict fencing, sessions and archive restore
+          command: npm run portable:test-postgres
+
+  portable-terraform:
+    docker:
+      - image: hashicorp/terraform:1.10.5
+    steps:
+      - checkout
+      - run:
+          name: Validate Google Cloud Terraform configuration without applying it
+          command: terraform -chdir=ops/portable/terraform init -backend=false -input=false && terraform -chdir=ops/portable/terraform validate
 
 workflows:
   validate:
     jobs:
       - validate
+      - portable-postgres:
+          requires:
+            - validate
+      - portable-terraform

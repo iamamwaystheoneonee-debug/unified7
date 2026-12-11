@@ -19,6 +19,7 @@ class SovereignSecretsManager {
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
   private projectId: string;
   private isInitialized = false;
+  private hasWarnedAboutMissingGcpCredentials = false;
 
   constructor() {
     this.projectId =
@@ -60,6 +61,14 @@ class SovereignSecretsManager {
     const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
       Boolean(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER?.trim());
 
+    if (!credentialsJson && !credentialsPath && !useAdc) {
+      if (!this.hasWarnedAboutMissingGcpCredentials) {
+        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
+        this.hasWarnedAboutMissingGcpCredentials = true;
+      }
+      return;
+    }
+
     try {
       if (credentialsJson) {
         const credentials = JSON.parse(credentialsJson);
@@ -74,8 +83,6 @@ class SovereignSecretsManager {
         });
       } else if (useAdc) {
         this.gcpClient = new SecretManagerServiceClient({ projectId: configuredProjectId });
-      } else {
-        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
       }
     } catch (err: any) {
       console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
@@ -97,6 +104,24 @@ class SovereignSecretsManager {
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
@@ -199,6 +224,24 @@ class SovereignSecretsManager {
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',

@@ -4,7 +4,7 @@ WORKDIR /app
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 COPY package*.json ./
-RUN npm_config_build_from_source=true npm install
+RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm ci
 
 COPY . .
 RUN npm run build
@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm_config_build_from_source=true npm install --omit=dev
+RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm ci --omit=dev
 
 # Copy compiled artifacts from builder
 COPY --from=builder /app/dist ./dist

@@ -5,11 +5,12 @@ const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
 const tokens = loadTokenConfig();
 if (priorTokenConfig !== undefined) process.env.EVM_WATCH_TOKENS_JSON = priorTokenConfig;
-assert.deepEqual(tokens, [{
-  chainId: 1,
-  address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
-  symbol: 'USDC',
-}], 'Canonical Ethereum USDC proxy is included by default without requiring a deployment env var.');
+assert.deepEqual(tokens, [
+  { chainId: 1, address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48', symbol: 'USDC' },
+  { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC' },
+  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT' },
+  { chainId: 43114, address: '0xA7D7079b0FEaD91F3e65f86E8915Cb59c1a4C664', symbol: 'USDC.E' },
+], 'Ethereum USDC and Avalanche native USDC, native USDT, and bridged USDC.e are reconciled as distinct assets.');
 assert.equal(tokens.filter((token) => token.chainId === 1 && token.address.toLowerCase() === '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48').length, 1,
   'Ethereum USDC proxy must be scanned once, not duplicated as its implementation.');
 
@@ -22,6 +23,7 @@ assert.deepEqual(
     '42161': ['addr-arb-reserve'],
     '8453': [],
     '137': [],
+    '43114': [],
     '56': [],
   },
   'Valid imported watch addresses must map to their configured chains and invalid checksums must be excluded',
@@ -31,7 +33,7 @@ for (const [chainId, rows] of Object.entries(targets)) {
   for (const row of rows) {
     assert.equal(row.addressEvidence, 'IMPORTED_REGISTRY_UNVERIFIED');
     assert.match(row.address, /^0x[0-9a-fA-F]{40}$/);
-    assert.equal(row.network, ({ '1': 'Ethereum', '10': 'Optimism', '42161': 'Arbitrum One', '8453': 'Base', '137': 'Polygon', '56': 'BNB Smart Chain' } as Record<string, string>)[chainId]);
+    assert.equal(row.network, ({ '1': 'Ethereum', '10': 'Optimism', '42161': 'Arbitrum One', '8453': 'Base', '137': 'Polygon', '43114': 'Avalanche C-Chain', '56': 'BNB Smart Chain' } as Record<string, string>)[chainId]);
   }
 }
 const userTargets = buildEvmWatchTargetsFromUserWallets([
@@ -53,7 +55,16 @@ assert.equal(mergedTargets[1].length, 3, 'Same address in imported and user regi
 assert.equal(mergedTargets[1][0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
 assert.equal(mergedTargets[1][0].addressId, 'wallet-owned-record-a', 'Merged watch targets retain the authenticated wallet record ID.');
 assert.equal(mergedTargets[10][1].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
-assert.equal(mergedTargets[10][2].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED', 'Imported duplicates must not upgrade a user-submitted watch address to ownership evidence.');
+const submittedWatch = userTargets[10][2];
+assert.equal(
+  mergedTargets[10].find(row => row.addressId === submittedWatch.addressId)?.addressEvidence,
+  'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',
+  'Imported duplicates must not upgrade a user-submitted watch address to ownership evidence.'
+);
+const duplicateWatchTargets = { ...userTargets, 10: [{ ...submittedWatch, address: targets[10][0].address }] };
+const mergedDuplicateTargets = mergeEvmWatchTargets(targets, duplicateWatchTargets);
+assert.equal(mergedDuplicateTargets[10].length, 1, 'Imported and submitted records for the same address are deduplicated.');
+assert.equal(mergedDuplicateTargets[10][0].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED');
 
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x0000000000000000000000000000000000000002' },
@@ -63,7 +74,7 @@ assert.equal(camelCaseTargets[1][0].addressId, 'legacy-db-wallet',
 
 assert.deepEqual(
   Object.fromEntries(Object.entries(buildEvmWatchTargetsFromUserWallets([])).map(([chain, rows]) => [chain, rows.length])),
-  { '1': 0, '10': 0, '56': 0, '137': 0, '8453': 0, '42161': 0 },
+  { '1': 0, '10': 0, '56': 0, '137': 0, '43114': 0, '8453': 0, '42161': 0 },
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
 console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');

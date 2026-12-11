@@ -49,6 +49,7 @@ export interface Transaction {
   details: string;
   hash?: string;
   status?: 'pending' | 'completed' | 'failed' | 'processing' | 'settled';
+  settlementVerified?: boolean;
   blockHeight?: number;
   fromAddress?: string;
   toAddress?: string;

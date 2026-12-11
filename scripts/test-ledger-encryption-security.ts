@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { EncryptedStorage } from '../src/lib/encrypted-db.js';
+
+const repoRoot = process.cwd();
+const encryptionKey = 'unified7-ledger-encryption-regression-key-2026';
+const originalEnv = {
+  NODE_ENV: process.env.NODE_ENV,
+  SOVEREIGN_LEDGER_BACKEND: process.env.SOVEREIGN_LEDGER_BACKEND,
+  SOVEREIGN_DB_FILE_PATH: process.env.SOVEREIGN_DB_FILE_PATH,
+  SOVEREIGN_DB_ENCRYPTION_KEY: process.env.SOVEREIGN_DB_ENCRYPTION_KEY,
+  SOVEREIGN_ENCRYPTION_KEY: process.env.SOVEREIGN_ENCRYPTION_KEY,
+  BOOTSTRAP_ADMIN_EMAIL: process.env.BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD,
+  BOOTSTRAP_ADMIN_TOTP_SECRET: process.env.BOOTSTRAP_ADMIN_TOTP_SECRET,
+  OWNER_EMAIL: process.env.OWNER_EMAIL,
+  OWNER_OPEN_ID: process.env.OWNER_OPEN_ID
+};
+
+function ledgerState(details: string) {
+  return {
+    users: [{ id: 'test-user', email: 'ledger-test@example.invalid' }],
+    wallets: [],
+    transactions: [{
+      id: 'test-transaction',
+      userId: 'test-user',
+      type: 'RECEIVE',
+      assetSymbol: 'USD',
+      amount: 1,
+      fiatAmount: 1,
+      timestamp: 1,
+      details,
+      hash: 'test-hash',
+      status: 'completed',
+      ledgerDebit: '',
+      ledgerCredit: ''
+    }],
+    auditLogs: [],
+    yieldDestinations: [],
+    integrationApiKeys: []
+  };
+}
+
+function configureWorkspace(directory: string, key?: string): string {
+  process.chdir(directory);
+  process.env.NODE_ENV = 'production';
+  delete process.env.SOVEREIGN_LEDGER_BACKEND;
+  delete process.env.SOVEREIGN_DB_FILE_PATH;
+  delete process.env.SOVEREIGN_DB_ENCRYPTION_KEY;
+  if (key) process.env.SOVEREIGN_ENCRYPTION_KEY = key;
+  else delete process.env.SOVEREIGN_ENCRYPTION_KEY;
+  for (const name of [
+    'BOOTSTRAP_ADMIN_EMAIL',
+    'BOOTSTRAP_ADMIN_PASSWORD',
+    'BOOTSTRAP_ADMIN_TOTP_SECRET',
+    'OWNER_EMAIL',
+    'OWNER_OPEN_ID'
+  ]) {
+    delete process.env[name];
+  }
+  const directoryPath = join(directory, 'src', 'db');
+  mkdirSync(directoryPath, { recursive: true });
+  return join(directoryPath, 'database.json');
+}
+
+async function importLedger(tag: string) {
+  const ledgerUrl = pathToFileURL(resolve(repoRoot, 'src', 'db', 'ledger.ts')).href;
+  return import(`${ledgerUrl}?${tag}-${Date.now()}-${Math.random()}`);
+}
+
+async function withWorkspace(run: (ledgerPath: string) => Promise<void>): Promise<void> {
+  const previousDirectory = process.cwd();
+  const directory = mkdtempSync(join(tmpdir(), 'unified7-ledger-encryption-'));
+  try {
+    const ledgerPath = configureWorkspace(directory);
+    await run(ledgerPath);
+  } finally {
+    process.chdir(previousDirectory);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+async function testMissingKeyFailsClosed(): Promise<void> {
+  await withWorkspace(async ledgerPath => {
+    EncryptedStorage.writeEncryptedFile(ledgerPath, JSON.stringify(ledgerState('protected')), encryptionKey);
+    const original = readFileSync(ledgerPath);
+    await assert.rejects(importLedger('missing-key'), /LEDGER_ENCRYPTION_KEY_REQUIRED/);
+    assert.ok(readFileSync(ledgerPath).equals(original), 'Missing-key recovery must leave the ledger bytes unchanged.');
+  });
+}
+
+async function testWrongKeyFailsClosed(): Promise<void> {
+  await withWorkspace(async ledgerPath => {
+    EncryptedStorage.writeEncryptedFile(ledgerPath, JSON.stringify(ledgerState('protected')), encryptionKey);
+    const original = readFileSync(ledgerPath);
+    process.env.SOVEREIGN_ENCRYPTION_KEY = `${encryptionKey}-incorrect`;
+    await assert.rejects(importLedger('wrong-key'), /LEDGER_DECRYPTION_FAILED/);
+    assert.ok(readFileSync(ledgerPath).equals(original), 'Failed authentication must leave the ledger bytes unchanged.');
+  });
+}
+
+async function testLegacyPlaintextIsReadOnlyInProduction(): Promise<void> {
+  await withWorkspace(async ledgerPath => {
+    process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
+    const original = JSON.stringify(ledgerState('legacy'));
+    const { writeFileSync } = await import('node:fs');
+    writeFileSync(ledgerPath, original, 'utf8');
+
+    const { db } = await importLedger('legacy-read-only');
+    assert.equal(db.getTransaction('test-transaction')?.details, 'legacy');
+    assert.throws(
+      () => db.updateTransaction('test-transaction', { details: 'must-not-write' }),
+      /LEDGER_LEGACY_PLAINTEXT_REQUIRES_EXPLICIT_MIGRATION/
+    );
+    assert.equal(readFileSync(ledgerPath, 'utf8'), original, 'Legacy bytes must remain unchanged after a rejected write.');
+  });
+}
+
+async function testEncryptedReloadUsesAuthenticatedRead(): Promise<void> {
+  await withWorkspace(async ledgerPath => {
+    process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
+    EncryptedStorage.writeEncryptedFile(ledgerPath, JSON.stringify(ledgerState('before reload')), encryptionKey);
+
+    const { db } = await importLedger('encrypted-reload');
+    EncryptedStorage.writeEncryptedFile(ledgerPath, JSON.stringify(ledgerState('after reload')), encryptionKey);
+    const future = new Date(Date.now() + 3000);
+    utimesSync(ledgerPath, future, future);
+
+    assert.equal(db.getTransaction('test-transaction')?.details, 'after reload');
+  });
+}
+
+async function main(): Promise<void> {
+  console.log('Running ledger encryption security tests...');
+  try {
+    await testMissingKeyFailsClosed();
+    await testWrongKeyFailsClosed();
+    await testLegacyPlaintextIsReadOnlyInProduction();
+    await testEncryptedReloadUsesAuthenticatedRead();
+    console.log('Ledger encryption security tests passed.');
+  } finally {
+    for (const [name, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    process.chdir(repoRoot);
+  }
+}
+
+main().catch(error => {
+  for (const [name, value] of Object.entries(originalEnv)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  process.chdir(repoRoot);
+  console.error(error);
+  process.exitCode = 1;
+});

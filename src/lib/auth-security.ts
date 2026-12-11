@@ -6,6 +6,7 @@ export interface SessionClaims {
   name?: string;
   sid: string;
   mfa: boolean;
+  mfaVersion?: number;
   iat: number;
   exp: number;
 }
@@ -74,6 +75,7 @@ export function verifySessionToken(token: string, secret: string): SessionClaims
     if (typeof payload.email !== 'string' || payload.email.trim().length === 0) return null;
     if (typeof payload.sid !== 'string' || payload.sid.trim().length === 0) return null;
     if (typeof payload.mfa !== 'boolean') return null;
+    if (payload.mfaVersion !== undefined && (!Number.isSafeInteger(payload.mfaVersion) || payload.mfaVersion < 0)) return null;
     if (!Number.isSafeInteger(payload.iat) || !Number.isSafeInteger(payload.exp)) return null;
     if (payload.iat > now + 60 || payload.exp <= now || payload.exp <= payload.iat) return null;
     if (payload.name !== undefined && typeof payload.name !== 'string') return null;
@@ -147,16 +149,102 @@ function hotp(secretBase32: string, counter: number, digits = 6): string {
 }
 
 export function verifyTotpCode(secretBase32: string, code: string, windowSteps = 1, stepSeconds = 30): boolean {
-  if (!/^\d{6}$/.test(code)) return false;
-  const nowCounter = Math.floor(Date.now() / 1000 / stepSeconds);
+  return verifyTotpCodeCounter(secretBase32, code, -1, windowSteps, stepSeconds) !== null;
+}
+
+export function verifyTotpCodeCounter(
+  secretBase32: string,
+  code: string,
+  lastAcceptedCounter = -1,
+  windowSteps = 1,
+  stepSeconds = 30,
+  nowMs = Date.now()
+): number | null {
+  if (!/^[A-Z2-7]+$/i.test(secretBase32) || !/^\d{6}$/.test(code) ||
+      !Number.isSafeInteger(lastAcceptedCounter) || !Number.isInteger(windowSteps) || windowSteps < 0 ||
+      !Number.isInteger(stepSeconds) || stepSeconds <= 0 || !Number.isFinite(nowMs)) return null;
+
+  const nowCounter = Math.floor(nowMs / 1000 / stepSeconds);
 
   for (let offset = -windowSteps; offset <= windowSteps; offset++) {
-    if (hotp(secretBase32, nowCounter + offset) === code) {
-      return true;
+    const counter = nowCounter + offset;
+    if (counter <= lastAcceptedCounter || counter < 0) continue;
+
+    const expected = Buffer.from(hotp(secretBase32, counter));
+    const actual = Buffer.from(code);
+    if (expected.length === actual.length && crypto.timingSafeEqual(expected, actual)) {
+      return counter;
     }
   }
 
-  return false;
+  return null;
+}
+
+export function generateTotpSecret(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bytes = crypto.randomBytes(20);
+  let output = '';
+  let buffer = 0;
+  let bitsInBuffer = 0;
+
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bitsInBuffer += 8;
+    while (bitsInBuffer >= 5) {
+      bitsInBuffer -= 5;
+      output += alphabet[(buffer >>> bitsInBuffer) & 31];
+    }
+  }
+  if (bitsInBuffer > 0) output += alphabet[(buffer << (5 - bitsInBuffer)) & 31];
+  return output;
+}
+
+const TOTP_ENVELOPE_PREFIX = 'u7totp:v1:';
+
+function deriveTotpEncryptionKey(masterKey: string): Buffer | null {
+  const normalizedKey = String(masterKey || '').trim();
+  if (Buffer.byteLength(normalizedKey, 'utf8') < 32) return null;
+  return crypto.createHmac('sha256', normalizedKey).update('UNIFIED7:TOTP_ENCRYPTION:v1').digest();
+}
+
+export function encryptTotpSecret(secretBase32: string, masterKey: string): string {
+  if (!/^[A-Z2-7]{16,128}$/i.test(secretBase32)) throw new Error('TOTP_SECRET_INVALID');
+  const key = deriveTotpEncryptionKey(masterKey);
+  if (!key) throw new Error('TOTP_ENCRYPTION_KEY_REQUIRED');
+
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(secretBase32.toUpperCase(), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${TOTP_ENVELOPE_PREFIX}${iv.toString('base64url')}:${tag.toString('base64url')}:${ciphertext.toString('base64url')}`;
+}
+
+export function isEncryptedTotpSecret(value: string): boolean {
+  return String(value || '').startsWith(TOTP_ENVELOPE_PREFIX);
+}
+
+export function decryptTotpSecret(encryptedSecret: string, masterKey: string): string | null {
+  const value = String(encryptedSecret || '');
+  if (!isEncryptedTotpSecret(value)) return null;
+  const key = deriveTotpEncryptionKey(masterKey);
+  if (!key) return null;
+
+  try {
+    const parts = value.slice(TOTP_ENVELOPE_PREFIX.length).split(':');
+    if (parts.length !== 3) return null;
+    const [ivPart, tagPart, ciphertextPart] = parts;
+    const iv = Buffer.from(ivPart, 'base64url');
+    const tag = Buffer.from(tagPart, 'base64url');
+    const ciphertext = Buffer.from(ciphertextPart, 'base64url');
+    if (iv.length !== 12 || tag.length !== 16 || ciphertext.length < 16 || ciphertext.length > 128) return null;
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const secret = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    return /^[A-Z2-7]{16,128}$/.test(secret) ? secret : null;
+  } catch {
+    return null;
+  }
 }
 
 export function generateTotpCode(secretBase32: string, forTimeMs = Date.now(), stepSeconds = 30): string {

@@ -194,6 +194,7 @@ async function testBootstrapEnvMustBeRemovedAfterProvisioning() {
 
 async function main() {
   console.log('Running bootstrap security tests...');
+  process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY = 'bootstrap-test-totp-encryption-key-32bytes';
 
   await testNoBootstrapEnvLeavesEmptyState();
   await testPartialBootstrapEnvFailsClosed();
@@ -201,12 +202,14 @@ async function main() {
   await testBootstrapEnvMustBeRemovedAfterProvisioning();
 
   setBootstrapEnv({});
+  delete process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY;
   process.chdir(repoRoot);
   console.log('Bootstrap security tests passed.');
 }
 
 main().catch((err) => {
   setBootstrapEnv({});
+  delete process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY;
   process.chdir(repoRoot);
   console.error(err);
   process.exit(1);
