@@ -38,6 +38,10 @@ jobs:
       - name: Generate compatible dependency repair candidate
         run: npm audit fix --package-lock-only --ignore-scripts
         continue-on-error: true
+      - name: Resolve compatible direct dependency updates
+        run: npm update --package-lock-only --ignore-scripts
+      - name: Capture structured audit evidence
+        run: npm audit --json > dependency-audit.json || test -s dependency-audit.json
       - name: Show candidate dependency changes
         run: git diff --stat && git diff -- package.json
       - name: Preserve candidate lockfile for review
@@ -47,6 +51,7 @@ jobs:
           path: |
             package.json
             package-lock.json
+            dependency-audit.json
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run --silent u7d:compile > /tmp/u7d.json
