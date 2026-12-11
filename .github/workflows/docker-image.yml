@@ -2,17 +2,27 @@ name: Docker Image CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "integration/local-development" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "integration/local-development" ]
+  workflow_dispatch:
 
 jobs:
-
   build:
-
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v4
-    - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag my-image-name:$(date +%s)
+      - uses: actions/checkout@v7
+      - name: Build the Docker image
+        id: docker-build
+        shell: bash
+        run: |
+          set -o pipefail
+          docker build . --file Dockerfile --tag "unified7-ci:${GITHUB_SHA}" 2>&1 | tee docker-build.log
+      - name: Upload Docker build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unified7-docker-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: docker-build.log
+          if-no-files-found: error
+          retention-days: 14
