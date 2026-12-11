@@ -1,6 +1,6 @@
 # UNIFIED7 local integration checkpoint
 
-Updated: 2026-12-10
+Updated: 2026-12-11
 
 ## Resume checkpoint - 2026-12-11
 
@@ -9,7 +9,8 @@ Updated: 2026-12-10
 - The current GitHub identity can push to `origin`, but repository webhook enumeration requires the missing `admin:repo_hook` scope. The repository-level Actions secret inventory returned zero names; secret values are not readable. The logged-in identity is not the repository owner.
 - The repeated Conda workflow was an unrelated Python template in this Node project. Its job logs are no longer available; it was replaced with scoped Node lint, asset-observation, build, withdrawal smoke, and security tests. The PostgreSQL Actions workflow now also runs on `integration/local-development`.
 - Updated both touched GitHub workflows to the official Node 24-compatible `actions/checkout@v7` and `actions/setup-node@v7` releases after the successful first run surfaced Node 20 deprecation warnings.
-- Full local lint, asset-observation tests, production build, configured `npm test` suite, APK checksum verification, voice-navigation tests, and Windows/Android script syntax checks passed. Docker and the Android SDK/Java toolchain were unavailable, so installer/PostgreSQL recovery and Android artifact builds were not exercised.
+- Both GitHub Actions workflows passed on final commit `262e84e8`: Node validation and PostgreSQL migration/replay/recovery/revocation. These used isolated CI data and did not connect to financial providers.
+- Full local lint, asset-observation tests, production build, configured `npm test` suite, APK checksum verification, voice-navigation tests, and Windows/Android script syntax checks passed. Docker and the Android SDK/Java toolchain were unavailable locally, so the Windows installer and Android artifact build were not exercised; PostgreSQL durability/recovery passed in CI.
 - Android packaging reuses the pre-existing Capacitor/API endpoints. The existing APK checksum confirms integrity only—not provenance, signing, or correspondence to current source. No provider credentials or live provider connections were tested.
 - Added real Windows and Android packaging entry points. Windows installation creates a Start-menu launcher and uses the portable Compose environment; it does not bypass Docker, secrets, credentials, or ledger recovery.
 - Android packaging reuses the configured Capacitor server URL and API client defaults; it does not introduce new endpoint configuration. Release packaging requires all signing credentials, and debug packaging must be explicitly selected. Java/Android SDK tooling is unavailable in this session, so no rebuilt APK/AAB result is claimed.
@@ -86,7 +87,7 @@ Merge-tree checks were run against the PR #208 baseline. “Overlap” counts fi
 | #189 | Withdrawal authorization and payout settlement safeguards | 2 overlapping files; conflict. Held pending reservation and settlement-path tests; no payouts were run. |
 | #190 | Consolidate duplicate crypto payout routes | 1 overlapping file; conflict. Held with #189 because it touches the same payout registration area. |
 
-The current GitHub listing returned more open items than the 26 in the requested inventory. This checkpoint covers those 26; older additional open PRs were not represented as reviewed.
+The complete current inventory is 106 open PRs. The table above documents prior code-level dispositions for 26 only; the remaining 80 are not reviewed or approved for merge.
 
 ## Local verification
 
@@ -101,7 +102,7 @@ Passed on this branch:
 - `npm run build` — frontend and server bundle.
 - `npm ls --depth=0` — installed top-level dependency tree resolves.
 
-The first `npm test` attempt stopped because its auth API test requires `dist/server.cjs`; after running the build, the complete suite passed. `npm ci` did not finish within about 20 minutes and was stopped; the installed dependency tree, typecheck, tests, and build all succeeded. Node was `v26.14.0`; #208's portable instructions specify Node 22. Docker is unavailable on this laptop, so Compose/PostgreSQL and the portable installer were not exercised.
+The first `npm test` attempt stopped because its auth API test requires `dist/server.cjs`; after running the build, the complete suite passed. `npm ci` did not finish within about 20 minutes and was stopped; the installed dependency tree, typecheck, tests, and build all succeeded. Node was `v26.14.0`; #208's portable instructions specify Node 22. Docker is unavailable on this laptop, so the Windows Compose installer was not exercised. PostgreSQL durability and restore tests did pass in isolated GitHub Actions containers.
 
 ## Remaining work and gates
 
@@ -109,7 +110,17 @@ The first `npm test` attempt stopped because its auth API test requires `dist/se
 - Keep #206's contract unmerged and undeployed until independent contract review, reproducible compilation/tests, issuer/custody governance, and explicit deployment approval.
 - Keep #205's Aave write actions separate until transaction preflight, approvals, receipt verification, and failure recovery are locally validated.
 - Reconcile the remaining provider adapters, webhooks, withdrawal reservations, Alchemy discovery, observed valuation, registry, and portfolio PRs against #208's changed server, asset, wallet, and test files.
-- The portable Docker installer and PostgreSQL backup/restore flow need validation on a machine with Docker. Google Cloud Terraform remains opt-in and was not run.
+- Validate the Windows Docker installer on a Windows machine with Node 22 and Docker Compose. The isolated PostgreSQL recovery tests pass in GitHub Actions; owner-specific encrypted backup destinations and recovery authorization are still unverified. Google Cloud Terraform remains opt-in and was not run.
 - Live provider credentials, production secret sources, off-host encrypted-backup destinations, production recovery, and deployment remain unverified. Do not treat local test success as production approval.
 - The app has an interactive AI chat route/component, but live AI operation still depends on owner-configured credentials and was not separately exercised.
-- GitHub Actions/remote CI were not used as a validation gate. The development branch push succeeded; no production branch or deployment target was changed.
+- The final integration-branch Node validation and PostgreSQL durability GitHub Actions passed. No production branch or deployment target was changed.
+
+## Consolidated owner activation checklist
+
+- **Repository administration:** provide owner/admin access or grant the narrow `admin:repo_hook` permission needed to inventory webhooks. Confirm any organization/environment Actions secrets separately; the repository-level Actions secret list currently returns zero names. Do not send secret values through chat.
+- **Provider access:** confirm which existing provider credentials and production scopes are authorized for read-only connectivity checks (Circle, Coinbase, Kraken, Wise, Stripe, Interac, Alchemy/RPC and others). Add only missing owner-held credentials through the approved Secret Manager/GitHub environment; do not rotate or regenerate existing credentials. No provider calls or financial operations have been verified in this checkpoint.
+- **Windows installation:** provide a Windows validation host with Node.js 22+ and Docker Compose v2. The installer does not silently install those prerequisites.
+- **Android distribution:** provide access to the authorized Android release keystore through a protected build environment and confirm the existing app/backend endpoints and approved distribution channel. The existing APK checksum is not provenance or signing evidence; no new APK is ready for distribution.
+- **Recovery and infrastructure:** provide an isolated owner-approved PostgreSQL environment, encrypted off-host backup destination and recovery approver for a real-data recovery drill. Current CI coverage uses isolated test records only; Terraform/cloud provisioning was not applied.
+- **Release governance:** keep PR #208 and dependent PR #209 open until their review and required checks are complete. Production merge/deploy, contract deployment and movement of funds remain gated on explicit owner approval and release/recovery gates.
+- **Agent coordination:** the five previously requested engineering-agent launches failed with a service quota error; resume their coordination when the agent service is available.
