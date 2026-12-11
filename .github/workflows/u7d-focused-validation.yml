@@ -26,3 +26,33 @@ jobs:
       - name: Dependency security audit
         if: always()
         run: npm audit --audit-level=high
+  dependency-repair-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Generate compatible dependency repair candidate
+        run: npm audit fix --package-lock-only --ignore-scripts
+        continue-on-error: true
+      - name: Show candidate dependency changes
+        run: git diff --stat && git diff -- package.json
+      - name: Preserve candidate lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-repair-candidate
+          path: |
+            package.json
+            package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run --silent u7d:compile > /tmp/u7d.json
+      - run: npm run test:u7d-reserves
+      - run: npm run build
+      - run: npm test
+      - name: Audit remaining vulnerabilities
+        if: always()
+        run: npm audit --audit-level=high
