@@ -16,7 +16,7 @@ Updated: 2026-12-10
 - TOTP replay prevention and MFA gating are covered by passing authentication and transaction security integration tests.
 - Updated the local transaction security expectations for password-only spendability and e-transfer lookups.
 - Current validation: `npm run lint`, `npm run build`, `npm run test:auth-api-security`, and `npm run test:transaction-security` pass.
-- Provider diagnostics and payout-client changes are tracked in this checkpoint and committed separately from unrelated worktree changes.
+- Provider diagnostics and payout-client changes were validated and pushed in commit `a20fd8a8`, separately from unrelated worktree changes.
 
 ## Workspace and preservation
 
