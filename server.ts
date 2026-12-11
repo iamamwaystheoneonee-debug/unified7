@@ -2910,7 +2910,7 @@ app.get('/api/shakepay/status', async (req: any, res: any) => {
 });
 
 app.get('/api/render/status', (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
+  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-daakaq1srm7s73f6oamg';
   const deployHookKey = process.env.RENDER_DEPLOY_HOOK_KEY || '';
   const baseDeployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
   
@@ -2930,7 +2930,7 @@ app.get('/api/render/status', (req: any, res: any) => {
 });
 
 app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
-  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-d99sus57vvec7386p2p0';
+  const serviceId = process.env.RENDER_SERVICE_ID || 'srv-daakaq1srm7s73f6oamg';
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
