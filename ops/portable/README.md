@@ -19,7 +19,9 @@ npm run portable:install
 
 The equivalent direct launchers are `./ops/portable/manage.sh install` on Linux/macOS and `.\ops\portable\manage.ps1 install` in Windows PowerShell.
 
-The installer creates `ops/portable/.portable.env` with generated database, ledger, session, and Ed25519 trust-signing secrets plus the owner email. Keep that file out of source control and protect it as a secret. It builds the container image and starts an empty local PostgreSQL database. It does not insert sample balances or connect to production.
+The installer checks Node.js 22+, Docker Compose v2, and a running Docker engine before deployment. It creates `ops/portable/.portable.env` with generated database, ledger, session, and Ed25519 trust-signing secrets plus the owner email; secret values are not printed. Keep that file out of source control and preserve it for recovery. Existing configuration is validated and retained; if it is incomplete, installation stops rather than replacing secrets. If the configuration is missing but the managed PostgreSQL volume already exists, installation also stops so it cannot generate replacement keys for an existing encrypted ledger. On Unix the configuration is restricted to the current user; on Windows it is restricted to the current user, SYSTEM, and local Administrators.
+
+Installation builds the app image, starts PostgreSQL, applies the idempotent Trust Mesh schema in a single transaction, starts the app and backup worker, then checks `/api/health` until PostgreSQL-backed readiness succeeds or a timeout is reached. It does not insert sample balances or connect to production.
 
 The installer does not overwrite an existing `.portable.env` or Docker database volume. Keep using the same portable directory and its existing encryption/session keys when reopening an installation. For an existing encrypted ledger archive, verify it first, ensure `PORTABLE_LEDGER_KEY` in `.portable.env` matches the archive's original encryption key, and restore it into the empty local database before starting the application:
 
@@ -42,7 +44,7 @@ npm run portable:up
 
 The synthetic initializer creates empty collections only; it does not create sample balances or transactions. It is explicitly gated and refuses to replace an existing ledger. `portable:up` starts one application writer and one isolated backup worker; application schedulers stay disabled to prevent duplicate or money-moving jobs. The application listens on localhost by default.
 
-On an existing Compose deployment, use `npm run portable:update` to rebuild and restart the application. Both `up` and `update` wait for PostgreSQL and apply the Trust Mesh schema in a single transaction before starting the app and backup worker.
+On an existing Compose deployment, use `npm run portable:update` to rebuild and restart the application, including pulling updated base images. Use `npm run portable:repair` to rebuild from local source without pulling base images. `up` reconciles existing services without rebuilding. These operations preserve the named database volume and do not run destructive database operations. All three wait for PostgreSQL, apply the Trust Mesh schema in a single transaction before starting the app and backup worker, and verify `/api/health`.
 
 ## 3. Back up and restore
 
@@ -86,7 +88,11 @@ The installer and CI do not provision cloud resources. No cloud apply has been p
 
 After changes are reviewed and committed, run `npm run portable:package`. The packager rejects a dirty worktree and creates `dist/unified7-portable.zip` from the committed Git tree. It omits Git metadata, local environment files, credentials, archives, and production records.
 
-## 7. Integrations and production gates
+## 7. Installer validation
+
+Run `npm run portable:test-installer` for focused static checks of preflight requirements, secret preservation, repair/update actions, health verification, and non-destructive Compose operations. Also run `node --check ops/portable/manage.mjs` and `npm run lint` when dependencies are available. Live installation still requires Docker Engine and Compose v2; this repository does not claim clean-machine install validation or a signed installer artifact.
+
+## 8. Integrations and production gates
 
 ### UNIFIED7 Connect trust receipts
 

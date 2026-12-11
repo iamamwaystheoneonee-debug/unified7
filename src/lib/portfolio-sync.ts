@@ -36,18 +36,18 @@ export interface OracleMeta {
   network: string;
 }
 
-// Global default oracle price feeds (fallback / baseline)
+// Asset metadata only. Price and change values remain zero until observed from a provider.
 export const DEFAULT_ORACLE_PRICES: Record<string, OracleMeta> = {
-  BTC: { name: 'Bitcoin', priceUsd: 98450.0, change24h: 1.2, decimals: 8, network: 'Bitcoin' },
-  ETH: { name: 'Ethereum', priceUsd: 3350.0, change24h: -0.4, decimals: 18, network: 'Ethereum' },
-  SOL: { name: 'Solana', priceUsd: 145.0, change24h: 2.1, decimals: 9, network: 'Solana' },
-  USDC: { name: 'USD Coin', priceUsd: 1.0, change24h: 0.0, decimals: 6, network: 'Ethereum / Base' },
-  USDF: { name: 'Falcon USD', priceUsd: 1.0, change24h: 0.0, decimals: 18, network: 'Ethereum' },
-  XAUT: { name: 'Tether Gold', priceUsd: 2350.0, change24h: 0.5, decimals: 6, network: 'Ethereum' },
-  LEO: { name: 'UNUS SED LEO', priceUsd: 5.85, change24h: -0.1, decimals: 18, network: 'Ethereum' },
-  POL: { name: 'Polygon', priceUsd: 0.52, change24h: 1.5, decimals: 18, network: 'Polygon' },
-  WISE_CAD: { name: 'Wise CAD Balance', priceUsd: 0.74, change24h: 0.00, decimals: 2, network: 'Wise Payout' },
-  WISE_USD: { name: 'Wise USD Cash', priceUsd: 1.00, change24h: 0.00, decimals: 2, network: 'Wise Banking' },
+  BTC: { name: 'Bitcoin', priceUsd: 0, change24h: 0, decimals: 8, network: 'Bitcoin' },
+  ETH: { name: 'Ethereum', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  SOL: { name: 'Solana', priceUsd: 0, change24h: 0, decimals: 9, network: 'Solana' },
+  USDC: { name: 'USD Coin', priceUsd: 0, change24h: 0, decimals: 6, network: 'Ethereum / Base' },
+  USDF: { name: 'Falcon USD', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  XAUT: { name: 'Tether Gold', priceUsd: 0, change24h: 0, decimals: 6, network: 'Ethereum' },
+  LEO: { name: 'UNUS SED LEO', priceUsd: 0, change24h: 0, decimals: 18, network: 'Ethereum' },
+  POL: { name: 'Polygon', priceUsd: 0, change24h: 0, decimals: 18, network: 'Polygon' },
+  WISE_CAD: { name: 'Wise CAD Balance', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Payout' },
+  WISE_USD: { name: 'Wise USD Cash', priceUsd: 0, change24h: 0, decimals: 2, network: 'Wise Banking' },
 };
 
 /**
@@ -69,7 +69,7 @@ export function computeUnifiedPortfolioState(
   for (const [symbol, holding] of Object.entries(rawHoldings)) {
     const meta: OracleMeta = DEFAULT_ORACLE_PRICES[symbol] || {
       name: symbol,
-      priceUsd: 1.0,
+      priceUsd: 0,
       change24h: 0.0,
       decimals: 18,
       network: 'EVM'
@@ -81,7 +81,7 @@ export function computeUnifiedPortfolioState(
 
     const rawAmount = holding && holding.amount !== undefined ? holding.amount : 0;
     const amountNum = typeof rawAmount === 'string' ? parseFloat(rawAmount) || 0 : (Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : 0);
-    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 1.0;
+    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 0;
     const fiatVal = amountNum * safePrice;
 
     const safeDecimals = Math.max(0, Math.min(Number(meta.decimals) || 18, 6));

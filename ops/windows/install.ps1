@@ -21,6 +21,10 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 if ($LASTEXITCODE -ne 0) {
   throw "Docker Compose v2 is required."
 }
+& docker info *> $null
+if ($LASTEXITCODE -ne 0) {
+  throw "Docker is installed but its engine is not running or accessible. Start Docker Desktop and retry."
+}
 
 Set-Location $root
 npm.cmd ci

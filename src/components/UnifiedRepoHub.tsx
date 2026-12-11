@@ -12,10 +12,7 @@ import {
 import { Coin, Holding } from '../types';
 import { 
   GITHUB_REAL_ADDRESSES, 
-  GITHUB_REAL_HOLDINGS, 
-  GITHUB_REAL_CASH_BALANCE, 
-  GITHUB_REPO_METADATA, 
-  GITHUB_INSTITUTIONAL_PROOF 
+  GITHUB_REPO_METADATA
 } from '../data/github-unified6-data';
 
 export interface UnifiedInfo {
@@ -175,8 +172,8 @@ export default function UnifiedRepoHub({
       wiseRouting: '084009519',
       dailyFiatLimit: 1000000,
       dailyCryptoLimit: 'Unlimited',
-      lastSyncedAt: new Date().toISOString(),
-      accountNotes: 'Master Sovereign Vault synchronized with GitHub whenwerisee-spec/UNIFIED6'
+      lastSyncedAt: '',
+      accountNotes: 'Master Sovereign Vault identity configuration'
     };
   });
 
@@ -406,7 +403,6 @@ export default function UnifiedRepoHub({
   const [wiseToCurrency, setWiseToCurrency] = useState('CAD');
 
   // Sync state tracking
-  const [isSyncing, setIsSyncing] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Address Modals
@@ -515,14 +511,16 @@ export default function UnifiedRepoHub({
   // Portfolio calculations
   const holdingsValuation = holdings.map((h) => {
     const coin = coins.find((c) => c.symbol === h.symbol);
-    const price = coin ? coin.price : h.avgBuyPrice;
+    const hasCurrentPrice = !!coin && Number.isFinite(Number(coin.price)) && Number(coin.price) > 0;
+    const price = hasCurrentPrice ? Number(coin.price) : 0;
     const value = h.amount * price;
     const costBasis = h.amount * h.avgBuyPrice;
-    const pnlUsd = value - costBasis;
-    const pnlPercent = costBasis > 0 ? (pnlUsd / costBasis) * 100 : 0;
+    const pnlUsd = hasCurrentPrice ? value - costBasis : 0;
+    const pnlPercent = hasCurrentPrice && costBasis > 0 ? (pnlUsd / costBasis) * 100 : 0;
     return {
       ...h,
       coin,
+      hasCurrentPrice,
       currentPrice: price,
       value,
       costBasis,
@@ -536,6 +534,7 @@ export default function UnifiedRepoHub({
   const totalNetWorth = totalCryptoValue + usdBalance;
   const overallPnlUsd = totalCryptoValue - totalCostBasis;
   const overallPnlPercent = totalCostBasis > 0 ? (overallPnlUsd / totalCostBasis) * 100 : 0;
+  const hasUnpricedHoldings = holdingsValuation.some((holding) => !holding.hasCurrentPrice);
 
   // Supported Canadian Interac Institutions
   const canadianBanks = [
@@ -690,7 +689,7 @@ export default function UnifiedRepoHub({
         proximityVerification: 'ACTIVE'
       }
     },
-    syncedAt: info.lastSyncedAt,
+    lastStatusCheckAt: info.lastSyncedAt || null,
     user: {
       username: info.username,
       email: info.email,
@@ -717,18 +716,9 @@ export default function UnifiedRepoHub({
     upgrades: upgrades
   };
 
-  // Sync and refresh in-app services
+  // This view has no service-health endpoint to check.
   const handleRefreshInAppServices = () => {
-    setIsSyncing(true);
-    showToast(`Refreshing in-app services (${info.serviceName} on port ${info.port})...`, 'info');
-    setTimeout(() => {
-      setInfo((prev) => ({
-        ...prev,
-        lastSyncedAt: new Date().toISOString()
-      }));
-      setIsSyncing(false);
-      showToast('All in-app services, Interac rails, and Sovereign Vault systems are operational and up-to-date!', 'success');
-    }, 700);
+    showToast('Service status cannot be verified from this view; no refresh was performed.', 'info');
   };
 
   // Export In-App System Manifest JSON
@@ -762,7 +752,8 @@ export default function UnifiedRepoHub({
       return;
     }
     const coin = coins.find((c) => c.symbol === selectedCoinSymbol);
-    const buyPrice = parseFloat(assetBuyPriceInput) || coin?.price || 1;
+    const enteredBuyPrice = parseFloat(assetBuyPriceInput);
+    const buyPrice = Number.isFinite(enteredBuyPrice) ? enteredBuyPrice : (coin?.price || 0);
 
     const existingIndex = holdings.findIndex((h) => h.symbol === selectedCoinSymbol);
     let updated: Holding[];
@@ -776,7 +767,7 @@ export default function UnifiedRepoHub({
       showToast(`Updated ${selectedCoinSymbol} position to ${amount} tokens`, 'success');
     } else {
       updated = [...holdings, { symbol: selectedCoinSymbol, amount, avgBuyPrice: buyPrice }];
-      showToast(`Added ${amount} ${selectedCoinSymbol} to your live assets`, 'success');
+      showToast(`Added ${amount} ${selectedCoinSymbol} to your saved portfolio`, 'success');
     }
 
     onUpdateHoldings(updated);
@@ -978,23 +969,26 @@ export default function UnifiedRepoHub({
               <div className="text-2xl sm:text-3xl font-black text-white font-mono">
                 {privacyMode ? '$••••••••••' : `$${totalNetWorth.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
               </div>
-              <div className="text-xs font-bold text-emerald-400 flex items-center justify-end sm:justify-start lg:justify-end gap-1 mt-1">
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>{overallPnlUsd >= 0 ? '+' : ''}${overallPnlUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-                <span className="text-2xs text-slate-400">({overallPnlPercent.toFixed(2)}%)</span>
-              </div>
+              {hasUnpricedHoldings ? (
+                <div className="text-2xs text-amber-300 mt-1">Partial valuation: provider quotes unavailable</div>
+              ) : (
+                <div className="text-xs font-bold text-emerald-400 flex items-center justify-end sm:justify-start lg:justify-end gap-1 mt-1">
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  <span>{overallPnlUsd >= 0 ? '+' : ''}${overallPnlUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                  <span className="text-2xs text-slate-400">({overallPnlPercent.toFixed(2)}%)</span>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}
             <div className="flex items-center gap-2">
               <button
                 onClick={handleRefreshInAppServices}
-                disabled={isSyncing}
-                className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-1.5 cursor-pointer"
                 id="refresh-services-btn"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? 'Refreshing...' : 'Refresh Services'}</span>
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Check Service Status</span>
               </button>
 
               <button
@@ -1036,15 +1030,15 @@ export default function UnifiedRepoHub({
                 github.com/whenwerisee-spec/UNIFIED6
               </span>
               <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" />
-                Live Portfolio Sync
+                <AlertCircle className="w-3 h-3" />
+                Portfolio data unavailable
               </span>
               <span className="px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-2xs font-mono border border-blue-400/30">
                 Principal: Marcel Laframboise
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-1">
-              Synchronized 10 institutional assets, 12 multi-chain vault addresses, Wise US Inc settlement banking ($1.79M), and cold reserve vaults.
+              Vault address configuration is available locally. Portfolio balances and prices require provider-observed data.
             </p>
           </div>
         </div>
@@ -1053,18 +1047,14 @@ export default function UnifiedRepoHub({
           <button
             type="button"
             onClick={() => {
-              onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-              onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
               setAddresses(GITHUB_REAL_ADDRESSES);
-              localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-              localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
               localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-              showToast('Fully synchronized all assets, addresses & Wise cash from whenwerisee-spec/UNIFIED6!', 'success');
+              showToast('Loaded configured vault addresses from local repository data.', 'info');
             }}
             className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-blue-200" />
-            <span>Sync GitHub Real Assets & Addresses</span>
+            <span>Load Configured Vault Addresses</span>
           </button>
         </div>
       </div>
@@ -1186,9 +1176,9 @@ export default function UnifiedRepoHub({
         </div>
 
         <div className="flex items-center gap-2 text-2xs text-gray-500 font-mono">
-          <span>Synced:</span>
+          <span>Last recorded status check:</span>
           <span className="font-semibold text-gray-800">
-            {new Date(info.lastSyncedAt).toLocaleTimeString()}
+            {info.lastSyncedAt ? new Date(info.lastSyncedAt).toLocaleTimeString() : 'Not checked'}
           </span>
         </div>
       </div>
@@ -1702,12 +1692,12 @@ export default function UnifiedRepoHub({
                 onClick={() => {
                   setAddresses(GITHUB_REAL_ADDRESSES);
                   localStorage.setItem('cb_unified_addresses', JSON.stringify(GITHUB_REAL_ADDRESSES));
-                  showToast('Re-synchronized all 12 real addresses from whenwerisee-spec/UNIFIED6!', 'success');
+                  showToast('Loaded configured vault addresses from local repository data.', 'info');
                 }}
                 className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Addresses</span>
+                <span>Load Configured Addresses</span>
               </button>
 
               <button
@@ -1833,33 +1823,18 @@ export default function UnifiedRepoHub({
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-[#0052FF]" />
-                  <span>Unified Live Assets & Holdings ({holdings.length + 1})</span>
+                  <span>Portfolio & Holdings ({holdings.length})</span>
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-2xs font-bold border border-blue-200">
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Real-time institutional valuations: Bitcoin Sovereign Reserve, Ethereum Master Vault, Falcon USDF, Tether Gold XAUT, and Wise Settlement Cash.
+                Holdings are based on saved or provider-observed balances; valuations use provider quotes when available.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdateHoldings(GITHUB_REAL_HOLDINGS);
-                  onUpdateUsdBalance(GITHUB_REAL_CASH_BALANCE);
-                  localStorage.setItem('cb_holdings', JSON.stringify(GITHUB_REAL_HOLDINGS));
-                  localStorage.setItem('cb_usd_balance', GITHUB_REAL_CASH_BALANCE.toString());
-                  showToast('Re-synchronized 10 real assets and $1.79M Wise Cash from whenwerisee-spec/UNIFIED6!', 'success');
-                }}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                <span>Sync GitHub Assets & Wise Cash</span>
-              </button>
-
               <button
                 onClick={() => setIsAddAssetOpen(true)}
                 className="px-3.5 py-2 rounded-xl bg-[#0052FF] text-white text-xs font-bold hover:bg-blue-700 transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -1875,7 +1850,7 @@ export default function UnifiedRepoHub({
             <div className="flex justify-between items-center text-xs font-bold text-gray-700 mb-2">
               <span>Consolidated Allocation</span>
               <span className="text-gray-500 font-mono text-2xs">
-                {holdings.length} Crypto Assets + Fiat Cash
+                {holdings.length} Saved Crypto Assets + Cash Balance
               </span>
             </div>
             <div className="w-full h-3 rounded-full overflow-hidden flex bg-gray-100">
@@ -1988,18 +1963,20 @@ export default function UnifiedRepoHub({
                     </td>
 
                     <td className="py-3.5 px-4 text-right font-mono text-gray-600">
-                      ${h.currentPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {h.hasCurrentPrice ? `$${h.currentPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Unavailable'}
                     </td>
 
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-gray-900">
-                      {privacyMode ? '••••••' : `$${h.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                      {privacyMode ? '••••••' : h.hasCurrentPrice ? `$${h.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Unavailable'}
                     </td>
 
                     <td className="py-3.5 px-4 text-right font-mono font-bold">
-                      <span className={h.pnlUsd >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
-                        {h.pnlUsd >= 0 ? '+' : ''}${h.pnlUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        <span className="text-2xs ml-1">({h.pnlPercent.toFixed(2)}%)</span>
-                      </span>
+                      {h.hasCurrentPrice ? (
+                        <span className={h.pnlUsd >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                          {h.pnlUsd >= 0 ? '+' : ''}${h.pnlUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          <span className="text-2xs ml-1">({h.pnlPercent.toFixed(2)}%)</span>
+                        </span>
+                      ) : 'Unavailable'}
                     </td>
 
                     <td className="py-3.5 px-4 text-center">
@@ -2050,14 +2027,16 @@ export default function UnifiedRepoHub({
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-2xs font-bold border border-emerald-500/30">
-                  CONNECTED LIVE
+                  Provider status unavailable
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/5 p-3.5 rounded-xl border border-white/10 font-mono">
                 <div>
-                  <span className="text-2xs text-slate-400 block">Available Cash</span>
-                  <span className="text-base font-black text-white">$1,791,100.00</span>
+                  <span className="text-2xs text-slate-400 block">Saved USD Cash Balance</span>
+                  <span className="text-base font-black text-white">
+                    {privacyMode ? '••••••' : `$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                  </span>
                 </div>
                 <div>
                   <span className="text-2xs text-slate-400 block">Routing Number</span>
@@ -2072,7 +2051,7 @@ export default function UnifiedRepoHub({
               <div className="text-2xs text-slate-300 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
                 <span>Beneficiary: <strong>Marcel Laframboise</strong></span>
                 <span>Bank: <strong>Evolve Bank & Trust / Wise US Inc</strong></span>
-                <span>ACH & Fedwire: <strong>Enabled</strong></span>
+                <span>ACH & Fedwire: <strong>Not verified</strong></span>
               </div>
             </div>
 
@@ -2089,7 +2068,7 @@ export default function UnifiedRepoHub({
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-2xs font-bold border border-amber-500/30">
-                  100% BACKED
+                  Not verified
                 </span>
               </div>
 
@@ -2097,22 +2076,22 @@ export default function UnifiedRepoHub({
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-2xs text-slate-400 font-mono">Falcon USDF</span>
-                    <span className="text-2xs text-emerald-400 font-bold">Deloitte Audited</span>
+                    <span className="text-2xs text-emerald-400 font-bold">Attestation unavailable</span>
                   </div>
-                  <div className="text-sm font-black text-white font-mono">$260,668,051.49</div>
+                  <div className="text-sm font-black text-white font-mono">No provider data</div>
                   <div className="text-[11px] text-slate-300 leading-snug">
-                    BNY Mellon & State Street Tripartite Custody (US Treasury Bills & Reverse Repos)
+                    Balance and backing have not been verified by this app.
                   </div>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-2xs text-slate-400 font-mono">Tether Gold XAUT</span>
-                    <span className="text-2xs text-amber-400 font-bold">BDO Attested</span>
+                    <span className="text-2xs text-amber-400 font-bold">Attestation unavailable</span>
                   </div>
-                  <div className="text-sm font-black text-amber-300 font-mono">31,045.29 oz</div>
+                  <div className="text-sm font-black text-amber-300 font-mono">No provider data</div>
                   <div className="text-[11px] text-slate-300 leading-snug">
-                    London Good Delivery (LBMA) Physical Bullion in Swiss Free Zone Vaults
+                    Quantity and custody have not been verified by this app.
                   </div>
                 </div>
               </div>
