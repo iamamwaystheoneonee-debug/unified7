@@ -24,3 +24,18 @@ Alchemy token discovery is part of the existing EVM watch scanner. A configured 
 The first three return only fresh provider responses and never substitute ledger data or a cached balance. The unified endpoint overlays fresh provider reads even when its on-chain snapshot comes from encrypted cache. Every portfolio observation is labelled provider reported and spendability remains `NOT_ASSERTED`.
 
 No endpoint in this read-only integration places orders, transfers, withdrawals, or settlements.
+
+## Live and blocked route boundaries
+
+`GET /api/gateways/health` reports local credential presence as `configured` or `unconfigured`; it does not authenticate to these providers. `connected` is reserved for an actually checked connection. `unverified` means the gateway is listed but this health check does not probe it.
+
+| Provider/route | Boundary |
+| --- | --- |
+| Stripe | PaymentIntent creation can call Stripe when configured. `POST /api/stripe/payout` is fail-closed pending verified bank settlement; the client must not invent a payout receipt or ledger entry from an error response. |
+| Plaid | Link-token, link, token-exchange, Stripe Connect, and Plaid ACH execution routes are fail-closed. Configured credentials do not mean a linked bank account. |
+| Coinbase / Kraken | The balance adapters are read-only and permission-checked. Trade and send endpoints are gated; health status is not a balance or authenticated connection check. |
+| Circle | Production wallet balances and authenticated settlement evidence can be read. Sandbox keys are ignored by the production balance route; no send is initiated by diagnostics. |
+| Wise | Owner-bound live provider operations exist, including an outbound transfer path. Health reporting makes no Wise request; its status does not authorize or claim a transfer. |
+| Bank / settlement | Generated wire/interbank instructions are marked `GENERATED_NOT_SUBMITTED`; external settlement is not verified. Bank payout and account-link routes remain gated until authenticated provider evidence is available. |
+
+The local gateway-health regression tests inject their status-feed dependency and use fixture environment values. They do not call financial providers or move funds.

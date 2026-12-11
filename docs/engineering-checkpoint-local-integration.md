@@ -4,13 +4,19 @@ Updated: 2026-12-10
 
 ## Resume checkpoint - 2026-12-11
 
+- Corrected gateway diagnostics to distinguish configured credentials from authenticated connectivity; health tests now use injected local fixtures and do not probe financial providers.
+- Stripe payout client now rejects failed or malformed responses and only records server-returned, validated payout receipts. The payout route remains fail-closed until bank settlement evidence exists.
+- Documented provider execution boundaries: Plaid account-link/ACH routes, Coinbase/Kraken trading and send routes, and bank payout remain gated; Circle wallet reads and Wise owner-bound live operations remain distinct from health reporting.
+- Focused local validations: `npm run lint`, `npx tsx scripts/test-stripe-payout-client.ts`, `npx vitest run server/non-stripe-gateways-health.test.ts`, `npm run test:live-execution-gate`, and the Coinbase, Kraken, and Circle read-only/settlement scripts.
+- No provider credentials were used, no provider API or money movement was invoked, and no production data was accessed.
+- The prior MFA transaction-flow checkpoint is committed as `fb833108`; the portable-launcher follow-up is `ed09c3de`.
 - Fixed the MFA route rate limiter so it is scoped at module startup and available to both source and bundled server execution.
 - Completed the local TOTP enrollment and intent-bound transaction authorization path in the existing integration branch.
 - Password-only sessions remain fail-closed for protected wallet and transaction operations.
 - TOTP replay prevention and MFA gating are covered by passing authentication and transaction security integration tests.
 - Updated the local transaction security expectations for password-only spendability and e-transfer lookups.
 - Current validation: `npm run lint`, `npm run build`, `npm run test:auth-api-security`, and `npm run test:transaction-security` pass.
-- The work remains uncommitted until this resume checkpoint is finalized.
+- Provider diagnostics and payout-client changes are tracked in this checkpoint and committed separately from unrelated worktree changes.
 
 ## Workspace and preservation
 
