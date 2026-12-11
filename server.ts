@@ -3,7 +3,8 @@ import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActi
 import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
 import { fetchCoinbaseReadOnlyBalances } from './src/lib/coinbase-readonly.js';
 import { PROVIDER_INTEGRATION_CATALOG } from './src/lib/provider-integration-catalog.js';
-import { listTrustGrants, postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
+import { listTrustGrants, postgresPersistenceHealthy, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
+import { isSessionIdRevoked, revokeSessionId } from './src/lib/session-revocation.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1270,7 +1271,6 @@ interface TransactionAuthorizationGrant {
 }
 const activeRequests = new Map<string, TrackingContext>();
 const activeSessions = new Map<string, ActiveSession>();
-const revokedSessions = new Set<string>();
 const transactionAuthorizationGrants = new Map<string, TransactionAuthorizationGrant>();
 
 function persistentSessionsEnabled() {
@@ -1278,7 +1278,7 @@ function persistentSessionsEnabled() {
 }
 
 function isSessionRevoked(sid: string) {
-  return revokedSessions.has(sid) || (persistentSessionsEnabled() && postgresSessionRevoked(sid));
+  return isSessionIdRevoked(sid);
 }
 
 const tradeIdempotencyCache = new Map<string, { statusCode: number; body: any; expiresAt: number }>();
@@ -2290,13 +2290,24 @@ function getMarshallAddress(): string {
 // Mount withdrawal routing gateway
 // TEMPORARILY DISABLED FOR LIVE TRANSACTION TESTING
 // app.use('/api/withdrawal', requireAuth, requireMfa, withdrawalRouter);
-app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
+app.use('/api/withdrawal', withdrawalRouter); // Each route enforces its required authentication and approvals.
 
 /**
  * Health check endpoint.
  */
 app.get('/api/health', (req, res) => {
-  const healthy = process.env.SOVEREIGN_LEDGER_BACKEND !== 'postgres' || postgresPersistenceHealthy();
+  let healthy = true;
+  if (process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres') {
+    healthy = postgresPersistenceHealthy();
+  } else {
+    const ledgerPath = String(
+      process.env.SOVEREIGN_DB_FILE_PATH ||
+      process.env.SOVEREIGN_LEDGER_PATH ||
+      path.join('src', 'db', 'database.json')
+    ).trim();
+    const resolvedLedgerPath = path.resolve(process.cwd(), ledgerPath);
+    healthy = fs.existsSync(resolvedLedgerPath) && fs.statSync(resolvedLedgerPath).isFile();
+  }
   res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'unavailable', time: new Date().toISOString() });
 });
 
@@ -7035,6 +7046,20 @@ app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
         (typeof details === 'string' && details.length > 2048)) {
       return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'Transaction type, asset, and finite positive amount are required.' });
     }
+    if (String(type).toUpperCase() === 'WITHDRAW') {
+      const symbol = String(assetSymbol).toUpperCase();
+      const wallets = db.execute(
+        'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+        [req.user.id, symbol]
+      ) as any[];
+      const balance = wallets.reduce((sum, wallet) => sum + Number(wallet.balance || 0), 0);
+      if (!Number.isFinite(balance) || balance < amount) {
+        return res.status(409).json({
+          error: 'INSUFFICIENT_BALANCE',
+          message: 'Withdrawal amount exceeds the authenticated user balance.'
+        });
+      }
+    }
     const txId = typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : `tx-${crypto.randomUUID()}`;
     const timestamp = Date.now();
     const txHash = typeof hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash : null;
@@ -7754,7 +7779,7 @@ app.post('/api/auth/password-recovery/confirm', authLimiter, (req: any, res: any
 
     for (const [sid, session] of activeSessions.entries()) {
       if (session.userId === user.id) {
-        revokedSessions.add(sid);
+        revokeSessionId(sid);
         activeSessions.delete(sid);
         if (persistentSessionsEnabled()) revokePostgresSession(sid, Math.floor(Date.now() / 1000) + 3600);
       }
@@ -7802,7 +7827,7 @@ app.post('/api/auth/refresh', requireAuth, (req: any, res) => {
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
   if (req.user?.sid) {
     if (persistentSessionsEnabled()) revokePostgresSession(req.user.sid, req.user.exp);
-    revokedSessions.add(req.user.sid);
+    revokeSessionId(req.user.sid);
     activeSessions.delete(req.user.sid);
   }
   // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
@@ -13063,7 +13088,9 @@ async function createAutomatedLedgerBackup(): Promise<void> {
     path.join('src', 'db', 'database.json')
   ).trim();
   const ledgerPath = path.resolve(process.cwd(), configuredPath);
-  const backupDir = path.join(process.cwd(), 'backups');
+  const backupDir = fs.existsSync('/data')
+    ? path.join('/data', 'backups')
+    : path.join(process.cwd(), 'backups');
   if (!fs.existsSync(ledgerPath)) {
     console.warn('[Backup Watchdog] Configured ledger file not found; no backup created.');
     return;
@@ -15093,18 +15120,6 @@ async function startServer() {
     });
 
     server.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' && !attemptedPorts.has(port)) {
-        attemptedPorts.add(port);
-        const fallbackPort = port + 1;
-        logSystemEvent('WARNING', {
-          port,
-          fallbackPort,
-          message: `Port ${port} is busy; retrying on ${fallbackPort}`
-        });
-        startListener(fallbackPort, attemptedPorts);
-        return;
-      }
-
       logSystemEvent('ERROR', { error: error.message, code: error.code });
       process.exit(1);
     });

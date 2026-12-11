@@ -269,6 +269,80 @@ async function main() {
     const cookie = parseCookie(loginRes.headers.get('set-cookie'));
     assert(Boolean(cookie), 'Expected cb_session cookie');
 
+    const publicLedgerBalance = await fetch(`${base}/api/withdrawal/ledger/balance`);
+    assert(publicLedgerBalance.status === 401, `Expected unauthenticated ledger balance 401, got ${publicLedgerBalance.status}`);
+
+    const unaffordableWithdrawal = await fetch(`${base}/api/transactions/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ type: 'WITHDRAW', assetSymbol: 'USD', amount: 1 })
+    });
+    assert(unaffordableWithdrawal.status === 409, `Expected unfunded withdrawal registration 409, got ${unaffordableWithdrawal.status}`);
+
+    const trackedTransactionResponse = await fetch(`${base}/api/transactions/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify({ type: 'RECEIVE', assetSymbol: 'USD', amount: 1 })
+    });
+    assert(trackedTransactionResponse.status === 200, `Expected authenticated transaction tracking 200, got ${trackedTransactionResponse.status}`);
+    const trackedTransactionBody = await trackedTransactionResponse.json() as any;
+    const trackedTransactionId = String(trackedTransactionBody?.transaction?.id || '');
+    assert(Boolean(trackedTransactionId), 'Expected tracked transaction id');
+
+    const otherEmail = `tx-other-${Date.now()}@test.local`;
+    const otherRegisterRes = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: otherEmail, password, firstName: 'Other', lastName: 'Tester', citizenship: 'US' })
+    });
+    assert(otherRegisterRes.status === 201, `Expected second register 201, got ${otherRegisterRes.status}`);
+    let latestLedger: any;
+    try {
+      latestLedger = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
+    } catch {
+      const decrypted = EncryptedStorage.readEncryptedFile(dbPath, testEncryptionKey);
+      if (!decrypted) throw new Error('Could not read the transaction test ledger after second registration.');
+      latestLedger = JSON.parse(decrypted);
+    }
+    const otherUser = (latestLedger.users || []).find((entry: any) => entry.email === otherEmail);
+    assert(Boolean(otherUser), 'Expected second registered user in ledger');
+    const latestVerifications = JSON.parse(fs.readFileSync(verificationPath, 'utf-8')) as any;
+    const otherNow = new Date().toISOString();
+    latestVerifications[otherEmail] = {
+      userId: otherUser.id,
+      email: otherEmail,
+      tokenHash: 'transaction-security-local-verify',
+      createdAt: otherNow,
+      expiresAt: Date.now() + 86400000,
+      verifiedAt: otherNow
+    };
+    fs.writeFileSync(verificationPath, JSON.stringify(latestVerifications, null, 2), 'utf-8');
+
+    const otherLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: otherEmail, password })
+    });
+    assert(otherLoginRes.status === 200, `Expected second login 200, got ${otherLoginRes.status}`);
+    const otherCookie = parseCookie(otherLoginRes.headers.get('set-cookie'));
+    assert(Boolean(otherCookie), 'Expected second cb_session cookie');
+
+    const crossTenantTransaction = await fetch(`${base}/api/withdrawal/ledger/transaction/${encodeURIComponent(trackedTransactionId)}`, {
+      headers: { cookie: otherCookie }
+    });
+    const crossTenantBody = await crossTenantTransaction.text();
+    assert(crossTenantTransaction.status === 403, `Expected cross-tenant transaction read 403, got ${crossTenantTransaction.status}: ${crossTenantBody}`);
+
+    const logoutRes = await fetch(`${base}/api/auth/logout`, {
+      method: 'POST',
+      headers: { cookie: otherCookie }
+    });
+    assert(logoutRes.status === 200, `Expected logout 200, got ${logoutRes.status}`);
+    const revokedSessionBalance = await fetch(`${base}/api/withdrawal/ledger/balance`, {
+      headers: { cookie: otherCookie }
+    });
+    assert(revokedSessionBalance.status === 401, `Expected revoked session balance request 401, got ${revokedSessionBalance.status}`);
+
     // Route Contract Test: Verify MFA middleware chain blocks withdrawal disbursement
     const downgradeTokenMfa = (token: string, secret: string): string => {
       const [headerPart, payloadPart] = token.split('.');

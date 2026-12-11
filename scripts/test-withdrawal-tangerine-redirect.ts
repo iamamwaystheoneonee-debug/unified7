@@ -1,9 +1,17 @@
 import fetch from 'node-fetch';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const testDataDirectory = mkdtempSync(path.join(tmpdir(), 'u7-tangerine-redirect-'));
+writeFileSync(path.join(testDataDirectory, 'database.json'), JSON.stringify({
+  users: [],
+  wallets: [],
+  transactions: [],
+  auditLogs: [],
+  yieldDestinations: [],
+  integrationApiKeys: []
+}), { flag: 'wx' });
 process.on('exit', () => rmSync(testDataDirectory, { recursive: true, force: true }));
 
 function parseCookie(setCookieHeader: string | null): string {

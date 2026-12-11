@@ -16,6 +16,7 @@ import {
   isWisePayoutOwnedBy
 } from '../src/lib/wise-payout-idempotency.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
+import { isSessionIdRevoked } from '../src/lib/session-revocation.js';
 import {
   getWiseApiToken,
   getWiseClientId,
@@ -209,6 +210,49 @@ function mergeTransactionDetails(txId: string, nextStatus: 'pending' | 'complete
     'UPDATE transactions SET status = ?, details = ? WHERE id = ?',
     [nextStatus, JSON.stringify(mergedDetails), txId]
   );
+}
+
+function getAvailableUserAssetBalance(userId: string, assetSymbol: string, currentTransactionId: string): number {
+  const symbol = String(assetSymbol || '').trim().toUpperCase();
+  const wallets = db.execute(
+    'SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?',
+    [userId, symbol]
+  ) as any[];
+  const balance = wallets.reduce((sum, wallet) => sum + Number(wallet.balance ?? 0), 0);
+  if (!Number.isFinite(balance)) return Number.NaN;
+  const transactions = db.execute('SELECT * FROM transactions WHERE user_id = ?', [userId]) as any[];
+  const activeWithdrawals = transactions
+    .filter((transaction) =>
+      transaction.id !== currentTransactionId &&
+      String(transaction.type || '').toUpperCase() === 'WITHDRAW' &&
+      ['pending', 'processing'].includes(String(transaction.status || '').toLowerCase()) &&
+      String(transaction.assetSymbol || transaction.asset_symbol || '').toUpperCase() === symbol
+    );
+  const reservationAmounts = activeWithdrawals.map((transaction) => Number(transaction.amount));
+  if (reservationAmounts.some((amount) => !Number.isFinite(amount) || amount <= 0)) return Number.NaN;
+  const reserved = reservationAmounts.reduce((sum, amount) => sum + amount, 0);
+  return balance - reserved;
+}
+
+function claimPendingWithdrawal(txn: any, userId: string, assetSymbol: string): boolean {
+  const amount = Number(txn?.amount);
+  const availableBalance = getAvailableUserAssetBalance(userId, assetSymbol, String(txn?.id || ''));
+  if (
+    !txn ||
+    String(txn.userId || '') !== userId ||
+    String(txn.type || '').toUpperCase() !== 'WITHDRAW' ||
+    String(txn.status || '').toLowerCase() !== 'pending' ||
+    String(txn.assetSymbol || '').toUpperCase() !== String(assetSymbol || '').toUpperCase() ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    !Number.isFinite(availableBalance) ||
+    availableBalance < amount
+  ) {
+    return false;
+  }
+
+  db.updateTransaction(String(txn.id), { status: 'processing' });
+  return true;
 }
 
 function reconcileWiseTransferEvent(payload: WiseWebhookPayload, deliveryId: string): { matchedTxId?: string; nextStatus?: string; reason: string } {
@@ -672,8 +716,12 @@ function requireRouterAuth(req: any, res: any, next: any) {
   if (!userId) {
     return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The session token has no authenticated subject.' });
   }
+  const sessionId = String(decoded?.sid || '').trim();
+  if (!sessionId || isSessionIdRevoked(sessionId)) {
+    return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token has been revoked or is invalid.' });
+  }
 
-  const users = db.execute('SELECT id, email, name FROM users WHERE id = ?', [userId]) as any[];
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
   if (!users || users.length !== 1) {
     return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'The authenticated account does not exist. No fallback identity was assigned.' });
   }
@@ -833,7 +881,6 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     if (String(txn.assetSymbol || '').trim().toUpperCase() !== 'USD') {
       return res.status(409).json({ error: 'UNSUPPORTED_SOURCE_CURRENCY', message: 'Crypto payout requires a USD-denominated withdrawal; conversion must be reconciled separately.' });
     }
-
     if (!destinationAddress || !['polygon', 'ethereum'].includes(network)) {
       return res.status(400).json({ error: 'INVALID_PARAMS', message: 'destinationAddress and valid network (polygon/ethereum) are required.' });
     }
@@ -841,6 +888,12 @@ withdrawalRouter.post('/crypto-payout/:txId', requireRouterAuth, requireRouterMf
     const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
     if (!isUsableStripeKey(stripeKey)) {
       return res.status(503).json({ error: 'STRIPE_NOT_CONFIGURED' });
+    }
+    if (!claimPendingWithdrawal(txn, userId, 'USD')) {
+      return res.status(409).json({
+        error: 'WITHDRAWAL_NOT_AVAILABLE',
+        message: 'The transaction is not an available, sufficiently funded withdrawal.'
+      });
     }
 
     const result = await dispatchStripeCryptoPayout({
@@ -1141,9 +1194,10 @@ withdrawalRouter.get('/wise-status/:transferId', requireRouterAuth, requireWiseO
  * GET /api/withdrawal/ledger/balance
  * Returns current ledger wallet balances by asset symbol
  */
-withdrawalRouter.get('/ledger/balance', (_req, res) => {
+withdrawalRouter.get('/ledger/balance', requireRouterAuth, (req: any, res) => {
   try {
-    const wallets = db.execute('SELECT * FROM wallets') as any[];
+    const userId = String(req.user?.id || '').trim();
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [userId]) as any[];
     // Public watch targets share the legacy wallet store but are not ledger assets.
     // Keep them out of financial balances and the financial wallet count.
     const financialWallets = wallets.filter((wallet: any) =>
@@ -1217,6 +1271,7 @@ withdrawalRouter.get('/ledger/integrity/status', requireRouterAuth, (_req, res) 
  */
 withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, res: any) => {
   const { txId } = req.params;
+  const userId = String(req.user?.id || '').trim();
 
   try {
     const txRecord = db.getTransaction(txId);
@@ -1224,6 +1279,12 @@ withdrawalRouter.get('/ledger/transaction/:txId', requireRouterAuth, (req: any, 
       return res.status(404).json({
         error: 'NOT_FOUND',
         message: 'Transaction not found in ledger'
+      });
+    }
+    if (String(txRecord.userId || '') !== userId) {
+      return res.status(403).json({
+        error: 'FORBIDDEN',
+        message: 'Not authorized to access this transaction'
       });
     }
 
@@ -1452,6 +1513,18 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
         message: 'Requested amount must match ledger transaction amount'
       });
     }
+    if (String(sourceCurrency).trim().toUpperCase() !== String(txn.assetSymbol || '').trim().toUpperCase()) {
+      return res.status(400).json({
+        error: 'CURRENCY_MISMATCH',
+        message: 'Source currency must match the withdrawal ledger transaction.'
+      });
+    }
+    if (!claimPendingWithdrawal(txn, userId, sourceCurrency)) {
+      return res.status(409).json({
+        error: 'WITHDRAWAL_NOT_AVAILABLE',
+        message: 'The transaction is not an available, sufficiently funded withdrawal.'
+      });
+    }
 
     const normalizedTransferReference = String(transferReference || '').trim() || undefined;
     const requestHash = hashWiseSendAnywhereRequest({
@@ -1486,7 +1559,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
     };
 
     // Persist the provider's idempotency identity before any outbound provider requests.
-    db.updateTransaction(txId, { details: JSON.stringify(durableDetails) });
+    db.updateTransaction(txId, { status: 'processing', details: JSON.stringify(durableDetails) });
 
     logger.info('Initiating outbound transfer', {
       txId,
@@ -1666,6 +1739,12 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
     }
 
     const normalizedSourceCurrency = String(sourceCurrency || txn.assetSymbol || 'USD').trim().toUpperCase();
+    if (normalizedSourceCurrency !== String(txn.assetSymbol || '').trim().toUpperCase()) {
+      return res.status(400).json({
+        error: 'CURRENCY_MISMATCH',
+        message: 'Source currency must match the withdrawal ledger transaction.'
+      });
+    }
     const stripeKey = String(process.env.STRIPE_SECRET_KEY || '').trim();
     if (!isUsableStripeKey(stripeKey)) {
       return res.status(503).json({
@@ -1700,6 +1779,13 @@ withdrawalRouter.post('/settle-cad/:txId', requireRouterAuth, requireRouterMfa, 
         });
       }
       payoutCadAmount = Number(conversionQuote.targetAmount);
+    }
+
+    if (!claimPendingWithdrawal(txn, userId, normalizedSourceCurrency)) {
+      return res.status(409).json({
+        error: 'WITHDRAWAL_NOT_AVAILABLE',
+        message: 'The transaction is not an available, sufficiently funded withdrawal.'
+      });
     }
 
     const resolvedReference = String(transferReference || '').trim() || `Ledger withdrawal ${txId}`;

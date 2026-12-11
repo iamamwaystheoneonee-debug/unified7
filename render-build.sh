@@ -13,9 +13,13 @@ node --version
 rm -rf yarn.lock
 rm -rf .bundle
 
-# Clean Install
+# Avoid running the package postinstall build before the explicit build below.
+echo "Preparing reproducible dependency installation..."
+npm pkg delete scripts.postinstall
+
+# Install from the lockfile while retaining native dependency build scripts.
 echo "📦 Installing dependencies via NPM..."
-npm_config_build_from_source=true npm install
+npm_config_build_from_source=true npm ci
 
 # Build Web Assets & Hardened Backend
 echo "🛠️ Compiling Production Gold Master..."

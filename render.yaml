@@ -5,6 +5,7 @@ services:
     plan: starter
     buildCommand: ./render-build.sh
     startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: 22
@@ -16,8 +17,6 @@ services:
         value: "/data/database.json"
       - key: RENDER_SERVICE_ID
         value: "srv-daakaq1srm7s73f6oamg"
-      - key: VITE_MARSHALL_ADDRESS
-        value: "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
       - key: SMS_ENABLED
         value: "true"
       - key: BTC_NETWORK

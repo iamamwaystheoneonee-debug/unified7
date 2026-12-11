@@ -55,28 +55,7 @@ function parseAddressType(value: unknown): YieldAddressType {
 export function getConfiguredLiveYieldSources(env: NodeJS.ProcessEnv = process.env): LiveYieldSource[] {
   const raw = nonEmptyString(env.YIELD_ROUTING_SOURCES_JSON);
   if (!raw) {
-    // Default institutional yield sources if environment is not configured
-    return [
-      {
-        id: 'kiln-eth-staking',
-        provider: 'Kiln',
-        network: 'ethereum',
-        assetSymbol: 'ETH',
-        addressType: 'evm',
-        collectionModes: ['manual', 'automatic'],
-        automaticClaimsPermitted: true,
-        claimPreparationUrl: 'https://api.kiln.fi/v1/eth/rewards'
-      },
-      {
-        id: 'figment-sol-staking',
-        provider: 'Figment',
-        network: 'solana',
-        assetSymbol: 'SOL',
-        addressType: 'solana',
-        collectionModes: ['manual'],
-        automaticClaimsPermitted: false
-      }
-    ];
+    return [];
   }
 
   let parsed: unknown;
