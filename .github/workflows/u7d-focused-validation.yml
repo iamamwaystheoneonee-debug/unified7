@@ -38,17 +38,17 @@ jobs:
       - name: Generate compatible dependency repair candidate
         run: npm audit fix --package-lock-only --ignore-scripts
         continue-on-error: true
-      - name: Resolve compatible direct dependency updates
-        run: npm update --package-lock-only --ignore-scripts
       - name: Test targeted patched transitive dependencies
         run: |
           npm pkg set 'overrides.ethers.ws=>8.22.2 <9' 'overrides.viem.ws=>8.22.2 <9' 'overrides.solc.tmp=>0.2.6 <0.3'
           npm install --package-lock-only --ignore-scripts
       - name: Capture structured audit evidence
+        if: always()
         run: npm audit --json > dependency-audit.json || test -s dependency-audit.json
       - name: Show candidate dependency changes
         run: git diff --stat && git diff -- package.json
       - name: Preserve candidate lockfile for review
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dependency-repair-candidate
