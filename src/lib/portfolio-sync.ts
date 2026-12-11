@@ -10,6 +10,7 @@ export interface AssetBalance {
   decimals: number;         // e.g. 18 for ETH, 8 for BTC, 6 for USDC
   balanceRaw: string;       // Stringified BigInt/raw amount to avoid precision loss
   balanceFormatted: string; // Human-readable token amount (e.g. '1.4520')
+  valuationAvailable: boolean; // False when no valid provider quote exists
   priceUsd: number;         // Oracle spot price in USD
   fiatValue: number;        // Derived: parseFloat(balanceFormatted) * priceUsd
   change24h: number;        // 24h percentage change
@@ -25,6 +26,7 @@ export interface PortfolioState {
   };
   balances: Record<string, AssetBalance>;
   totalNetWorthFiat: number;           // Calculated EXACTLY ONCE here
+  valuationComplete: boolean; // False if any observed holding lacks a valid quote
   lastSyncedTimestamp: number;
 }
 
@@ -65,6 +67,7 @@ export function computeUnifiedPortfolioState(
 ): PortfolioState {
   const balances: Record<string, AssetBalance> = {};
   let totalNetWorthFiat = 0;
+  let valuationComplete = true;
 
   for (const [symbol, holding] of Object.entries(rawHoldings)) {
     const meta: OracleMeta = DEFAULT_ORACLE_PRICES[symbol] || {
@@ -79,22 +82,32 @@ export function computeUnifiedPortfolioState(
       ? customPrices[symbol] 
       : meta.priceUsd;
 
-    const rawAmount = holding && holding.amount !== undefined ? holding.amount : 0;
-    const amountNum = typeof rawAmount === 'string' ? parseFloat(rawAmount) || 0 : (Number.isFinite(Number(rawAmount)) ? Number(rawAmount) : 0);
-    const safePrice = Number.isFinite(Number(priceUsd)) ? Number(priceUsd) : 0;
+    const rawAmount = holding?.amount;
+    const amountText = typeof rawAmount === 'number' && Number.isFinite(rawAmount)
+      ? String(rawAmount) : typeof rawAmount === 'string' ? rawAmount : '';
+    const match = /^(\d+)(?:\.(\d+))?$/.exec(amountText);
+    const decimals = meta.decimals;
+    if (!match || (match[2]?.length ?? 0) > decimals) {
+      throw new Error('Invalid portfolio holding amount');
+    }
+    const safeRawStr = BigInt(match[1] + (match[2] || '').padEnd(decimals, '0')).toString();
+    const amountNum = Number(amountText);
+    if (!Number.isFinite(amountNum)) throw new Error('Portfolio amount out of range');
+    const valuationAvailable = typeof priceUsd === 'number' && Number.isFinite(priceUsd) && priceUsd > 0;
+    const safePrice = valuationAvailable ? priceUsd : 0;
     const fiatVal = amountNum * safePrice;
-
-    const safeDecimals = Math.max(0, Math.min(Number(meta.decimals) || 18, 6));
-    const rawMultiplier = Math.floor(amountNum * Math.pow(10, safeDecimals));
-    const safeRawStr = Number.isFinite(rawMultiplier) && rawMultiplier >= 0 ? BigInt(rawMultiplier).toString() : '0';
-    const fixDigits = Math.max(0, Math.min(meta.decimals > 8 ? 4 : (meta.decimals || 4), 20));
+    if (!Number.isFinite(fiatVal) || !Number.isFinite(totalNetWorthFiat + fiatVal)) {
+      throw new Error('Portfolio valuation out of range');
+    }
+    valuationComplete = valuationComplete && valuationAvailable;
 
     balances[symbol] = {
       symbol,
       name: meta.name || symbol,
       decimals: meta.decimals || 18,
       balanceRaw: safeRawStr,
-      balanceFormatted: Number.isFinite(amountNum) ? amountNum.toFixed(fixDigits) : '0.0000',
+      balanceFormatted: amountText,
+      valuationAvailable,
       priceUsd: safePrice,
       fiatValue: Number.isFinite(fiatVal) ? fiatVal : 0,
       change24h: meta.change24h || 0,
@@ -113,6 +126,7 @@ export function computeUnifiedPortfolioState(
     },
     balances,
     totalNetWorthFiat,
+    valuationComplete,
     lastSyncedTimestamp: Date.now()
   };
 }
