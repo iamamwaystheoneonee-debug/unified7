@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { observeU7dReserves, probeCircleMint } from './check-u7d-reserves';
 
 const u7d = '0x1111111111111111111111111111111111111111';
-const custody = '0x2222222222222222222222222222222222222222';
+const custody = u7d;
 const code = '0x612345';
 const input = { u7d, custody, runtimeCodeHash: keccak256(code) };
 const tokens = new Interface([
@@ -22,8 +22,8 @@ function provider(chainId = 1n) {
       const method = tokens.getFunction(data.slice(0, 10))?.name;
       switch (method) {
         case 'symbol': return tokens.encodeFunctionResult(method, ['U7D']);
-        case 'decimals': return tokens.encodeFunctionResult(method, [to === u7d ? 18n : 6n]);
-        case 'totalSupply': return tokens.encodeFunctionResult(method, [2n * 10n ** 18n]);
+        case 'decimals': return tokens.encodeFunctionResult(method, [6n]);
+        case 'totalSupply': return tokens.encodeFunctionResult(method, [2_000_000n]);
         case 'balanceOf': return tokens.encodeFunctionResult(method, [3_000_000n]);
         default: throw new Error('Unexpected call');
       }
@@ -37,13 +37,30 @@ describe('U7D reserve observations', () => {
     const result = await observeU7dReserves(ledger as unknown as Provider, input);
     expect(result).toMatchObject({
       blockNumber: 800,
-      u7d: { address: u7d, totalSupplyRaw: '2000000000000000000', decimals: 18 },
+      u7d: { address: u7d, totalSupplyRaw: '2000000', decimals: 6 },
       usdc: { custody, balanceRaw: '3000000', decimals: 6 },
       eligibleReserve: null,
       coverage: null,
     });
     expect(ledger.getBlock.mock.calls).toEqual([['finalized'], [800]]);
     expect(ledger.call.mock.calls.every(([call]) => 'blockTag' in call && call.blockTag === 800)).toBe(true);
+  });
+
+  it('rejects external custody and incorrect U7D decimals', async () => {
+    const external = provider();
+    await expect(observeU7dReserves(external as unknown as Provider, {
+      ...input, custody: '0x2222222222222222222222222222222222222222',
+    })).rejects.toThrow('designated custody');
+    expect(external.getNetwork).not.toHaveBeenCalled();
+    const wrong = provider();
+    const original = wrong.call.getMockImplementation()!;
+    wrong.call.mockImplementation(async (call) => {
+      if (call.to === u7d && tokens.getFunction(call.data.slice(0, 10))?.name === 'decimals') {
+        return tokens.encodeFunctionResult('decimals', [18n]);
+      }
+      return original(call);
+    });
+    await expect(observeU7dReserves(wrong as unknown as Provider, input)).rejects.toThrow('token metadata');
   });
 
   it('rejects testnet, unexpected runtime code and a changed block', async () => {
