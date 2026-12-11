@@ -40,3 +40,25 @@ describe('portfolio data defaults', () => {
     expect(state.totalNetWorthFiat).toBe(50000);
   });
 });
+
+describe('portfolio integrity', () => {
+  it('preserves exact Ethereum and Bitcoin base units', () => {
+    const state = computeUnifiedPortfolioState({ ETH: { amount: '1.000000000000000001' }, BTC: { amount: '0.00000001' } }, noActiveAddresses);
+    expect(state.balances.ETH.balanceRaw).toBe('1000000000000000001');
+    expect(state.balances.BTC.balanceRaw).toBe('1');
+  });
+  it.each(['-1', '1abc', 'NaN', '0.000000001'])('rejects invalid BTC amount %s', amount => {
+    expect(() => computeUnifiedPortfolioState({ BTC: { amount } }, noActiveAddresses)).toThrow();
+  });
+  it.each([undefined, -1, NaN, Infinity, 0])('marks invalid or absent quote %s unavailable', quote => {
+    const state = computeUnifiedPortfolioState({ BTC: { amount: '1' } }, noActiveAddresses, quote === undefined ? {} : { BTC: quote });
+    expect(state.balances.BTC.valuationAvailable).toBe(false);
+    expect(state.valuationComplete).toBe(false);
+  });
+  it('distinguishes a quoted zero holding from an unavailable valuation', () => {
+    const state = computeUnifiedPortfolioState({ BTC: { amount: '0' } }, noActiveAddresses, { BTC: 25000 });
+    expect(state.balances.BTC.valuationAvailable).toBe(true);
+    expect(state.valuationComplete).toBe(true);
+    expect(state.totalNetWorthFiat).toBe(0);
+  });
+});
