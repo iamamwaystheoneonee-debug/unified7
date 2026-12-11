@@ -5,6 +5,9 @@ Updated: 2026-12-10
 ## Workspace and preservation
 
 - Local branch: `integration/local-development`, based on PR #208 commit `f88c9f189acf5bebfa136496fc9d0212d6b0db3f` (`modernization/portable-platform`).
+- Validated local commits: `f45e52eb` (PR #174 vault proof hardening) and `90d728f5` (auth, encrypted-ledger hardening, tests, and this checkpoint).
+- Local backup ref: `backup/local-development-2026-12-10`.
+- The validated integration branch was pushed to `origin/integration/local-development`; production `main` was not changed.
 - Work is isolated in the managed worktree. The original `main` checkout remains at `5ed3d183`; its 19 staged files and all untracked files were left untouched.
 - The integration branch includes PR #174's vault-proof changes in local commit `f45e52eb`. PR #198's safe watch-address deduplication assertions were applied without its unrelated reversal of the PR #208 Avalanche defaults.
 - Local changes also harden runtime JWT secret resolution, remove generated fallback secrets, fail closed on unauthenticated ledger ciphertext, preserve legacy plaintext ledger bytes read-only in production, and validate encrypted reloads in temporary directories.
@@ -69,4 +72,4 @@ The first `npm test` attempt stopped because its auth API test requires `dist/se
 - The portable Docker installer and PostgreSQL backup/restore flow need validation on a machine with Docker. Google Cloud Terraform remains opt-in and was not run.
 - Live provider credentials, production secret sources, off-host encrypted-backup destinations, production recovery, and deployment remain unverified. Do not treat local test success as production approval.
 - The app has an interactive AI chat route/component, but live AI operation still depends on owner-configured credentials and was not separately exercised.
-- No remote CI or production runtime was used. Continue with local tests and local Git commits while GitHub account restrictions persist.
+- GitHub Actions/remote CI were not used as a validation gate. The development branch push succeeded; no production branch or deployment target was changed.
