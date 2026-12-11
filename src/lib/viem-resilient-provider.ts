@@ -47,7 +47,9 @@ export function getChainConfig(chainId: number = 1): Chain {
     10: optimism,
     8453: base
   };
-  return map[chainId] || mainnet;
+  const chain = map[chainId];
+  if (!chain) throw new Error(`UNSUPPORTED_CHAIN_ID:${chainId}`);
+  return chain;
 }
 
 /**

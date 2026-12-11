@@ -9,6 +9,12 @@ import { createStructuredLogger } from '../src/lib/structured-logger.js';
 import { sanitizeError } from '../src/lib/error-sanitizer.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 import { dispatchStripeCryptoPayout } from '../src/lib/stripe-crypto.js';
+import {
+  createWiseSendAnywhereIdempotencyKey,
+  hashWiseSendAnywhereRequest,
+  isWiseCustomerTransactionId,
+  isWisePayoutOwnedBy
+} from '../src/lib/wise-payout-idempotency.js';
 import { sendServerlessEmail } from '../src/lib/serverless-email.js';
 import {
   getWiseApiToken,
@@ -1374,7 +1380,7 @@ async function pollWiseTransferStatus(txId: string, wiseTransferId: string) {
  */
 withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRouterMfa, requireLedgerIntegrityForMoneyMovement, withIdempotencyProtection, async (req: any, res: any) => {
   const { txId } = req.params;
-  const userId = req.user?.id;
+  const userId = String(req.user?.id || '').trim();
 
   try {
     if (!wiseApiEngine) {
@@ -1417,7 +1423,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       });
     }
 
-    if (txn.userId !== userId) {
+    if (!isWisePayoutOwnedBy(txn.userId, userId)) {
       return res.status(403).json({
         error: 'FORBIDDEN',
         message: 'Not authorized to access this transaction'
@@ -1447,6 +1453,41 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       });
     }
 
+    const normalizedTransferReference = String(transferReference || '').trim() || undefined;
+    const requestHash = hashWiseSendAnywhereRequest({
+      amount: ledgerAmount,
+      sourceCurrency,
+      targetCurrency,
+      recipientName,
+      bankDetails,
+      transferReference: normalizedTransferReference
+    });
+    const transactionDetails = parseTransactionDetails(txn.details);
+    const previousIntent = transactionDetails.wiseSendAnywhere || {};
+    if (previousIntent.requestHash && previousIntent.requestHash !== requestHash) {
+      return res.status(409).json({
+        error: 'IDEMPOTENCY_CONFLICT',
+        message: 'A different Wise payout request is already bound to this transaction.'
+      });
+    }
+
+    const customerTransactionId = isWiseCustomerTransactionId(previousIntent.customerTransactionId)
+      ? previousIntent.customerTransactionId
+      : createWiseSendAnywhereIdempotencyKey(userId, txId);
+    const payoutIntent = {
+      ...previousIntent,
+      customerTransactionId,
+      requestHash,
+      initiatedAt: previousIntent.initiatedAt || new Date().toISOString()
+    };
+    const durableDetails = {
+      ...transactionDetails,
+      wiseSendAnywhere: payoutIntent
+    };
+
+    // Persist the provider's idempotency identity before any outbound provider requests.
+    db.updateTransaction(txId, { details: JSON.stringify(durableDetails) });
+
     logger.info('Initiating outbound transfer', {
       txId,
       userId,
@@ -1464,7 +1505,8 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       targetCurrency,
       recipientName,
       bankDetails,
-      String(transferReference || '').trim() || undefined
+      normalizedTransferReference,
+      customerTransactionId
     );
     const wiseTransferId = String((outboundExecution as any)?.transferId || outboundExecution);
     const payInMethod = String((outboundExecution as any)?.payInMethod || 'BALANCE').toUpperCase();
@@ -1475,7 +1517,16 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       status: 'processing',
       recipientName,
       bankRouting: bankDetails.routingNumber,
-      bankAccount: bankDetails.accountNumber
+      bankAccount: bankDetails.accountNumber,
+      details: JSON.stringify({
+        ...durableDetails,
+        wiseSendAnywhere: {
+          ...payoutIntent,
+          wiseTransferId,
+          payInMethod,
+          status: 'processing'
+        }
+      })
     });
 
     logger.info('Outbound transfer initiated successfully', {
@@ -1493,7 +1544,7 @@ withdrawalRouter.post('/wise-send-anywhere/:txId', requireRouterAuth, requireRou
       transactionId: txId,
       wiseTransferId,
       wisePayInMethod: payInMethod,
-      transferReference: String(transferReference || '').trim() || undefined,
+      transferReference: normalizedTransferReference,
       status: 'processing',
       amount: ledgerAmount,
       targetCurrency,

@@ -1,5 +1,5 @@
 import { ethers } from 'ethers';
-import { parseEther, parseGwei, type Hex } from 'viem';
+import { generatePrivateKey } from 'viem/accounts';
 import { transactionQueue } from '../src/lib/resilient-tx-api';
 
 async function testApiAndWorkerQueue() {
@@ -30,8 +30,8 @@ async function testApiAndWorkerQueue() {
 
   // Test 3: Worker Lifecycle Control
   console.log('\n--- 3. Autonomous Worker Lifecycle ---');
-  const signerKey = (process.env.PRIMARY_SIGNER_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  transactionQueue.startAutonomousWorker(signerKey, 1000);
+  const signerKey = generatePrivateKey();
+  transactionQueue.startAutonomousWorker(signerKey, 60_000);
   console.log('Worker isRunning:', transactionQueue.isRunning() ? '✅ ACTIVE' : '❌ INACTIVE');
   
   transactionQueue.stopAutonomousWorker();

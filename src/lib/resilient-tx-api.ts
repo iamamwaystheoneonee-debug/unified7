@@ -1,8 +1,9 @@
 import { Router, Request, Response } from 'express';
-import { parseEther, parseGwei, isAddress, type Hex } from 'viem';
-import { executeUnifiedTransactionWithAudit, AppGuardrailEngine, DEFAULT_GUARDRAIL_CONFIG } from './viem-resilient-provider.js';
+import { parseEther, type Hex } from 'viem';
+import { executeUnifiedTransactionWithAudit } from './viem-resilient-provider.js';
 import { TransactionalLedgerEngine } from './transactional-ledger.js';
 import crypto from 'crypto';
+import { rejectUnreconciledLiveExecution } from '../../api/live-execution-gate.js';
 
 export const resilientTxRouter = Router();
 
@@ -174,82 +175,7 @@ export const transactionQueue = new TransactionQueueManager();
  * POST /api/v1/transactions/execute
  * Synchronously or asynchronously triggers a resilient multi-node transaction through the 3-phase pipeline.
  */
-resilientTxRouter.post('/api/v1/transactions/execute', async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { recipient, valueEth, data, chainId = 1, expectedEvents, asyncMode = false } = req.body;
-
-    // 1. Input Validation
-    if (!recipient || !isAddress(recipient)) {
-      res.status(400).json({ error: 'Invalid or missing EVM recipient address.' });
-      return;
-    }
-
-    if (!valueEth || isNaN(parseFloat(valueEth)) || parseFloat(valueEth) <= 0) {
-      res.status(400).json({ error: 'Valid positive numeric valueEth is required.' });
-      return;
-    }
-
-    const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-
-    // Asynchronous Execution via Queue
-    if (asyncMode) {
-      const task = transactionQueue.enqueue({
-        recipient: recipient as Hex,
-        valueEth,
-        data: data as Hex | undefined,
-        chainId: Number(chainId),
-        expectedEvents
-      });
-
-      res.status(202).json({
-        success: true,
-        message: 'Transaction queued for autonomous execution.',
-        task: {
-          id: task.id,
-          status: task.status,
-          recipient: task.recipient,
-          valueEth: task.valueEth,
-          createdAt: task.createdAt
-        }
-      });
-      return;
-    }
-
-    // Direct Synchronous Execution with Full 3-Phase Lifecycle
-    const valueInWei = parseEther(valueEth);
-    const { receipt, audit } = await executeUnifiedTransactionWithAudit({
-      privateKey: signingKey,
-      to: recipient as Hex,
-      valueInWei,
-      data: data as Hex | undefined,
-      chainId: Number(chainId),
-      expectedEvents
-    });
-
-    res.status(200).json({
-      success: audit.reconciled,
-      receipt: {
-        transactionHash: receipt.transactionHash,
-        blockNumber: receipt.blockNumber.toString(),
-        status: receipt.status,
-        gasUsed: receipt.gasUsed.toString()
-      },
-      audit: {
-        reconciled: audit.reconciled,
-        gasSpentEth: audit.gasSpentEth,
-        detectedEvents: audit.detectedEvents,
-        mismatchReason: audit.mismatchReason
-      }
-    });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('[API /api/v1/transactions/execute Error]:', message);
-    res.status(500).json({
-      success: false,
-      error: message
-    });
-  }
-});
+resilientTxRouter.post('/api/v1/transactions/execute', rejectUnreconciledLiveExecution('server_wallet_send'));
 
 /**
  * GET /api/v1/transactions/queue
@@ -279,17 +205,7 @@ resilientTxRouter.get('/api/v1/transactions/queue', (req: Request, res: Response
  * POST /api/v1/transactions/worker/start
  * Starts or controls the background autonomous task processor
  */
-resilientTxRouter.post('/api/v1/transactions/worker/start', (req: Request, res: Response): void => {
-  const signingKey = (process.env.PRIMARY_SIGNER_KEY || process.env.ETH_SIGNER_PRIVATE_KEY || '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f367921') as Hex;
-  const pollIntervalMs = req.body.pollIntervalMs ? Number(req.body.pollIntervalMs) : 5000;
-
-  transactionQueue.startAutonomousWorker(signingKey, pollIntervalMs);
-  res.status(200).json({
-    success: true,
-    message: 'Autonomous background queue worker is running.',
-    pollIntervalMs
-  });
-});
+resilientTxRouter.post('/api/v1/transactions/worker/start', rejectUnreconciledLiveExecution('server_wallet_send'));
 
 /**
  * POST /api/v1/transactions/worker/stop

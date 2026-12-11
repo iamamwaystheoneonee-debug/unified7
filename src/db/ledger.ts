@@ -458,6 +458,10 @@ class RelationalLedgerDatabase {
     };
   }
 
+  public supportsAtomicIdempotentTransactions(): boolean {
+    return Boolean(this.postgres);
+  }
+
   // Persist atomically. A failed write restores the last successfully persisted
   // in-memory snapshot and is surfaced to the caller; it is never acknowledged.
   private save() {

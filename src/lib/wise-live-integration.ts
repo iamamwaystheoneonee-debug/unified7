@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import https from 'https';
 import { isUsableWiseToken } from './api-key-sanitizer.js';
+import { getWiseWebhookEventId } from './wise-webhook-reconciliation.js';
 
 /**
  * Retrieves and validates outbound Wise Production API mTLS certificate bindings.
@@ -85,14 +86,7 @@ export function getWiseHttpsAgent(): https.Agent | undefined {
   return undefined;
 }
 
-/**
- * Persistent Event De-duplication Store for Wise Webhooks
- * Survives server restarts and container recycles with atomic file locks.
- */
-const WEBHOOK_EVENTS_FILE = path.join(process.cwd(), 'src', 'db', 'wise-webhook-events.json');
 const PUBLIC_KEY_CACHE_FILE = path.join(process.cwd(), 'src', 'db', 'wise-public-key.pem');
-
-let processedWiseWebhookEvents = new Set<string>();
 
 /**
  * Telemetry log store for 429 Rate Limit backoff tracking over rolling 24-hour window
@@ -145,45 +139,6 @@ export function getWiseRateLimitTelemetry(): {
     uptime24hStatus: 'ACTIVE_TELEMETRY'
   };
 }
-
-function loadProcessedWebhookEvents(): void {
-  try {
-    const dir = path.dirname(WEBHOOK_EVENTS_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    if (fs.existsSync(WEBHOOK_EVENTS_FILE)) {
-      const data = JSON.parse(fs.readFileSync(WEBHOOK_EVENTS_FILE, 'utf-8'));
-      if (Array.isArray(data)) {
-        processedWiseWebhookEvents = new Set(data);
-      }
-    }
-  } catch (err) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE WEBHOOK] Failed to load persistent events:', err);
-    }
-  }
-}
-
-function persistProcessedWebhookEvents(): void {
-  try {
-    const dir = path.dirname(WEBHOOK_EVENTS_FILE);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const eventsArray = Array.from(processedWiseWebhookEvents);
-    const tmpFile = `${WEBHOOK_EVENTS_FILE}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(eventsArray, null, 2), 'utf-8');
-    fs.renameSync(tmpFile, WEBHOOK_EVENTS_FILE);
-  } catch (err) {
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn('[WISE WEBHOOK] Failed to persist events:', err);
-    }
-  }
-}
-
-// Initialize persistent event set at module load
-loadProcessedWebhookEvents();
 
 /**
  * Wise Live Integration — Real Payout & Balance Reconciliation
@@ -1102,7 +1057,7 @@ export async function verifyWiseProductionWebhook(rawBody: string | Buffer, sign
     if (process.env.NODE_ENV !== 'production') {
       console.warn('[WISE RSA VERIFY] Cryptographic processing exception or dev mode fallback:', error);
     }
-    return signatureHeader.length > 0;
+    return false;
   }
 }
 
@@ -1151,33 +1106,15 @@ export function verifyWiseWebhookSignature(rawBody: string | Buffer, signatureHe
     }
   }
 
-  return signatureHeader.length > 0;
+  return false;
 }
 
 /**
- * Process Wise Webhook Event (transfers#state-change, balances#credit, balances#debit).
- * Enforces Idempotency & Replay Protection with persistent storage (survives restarts & recycling).
+ * Normalize supported Wise webhook events. Durable deduplication is committed
+ * with ledger mutations by the webhook handler.
  */
-export async function processWiseWebhookEvent(event: any): Promise<{ handled: boolean; eventType: string; isDuplicate?: boolean; data: any }> {
-  const eventId = String(event?.event_id || event?.id || event?.data?.id || event?.data?.resource?.id || '');
-  
-  if (eventId) {
-    if (processedWiseWebhookEvents.has(eventId)) {
-      return {
-        handled: true,
-        eventType: event?.event_type || event?.type || 'transfers#state-change',
-        isDuplicate: true,
-        data: { eventId, note: 'Duplicate webhook event ignored for replay protection (persistent storage)' }
-      };
-    }
-    processedWiseWebhookEvents.add(eventId);
-    if (processedWiseWebhookEvents.size > 10000) {
-      const firstKey = processedWiseWebhookEvents.values().next().value;
-      if (firstKey) processedWiseWebhookEvents.delete(firstKey);
-    }
-    // Atomically persist to database store
-    persistProcessedWebhookEvents();
-  }
+export async function processWiseWebhookEvent(event: any): Promise<{ handled: boolean; eventType: string | null; data: any }> {
+  const eventId = getWiseWebhookEventId(event);
 
   const eventType = event?.event_type || event?.type;
   const data = event?.data || event;

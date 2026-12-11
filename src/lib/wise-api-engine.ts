@@ -7,6 +7,7 @@
 import crypto from 'crypto';
 import { createStructuredLogger } from './structured-logger.js';
 import WiseAuthProvider from './wise-auth-provider.js';
+import { createWiseSendAnywhereIdempotencyKey } from './wise-payout-idempotency.js';
 
 const logger = createStructuredLogger('wise-api-engine');
 
@@ -584,7 +585,8 @@ export class WiseApiEngine {
     targetCurrency: string,
     recipientName: string,
     bankDetails: Record<string, any>,
-    transferReference?: string
+    transferReference?: string,
+    customerTransactionId?: string
   ): Promise<WiseExecutionResult> {
     logger.info('Executing outbound transfer', {
       ledgerId,
@@ -662,7 +664,8 @@ export class WiseApiEngine {
         body: JSON.stringify({
           targetAccount: recipientId,
           quoteUuid: quote.id,
-          customerTransactionId: crypto.randomUUID(),
+          customerTransactionId: customerTransactionId
+            || createWiseSendAnywhereIdempotencyKey('wise-api-engine', ledgerId),
           details: {
             reference: resolvedReference
           }

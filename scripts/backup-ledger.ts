@@ -38,7 +38,7 @@ function decodeMountInfoField(value: string): string {
 
 /** True only when mountinfo reports a /data mount containing the resolved target path. */
 export function isWithinDataMount(targetPath: string, mountInfoText: string): boolean {
-  const resolvedTarget = path.resolve(targetPath);
+  const resolvedTarget = path.posix.resolve(targetPath);
   if (resolvedTarget !== '/data' && !resolvedTarget.startsWith('/data/')) return false;
 
   return mountInfoText.split('\n').some((line) => {

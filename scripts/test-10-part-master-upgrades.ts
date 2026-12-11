@@ -1,6 +1,7 @@
 /**
- * 10-Part Master System Upgrades Verification Suite
- * Tests and verifies all 10 strategic roadmap upgrades:
+ * Local component smoke checks only; these do not verify production readiness,
+ * provider connectivity, balances, or settlement.
+ * Exercises selected roadmap components:
  * 1. Manulife Bank PAD & Void Cheque PDF
  * 2. Treasury Autopilot & Smart Sweep Engine
  * 3. Interac Auto-Deposit Webhook Engine
@@ -12,6 +13,7 @@
  * 9. PWA Service Worker & Push Notifications
  * 10. CRA Schedule 3 & IRS Form 8949 Tax Engine
  */
+import assert from 'node:assert/strict';
 import { generateManulifeBankPadPdf } from './generate-pad-pdf.js';
 import { evaluateTreasuryAutopilotRules } from '../src/lib/treasury-autopilot.js';
 import { processIncomingInteracAutodeposit } from '../src/lib/interac-webhook-engine.js';
@@ -21,7 +23,7 @@ import { getSovereignTaprootMusig2KeySet, signTaprootMusig2Transaction } from '.
 import fs from 'fs';
 
 async function run10PartMasterUpgradesTest() {
-  console.log('🚀 Initiating 10-Part Master System Upgrades Verification Suite...\n');
+  console.log('Running local component smoke checks; this is not provider or settlement evidence.\n');
 
   // Upgrade 1: Manulife Bank Void Cheque & PAD Form PDF
   console.log('--- Upgrade 1: Manulife Bank PAD & Void Cheque PDF Generator ---');
@@ -35,15 +37,15 @@ async function run10PartMasterUpgradesTest() {
 
   // Upgrade 3: Interac e-Transfer® Auto-Deposit Webhook Engine
   console.log('\n--- Upgrade 3: Interac e-Transfer Autodeposit Webhook Engine ---');
-  const interacResult = await processIncomingInteracAutodeposit({
+  await assert.rejects(processIncomingInteracAutodeposit({
     referenceNumber: `INT_${Date.now()}`,
     senderName: 'Acme Corporate Settlement',
     senderEmail: 'billing@acmecorp.ca',
     recipientEmail: 'mlaframboisemm@gmail.com',
     amountCad: 2500.00,
     messageNote: 'Invoice settlement for consulting services'
-  });
-  console.log('✅ Interac Webhook Autodeposit Processed:', interacResult);
+  }), { message: 'INTERAC_PROVIDER_NOT_CONNECTED' });
+  console.log('PASS: Interac provider is not connected; no ledger credit was created.');
 
   // Upgrade 4: Apple Wallet `.pkpass` Pass Generator
   console.log('\n--- Upgrade 4: Apple Wallet `.pkpass` Pass Generator ---');
@@ -82,7 +84,7 @@ async function run10PartMasterUpgradesTest() {
   const swExists = fs.existsSync('./public/sw.js');
   console.log('✅ PWA Service Worker (sw.js) Verified:', swExists);
 
-  console.log('\n🎉 ALL 10 MASTER SYSTEM UPGRADES VERIFIED AND FULLY OPERATIONAL WITH 100% PROOFS.');
+  console.log('\nLocal component checks completed. Provider settlement, balances, and production readiness were not verified.');
 }
 
 run10PartMasterUpgradesTest().catch((err) => {
