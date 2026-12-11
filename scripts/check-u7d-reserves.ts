@@ -18,7 +18,7 @@ export async function observeU7dReserves(
 ) {
   const u7d = getAddress(config.u7d);
   const custody = getAddress(config.custody);
-  if (u7d === ZeroAddress || u7d === USDC || custody === ZeroAddress || custody === USDC ||
+  if (u7d === ZeroAddress || u7d === USDC || custody !== u7d ||
       !/^0x[0-9a-f]{64}$/i.test(config.runtimeCodeHash)) {
     throw new Error('Provide a U7D deployment, designated custody address and expected runtime code hash.');
   }
@@ -42,7 +42,7 @@ export async function observeU7dReserves(
     usdc.decimals({ blockTag }),
     usdc.balanceOf(custody, { blockTag }),
   ]);
-  if (symbol !== 'U7D' || usdcDecimals !== 6n) throw new Error('The token metadata does not match U7D and Circle USDC.');
+  if (symbol !== 'U7D' || u7dDecimals !== 6n || usdcDecimals !== 6n) throw new Error('The token metadata does not match U7D and Circle USDC.');
   if ((await provider.getBlock(blockTag))?.hash !== block.hash) throw new Error('The finalized block changed.');
   return {
     chainId: 1,
