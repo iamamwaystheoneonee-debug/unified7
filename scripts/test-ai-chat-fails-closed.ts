@@ -45,7 +45,8 @@ try {
   const marketResult = await marketResponse.json() as { success?: boolean; error?: string };
   assert.equal(marketResponse.status, 503);
   assert.equal(marketResult.success, false);
-  assert.equal(marketResult.error, 'AI_NOT_CONFIGURED');
+  assert.equal(marketResult.error, 'MARKET_DATA_NOT_CONNECTED');
+  assert.equal((marketResult as { data?: unknown }).data, undefined, 'Market signals must not be generated without verified feeds');
   console.log('AI chat fails closed when its provider is not configured.');
 } finally {
   await new Promise<void>((resolve, reject) => {

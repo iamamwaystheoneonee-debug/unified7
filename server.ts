@@ -1878,6 +1878,7 @@ app.use('/api/v1/ai', requireAuth, requireMfa, aiRouter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/password-reset', authLimiter);
 app.use('/api/auth/resend-verification', authLimiter);
 app.use('/api/auth/mfa/verify', authLimiter);
 app.use('/api/auth/mfa', mfaLimiter);
@@ -4594,6 +4595,9 @@ const ETRANSFERS_FILE = path.join(process.cwd(), 'etransfers.json');
 const EMAIL_VERIFICATIONS_FILE = process.env.NODE_ENV === 'test' && process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE
   ? path.resolve(process.cwd(), process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE)
   : path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const PASSWORD_RESETS_FILE = process.env.NODE_ENV === 'test' && process.env.SOVEREIGN_PASSWORD_RESETS_FILE
+  ? path.resolve(process.cwd(), process.env.SOVEREIGN_PASSWORD_RESETS_FILE)
+  : path.join(process.cwd(), 'src', 'db', 'password_resets.json');
 
 // Memory cache or file sync helper
 function readETransfers(): Record<string, any> {
@@ -4708,6 +4712,36 @@ function buildEmailVerificationUrl(token: string): string {
     ? process.env.APP_URL.trim().replace(/\/$/, '')
     : 'http://localhost:3000';
   return `${origin}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
+}
+
+interface PasswordResetRecord {
+  userId: string;
+  email: string;
+  tokenHash: string;
+  createdAt: string;
+  expiresAt: number;
+}
+
+function readPasswordResets(): Record<string, PasswordResetRecord> {
+  const dir = path.dirname(PASSWORD_RESETS_FILE);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(PASSWORD_RESETS_FILE)) return {};
+  const parsed = JSON.parse(fs.readFileSync(PASSWORD_RESETS_FILE, 'utf-8') || '{}');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Password reset store is invalid.');
+  }
+  return parsed;
+}
+
+function writePasswordResets(records: Record<string, PasswordResetRecord>) {
+  atomicWriteFile(PASSWORD_RESETS_FILE, JSON.stringify(records, null, 2));
+}
+
+function buildPasswordResetUrl(token: string): string {
+  const origin = (process.env.APP_URL && process.env.APP_URL.trim().length > 0)
+    ? process.env.APP_URL.trim().replace(/\/$/, '')
+    : 'http://localhost:3000';
+  return `${origin}/?passwordResetToken=${encodeURIComponent(token)}`;
 }
 
 function shouldBypassEmailVerification(): boolean {
@@ -7183,9 +7217,7 @@ app.post('/api/auth/register', validateRequest(ValidationSchemas.AuthRegisterSch
       return res.status(409).json({ error: 'EMAIL_ALREADY_EXISTS', message: 'That email already has an account. Please sign in instead.' });
     }
 
-    const userId = normalizedEmail === 'whenwerisee@gmail.com'
-      ? 'user_41b3a4c2-288f-49be-874f-44ba4741237c'
-      : `user_${crypto.randomUUID()}`;
+    const userId = `user_${crypto.randomUUID()}`;
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = crypto.pbkdf2Sync(normalizedPassword, salt, 100000, 64, 'sha512').toString('hex');
     db.execute(
@@ -7284,17 +7316,8 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
-    let user = users[0];
-    if (!user && normalizedEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', normalizedEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, normalizedEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
+    const user = users[0];
     if (!user) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
     }
@@ -7506,38 +7529,16 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
 
   try {
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
+    const user = users[0];
     if (!user) {
-      if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com') {
-        const userId = `user_${crypto.randomUUID()}`;
-        const name = userEmail === 'mlaframboisemm@gmail.com' ? 'Marcel Laframboise' : 'Sovereign Admin';
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-        db.execute(
-          'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [userId, name, userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-        );
-        users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-        user = users[0];
-      } else {
-        recordLoginAttempt(userEmail, false, ipAddress, userAgent);
-        return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
-      }
+      recordLoginAttempt(userEmail, false, ipAddress, userAgent);
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
     if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
         userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
         String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
-    if (!ok && userEmail === 'mlaframboisemm@gmail.com') {
-      // Auto-update password for Marcel so login succeeds with typed password
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-      user.passwordHash = passwordHash;
-      user.salt = salt;
       ok = true;
     }
     if (!ok) {
@@ -7673,58 +7674,103 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
+app.post('/api/auth/password-recovery/request', authLimiter, async (req: any, res: any) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'INVALID_EMAIL', message: 'Enter a valid account email.' });
   }
 
-  const userEmail = String(email).trim().toLowerCase();
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
-    if (!user && userEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [email]) as any[];
+    const user = users[0];
+    if (user) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const records = readPasswordResets();
+      records[email] = {
+        userId: String(user.id),
+        email,
+        tokenHash: hashVerificationToken(token),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: now + 30 * 60 * 1000
+      };
+      writePasswordResets(records);
+
+      await sendETransferEmail(
+        email,
+        'Reset your UNIFIED7 password',
+        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;line-height:1.6;">
+          <h2>Password recovery</h2>
+          <p>A password-reset request was made for this UNIFIED7 account. Open the secure link below within 30 minutes:</p>
+          <p><a href="${buildPasswordResetUrl(token)}" style="color:#2563eb;">Reset my password</a></p>
+          <p>If you did not request this, ignore this message. No password will change.</p>
+        </div>`
       );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
+      recordMfaAudit(String(user.id), 'PASSWORD_RECOVERY_REQUESTED', 'success', 'Password recovery email requested', String(req.ip || 'unknown'));
     }
-    if (!user) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
-    }
+
+    return res.json({
+      success: true,
+      message: 'If the account exists and email delivery is configured, a password-recovery link has been sent.'
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: 'RECOVERY_REQUEST_FAILED', message: 'Password recovery could not be requested.' });
+  }
+});
+
+app.post('/api/auth/password-recovery/confirm', authLimiter, (req: any, res: any) => {
+  const token = String(req.body?.token || '').trim();
+  const password = String(req.body?.password || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'A valid recovery link is required.' });
+  }
+  if (password.length < 12) {
+    return res.status(400).json({ error: 'WEAK_PASSWORD', message: 'Use a password of at least 12 characters.' });
+  }
+
+  try {
+    const records = readPasswordResets();
+    const tokenHash = hashVerificationToken(token);
+    const record = Object.values(records).find((item) => item.tokenHash === tokenHash);
+    if (!record) return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'The recovery link is invalid.' });
+    if (record.expiresAt <= Date.now()) return res.status(410).json({ error: 'RESET_TOKEN_EXPIRED', message: 'The recovery link has expired.' });
+
+    const users = db.execute('SELECT * FROM users WHERE id = ? AND LOWER(email) = ?', [record.userId, record.email]) as any[];
+    const user = users[0];
+    if (!user) return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'The recovery account is no longer available.' });
 
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
+    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
+    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
 
-    db.execute(
-      'UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?',
-      [passwordHash, salt, user.id]
-    );
-
-    // Also unlock account, mark email verified, and clear failed attempts
-    unlockAccount(userEmail);
-    clearLoginAttempts(userEmail);
-    const verifications = readEmailVerifications();
-    if (verifications[userEmail]) {
-      verifications[userEmail].verifiedAt = new Date().toISOString();
-      writeEmailVerifications(verifications);
+    for (const [sid, session] of activeSessions.entries()) {
+      if (session.userId === user.id) {
+        revokedSessions.add(sid);
+        activeSessions.delete(sid);
+        if (persistentSessionsEnabled()) revokePostgresSession(sid, Math.floor(Date.now() / 1000) + 3600);
+      }
     }
 
-    // Insert audit log
+    unlockAccount(record.email);
+    clearLoginAttempts(record.email);
+    delete records[record.email];
+    writePasswordResets(records);
+
     db.execute(
       'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password reset and account unlocked via recovery form']
+      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password changed through verified recovery token']
     );
-
-    return res.json({ success: true, message: 'Password has been successfully reset and account unlocked.' });
+    return res.json({ success: true, message: 'Password updated. Sign in again with the new password.' });
   } catch (error: any) {
-    return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
+    return res.status(500).json({ error: 'RESET_FAILED', message: 'Password recovery could not be completed.' });
   }
+});
+
+app.post('/api/auth/reset-password', (_req: any, res: any) => {
+  return res.status(410).json({
+    error: 'RESET_ENDPOINT_DEPRECATED',
+    message: 'Direct password reset is disabled. Use the verified password-recovery flow.'
+  });
 });
 
 app.get('/api/auth/session', requireAuth, (_req, res) => {
@@ -13136,6 +13182,12 @@ async function startServer() {
   app.post('/api/secrets/override', requireAuth, requireMfa, async (req: any, res: any) => {
     if (!isAdminRequest(req)) {
       return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Secret changes are restricted to administrators.' });
+    }
+    if (IS_PRODUCTION) {
+      return res.status(503).json({
+        error: 'SECRET_STORE_DIRECT_UPDATE_DISABLED',
+        message: 'Production secrets must be updated in the configured Secret Manager or immutable platform environment.'
+      });
     }
     try {
       const { key, value } = req.body;

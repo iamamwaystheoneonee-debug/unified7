@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
@@ -9,6 +9,9 @@ import { PostgresLedger, ledgerSql, postgresSessionRevoked, revokePostgresSessio
 
 const dbName = process.env.PGDATABASE || '';
 assert.match(dbName, /^unified7_portable_test(?:_[a-z0-9]+)?$/, 'Only the isolated portable test database may be used');
+const dbHost = (process.env.PGHOST || '').replace(/^\[|\]$/g, '').toLowerCase();
+assert.ok(['127.0.0.1', 'localhost', '::1'].includes(dbHost),
+  'PostgreSQL recovery tests require an explicitly configured loopback PGHOST');
 const key = randomUUID() + randomUUID();
 process.env.SOVEREIGN_DB_ENCRYPTION_KEY = key;
 const psql = (sql: string) => ledgerSql(sql);
@@ -115,23 +118,26 @@ assert.equal(revokePostgresSession(sid, Math.floor(Date.now() / 1000) + 3600), t
 assert.equal(postgresSessionRevoked(sid), true);
 assert.equal(revokePostgresSession(sid, Math.floor(Date.now() / 1000) + 3600), false);
 
-const archive = mkdtempSync(path.join(tmpdir(), 'u7-portable-test-'));
+const archive = path.resolve('ops/portable/.test-recovery-' + randomUUID());
+mkdirSync(archive, { recursive: false });
 const file = path.join(archive, 'synthetic.json');
-const runTool = (...args: string[]) => spawnSync(process.execPath, ['dist/ledger-tool.cjs', ...args], {
-  env: { ...process.env, PGDATABASE: dbName }, encoding: 'utf8', timeout: 30_000,
+const runTool = (args: string[], extraEnv: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, ['dist/ledger-tool.cjs', ...args], {
+  env: { ...process.env, ...extraEnv, PGDATABASE: dbName }, encoding: 'utf8', timeout: 30_000,
 });
 try {
-  const backedUp = runTool('backup', file);
+  const backedUp = runTool(['backup', file]);
   assert.equal(backedUp.status, 0, backedUp.stderr);
   assert.equal((readFileSync(file, 'utf8').match(/"sha256"/g) || []).length, 1);
-  assert.equal(runTool('verify', file).status, 0);
+  assert.equal(runTool(['verify', file]).status, 0);
+  assert.notEqual(runTool(['verify', file], { SOVEREIGN_DB_ENCRYPTION_KEY: randomUUID() }).status, 0,
+    'An archive cannot be verified with a different encryption key');
 
   const tampered = path.join(archive, 'tampered.json');
   const envelope = JSON.parse(readFileSync(file, 'utf8'));
   const tamperedEnvelope = { ...envelope };
   tamperedEnvelope.ciphertext = tamperedEnvelope.ciphertext.slice(0, -1) + (tamperedEnvelope.ciphertext.endsWith('A') ? 'B' : 'A');
   writeFileSync(tampered, JSON.stringify(tamperedEnvelope));
-  assert.notEqual(runTool('verify', tampered).status, 0);
+  assert.notEqual(runTool(['verify', tampered]).status, 0);
 
   const restoreDb = `${dbName}_restore`;
   assert.match(restoreDb, /^unified7_portable_test_[a-z0-9]+$/);
@@ -155,10 +161,31 @@ try {
     assert.equal(restoredCiphertext, envelope.ciphertext, 'Restore must preserve the verified encrypted snapshot.');
     const restoredState = JSON.parse(EncryptedStorage.decrypt(restoredCiphertext, key) || 'null');
     assert.equal(restoredState.transactions[0].id, 'synthetic-tx-1');
+
+    const alternateCiphertext = EncryptedStorage.encrypt(JSON.stringify({
+      ...state, users: [{ id: 'synthetic-user-2', fixture: true }], transactions: [],
+    }), key);
+    const alternate = path.join(archive, 'alternate.json');
+    writeFileSync(alternate, JSON.stringify({
+      format: 'unified7-encrypted-ledger-v1',
+      sha256: createHash('sha256').update(alternateCiphertext).digest('hex'),
+      ciphertext: alternateCiphertext,
+    }));
+    const rejectedOverwrite = spawnSync(process.execPath, ['dist/ledger-tool.cjs', 'restore', alternate], {
+      env: { ...process.env, PGDATABASE: restoreDb }, encoding: 'utf8', timeout: 30_000,
+    });
+    assert.notEqual(rejectedOverwrite.status, 0, 'Restore must refuse a different archive when records already exist');
+    assert.equal(spawnSync('psql', ['-XqAt', '-d', restoreDb, '-c', 'SELECT ciphertext FROM unified7_ledger;'], {
+      env: process.env, encoding: 'utf8',
+    }).stdout.trim(), restoredCiphertext, 'A refused restore must preserve the existing encrypted records byte-for-byte');
+
     const secondRestore = spawnSync(process.execPath, ['dist/ledger-tool.cjs', 'restore', file], {
       env: { ...process.env, PGDATABASE: restoreDb }, encoding: 'utf8', timeout: 30_000,
     });
     assert.notEqual(secondRestore.status, 0, 'Restore must refuse to overwrite an existing ledger');
+    assert.equal(spawnSync('psql', ['-XqAt', '-d', restoreDb, '-c', 'SELECT ciphertext FROM unified7_ledger;'], {
+      env: process.env, encoding: 'utf8',
+    }).stdout.trim(), restoredCiphertext, 'Repeated restore attempts must not mutate the restored ledger');
   } finally {
     spawnSync('dropdb', [restoreDb], { env: process.env, encoding: 'utf8' });
   }

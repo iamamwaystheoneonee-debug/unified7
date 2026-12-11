@@ -10,11 +10,11 @@ interface AiChatAssistantProps {
 }
 
 const SUGGESTED_PROMPTS = [
-  'Analyze current BTC & ETH macro market structure',
+  'Explain the difference between a market order and a limit order',
   'How does Dollar-Cost Averaging (DCA) reduce risk?',
-  'What are the tax implications of crypto staking yields?',
-  'Explain Base Layer-2 blob gas vs Ethereum L1',
-  'Should I rebalance into stablecoins during high fear?'
+  'What questions should I ask before using a staking service?',
+  'Explain how Layer 2 networks relate to Ethereum',
+  'What are common risks of holding stablecoins?'
 ];
 
 export default function AiChatAssistant({
@@ -123,7 +123,7 @@ export default function AiChatAssistant({
                   AI assistant
                 </span>
               </h3>
-              <p className="text-xs text-gray-400">Institutional Market & Blockchain Intelligence</p>
+              <p className="text-xs text-gray-400">Provider-backed education and app guidance; no live market feed</p>
             </div>
           </div>
 
@@ -193,7 +193,8 @@ export default function AiChatAssistant({
               <button
                 key={prompt}
                 onClick={() => handleSendMessage(prompt)}
-                className="whitespace-nowrap px-2.5 py-1 rounded-full bg-gray-100 hover:bg-blue-50 hover:text-[#0052FF] text-gray-600 text-xs font-medium transition-colors cursor-pointer shrink-0"
+                disabled={loading}
+                className="whitespace-nowrap px-2.5 py-1 rounded-full bg-gray-100 hover:bg-blue-50 hover:text-[#0052FF] text-gray-600 text-xs font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
               >
                 {prompt}
               </button>

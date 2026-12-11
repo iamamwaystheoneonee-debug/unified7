@@ -21,6 +21,16 @@ export default function AuthScreen({
 }: AuthScreenProps) {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isResetPassword, setIsResetPassword] = useState(false);
+  const [passwordResetToken, setPasswordResetToken] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = String(params.get('passwordResetToken') || '').trim();
+    if (/^[a-f0-9]{64}$/i.test(token)) {
+      setPasswordResetToken(token);
+      setIsResetPassword(true);
+    }
+  }, []);
 
   // Server Config State
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -66,7 +76,7 @@ export default function AuthScreen({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    if (!email || (!isResetPassword || passwordResetToken) && !password) {
       showToast('Please fill out all credentials.', 'error');
       return;
     }
@@ -80,8 +90,16 @@ export default function AuthScreen({
     setLoadingStep(isResetPassword ? 'Authorizing reset...' : isSignUp ? 'Provisioning vault...' : 'Verifying authority...');
 
     try {
-      const endpoint = isResetPassword ? '/api/auth/reset-password' : isSignUp ? '/api/auth/register' : '/api/auth/login';
-      const payload = isSignUp ? { email, password, firstName, lastName, citizenship: region } : { email, password, mfaCode };
+      const endpoint = isResetPassword
+        ? (passwordResetToken ? '/api/auth/password-recovery/confirm' : '/api/auth/password-recovery/request')
+        : isSignUp
+          ? '/api/auth/register'
+          : '/api/auth/login';
+      const payload = isResetPassword
+        ? (passwordResetToken ? { token: passwordResetToken, password } : { email })
+        : isSignUp
+          ? { email, password, firstName, lastName, citizenship: region }
+          : { email, password, mfaCode };
 
       const result = await safeJsonFetch(endpoint, {
         method: 'POST',
@@ -90,9 +108,15 @@ export default function AuthScreen({
       });
 
       if (isResetPassword) {
-        showToast('Password successfully reset! Sign in now.', 'success');
+        if (passwordResetToken) {
+          showToast('Password successfully reset! Sign in now.', 'success');
+          setPasswordResetToken('');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } else {
+          showToast('If the account exists and email delivery is configured, a recovery link has been sent.', 'info');
+          setPassword('');
+        }
         setIsResetPassword(false);
-        setPassword('');
         return;
       }
 
@@ -189,11 +213,11 @@ export default function AuthScreen({
                 />
               </div>
 
-              <div className="relative">
+              {(!isResetPassword || passwordResetToken) && <div className="relative">
                 <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Security Token"
+                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Security Token'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-10 py-3 rounded-xl text-xs font-mono font-bold"
@@ -201,7 +225,7 @@ export default function AuthScreen({
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3.5">
                   {showPassword ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
                 </button>
-              </div>
+              </div>}
               {!isSignUp && !isResetPassword && (
                 <div className="relative">
                   <ShieldCheck className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
@@ -269,12 +293,32 @@ export default function AuthScreen({
         )}
 
         <div className="mt-6 text-center">
-            <button
-              onClick={() => setIsSignUp(!isSignUp)}
-              className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
-            >
-              {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
-            </button>
+            {isResetPassword ? (
+              <button
+                type="button"
+                onClick={() => { setIsResetPassword(false); setPasswordResetToken(''); }}
+                className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
+              >
+                Back to Sign In
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSignUp(!isSignUp)}
+                  className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
+                >
+                  {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsResetPassword(true)}
+                  className="ml-3 text-[10px] font-black text-slate-500 uppercase hover:text-slate-900 hover:underline"
+                >
+                  Forgot Password
+                </button>
+              </>
+            )}
         </div>
 
       </div>

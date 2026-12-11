@@ -118,10 +118,10 @@ export default function CopilotHub({
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-200">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Authenticated surface
+                Protected AI endpoint
               </span>
             </div>
-            <h1 className="text-2xl font-black tracking-tight sm:text-4xl">Local AI workspace</h1>
+            <h1 className="text-2xl font-black tracking-tight sm:text-4xl">Provider-backed AI workspace</h1>
             <p className="max-w-xl text-sm leading-relaxed text-slate-300">
               Ask for educational explanations and app guidance. Responses are provider-backed only and are not live market, trade, or execution data.
             </p>

@@ -4,6 +4,13 @@ Updated: 2026-12-10
 
 ## Resume checkpoint - 2026-12-11
 
+- Replaced direct password reset with email-verified recovery request and confirmation endpoints. Recovery links expire after 30 minutes, consume once, reject unknown accounts consistently, and revoke active sessions after a successful password change.
+- Disabled direct `/api/auth/reset-password` with HTTP 410 and production in-memory secret overrides; production secrets remain owned by configured Secret Manager or platform environment.
+- Added browser speech-recognition navigation only; voice cannot authorize trades, transfers, card issuance, settings changes, or account actions.
+- Removed the simulated/pretend AI market-response path and changed market intelligence messaging to fail closed until verified market and on-chain data sources are connected.
+- Portable PostgreSQL recovery tests now require loopback access, validate wrong-key and tamper rejection, and verify repeated restore/overwrite protection using synthetic isolated data only.
+- Comprehensive local validation passed: `npm run lint`, `npm run build`, `npm run test:auth-api-security`, `npm run test:voice-navigation`, and `npm test`.
+
 - Added a TOTP encryption key to the bootstrap-security test fixture so the full suite exercises encrypted bootstrap MFA rather than omitting required production protection.
 - Full configured `npm test` suite passed locally; frontend and server `npm run build` passed.
 - Local runtime was started with `npm run dev` on port 3000. `/api/health` and `/` returned HTTP 200; `/api/gateways/health` reported credential state accurately and identified bank settlement as not integrated.

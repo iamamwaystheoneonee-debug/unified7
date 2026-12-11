@@ -20,72 +20,13 @@ function getAI(): GoogleGenAI {
   return aiClient;
 }
 
-// POST /api/v1/ai/market-intelligence - Live Gemini analysis
-aiRouter.post('/market-intelligence', async (req, res) => {
-  try {
-    const ai = getAI();
-    const prompt = `You are a neutral cryptocurrency and blockchain market-education analyst.
-Analyze current cryptocurrency market conditions for Bitcoin, Ethereum, Solana, and the macro crypto economy.
-Return a clean, valid JSON object matching exactly this interface (without markdown code fences or backticks):
-{
-  "marketTrend": "BULLISH" | "BEARISH" | "NEUTRAL",
-  "fearGreedIndex": number (0-100),
-  "confidenceScore": number (0-100),
-  "macroSummary": string (2-3 sentences of clear institutional macro market summary),
-  "keyDrivers": string[] (3-4 bullet points),
-  "whaleActivity": string (1-2 sentences on on-chain whale/custodial wallet movements),
-  "riskWarning": string (1 sentence risk assessment),
-  "tokenAnalysis": [
-    {
-      "symbol": "BTC",
-      "action": "ACCUMULATE" | "HOLD" | "REDUCE",
-      "supportPrice": number,
-      "resistancePrice": number,
-      "sentimentScore": number (0-100),
-      "reasoning": string (1 sentence)
-    },
-    {
-      "symbol": "ETH",
-      "action": "ACCUMULATE" | "HOLD" | "REDUCE",
-      "supportPrice": number,
-      "resistancePrice": number,
-      "sentimentScore": number,
-      "reasoning": string
-    },
-    {
-      "symbol": "SOL",
-      "action": "ACCUMULATE" | "HOLD" | "REDUCE",
-      "supportPrice": number,
-      "resistancePrice": number,
-      "sentimentScore": number,
-      "reasoning": string
-    }
-  ]
-}`;
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json'
-      }
-    });
-
-    const text = response.text || '';
-    const parsed = JSON.parse(text);
-    return res.json({
-      success: true,
-      data: parsed,
-      source: 'gemini-2.5-flash'
-    });
-  } catch {
-    const configured = Boolean(process.env.GEMINI_API_KEY?.trim());
-    return res.status(configured ? 502 : 503).json({
-      success: false,
-      error: configured ? 'AI_PROVIDER_UNAVAILABLE' : 'AI_NOT_CONFIGURED',
-      message: 'UNIFIED7 Intelligence could not provide a verified response.'
-    });
-  }
+// No verified live market feed is connected; never ask a language model to invent market measurements.
+aiRouter.post('/market-intelligence', (_req, res) => {
+  return res.status(503).json({
+    success: false,
+    error: 'MARKET_DATA_NOT_CONNECTED',
+    message: 'Verified market and on-chain data sources are not connected. No market metrics or signals were generated.'
+  });
 });
 
 // POST /api/v1/ai/chat - Interactive conversation with Gemini Crypto Strategist

@@ -9,6 +9,7 @@ const repoRoot = process.cwd();
 const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
 const dbPath = path.join(testDataDirectory, 'database.json');
 const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
+const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
 
 async function getAvailablePort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
@@ -78,6 +79,7 @@ async function main() {
       'utf-8'
     );
     fs.writeFileSync(verificationPath, '{}', 'utf-8');
+    fs.writeFileSync(passwordResetPath, '{}', 'utf-8');
 
     serverProc = spawn(process.execPath, [path.join(repoRoot, 'dist', 'server.cjs')], {
       cwd: testDataDirectory,
@@ -94,6 +96,7 @@ async function main() {
         SOVEREIGN_BIND_HOST: '127.0.0.1',
         SOVEREIGN_DB_FILE_PATH: dbPath,
         SOVEREIGN_EMAIL_VERIFICATIONS_FILE: verificationPath,
+        SOVEREIGN_PASSWORD_RESETS_FILE: passwordResetPath,
         SOVEREIGN_LEDGER_PATH: path.join(testDataDirectory, 'ledger.json'),
         LEDGER_DB_PATH: path.join(testDataDirectory, 'ledger.sqlite'),
         JWT_SECRET: '12345678901234567890123456789012',
@@ -125,6 +128,27 @@ async function main() {
       })
     });
     assert(registerResponse.status === 201, `Expected password-only test account registration 201, got ${registerResponse.status}.`);
+
+    const deprecatedReset = await fetch(`${base}/api/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: passwordOnlyEmail, password: 'UnsafeDirectReset!42' })
+    });
+    assert(deprecatedReset.status === 410, `Expected direct password reset to be disabled with 410, got ${deprecatedReset.status}.`);
+
+    const recoveryRequest = await fetch(`${base}/api/auth/password-recovery/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: passwordOnlyEmail })
+    });
+    assert(recoveryRequest.status === 200, `Expected password recovery request 200, got ${recoveryRequest.status}.`);
+
+    const invalidRecoveryConfirm = await fetch(`${base}/api/auth/password-recovery/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: '0'.repeat(64), password: 'VerifiedRecoveryPass2026!' })
+    });
+    assert(invalidRecoveryConfirm.status === 400, `Expected invalid recovery token 400, got ${invalidRecoveryConfirm.status}.`);
 
     const passwordOnlyLogin = await fetch(`${base}/api/auth/login`, {
       method: 'POST',

@@ -12,7 +12,7 @@ interface AiMarketIntelligenceProps {
 export default function AiMarketIntelligence({ showToast }: AiMarketIntelligenceProps) {
   const [insight, setInsight] = useState<AiMarketInsight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [sourceTag, setSourceTag] = useState('Provider status: not checked');
+  const [sourceTag, setSourceTag] = useState('Verified market data: not connected');
 
   const fetchAiInsight = async () => {
     setIsLoading(true);
@@ -31,17 +31,15 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
         }
       } else {
         setInsight(null);
-        setSourceTag(d.error === 'AI_NOT_CONFIGURED'
-          ? 'Provider unavailable: not configured'
-          : d.error === 'MFA_REQUIRED'
-            ? 'Provider unavailable: MFA required'
-            : 'Provider unavailable');
-        showToast('No AI market response was generated.', 'error');
+        setSourceTag(d.error === 'MARKET_DATA_NOT_CONNECTED'
+          ? 'Verified market data: not connected'
+          : 'Market intelligence unavailable');
+        showToast(d.message || 'No AI market response was generated.', 'info');
       }
     } catch {
       setInsight(null);
-      setSourceTag('Provider unavailable');
-      showToast('No AI market response was generated.', 'error');
+      setSourceTag('Market intelligence unavailable');
+      showToast('Market intelligence service is unavailable. No market metrics were generated.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -63,7 +61,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
             <h2 className="text-xl font-black text-gray-900 tracking-tight">AI Quantitative Market Intelligence</h2>
           </div>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl">
-            Provider-backed educational analysis for reviewed macroeconomic concepts. This surface does not verify live market data or produce execution instructions.
+            Live market, sentiment, and on-chain feeds are not connected. This page will not display AI-invented prices, whale activity, or trading signals.
           </p>
         </div>
 
@@ -77,7 +75,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
             className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{isLoading ? 'Synthesizing...' : 'Refresh AI'}</span>
+            <span>{isLoading ? 'Checking...' : 'Check availability'}</span>
           </button>
         </div>
       </div>
@@ -215,8 +213,8 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
         </div>
       ) : (
         <div className="p-12 text-center bg-white rounded-2xl border border-gray-150">
-          <Sparkles className="w-8 h-8 text-purple-500 animate-spin mx-auto mb-3" />
-          <p className="text-sm font-bold text-gray-700">{isLoading ? 'Requesting a configured provider response...' : 'No verified response is available.'}</p>
+          <Sparkles className={`w-8 h-8 text-purple-500 mx-auto mb-3 ${isLoading ? 'animate-spin' : ''}`} />
+          <p className="text-sm font-bold text-gray-700">{isLoading ? 'Checking whether verified market data is available...' : 'No verified market data is connected. No market signals were generated.'}</p>
         </div>
       )}
     </div>

@@ -54,6 +54,16 @@ Management commands:
 
 The archive contains encrypted ledger ciphertext and its checksum. Keep the original encryption key in the existing secure configuration; the archive cannot be decrypted without the matching key. Copy a verified encrypted archive to an independently managed off-host destination. The included backup worker writes periodic local archives and prunes them after 28 days, but no off-host destination is configured by default.
 
+### Recovery rehearsal
+
+Before relying on a backup, rehearse recovery with a disposable local PostgreSQL database and synthetic records. The test only accepts a `unified7_portable_test` database name and an explicitly configured loopback `PGHOST` (`localhost`, `127.0.0.1`, or `::1`); do not point it at a shared or production service. Start with that test database empty:
+
+```sh
+npm run portable:test-postgres
+```
+
+The test verifies encrypted archive checksums and keys, rejects tampering, restores to a separate disposable database, and confirms that attempted restores cannot replace existing encrypted records. It drops the separate restore database afterward, but leaves the primary test database populated; recreate that disposable database before rerunning. For an operator recovery, first verify the archive and confirm the configured ledger key is the original key, then restore only into an empty, isolated PostgreSQL target before starting the application. Do not initialize a synthetic ledger on that target.
+
 ## 4. PostgreSQL persistence
 
 The compatibility adapter stores the existing serialized ledger snapshot encrypted in PostgreSQL and uses a compare-and-swap revision. A conflicting writer or lost acknowledgement fences the process until restart. Use one application writer until concurrency behavior is redesigned and validated. Accordingly, the portable deployment runs one app instance and one backup process; it does not start a 100-process pool. The repository’s 100-builder proposal defines roles, not runnable agents. A separate agent runtime needs a durable job queue, isolated workspaces, model and GitHub credentials, monitoring, security review, and approved compute budget.
