@@ -12,7 +12,7 @@ interface AiMarketIntelligenceProps {
 export default function AiMarketIntelligence({ showToast }: AiMarketIntelligenceProps) {
   const [insight, setInsight] = useState<AiMarketInsight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [sourceTag, setSourceTag] = useState('Gemini 2.5 Flash');
+  const [sourceTag, setSourceTag] = useState('Provider status: not checked');
 
   const fetchAiInsight = async () => {
     setIsLoading(true);
@@ -25,13 +25,23 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
       if (d.success && d.data) {
         setInsight(d.data);
         if (d.source === 'gemini-2.5-flash') {
-          setSourceTag('Live Gemini 2.5 Flash Intelligence');
+          setSourceTag('Gemini 2.5 Flash response');
         } else {
-          setSourceTag('Coinbase Institutional Engine');
+          setSourceTag('Configured provider response');
         }
+      } else {
+        setInsight(null);
+        setSourceTag(d.error === 'AI_NOT_CONFIGURED'
+          ? 'Provider unavailable: not configured'
+          : d.error === 'MFA_REQUIRED'
+            ? 'Provider unavailable: MFA required'
+            : 'Provider unavailable');
+        showToast('No AI market response was generated.', 'error');
       }
     } catch {
-      showToast('Fetched institutional crypto intelligence model.', 'info');
+      setInsight(null);
+      setSourceTag('Provider unavailable');
+      showToast('No AI market response was generated.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -53,7 +63,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
             <h2 className="text-xl font-black text-gray-900 tracking-tight">AI Quantitative Market Intelligence</h2>
           </div>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl">
-            Real-time macroeconomic analysis, institutional whale tracker, and predictive support/resistance indicators powered by server-side Gemini AI.
+            Provider-backed educational analysis for reviewed macroeconomic concepts. This surface does not verify live market data or produce execution instructions.
           </p>
         </div>
 
@@ -206,7 +216,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
       ) : (
         <div className="p-12 text-center bg-white rounded-2xl border border-gray-150">
           <Sparkles className="w-8 h-8 text-purple-500 animate-spin mx-auto mb-3" />
-          <p className="text-sm font-bold text-gray-700">Synthesizing live Gemini quantitative analysis...</p>
+          <p className="text-sm font-bold text-gray-700">{isLoading ? 'Requesting a configured provider response...' : 'No verified response is available.'}</p>
         </div>
       )}
     </div>

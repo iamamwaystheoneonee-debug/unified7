@@ -175,7 +175,7 @@ export default function AiChatAssistant({
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-150" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-300" />
-                <span className="text-gray-500 text-xs ml-1">Analyzing blockchain data...</span>
+                <span className="text-gray-500 text-xs ml-1">Waiting for a provider response...</span>
               </div>
             </div>
           )}

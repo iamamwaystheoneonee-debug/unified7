@@ -30,6 +30,22 @@ try {
   assert.equal(result.success, false);
   assert.equal(result.error, 'AI_NOT_CONFIGURED');
   assert.equal(result.reply, undefined, 'An unconfigured assistant must not return fabricated advice');
+
+  const invalidResponse = await fetch(`http://127.0.0.1:${address.port}/api/v1/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'x'.repeat(4001) })
+  });
+  assert.equal(invalidResponse.status, 413);
+
+  const marketResponse = await fetch(`http://127.0.0.1:${address.port}/api/v1/ai/market-intelligence`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' }
+  });
+  const marketResult = await marketResponse.json() as { success?: boolean; error?: string };
+  assert.equal(marketResponse.status, 503);
+  assert.equal(marketResult.success, false);
+  assert.equal(marketResult.error, 'AI_NOT_CONFIGURED');
   console.log('AI chat fails closed when its provider is not configured.');
 } finally {
   await new Promise<void>((resolve, reject) => {

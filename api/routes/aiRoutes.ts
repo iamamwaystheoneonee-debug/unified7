@@ -4,14 +4,18 @@ import { GoogleGenAI } from '@google/genai';
 export const aiRouter = Router();
 
 let aiClient: GoogleGenAI | null = null;
+let aiClientKey = '';
 
 function getAI(): GoogleGenAI {
-  if (!aiClient) {
-    const key = process.env.GEMINI_API_KEY;
-    if (!key) {
-      throw new Error('GEMINI_API_KEY environment variable is required');
-    }
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) {
+    aiClient = null;
+    aiClientKey = '';
+    throw new Error('GEMINI_API_KEY environment variable is required');
+  }
+  if (!aiClient || aiClientKey !== key) {
     aiClient = new GoogleGenAI({ apiKey: key });
+    aiClientKey = key;
   }
   return aiClient;
 }
@@ -20,7 +24,7 @@ function getAI(): GoogleGenAI {
 aiRouter.post('/market-intelligence', async (req, res) => {
   try {
     const ai = getAI();
-    const prompt = `You are Coinbase Institutional Chief Market Strategist and quantitative analyst.
+    const prompt = `You are a neutral cryptocurrency and blockchain market-education analyst.
 Analyze current cryptocurrency market conditions for Bitcoin, Ethereum, Solana, and the macro crypto economy.
 Return a clean, valid JSON object matching exactly this interface (without markdown code fences or backticks):
 {
@@ -89,6 +93,9 @@ aiRouter.post('/chat', async (req, res) => {
   const { message, history } = req.body || {};
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ success: false, error: 'Message is required' });
+  }
+  if (message.length > 4000) {
+    return res.status(413).json({ success: false, error: 'MESSAGE_TOO_LONG' });
   }
 
   try {

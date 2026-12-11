@@ -105,6 +105,7 @@ import { fetchShakepayStatus, verifyShakepayIntegrationReady } from './server/sh
 import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/marshall-config.js';
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
+import { aiRouter } from './api/routes/aiRoutes.js';
 
 dotenv.config();
 
@@ -1873,6 +1874,7 @@ const mfaLimiter = rateLimit({
 });
 
 app.use('/api/', globalLimiter);
+app.use('/api/v1/ai', requireAuth, requireMfa, aiRouter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
