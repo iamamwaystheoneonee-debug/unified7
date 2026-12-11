@@ -40,6 +40,10 @@ jobs:
         continue-on-error: true
       - name: Resolve compatible direct dependency updates
         run: npm update --package-lock-only --ignore-scripts
+      - name: Test targeted patched transitive dependencies
+        run: |
+          npm pkg set 'overrides.ethers.ws=>8.22.2 <9' 'overrides.viem.ws=>8.22.2 <9' 'overrides.solc.tmp=>0.2.6 <0.3'
+          npm install --package-lock-only --ignore-scripts
       - name: Capture structured audit evidence
         run: npm audit --json > dependency-audit.json || test -s dependency-audit.json
       - name: Show candidate dependency changes
