@@ -1,0 +1,28 @@
+name: U7D focused validation
+on:
+  pull_request:
+    branches: [feat/u7d-reserve-observations]
+  push:
+    branches: [fix/u7d-validation-repair]
+permissions:
+  contents: read
+jobs:
+  u7d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Reproducible contract compilation
+        run: |
+          npm run --silent u7d:compile > /tmp/u7d-first.json
+          npm run --silent u7d:compile > /tmp/u7d-second.json
+          cmp /tmp/u7d-first.json /tmp/u7d-second.json
+      - run: npm run test:u7d-reserves
+      - name: Dependency security audit
+        if: always()
+        run: npm audit --audit-level=high
