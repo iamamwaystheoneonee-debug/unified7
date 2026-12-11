@@ -34,7 +34,7 @@ export class PostgresLedger {
   private readonly key: string;
 
   constructor() {
-    this.key = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+    this.key = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
     if (this.key.length < 32) throw new Error('POSTGRES_LEDGER_ENCRYPTION_KEY_REQUIRED');
   }
 

@@ -216,6 +216,7 @@ class RelationalLedgerDatabase {
   private lastLoadedAt = 0;
   private readonly postgres = usePostgresLedger ? new PostgresLedger() : undefined;
   private lastPersistedState: DatabaseState;
+  private legacyPlaintextLoaded = false;
 
   private cloneState(state: DatabaseState): DatabaseState {
     return JSON.parse(JSON.stringify(state)) as DatabaseState;
@@ -295,19 +296,8 @@ class RelationalLedgerDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
     if (fs.existsSync(DB_FILE_PATH)) {
-      let fileContent = '';
-      const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-      if (decrypted) {
-        fileContent = decrypted;
-        console.log('[LEDGER DATABASE] Vault Unlocked: AES-256 Decryption Active.');
-      } else {
-        fileContent = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-        console.warn('[LEDGER DATABASE] Vault Open: Running in Standard Mode.');
-      }
-
+      const fileContent = this.readLedgerFile();
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.lastPersistedState = this.cloneState(this.state);
       this.enforceBootstrapEnvGuard();
@@ -323,6 +313,36 @@ class RelationalLedgerDatabase {
     this.maybeBootstrapAdminUser();
     this.maybeBootstrapUserMlaframboise();
     this.save();
+  }
+
+  private readLedgerFile(): string {
+    const content = fs.readFileSync(DB_FILE_PATH, 'utf8');
+    const encryptionKey = String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+    ).trim();
+
+    if (encryptionKey.length >= 32) {
+      const decrypted = EncryptedStorage.decrypt(content, encryptionKey);
+      if (decrypted !== null) {
+        this.legacyPlaintextLoaded = false;
+        return decrypted;
+      }
+    }
+
+    try {
+      const parsed = JSON.parse(content);
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.wallets) && Array.isArray(parsed.transactions)) {
+        this.legacyPlaintextLoaded = true;
+        return content;
+      }
+    } catch {
+      // Invalid JSON and unauthenticated ciphertext must never be treated as ledger state.
+    }
+
+    if (!encryptionKey || encryptionKey.length < 32) {
+      throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED: a strong configured key is required to read encrypted ledger data.');
+    }
+    throw new Error('LEDGER_DECRYPTION_FAILED: ledger authentication failed; the source file was not modified.');
   }
 
   public getState(): any {
@@ -412,7 +432,9 @@ class RelationalLedgerDatabase {
   private save() {
     const dir = path.dirname(DB_FILE_PATH);
     const tempPath = `${DB_FILE_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY;
+    const encryptionKey = String(
+      process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
+    ).trim();
     const jsonState = JSON.stringify(this.state, null, 2);
     if (this.postgres) {
       try {
@@ -428,9 +450,13 @@ class RelationalLedgerDatabase {
     // Production financial state must never silently fall back to plaintext.
     // Existing data remains readable for recovery, but writes require an
     // explicitly configured owner-controlled encryption key.
-    if (process.env.NODE_ENV === 'production' && !encryptionKey) {
+    if ((process.env.NODE_ENV === 'production' || encryptionKey.length > 0) && encryptionKey.length < 32) {
       this.state = this.cloneState(this.lastPersistedState);
       throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
+    }
+    if (process.env.NODE_ENV === 'production' && this.legacyPlaintextLoaded) {
+      this.state = this.cloneState(this.lastPersistedState);
+      throw new Error('LEDGER_LEGACY_PLAINTEXT_REQUIRES_EXPLICIT_MIGRATION');
     }
 
     try {
@@ -463,6 +489,7 @@ class RelationalLedgerDatabase {
       }
 
       this.lastPersistedState = this.cloneState(this.state);
+      this.legacyPlaintextLoaded = false;
       if (fs.existsSync(DB_FILE_PATH)) {
         this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       }
@@ -1354,9 +1381,7 @@ class RelationalLedgerDatabase {
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;
 
-    const encryptionKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-    const decrypted = EncryptedStorage.readEncryptedFile(DB_FILE_PATH, encryptionKey);
-    const fileContent = decrypted || fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const fileContent = this.readLedgerFile();
     this.state = this.normalizeState(JSON.parse(fileContent));
     this.lastPersistedState = this.cloneState(this.state);
     this.lastLoadedAt = stats.mtimeMs;

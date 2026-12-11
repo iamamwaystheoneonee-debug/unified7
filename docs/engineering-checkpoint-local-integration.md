@@ -1,0 +1,72 @@
+# UNIFIED7 local integration checkpoint
+
+Updated: 2026-12-10
+
+## Workspace and preservation
+
+- Local branch: `integration/local-development`, based on PR #208 commit `f88c9f189acf5bebfa136496fc9d0212d6b0db3f` (`modernization/portable-platform`).
+- Work is isolated in the managed worktree. The original `main` checkout remains at `5ed3d183`; its 19 staged files and all untracked files were left untouched.
+- The integration branch includes PR #174's vault-proof changes in local commit `f45e52eb`. PR #198's safe watch-address deduplication assertions were applied without its unrelated reversal of the PR #208 Avalanche defaults.
+- Local changes also harden runtime JWT secret resolution, remove generated fallback secrets, fail closed on unauthenticated ledger ciphertext, preserve legacy plaintext ledger bytes read-only in production, and validate encrypted reloads in temporary directories.
+- No production ledger, credentials, wallets, or financial records were read, migrated, or modified. No financial transaction, contract deployment, cloud provisioning, or production deployment was performed.
+
+## Review of the 26 PRs in the requested inventory
+
+Merge-tree checks were run against the PR #208 baseline. “Overlap” counts files changed by a PR that are also changed by PR #208; “conflict” reports a merge-tree content conflict.
+
+| PR | Unique functionality | Decision |
+| --- | --- | --- |
+| #208 | Portable packaging, encrypted archives, guarded restore, PostgreSQL bridge, Trust Mesh receipts, read-only provider observations, truthful fail-closed paths | Primary baseline; locally validated below. |
+| #209 | Finalized-head requirement and recheck UX for native USDC settlement | Depends on #207; 1 overlapping file; conflict. Held for manual integration and dedicated tests. |
+| #207 | Owner-approved native USDC send/receive, QR, receipt checks, server-side USDC send rejection | 3 overlapping files; conflict. Not merged because its wallet/server edits need careful adaptation and transaction-specific regression coverage. |
+| #206 | U7D reserve contract candidate, observation and settlement tooling | 2 overlapping files; conflict. Source inspected; kept out of the integration branch. No contract compilation/deployment was run. |
+| #205 | Aave V3 supply/withdraw/borrow/repay actions | 3 overlapping files; conflict. Read-only Aave support is in #208; write actions remain separate pending review and tests. |
+| #185 | Remove default ledger key; authenticated reads and fail-closed ledger writes | 2 overlapping files; conflict. Security behavior was adapted locally rather than merging the branch. |
+| #174 | Vault signer path verification and truthful proof claims | No overlapping files or merge conflict. Integrated locally and included in build/regression validation. |
+| #170 | Resolve JWT secret at request time after secret bootstrap; prohibit JWT fallback | 2 overlapping files; conflict. Narrow fix and a regression test were adapted locally. |
+| #187 | Alchemy indexed token discovery | 4 overlapping files; conflict. Held to avoid duplicating scanner changes in #208. |
+| #197 | Observed market pricing and partial fiat totals | 3 overlapping files; conflict. Held pending API/valuation reconciliation. |
+| #198 | Watch-sync regression expectations and duplicate provenance coverage | No merge conflict, but the branch reverts #208 Avalanche defaults. Only the compatible provenance assertions were applied locally and tested. |
+| #178 | Preserve unverified provenance for registered EVM watch addresses | 3 overlapping files; conflict. Provenance protections are covered by #208 and the added regression. |
+| #20 | Scoped integration adapters and webhook inbox | 3 overlapping files; conflict. Held pending adapter and webhook reconciliation. |
+| #184 | Ledger encryption/reload, HMAC hardening, plus broad test and script changes | 4 overlapping files; conflict; overlaps #185 and includes unrelated deletions. Ledger fail-closed behavior was adapted selectively. |
+| #126 | Fail closed on unverified Interac webhook credits | 1 overlapping file; conflict. Held pending settlement/webhook integration review. |
+| #192 | Release and payout safeguards | 16 overlapping files; conflict. Too broad and financial-flow sensitive for blind integration. |
+| #62 | Universal multi-network asset identity registry | 1 overlapping file; conflict. Held to reconcile with #208's registry changes. |
+| #147 | Owner-controlled local validation runner | 1 overlapping file; conflict. #208's portable management entry points are the current local setup baseline. |
+| #149 | Worker-control-plane policies and lifecycle contracts | 13 overlapping files; conflict. Broad policy/workspace change; not needed to run local validation. |
+| #154 | Credential-to-integration mapping catalog | 4 overlapping files; conflict. Held pending provider-catalog reconciliation. |
+| #165 | Live USDC routing and Wise secret bootstrap | 7 overlapping files; conflict. Held; no provider credentials or real transfers used. |
+| #173 | Verified multi-chain wallet portfolio totals | 14 overlapping files; conflict. Held pending asset provenance and snapshot reconciliation. |
+| #163 | Cloudflare edge hosting | No shared changed files, but add/add conflict in `cloudflare/README.md`. Optional hosting path; not integrated. |
+| #182 | Stop seeding synthetic BTC/cash balances | 2 overlapping files; conflict. Reviewed as a safety improvement; held for portfolio/UI reconciliation. |
+| #189 | Withdrawal authorization and payout settlement safeguards | 2 overlapping files; conflict. Held pending reservation and settlement-path tests; no payouts were run. |
+| #190 | Consolidate duplicate crypto payout routes | 1 overlapping file; conflict. Held with #189 because it touches the same payout registration area. |
+
+The current GitHub listing returned more open items than the 26 in the requested inventory. This checkpoint covers those 26; older additional open PRs were not represented as reviewed.
+
+## Local verification
+
+Passed on this branch:
+
+- `npm run lint` — TypeScript check.
+- `npm run test:auth-secret-bootstrap-order`.
+- `npm run test:ledger-encryption-security` — missing/wrong keys fail closed; legacy plaintext bytes remain unchanged on rejected production writes; encrypted reload succeeds.
+- `npm run test:multi-chain-watch-sync`.
+- `npm test` — complete configured regression suite.
+- `npm run test:asset-observations`.
+- `npm run build` — frontend and server bundle.
+- `npm ls --depth=0` — installed top-level dependency tree resolves.
+
+The first `npm test` attempt stopped because its auth API test requires `dist/server.cjs`; after running the build, the complete suite passed. `npm ci` did not finish within about 20 minutes and was stopped; the installed dependency tree, typecheck, tests, and build all succeeded. Node was `v26.14.0`; #208's portable instructions specify Node 22. Docker is unavailable on this laptop, so Compose/PostgreSQL and the portable installer were not exercised.
+
+## Remaining work and gates
+
+- Adapt and add isolated tests for #207/#209 native USDC wallet flows before integrating them. The #209 branch is based on #207; finality must remain required, and no retry may report success without a finalized matching receipt.
+- Keep #206's contract unmerged and undeployed until independent contract review, reproducible compilation/tests, issuer/custody governance, and explicit deployment approval.
+- Keep #205's Aave write actions separate until transaction preflight, approvals, receipt verification, and failure recovery are locally validated.
+- Reconcile the remaining provider adapters, webhooks, withdrawal reservations, Alchemy discovery, observed valuation, registry, and portfolio PRs against #208's changed server, asset, wallet, and test files.
+- The portable Docker installer and PostgreSQL backup/restore flow need validation on a machine with Docker. Google Cloud Terraform remains opt-in and was not run.
+- Live provider credentials, production secret sources, off-host encrypted-backup destinations, production recovery, and deployment remain unverified. Do not treat local test success as production approval.
+- The app has an interactive AI chat route/component, but live AI operation still depends on owner-configured credentials and was not separately exercised.
+- No remote CI or production runtime was used. Continue with local tests and local Git commits while GitHub account restrictions persist.
