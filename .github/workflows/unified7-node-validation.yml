@@ -23,24 +23,98 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        id: checkout
       - uses: actions/setup-node@v7
+        id: setup-node
         with:
           node-version: 22
           cache: npm
+      - name: Initialize validation log
+        id: prepare-log
+        run: |
+          {
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'event=%s\n' "$GITHUB_EVENT_NAME"
+          } > validation.log
       - name: Install locked dependencies
-        run: npm ci --ignore-scripts
+        id: install
+        shell: bash
+        run: npm ci --ignore-scripts 2>&1 | tee -a validation.log
       - name: TypeScript validation
-        run: npm run lint
+        id: lint
+        shell: bash
+        run: npm run lint 2>&1 | tee -a validation.log
       - name: Asset observation regression tests
-        run: npm run test:asset-observations
+        id: asset-observations
+        shell: bash
+        run: npm run test:asset-observations 2>&1 | tee -a validation.log
       - name: Production client and server build
-        run: npm run build
+        id: build
+        shell: bash
+        run: npm run build 2>&1 | tee -a validation.log
       - name: Withdrawal redirect smoke test
+        id: withdrawal-smoke
+        shell: bash
         env:
           NODE_ENV: production
           SOVEREIGN_ENCRYPTION_KEY: abcdefghijklmnopqrstuvwxyzABCDEF012345
           JWT_SECRET: abcdefghijklmnopqrstuvwxyzABCDEF012345
           SOVEREIGN_ADMIN_EMAILS: admin@secure.local
-        run: npm run test:withdrawal:tangerine-redirect
+        run: npm run test:withdrawal:tangerine-redirect 2>&1 | tee -a validation.log
       - name: Security and verification tests
-        run: npm test
+        id: security-suite
+        shell: bash
+        run: npm test 2>&1 | tee -a validation.log
+      - name: Collect runner diagnostics
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          SETUP_NODE_OUTCOME: ${{ steps.setup-node.outcome }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+          LINT_OUTCOME: ${{ steps.lint.outcome }}
+          ASSET_OBSERVATIONS_OUTCOME: ${{ steps.asset-observations.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          WITHDRAWAL_SMOKE_OUTCOME: ${{ steps.withdrawal-smoke.outcome }}
+          SECURITY_SUITE_OUTCOME: ${{ steps.security-suite.outcome }}
+        shell: bash
+        run: |
+          touch validation.log
+          {
+            printf 'run_id=%s\n' "$GITHUB_RUN_ID"
+            printf 'run_attempt=%s\n' "$GITHUB_RUN_ATTEMPT"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'event=%s\n' "$GITHUB_EVENT_NAME"
+            printf 'runner_os=%s\n' "$RUNNER_OS"
+            printf 'runner_arch=%s\n' "$RUNNER_ARCH"
+            printf 'runner_name=%s\n' "$RUNNER_NAME"
+            printf 'job_status=%s\n' "$JOB_STATUS"
+            printf 'checkout=%s\n' "$CHECKOUT_OUTCOME"
+            printf 'setup_node=%s\n' "$SETUP_NODE_OUTCOME"
+            printf 'install=%s\n' "$INSTALL_OUTCOME"
+            printf 'lint=%s\n' "$LINT_OUTCOME"
+            printf 'asset_observations=%s\n' "$ASSET_OBSERVATIONS_OUTCOME"
+            printf 'build=%s\n' "$BUILD_OUTCOME"
+            printf 'withdrawal_smoke=%s\n' "$WITHDRAWAL_SMOKE_OUTCOME"
+            printf 'security_suite=%s\n' "$SECURITY_SUITE_OUTCOME"
+          } > runner-diagnostics.txt
+          {
+            echo '## Runner diagnostics'
+            echo '```text'
+            cat runner-diagnostics.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload validation logs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unified7-validation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            validation.log
+            runner-diagnostics.txt
+          if-no-files-found: error
+          retention-days: 14
