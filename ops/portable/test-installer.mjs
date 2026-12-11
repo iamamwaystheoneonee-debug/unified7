@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const installer = readFileSync(new URL('./manage.mjs', import.meta.url), 'utf8');
 const compose = readFileSync(new URL('./compose.yaml', import.meta.url), 'utf8');
 const windowsInstaller = readFileSync(new URL('../windows/install.ps1', import.meta.url), 'utf8');
+const windowsStart = readFileSync(new URL('../windows/start.ps1', import.meta.url), 'utf8');
 
 for (const command of ['install', 'up', 'update', 'repair']) {
   assert.match(installer, new RegExp(`case '${command}'`), `missing ${command} command`);
@@ -23,6 +24,10 @@ assert.match(installer, /U7_TRUST_SIGNING_PRIVATE_KEY_BASE64/);
 assert.match(installer, /single-transaction/);
 assert.match(installer, /await waitForApp\(\)/);
 assert.match(installer, /\/api\/health/);
+assert.match(installer, /process\.env\.PORTABLE_PORT \|\|/);
+assert.match(windowsStart, /\$port = \$env:PORTABLE_PORT/);
+assert.match(windowsStart, /PORTABLE_PORT=\(\\d\+\)/);
+assert.match(windowsStart, /Start-Process "http:\/\/127\.0\.0\.1:\$port"/);
 assert.match(compose, /ledger_db:\r?\n/);
 assert.doesNotMatch(installer, /'down', '-v'/, 'installer must not delete volumes');
 assert.doesNotMatch(installer, /'volume', 'rm'/, 'installer must not delete database volumes');

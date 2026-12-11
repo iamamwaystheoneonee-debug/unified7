@@ -76,7 +76,7 @@ async function configureSecrets() {
 }
 function portFromConfig() {
   const config = readFileSync(envPath, 'utf8');
-  const value = config.match(/^PORTABLE_PORT=(\d+)$/m)?.[1] ?? '10000';
+  const value = process.env.PORTABLE_PORT || config.match(/^PORTABLE_PORT=(\d+)$/m)?.[1] || '10000';
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORTABLE_PORT must be a valid TCP port.');
   return port;
