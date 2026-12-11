@@ -1,0 +1,46 @@
+name: UNIFIED7 Node validation
+
+on:
+  push:
+    branches:
+      - main
+      - integration/local-development
+  pull_request:
+    branches:
+      - main
+      - integration/local-development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unified7-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Asset observation regression tests
+        run: npm run test:asset-observations
+      - name: Production client and server build
+        run: npm run build
+      - name: Withdrawal redirect smoke test
+        env:
+          NODE_ENV: production
+          SOVEREIGN_ENCRYPTION_KEY: abcdefghijklmnopqrstuvwxyzABCDEF012345
+          JWT_SECRET: abcdefghijklmnopqrstuvwxyzABCDEF012345
+          SOVEREIGN_ADMIN_EMAILS: admin@secure.local
+        run: npm run test:withdrawal:tangerine-redirect
+      - name: Security and verification tests
+        run: npm test

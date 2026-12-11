@@ -19,6 +19,7 @@ on:
       - ".github/workflows/trust-mesh-postgres.yml"
   push:
     branches:
+      - "integration/local-development"
       - "modernization/**"
     paths:
       - "ops/portable/sql/**"

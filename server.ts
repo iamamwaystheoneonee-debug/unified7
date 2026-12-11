@@ -14857,7 +14857,13 @@ async function startServer() {
   // Serve APK download directly with correct Android MIME type and byte stream
   app.get(['/sovereign-app.apk', '/api/download/apk', '/api/download/android-apk'], (req: any, res: any) => {
     const apkPath = path.join(process.cwd(), 'public', 'sovereign-app.apk');
-    if (fs.existsSync(apkPath)) {
+    const checksumPath = apkPath + '.sha256';
+    if (fs.existsSync(apkPath) && fs.existsSync(checksumPath)) {
+      const declared = fs.readFileSync(checksumPath, 'utf8').trim().split(/\s+/)[0]?.toLowerCase();
+      const actual = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex');
+      if (!declared || actual !== declared) {
+        return res.status(409).json({ error: 'ANDROID_ARTIFACT_CHECKSUM_MISMATCH', message: 'The Android artifact failed checksum verification.' });
+      }
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.setHeader('Content-Disposition', 'attachment; filename="sovereign-wealth-portal.apk"');
       res.setHeader('Cache-Control', 'no-cache');

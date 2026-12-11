@@ -4,6 +4,17 @@ Updated: 2026-12-10
 
 ## Resume checkpoint - 2026-12-11
 
+- Remote inventory: all 214 branch refs match exactly between `legacy` and the official `origin`; `integration/local-development` is now tracking `origin/integration/local-development`. PR #208 remains open and the local branch includes its head plus 21 later commits; PR #209 remains separate and open. No production merge or deployment was performed.
+- The repository currently has 106 open PRs. The detailed table below is the previously reviewed 26-PR subset; the other 80 have not received a code-level review here and must not be treated as approved for merge.
+- The current GitHub identity can push to `origin`, but repository webhook enumeration requires the missing `admin:repo_hook` scope. The repository-level Actions secret inventory returned zero names; secret values are not readable. The logged-in identity is not the repository owner.
+- The repeated Conda workflow was an unrelated Python template in this Node project. Its job logs are no longer available; it was replaced with scoped Node lint, asset-observation, build, withdrawal smoke, and security tests. The PostgreSQL Actions workflow now also runs on `integration/local-development`.
+- Full local lint, asset-observation tests, production build, configured `npm test` suite, APK checksum verification, voice-navigation tests, and Windows/Android script syntax checks passed. Docker and the Android SDK/Java toolchain were unavailable, so installer/PostgreSQL recovery and Android artifact builds were not exercised.
+- Android packaging reuses the pre-existing Capacitor/API endpoints. The existing APK checksum confirms integrity only—not provenance, signing, or correspondence to current source. No provider credentials or live provider connections were tested.
+- Added real Windows and Android packaging entry points. Windows installation creates a Start-menu launcher and uses the portable Compose environment; it does not bypass Docker, secrets, credentials, or ledger recovery.
+- Android packaging reuses the configured Capacitor server URL and API client defaults; it does not introduce new endpoint configuration. Release packaging requires all signing credentials, and debug packaging must be explicitly selected. Java/Android SDK tooling is unavailable in this session, so no rebuilt APK/AAB result is claimed.
+- Added SHA-256 verification for the existing Android APK; this verifies file integrity only, not provenance, source correspondence, or release signing. Removed download claims for an SDK archive that was not present.
+- Replaced the unrelated Conda/Python template workflow with Node 22 lint, asset-observation tests, production build, and the configured security test suite, scoped to the production and integration branches/PR targets.
+- Hardened the Windows installer to require Node 22 and Compose v2, use the lockfile, check subprocess failures, and restrict access to the generated portable credentials file.
 - Replaced direct password reset with email-verified recovery request and confirmation endpoints. Recovery links expire after 30 minutes, consume once, reject unknown accounts consistently, and revoke active sessions after a successful password change.
 - Disabled direct `/api/auth/reset-password` with HTTP 410 and production in-memory secret overrides; production secrets remain owned by configured Secret Manager or platform environment.
 - Added browser speech-recognition navigation only; voice cannot authorize trades, transfers, card issuance, settings changes, or account actions.
