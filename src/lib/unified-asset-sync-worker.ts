@@ -10,13 +10,13 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot, isOnChainObservationValuationEligible } from './unified-asset-registry';
+import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string }> {
+export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string; outputPath: string }> {
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
   try {
@@ -25,16 +25,14 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const wiseOwner = users.find((user) =>
-      Boolean((ownerUserId || ownerEmail) &&
-        (!ownerUserId || String(user.id || '') === ownerUserId) &&
-        (!ownerEmail || String(user.email || '').trim().toLowerCase() === ownerEmail))
+      (ownerUserId && String(user.id || '') === ownerUserId) ||
+      (ownerEmail && String(user.email || '').trim().toLowerCase() === ownerEmail)
     );
     const assetOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const assetOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const assetOwner = users.find((user) =>
-      Boolean((assetOwnerUserId || assetOwnerEmail) &&
-        (!assetOwnerUserId || String(user.id || '') === assetOwnerUserId) &&
-        (!assetOwnerEmail || String(user.email || '').trim().toLowerCase() === assetOwnerEmail))
+      (assetOwnerUserId && String(user.id || '') === assetOwnerUserId) ||
+      (assetOwnerEmail && String(user.email || '').trim().toLowerCase() === assetOwnerEmail)
     );
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (wiseOwner) {
@@ -51,6 +49,13 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       }
     }
     const byUser = new Map<string, Array<Record<string, any>>>();
+    // Seed the per-user snapshot map from authenticated account records first.
+    // Accounts with no wallet rows still receive an empty, correctly scoped
+    // snapshot; a later public-address registration can populate it safely.
+    for (const user of users) {
+      const userId = String(user.id || '').trim();
+      if (userId) byUser.set(userId, []);
+    }
     for (const wallet of wallets) {
       const userId = String(wallet.userId || wallet.user_id || '');
       if (!userId) continue;
@@ -60,6 +65,11 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     }
     if (wiseOwner && !byUser.has(String(wiseOwner.id))) byUser.set(String(wiseOwner.id), []);
     if (assetOwner && !byUser.has(String(assetOwner.id))) byUser.set(String(assetOwner.id), []);
+    // Never replace a previously useful encrypted snapshot with an empty result.
+    // This can occur during a transient ledger/user lookup failure on a sleeping Free instance.
+    if (byUser.size === 0) {
+      throw new Error('UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS; previous snapshot retained');
+    }
     const snapshots: Record<string, unknown> = {};
     let observationCount = 0;
     for (const [userId, rows] of byUser) {
@@ -99,7 +109,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter(isOnChainObservationValuationEligible);
+      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
       const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
       const onChainUsdTotal = allOnChainPriced
         ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
@@ -125,7 +135,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       schemaVersion: 1, generatedAt: savedAt, source: 'READ_ONLY_ASSET_SYNC_WORKER',
       users: snapshots
     });
-    return { users: byUser.size, observations: observationCount, savedAt, outputPath };
+    return { users: byUser.size, observations: observationCount, savedAt, outputPath } as any;
   } finally {
     running = false;
   }

@@ -1,4 +1,126 @@
-Last verified update: 2026-11-29 18:40 UTC — Lead Integrator, Render runtime and PR/CI recheck
+## Lead Integrator status — 2026-12-06 15:18 UTC
+
+Fresh run evidence. No production or financial state was changed.
+
+### Repository, four-workstream coordination, PRs and CI
+- Main deployment commit remains `68f8090ed9af0d864a02f93dd0592450c71b5c06`; Render's latest deploy record is still this commit, status `live`, deployment ID `dep-dc8ch2btqb8s73cnobkg`. The deployment record's `updatedAt` changed, but its source commit and completed timestamp remain Dec 3 01:43 UTC; this is not evidence of a new deployment.
+- Read the four-agent charter and Wallet/Core/Integrations/App-QA/Runner documents from the governance branch. They define four bounded owners plus AutoSort as a cross-cutting adjunct, not five deployed agents. No Wallet/Core-owned source files were edited.
+- Fresh open-PR search returned current activity including Wallet #187/#169/#178, Core #186/#185/#184/#183/#180/#179, Integrations #20/#80, App/AutoSort #138, runner #147/#148/#149/#150, and governance #171. No PR was merged or retargeted. Provider PRs #20/#80 remain competing proposals; #138 remains the existing AutoSort integration proposal. PR #18/#80 historical overlap remains part of the adapter reconciliation set.
+- Rechecked five main-commit push workflow runs: Production Deployment Pipeline `47013508038`, Withdrawal Redirect Check `47013508018`, Runner CI `47013508065`, Automated validation `47013508186`, and production-hardening-validation `47013508160`; all conclusions are `failure`. Each corresponding job record has `steps:null` and `logs_url:null` (job IDs 143938054934, 143937079403, 143937079690, 143937080593, 143937080920). Therefore no build/lint/test execution is evidenced; these failures are not code-test failures and are not green CI.
+- Current package scripts: `render-build` runs `bun install && npm run build`; `start` runs `node start.cjs`; `lint` runs `tsc --noEmit`; `test` runs five security scripts. No Playwright/Cypress browser runner or E2E script is declared. Several additional ad-hoc test scripts exist, but their presence does not prove CI execution.
+
+### Integrations & Infrastructure
+- Render service `srv-dandh86gekts738k9tpg`: Free, Oregon, one web instance, branch `main`, auto-deploy on commit, not suspended. Live configuration remains `bun install` / `bun run start`, while repository scripts declare `render-build` / `start`; no health-check path is configured. This command mismatch needs a reviewed PR; no live setting edit was made.
+- Workspace inventory: no Postgres instances and no Key Value instances. Service config exposes no persistent disk attachment. There is no verified durable queue/database, no separate background-worker service for UNIFIED7, and no evidence of a restart-safe supervised worker. Do not claim 24/7 operation.
+- Adapter source review on PR #20/#80: #20's unsigned header event-ID override remains a replay-key weakness already reported in comment 7439568235. #80 binds event ID to signed payload and uses idempotent handler registration plus lease-token fencing, but fixed five-minute stale-lease recovery can overlap a still-running handler. Completion fencing does not undo an external side effect already issued; downstream provider idempotency, lease renewal/deadline and crash tests remain required (comment 7439568585). Wise/Stripe generic HMAC remains disabled pending native verification; durable provider inbox/reconciliation integration remains incomplete.
+- Main settlement callback source remains fail-closed: HTTP 503, `PROVIDER_WEBHOOK_VERIFICATION_NOT_CONFIGURED`, `ledgerMutation:false`, and `externalSettlementStatus:NOT_VERIFIED`. Preserve this behavior until provider-specific verification and transaction correlation exist.
+
+### Application & Quality
+- Re-read main `GoogleDriveFolderHub.tsx`: it initializes `LINKED_AND_READY`, displays “Google Drive OAuth Active” and “Live Production Linked”, claims a production workspace, labels Wise `VERIFIED_ACTIVE`, reports a successful production sync on generic `data.success`, and fabricates a `14.2 MB` size when file size is absent. The requests carry the UNIFIED7 JWT, not a Google OAuth bearer token. These labels are unsupported and must not be treated as provider connectivity.
+- Code search on main found the UI request paths but did not locate a corresponding mounted backend route implementation for `/api/drive/folder` or `/api/drive/sync`. This is a source-search finding, not a runtime 404 test; the backend contract and route mount must be established before the UI can claim connectivity. Keep PR #138 as the single existing remediation proposal; do not create a duplicate patch.
+- Required browser journeys remain unverified: authenticated owner isolation, stale/empty/unavailable portfolio states, Google OAuth absent/expired/401/403/503 and selected-file provenance, provider errors, and the distinction between local ledger state, provider submission and externally confirmed settlement.
+
+### AutoSort / File Organizer
+- Recovered archive identity remains confirmed: `autosort-file-organizer.zip`, SHA-256 `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`; it is a standalone snapshot, not a drop-in library. Governance charter correctly records recovery; no stale “archive missing” statement was found in the current status header.
+- Integration map remains: archive FolderVaultPage is a source reference only; archive vault service/SQLite/bootstrap and client Google OAuth must not be transplanted. Main wallet-key vault is not a document store. PR #138 remains blocked on append-only/tamper-evident audit, no silent audit truncation, cross-store Wallet import/audit atomicity, crash-orphan recovery, fsync/restart/restore proof, durable-storage gating, strict server-side limits and owner-scoped quarantine. Organizer metadata stays outside the financial ledger and wallet-key vault.
+- Wallet import remains a Wallet-owned watch-only contract; Core owns auth, storage, encryption and audit/recovery; Integrations owns Google OAuth/provider evidence; App/QA owns truthful UX and synthetic regression/E2E coverage. No cross-owner changes made.
+
+### Runner prerequisites and rollback
+- PRs #147/#148/#149/#150 remain proposals, not a deployed persistent runner. Prerequisites remain durable queue/state, isolated worker compute, restart recovery, idempotent handlers, monitoring/alerting, and tested backup/restore. No paid infrastructure or resource was created.
+- This update is documentation-only on `ops/lead-integrator-status-2026-12-03`. Rollback: revert this status-board commit on that branch. No application code, Render settings, env vars, financial records, DBs, wallet addresses/keys/balances, credentials, secrets, KYC/profile locks or audit history were changed. No signing, broadcasting, trading, payout, transfer, merge or deployment occurred.
+
+## Lead Integrator status — 2026-12-05 14:30 UTC
+
+This run rechecked the documented four workstreams and AutoSort adjunct. This is an evidence update, not a release approval.
+
+### Repository, PRs and CI
+- Main remains `68f8090ed9af0d864a02f93dd0592450c71b5c06` in the latest verified Render deployment record. The status-board/agent charter documents remain on `ops/lead-integrator-status-2026-12-03`, not main; the charter README confirms four workstreams plus AutoSort as an adjunct.
+- The open work remains split across Wallet/Core-owned PRs and the integration/app proposals. No PR was merged or retargeted. Provider adapter proposals #18/#20/#80 overlap; #138 is the AutoSort replacement proposal; #171 carries governance/status documentation. The search endpoint did not return PR records in this run, so PR-wide freshness/state could not be independently enumerated here.
+- No fresh executable test result was obtained. The current-main workflow-run lookup did not return usable run data; the latest recorded CI evidence remains runner-allocation failures before steps, and an empty combined status is not a pass. Do not interpret this as green CI.
+- Main package scripts show `render-build` = `bun install && npm run build`, `start` = `node start.cjs`, `lint` = `tsc --noEmit`, and `test` runs five security-oriented scripts. There is no declared Playwright/Cypress browser E2E script. Render is configured to run `bun install` / `bun run start`, which differs from the repository's declared Render/start scripts; resolve this through a reviewed manifest/config proposal, not a live settings edit.
+
+### Integrations & Infrastructure (separate workstream)
+- Render service `unified7` (`srv-dandh86gekts738k9tpg`) is not suspended, Free, Oregon, one web-service instance, branch `main`, auto-deploy on commit. Its latest deployment record is `dep-dc8ch2btqb8s73cnobkg`, commit `68f8090ed9af0d864a02f93dd0592450c71b5c06`, status `live`; deployment completed 2026-12-03 01:43 UTC. The service configuration still has no health-check path and exposes no verified persistent disk.
+- Workspace inventory again reports no Postgres instances and no Key Value instances. Thus no durable shared queue/database or attached persistent disk is evidenced. The app's 15-minute in-process timer is not an independently supervised worker. No worker service, paid plan, database, disk, environment variable, or production setting was created/changed.
+- PR #20 adapter code uses an unsigned `x-webhook-id`/`x-event-id` header as the event key while HMAC verification covers only the raw body. This allows the same valid signed body/signature to be replayed with a different unsigned ID and admitted as a new inbox row. Finding posted to [PR #20](https://github.com/whenwerisee-spec/unified7/pull/20), comment 7439568235.
+- PR #80 fixes that particular event-ID binding by extracting the ID from the signed body and adds explicit idempotent-handler registration, environment-qualified idempotency keys and lease-token completion fencing. However, a handler running beyond the fixed five-minute stale-lease threshold can still overlap a reclaimed execution; lease-token fencing protects inbox completion, not an already-issued external side effect. Downstream idempotency at the side-effect boundary and lease renewal/deadline tests remain required. Finding posted to [PR #80](https://github.com/whenwerisee-spec/unified7/pull/80), comment 7439568585.
+- Both proposals explicitly refuse generic HMAC for Wise/Stripe and direct those providers to native verification, which is the correct boundary. Native Wise/Stripe durable inbox wiring and settlement reconciliation remain incomplete. Select and reconcile one canonical adapter implementation; do not combine competing branches wholesale.
+
+### Application & Quality (separate workstream)
+- Main `GoogleDriveFolderHub.tsx` still presents “Google Drive OAuth Active”, “Live Production Linked”, a production-linked folder narrative, `VERIFIED_ACTIVE` Wise sync, and success-shaped sync messaging. It sends the UNIFIED7 JWT, not a Google OAuth access token, to `/api/drive/*`. Its file-size formatter substitutes “14.2 MB” when size is missing. These are not evidence of a Google-authorized Drive connection or verified sync. PR #138 proposes the safer isolated replacement; do not create a competing UI patch or deploy it.
+- Current `package.json` has no browser E2E runner/script. Authenticated browser tests still need to cover tenant isolation, empty/stale/unavailable asset states, Drive OAuth absence/expiry, provider failures, and settlement status truthfulness. CI has not supplied executable validation evidence in this run.
+- Main settlement callback remains fail-closed per prior source review; do not relax it to make the UI appear operational.
+
+### AutoSort / File Organizer (cross-cutting adjunct)
+- Archive remains recovered and SHA-256 verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`. It is a standalone snapshot, not a drop-in library.
+- PR #138 source review reconfirms the `/data` check only detects a mount/path and does not prove backup, restart durability or restore. The previously recorded audit truncation/tamper-evidence, cross-store audit atomicity, crash-orphan cleanup and directory-fsync issues remain release blockers. The wallet-address import path crosses into Wallet's DB before the organizer audit save; any fix must be coordinated with Wallet/Core via an idempotent transaction/outbox or reconciliation contract, not by changing their stores independently.
+- Keep quarantine, server-side size/base64/MIME/signature validation, owner scoping, private previews, provenance and explicit owner approval. Do not overlay archive server/bootstrap/seed/ledger/wallet/payment/database files. Organizer metadata remains separate from the financial ledger and key vault.
+
+### Wallet, Core and persistent runner coordination
+- Wallet charter assigns ownership of address ownership evidence, chain scanning and encrypted snapshot lifecycle to Wallet; Core owns auth/session, ledger/audit invariants, secrets and durable storage/recovery. No Wallet/Core source changes were made in this integration run.
+- Runner architecture remains design-only. A persistent runner requires durable queue/state, isolated worker compute, restart recovery, monitoring/alerting and tested restore. Render Free plus a scheduled automation is not an always-on system. Status remains **NOT DEPLOYED; 24/7 execution NOT CLAIMED**.
+
+### Rollback and preservation
+- This update changes only the documentation branch. Rollback: revert this status-board commit on that branch.
+- No application source, financial data, database, wallet address/key/balance, credentials, secrets, KYC/profile lock, audit history or production configuration was changed. No signing, broadcasting, payment, payout, trading, transfer, merge or deployment was performed.
+- Next gates: canonicalize provider adapters with replay/slow-handler tests; reconcile Render/package commands via reviewed PR; obtain an executable CI runner; add browser E2E; and coordinate AutoSort/Wallet/Core cross-store audit consistency before any release review.
+
+---
+
+## Lead Integrator status — 2026-12-03 22:50 UTC
+
+This is the current evidence-backed status. Historical entries below are retained as an audit trail and may describe older commits or runtime states.
+
+### Repository and CI
+- Current `main`: `68f8090ed9af0d864a02f93dd0592450c71b5c06`.
+- Current main commit combined status endpoint returned no statuses. Empty status is not a pass.
+- Worker-control-plane PR #149 head is `7a1047b68de3926979e8d51da41f5f6a5991c2f8`, branch `feature/worker-control-plane-contract-2026-11-28`, based on the worker-catalog PR #148 branch; it is not a main-based standalone change.
+- Four PR #149 workflow runs were re-run (run IDs `47034726324`, `47034726115`, `47034726101`, `47034726103`). All failed before a step executed. Latest job record: `runner_id: 0`, empty runner name, `steps: []`, completed in approximately three seconds. This is a runner-allocation/startup failure, not a source-code test result. No lint, build, unit, queue, concurrency, or restart-recovery test has passed from those runs.
+- GitHub's status page currently reports Actions operational; the Dec 2 Actions/webhooks incident is resolved. The latest retry still failed without a runner, so the remaining failure is not proven to be caused by that incident. See [GitHub incident history](https://www.githubstatus.com/history).
+
+### Wallet & Digital Assets
+- PR #169 proposes opt-in registration of the unlocked vault's public address for authenticated read-only asset scanning. It does not prove ownership or spendability.
+- Wallet work remains read-only. No keys, wallet records, balances, ledger rows, or transaction history were changed by this integration review.
+- Asset sync in production remains blocked: latest observed cycles report `UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS` and retain the previous snapshot. No active successful owner-bound refresh is verified.
+
+### Core Banking & Security
+- PR #170 proposes request-time JWT secret resolution after asynchronous bootstrap. It remains unmerged and its CI has not produced executable test steps.
+- Production logs at 22:16 and 22:36 UTC report no explicit Google Secret Manager credential source, only 1 of 23 configured operational secrets loaded, and missing/weak `JWT_SECRET` and `SOVEREIGN_ENCRYPTION_KEY` with self-bootstrapped fallback warnings. No secret values were inspected or changed.
+- Production remains in safe standby and money-moving features are deactivated. No DB, ledger, KYC/profile, wallet, key, credential, or audit-history changes were made.
+
+### Integrations & Infrastructure (separate workstream)
+- Live Render service: `unified7`, `srv-dandh86gekts738k9tpg`, Free plan, Oregon, one web-service instance, branch `main`, auto-deploy enabled. Latest live deployment is `dep-dc8ch2btqb8s73cnobkg`, commit `68f8090ed9af0d864a02f93dd0592450c71b5c06`, successful at 01:43 UTC.
+- Render workspace has no Postgres instances and no Key Value instances. The service response exposes no verified persistent disk attachment. A configured `/data` path is not proof of durable storage.
+- The application schedules the existing asset-sync task every 900,000 ms, but observed cycles fail due to no authenticated users. Process restart logs at 22:16 and 22:36 UTC show this is not a verified always-on worker.
+- Provider adapter PRs #18, #20 and #80 overlap and must be reconciled to one canonical implementation. Provider-native webhook verification, durable inbox processing, idempotency/replay, retry recovery and external settlement reconciliation remain unverified.
+- No Render service, database, disk, Key Value store, environment setting, paid plan or production schedule was created or changed.
+
+### Application & Quality (separate workstream)
+- Main UI/API behavior must not claim Google Drive connectivity without a successful authenticated Google response. Main's existing Drive folder/sync behavior was previously source-confirmed to include simulated status/content; PR #138 is an isolated replacement proposal and is not deployed.
+- UI-to-API wiring and complete authenticated browser journeys remain unverified. Required regression coverage includes auth/owner isolation, provider unavailable/expired states, stale/empty asset states, Drive OAuth failure and truthful settlement status.
+- No browser E2E suite, full build or typecheck was executed during this run.
+
+### AutoSort / File Organizer (cross-cutting adjunct)
+- The recovered archive is present and SHA-256 verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`. It is a standalone app snapshot, not a drop-in library. The current archive status is **recovered**, not missing.
+- PR #138 remains an isolated proposal. Do not overlay its server, database bootstrap, seed data, financial, wallet, payment or database files.
+- Required gates remain encrypted quarantine, strict server-side size/base64/MIME/signature checks, owner scoping, private/redacted previews, provenance, audit/versioning, explicit owner approval for wallet import/destructive actions, and verified durable storage. Organizer metadata remains separate from the financial ledger and wallet-key vault.
+
+### Worker runtime and persistent-runner reality
+- PR #148 defines role/catalogue material; PR #149 defines an opt-in SQLite queue/coordinator; PR #150 defines an encrypted object-store foundation. These are branch proposals, not deployed worker processes.
+- PR #149 now includes polling, bounded concurrency, heartbeats, lease renewal/fencing, retry backoff and dead-letter handling. Remaining review gates include caller idempotency semantics, crash consistency/reconciliation, queue schema compatibility, process-restart/failure-injection tests, and real allowlisted handler registration.
+- The coordinator is not instantiated as a production service and no isolated worker process is running. The 43-role charter and 100-builder role proposal are role definitions, not 43 or 100 active workers.
+- Persistent execution requires durable queue/state, verified mounted storage or durable database, isolated compute, restart recovery, monitoring/alerting and tested restore. Render Free is not an always-on guarantee. No paid compute or external commitment is authorized.
+- Status: **worker runtime NOT ACTIVE; persistent runner NOT DEPLOYED; 24/7 execution NOT CLAIMED**.
+
+### Rollback and preservation
+- This status update is documentation-only. Rollback is reverting this documentation PR; no production rollback is required.
+- No production merge/deploy, financial operation, signing, broadcast, trading, payout, transfer, destructive reset/migration, key rotation, credential replacement, or profile/KYC change was performed.
+- Preserve all existing financial records, addresses, balances, keys, credentials, secrets, profile locks and audit history.
+- Next gates: obtain an executable CI runner; complete independent review and tests for PR #149; build a real allowlisted worker entrypoint; verify durable queue/storage and restart recovery; then seek explicit owner approval before any paid infrastructure or production activation.
+
+---
+
+Historical status entries follow; see the current lead-integrator update above.
 
 
 | Workstream | State | Branch / PR | Evidence | Blocker / next action |
@@ -234,3 +356,188 @@ Every work session must append a dated entry below with links to commits/PRs and
 
 ### CI follow-up — 2026-12-02 14:40 UTC
 - Latest observed Cloudflare PR #164 runs 46860669549, 46860669582, 46860669585, 46860669604 all concluded failure. The inspected job in run 46860669549 had zero steps. PR #163 runs 46781343431, 46781343160, 46781343178, 46781343137 all concluded failure; inspected job in 46781343431 had zero steps. AutoSort PR #138 runs 46294722454, 46294722399, 46294722418, 46294722346 all concluded failure; inspected job in 46294722454 had zero steps. These are runner/workflow startup failures before job steps, not application test results. No CI pass is established.
+
+
+## Lead Integrator recheck — 2026-12-04 14:42 UTC
+
+### Repository, PRs and CI
+- Default branch remains `main` at `68f8090ed9af0d864a02f93dd0592450c71b5c06` (latest repository commit query). The six governance files and `ops/agents/STATUS.md` are still absent from main (contents API returned 404); this board update is confined to the existing documentation branch/PR #171.
+- Main combined commit status is empty. Five push-triggered workflows for the main head (Production Deployment Pipeline, Withdrawal Redirect Check, Runner CI, Automated validation, production-hardening-validation) all concluded failure. Inspected validation job `143937080593` has `steps:null` and no logs URL. PR #171 head `429bf3bd573e7433a23f5e9d86a748c72fc5745e` has four PR-triggered workflows, all failed; inspected Runner CI job `144665508257` has `steps:null` and no logs URL. These observations show no executable test/build result; they do not establish source-test failures.
+- PR #171 remains open, draft, mergeable, based directly on main; this update will remain documentation-only. No merge/deploy.
+
+### Integrations & Infrastructure (distinct workstream)
+- Render workspace `My Workspace` lists the main `unified7` service `srv-dandh86gekts738k9tpg`: Free web service, Oregon, one instance, main branch, auto-deploy on commit, not suspended; URL `https://unified7-wszf.onrender.com`. Service metadata exposes no disk attachment; workspace inventory shows no Postgres or Key Value instances. No paid infrastructure or setting changed. A second Free service `unified-ai-integration-hub` is on branch `feature/unified-ai-integration-hub` in Ohio; its existence is not evidence of provider readiness or durable storage.
+- Provider/webhook source review: main `api/settlementCallback.ts` returns `PROVIDER_WEBHOOK_VERIFICATION_NOT_CONFIGURED` and `NOT_VERIFIED` without ledger mutation, which is appropriately fail-closed. However main `server.ts` still contains legacy Stripe finalization paths accepting PaymentIntent `processing`, deriving amounts from metadata/defaults, and creating a new wallet/address if none exists. PR #176 specifically hardens provider-side PaymentIntent/Checkout verification and external settlement confirmation; it remains open/unmerged and must be reviewed with Core before relying on it. PR #145 remains the provider-connection safety proposal (real Plaid response required; synthetic link/token/ACH/OAuth success disabled), still unmerged. Do not treat env-variable presence, adapter code or health telemetry as authenticated provider connectivity.
+- Competing adapter PRs #18/#20/#80 remain a reconciliation dependency; no canonical provider adapter was selected or modified in this run. Required provider gates remain native signature verification, timestamp/replay window, durable inbox/idempotency, bounded retries/dead-letter, reconciliation of ambiguous external outcomes, and safe external-vs-local settlement state transitions.
+- Render deployment metadata is not a durability proof. No verified persistent disk, managed database/queue, isolated worker service, restart recovery, or monitoring/alerting is established. Do not apply the repository `render.yaml` without service-ID/plan review and owner approval.
+
+### Application & Quality (distinct workstream)
+- Direct main-branch source inspection of `src/components/GoogleDriveFolderHub.tsx` confirms hard-coded initial `LINKED_AND_READY`, visible “Google Drive OAuth Active” and “Live Production Linked” claims, hard-coded `VERIFIED_ACTIVE` Wise status, default fake file size, and success copy after any `data.success` response from `/api/drive/sync`. The component sends the app JWT, not a Google OAuth bearer token. This is not proof of Drive OAuth. PR #138 is still open/draft/unmerged and its branch is 41 ahead / 82 behind main with a divergent merge base; its Drive import intentionally remains disabled pending real OAuth-selected file download and encrypted ingestion.
+- UI currently reports sync success without distinguishing provider acceptance, local ingestion, or external completion. Replace these only on an isolated reviewed branch after Integrations/Core agree the API contract; do not duplicate Wallet asset endpoints or Core auth/session/ledger ownership.
+- No Playwright/Cypress browser runner is declared in package scripts. Main has no verified authenticated E2E journey. package scripts include `lint=tsc --noEmit`, `build=vite build + esbuild server bundle`, and a limited `npm test` security sequence; the Actions jobs above did not execute. Render's configured `bun install` / `bun run start` differs from package scripts' `render-build` and `start`, so CI/build/runtime command parity remains to be resolved in a proposal, not by editing production settings.
+- App/QA next tests: unauthenticated vs owner-authenticated UI/API, cross-owner isolation (Core-owned contract), provider token missing/expired/401/403/503, empty and stale wallet state (Wallet-owned data contract), Drive folder empty/error/expired OAuth, honest pending/accepted/externally-confirmed settlement labels, responsive/mobile/accessibility and destructive-action confirmation.
+
+### AutoSort / File Organizer (cross-cutting adjunct)
+- Archive remains recovered and hash-verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`; correct any stale “not found” note. It is a standalone app snapshot, not a drop-in library.
+- PR #138 remains unmerged and is not release-ready. Its latest recorded head is `e70798a40f21029c500359d9daaac2676252d556`; it is substantially divergent from main. It includes the MIME/signature/base64 validator, quarantine, owner approval and /data gate, but committed tests/full app build/API tests remain unexecuted. Review still requires owner isolation, route-level size/parser limits, concurrent index mutation, stale-lock/orphan recovery, durable versioned audit (no silent truncation), key-envelope/re-encryption/restore design, private redacted previews after release, and restart/restore evidence. Drive OAuth/import remains intentionally disabled.
+- Preserve organizer metadata and encrypted file blobs in their own sidecar; never import the archive's server/bootstrap/seed data/DB/payment/wallet code or database file. Never conflate it with `src/lib/vault-storage.ts` (wallet-key vault) or financial ledger. Wallet-address import remains explicitly approved and watch-only; it cannot establish ownership, signing authority or valuation eligibility.
+
+### Wallet/Core coordination and persistent-runner prerequisites
+- Wallet retains sole ownership of address provenance, authenticated address evidence, chain observations and valuation eligibility. Core retains auth/session, ledger, encryption/secrets, storage/recovery and audit invariants. Integrations owns provider authentication/webhooks/hosting; App/QA owns UX and journey tests. No Wallet/Core branch was modified and no competing implementation was introduced.
+- PR #149 queue/coordinator, #150 encrypted object-store, and #147 local validation runner remain proposals, not active infrastructure. No worker entrypoint is verified as wired to the production server or an independent process. No durable queue/storage, isolated workers, graceful restart/reclaim, process restart test, monitoring/alerting or verified restore drill exists. Do not claim always-on/24x7 execution.
+- Persistent runner prerequisites: executable CI runner; reviewed isolated worker entrypoint with allowlisted handlers only; durable queue and storage; fenced leases/idempotency/retry/DLQ; restart recovery and restore drills; least-privilege worker identity/network; health/heartbeat/alerting; explicit owner approval for any paid compute. No infrastructure was created or charged.
+
+### Safety and rollback
+- This update is a documentation-only commit on PR #171's branch. Rollback: revert that single documentation commit or close PR #171; no production rollback applies.
+- No Render settings, secrets, credentials, keys, database/ledger files, balances, wallet addresses, KYC/profile locks, audit history, DNS, payments, payouts, trades, signing, broadcasts or money movement were changed or attempted. No production merge/deploy was performed.
+- Next safe sequence: resolve CI runner allocation and command parity; coordinate provider/settlement contracts with Core; reconcile adapter PR overlap; build App/QA journeys against the agreed API contracts; reconcile AutoSort PR #138 onto a clean main-based branch only after reviewing its diff; then obtain explicit owner approval before production/paid changes.
+
+
+## Lead Integrator continuation — 2026-12-04 15:18 UTC
+
+### Fresh repository / PR / CI check
+- Repository default branch remains `main`; current main base SHA verified through open PR metadata: `68f8090ed9af0d864a02f93dd0592450c71b5c06`. The repository contents API returns 404 for `ops/agents/STATUS.md`, `README.md`, `AGENT_INTEGRATIONS.md`, `AGENT_APP_QA.md`, and `RUNNER_ARCHITECTURE.md` on main. The governance package is available on the dedicated documentation branch only.
+- PR #171 remains open, draft, unmerged, and based directly on main. No production merge/deploy.
+- Main push workflows at the inspected SHA: Production Deployment Pipeline, Withdrawal Redirect Check, Runner CI, Automated validation, and production-hardening-validation all concluded failure. The inspected Automated validation job `143937080593` has `steps:null` and no logs URL. No tests/build steps executed; this is not a source-test result.
+- Lead Integrator scheduled automation is enabled daily; it is a periodic trigger, not a persistent 24/7 process. Core and Wallet daily tasks are also enabled. One immediate Lead Integrator run was manually triggered in the current conversation.
+
+### Integrations & Infrastructure — fresh Render evidence
+- Workspace `My Workspace` (`tea-daak1pss728c738k7vag`) currently lists UNIFIED7 service `srv-dandh86gekts738k9tpg`: Free plan, Oregon, one instance, branch `main`, auto-deploy on commit, not suspended; URL `https://unified7-wszf.onrender.com`. Service metadata does not report a persistent disk attachment.
+- Workspace inventory explicitly returns no Postgres instances and no Key Value instances. Therefore the proposed durable webhook inbox / durable queue cannot be considered provisioned in this workspace.
+- A separate Free service `unified-ai-integration-hub` exists in Ohio on branch `feature/unified-ai-integration-hub`; it is not the production UNIFIED7 service and is not evidence of provider readiness or durable storage.
+- Main `api/settlementCallback.ts` is appropriately fail-closed: it returns HTTP 503, `PROVIDER_WEBHOOK_VERIFICATION_NOT_CONFIGURED`, `ledgerMutation:false`, and `externalSettlementStatus:NOT_VERIFIED`. Do not weaken this guard.
+- PR #20's adapter/webhook proposal still documents required native Wise/Stripe verifiers and PostgreSQL-backed durable inbox; no Postgres exists in the workspace. PR #176 has material review blockers already recorded in its comments: Interac finalization response is not backed by independent external settlement confirmation; payout dispatch path requires additional gating; webhook owner binding is inconsistent; currency/amount metadata and atomic ledger/audit writes need correction. Keep PR #176 draft and do not merge.
+- No Render settings, disks, databases, services, secrets or paid resources were changed.
+
+### Application & Quality — fresh main-source verification
+- Re-read main `src/components/GoogleDriveFolderHub.tsx`. It initializes `liveStatus` as `LINKED_AND_READY`, displays “Google Drive OAuth Active” and “Live Production Linked”, labels Wise as `VERIFIED_ACTIVE`, substitutes a default `14.2 MB` file size, and reports successful production sync whenever the API returns `success`. The browser request sends the UNIFIED7 JWT, not a Google OAuth bearer token.
+- Main does not contain the authenticated Drive proof needed to support those claims. Treat listed files and sync responses as unverified until the backend proves provider identity and selected-file provenance.
+- PR #138 already proposes replacing the false Drive success UI with an honest AutoSort workspace and disabled Drive import pending a real OAuth-selected file-download/ingestion contract. Its branch is 41 commits ahead / 82 behind main (recorded head `e70798a40f21029c500359d9daaac2676252d556`); it must be reconciled onto a clean main-based branch before merge consideration. Do not create a competing UI implementation.
+- `package.json` scripts confirm `lint` is TypeScript no-emit, `build` is Vite plus server esbuild, and `npm test` is a limited security sequence. No Playwright/Cypress E2E command is declared. Render's configured `bun install` / `bun run start` differs from repository `render-build` / `start`; command parity must be resolved in a reviewed proposal, not by changing production settings.
+- Application test work remains dependent on executable CI and stable Core/Wallet/Integrations API contracts. No code test pass is claimed.
+
+### AutoSort / runner / coordination
+- AutoSort archive remains recovered and SHA-256 verified: `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`. PR #138 is the existing integration proposal; do not overlay its standalone server/database/bootstrap/seed/financial code or merge its divergent history wholesale.
+- Core owns auth/session, ledger, encryption/secrets and durable storage/recovery. Wallet owns address provenance, chain observations and valuation eligibility. Integrations owns provider OAuth, native webhooks and hosting. App/QA owns truthful UI and journey tests. Lead Integrator owns API conflict resolution and release gates. No Wallet/Core code branches were modified.
+- Persistent runner architecture remains a design only. No durable queue, Postgres/Valkey, isolated workers, restart recovery, monitoring or alerting are deployed and verified. The scheduled daily automation is not a substitute for these prerequisites.
+- No ledger/database records, balances, wallet addresses/keys, credentials, secrets, KYC/profile locks, audit history or production settings were changed. No signing, broadcasting, payments, payouts, trading or money movement occurred.
+- Rollback for this update: revert this documentation-only commit on the PR #171 branch. No production rollback applies.
+
+
+### PR #171 metadata follow-up — 2026-12-04 15:20 UTC
+- After the latest documentation commit `0005778e4af48e716f8354385ad67f9db2f77c35`, PR #171 remains open/draft/unmerged. GitHub currently reports `mergeable:false`; treat mergeability as unresolved and do not merge. No PR-triggered workflow runs were returned for this head at the time of inspection. Recheck GitHub's mergeability and CI after its metadata refresh; do not infer a conflict type from the boolean alone.
+- This follow-up is documentation-only. Rollback: revert this single board update on the PR #171 branch.
+
+
+### AutoSort source-review continuation — 2026-12-04 15:23 UTC
+- Recompared PR #138 against current main: 41 commits ahead / 95 behind, merge base `0dc7a0d6737a78db896c176508512bd665440764`; changed-file set is limited to the AutoSort API, classifier/upload validator, server wiring, package scripts/tests, docs and GoogleDriveFolderHub. It remains draft and must not be wholesale merged or rebased without file-by-file conflict review.
+- New confirmed blocker: `api/autosort-api.ts` truncates `index.audit` to 5,000 records via `splice`. This violates the charter's no-silent-truncation requirement. The mutable encrypted JSON index is also not an append-only/tamper-evident audit log across rewrites. Posted review finding as PR #138 comment `7415748888`; request-changes review API rejected because the PR is authored by this repository owner, so no formal review state was changed.
+- The `/data` mount probe only detects a mountpoint/path; it is not persistence, backup, restart recovery or restore proof. The mutation lock intentionally remains fail-closed after process crash and lacks a safe audited operator recovery workflow. Both require tests and documentation before production use.
+- No application code changed in this continuation. No merge/deploy, production setting, ledger, wallet, credential, secret, KYC/profile or audit data changed. Review comment only; no production rollback required.
+
+
+### AutoSort API transaction/recovery review — 2026-12-04 15:25 UTC
+- Full API source review found a cross-store audit gap in `POST /files/:id/import-addresses`: Wallet DB watch-address registration happens before AutoSort audit-index save. If the latter fails, the API can return 503 after the Wallet write persisted, without an AutoSort audit event. Requires Core/Wallet-approved idempotent operation/outbox or transaction boundary and reconciliation tests; no Wallet code changed.
+- Upload writes encrypted blobs before committing the metadata index. A process crash between those steps can leave orphan blobs; best-effort cleanup only handles caught exceptions, not a killed process. Requires crash-injection and orphan-recovery tests.
+- `saveIndex()` uses temp-file + rename but does not fsync the containing directory. Atomic rename alone is not sufficient evidence of crash/power-loss durability. Requires file/directory fsync where supported plus restart/restore evidence.
+- Posted these findings to PR #138 comment `7415763484`; prior audit truncation/tamper-evidence, mount-vs-durability and stale-lock findings are in comment `7415748888`. Both are source review only; no production code/data or wallet state changed.
+- Rollback: documentation-only update can be reverted as a single commit; no production rollback.
+
+
+### Provider adapter PR topology — 2026-12-04 15:27 UTC
+- Rechecked open integration proposals. PR #18 is based on `fix/production-integrity-2026-11-23` (not main); PR #20 and #80 both target main and overlap on `server.ts`, `package.json`, `src/lib/integration-adapters.ts`, `src/lib/integration-adapters.test.ts`, and `src/lib/treasury-autopilot.ts`. PR #20 additionally changes deployment/withdrawal workflows and Secrets Manager; PR #80 adds integration-environment module/tests and automated-validation workflow. These are competing overlapping implementations, not three independent merge candidates.
+- Safe integration plan: select one canonical adapter API only after comparing exact current-main diffs, reconcile the desired provider contracts into one main-based branch, preserve environment/sandbox/live separation and secret metadata-only behavior, then add native signature/replay/idempotency and external settlement tests. Keep all three PRs open/draft or otherwise unmerged pending that reconciliation; no cherry-picks or code changes made in this run.
+- PR #145 remains the separate fail-closed Plaid/synthetic-success proposal. PR #149/#150 remain based on a feature branch rather than main; they are not evidence of deployable runner/cloud infrastructure.
+
+
+## Lead Integrator continuation — 2026-12-06 15:40 UTC
+
+This continuation uses the live GitHub main branch and the governance branch separately. Documentation only; no production or financial state changed.
+
+### Repository baseline and governance
+- Repository default branch is `main`; current main SHA observed: `68f8090ed9af0d864a02f93dd0592450c71b5c06` (merge of PR #166, dated 2026-12-03).
+- The governance documents and status board are still on `ops/lead-integrator-status-2026-12-03` / draft PR #171. They are not present on current main. Do not report them as merged or treat this branch as main.
+- Fresh open-PR inventory includes new Wallet #187 (read-only Alchemy discovery), Core #186/#185/#184/#183/#180/#179, existing Wallet #182/#178/#169, Integrations #20/#80 and #126, AutoSort #138, runner proposals #147–#150, and governance #171. These remain independently owned; no cross-owner source edits or retargeting performed.
+
+### Integrations & Infrastructure
+- Fresh main CI evidence: scheduled Integration Hub Keepalive run #47624411914 failed. Its sole job `ping` had `runner_id: 0`, empty runner name and `steps: []`; no command ran. The workflow itself curls `https://unified-ai-integration-hub.onrender.com/healthz`, not the UNIFIED7 app. This is a runner-allocation failure and not a UNIFIED7 application health test.
+- The Integration Hub CI workflow only triggers for changes under `integration-hub/**` (pull requests) or pushes to `feature/unified-ai-integration-hub`; it does not validate root UNIFIED7 application changes.
+- Main `package.json` declares `render-build` = `bun install && npm run build`, `start` = `node start.cjs`, and `lint` = `tsc --noEmit`. Its aggregate `test` script runs verification/auth/bootstrap/API/transaction security tests. No Playwright/Cypress browser runner or browser E2E script is declared. The presence of individual TSX e2e scripts does not prove execution in CI.
+- Main `render.yaml` describes a different service identity (`sovereigns-pay-direct`), Node/Starter, `./render-build.sh` / `npm start`, and a 1 GB `/data` disk, while prior live Render evidence identifies service `unified7` as Free with no verified disk and its dashboard commands as `bun install` / `bun run start`. This is a material manifest-vs-live-service discrepancy. Do not assume the manifest provisions the live service or that its disk is attached. Resolve through a reviewed infrastructure PR and owner-approved live verification; do not edit production settings.
+- Provider/webhook proposals remain split across #20/#80 and #126; the unsigned-header replay weakness in #20 and fixed-lease overlap risk in #80 remain recorded. Native Wise/Stripe verification, durable inbox, provider-side idempotency at side-effect boundaries and reconciliation remain required. PR #176 and #145 remain relevant fail-closed dependencies. No provider call, webhook replay, payment, payout or transfer was run.
+
+### Application & Quality
+- Main `src/components/GoogleDriveFolderHub.tsx` still initializes a linked/ready state and displays Google Drive OAuth Active / Live Production Linked; it also reports successful sync based on generic `data.success`, sends the UNIFIED7 JWT to Drive endpoints, and fabricates a 14.2 MB fallback when file size is absent. These are unsupported provider-connectivity claims, not authenticated Google OAuth evidence.
+- The status-board source search previously found no corresponding mounted backend route for `/api/drive/folder` or `/api/drive/sync`. This is not a runtime HTTP test. PR #138 remains the single existing AutoSort/UI remediation proposal; no duplicate UI branch was created.
+- Main's declared aggregate tests do not include browser E2E coverage. Required journeys remain unverified: authenticated owner isolation, empty/stale/unavailable balances, Drive absent/expired/401/403/503 and provenance, provider failure states, and the difference between local ledger, provider submission and external settlement confirmation.
+
+### AutoSort / File Organizer
+- Archive recovery and SHA-256 remain recorded as `8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4`; it is a standalone snapshot, not a drop-in library. The governance charter includes the correct recovered status; no stale “archive not found” note was identified in the current status section.
+- PR #138 is the only current organizer integration proposal. Its own description records that committed synthetic validator tests have not yet run as the repository test script, the full authenticated API suite is pending, and its branch is 41 commits ahead / 82 behind main at the last recorded comparison. Require fresh rebase/conflict review before any further integration. Maintain quarantine, server-side size/base64/MIME/signature checks, owner scoping, preview privacy, provenance, explicit approval for wallet watch-only import/destructive actions, and verified durable storage. Organizer metadata remains separate from the financial ledger and wallet-key vault. No archive server/bootstrap/seed/financial/DB files were overlaid.
+
+### Runner, Render access and release gate
+- Runner architecture remains a design specification. Durable queue/state, isolated worker compute, restart recovery, idempotent side-effect handling, monitoring/alerting and tested backup/restore are not demonstrated. Do not claim 24/7 execution.
+- Render service inventory is visible (including `unified7` service ID `srv-dandh86gekts738k9tpg`), but the Render connector reports no workspace selected. It lists one available workspace, `My Workspace` (ID `tea-daak1pss728c738k7vag`). Per workspace safety requirements, service-level configuration/deploy inspection is paused until the owner confirms that this is the intended workspace.
+- No PR merged, no production deploy or setting change, no paid resource created, no database/ledger migration, and no wallet/key/credential/secret/KYC/profile/audit modification occurred. No signing, broadcasting, trading, payouts, transfers or money movement occurred. Rollback for this status-only update is reverting its commit on the governance branch.
+
+### Next actions
+1. Obtain owner confirmation to inspect Render workspace `My Workspace`; then read the exact `unified7` service configuration and recent deploys only (no mutation).
+2. Reconcile `render.yaml` vs live Render settings in a dedicated reviewed PR, without changing live settings.
+3. Coordinate one canonical webhook adapter path across #20/#80/#126; add slow-handler, replay, downstream idempotency and restart tests.
+4. Keep #138 isolated; request fresh branch comparison/rebase plan and executable API/storage/audit tests before review.
+5. Establish root-level CI validation and browser E2E in isolated PRs; no self-merge or production deploy.
+
+
+## Lead Integrator Render inspection — 2026-12-06 17:03 UTC
+
+Owner confirmed Render workspace `My Workspace` (`tea-daak1pss728c738k7vag`). Read-only inspection completed; no Render settings, services, environment variables, deploys, databases or disks were changed.
+
+### Confirmed Render inventory
+- Workspace service inventory contains three web services: `unified7` (`srv-dandh86gekts738k9tpg`, Free, Oregon, branch `main`); `unified-ai-integration-hub` (`srv-dc4s31sipgvc738p40ig`, Free, Ohio, branch `feature/unified-ai-integration-hub`, Docker context `integration-hub`); and legacy `UNIFIED6` (`srv-daakaq1srm7s73f6oamg`, Free, Oregon). The Integration Hub is a separate service, not the UNIFIED7 app or a persistent agent runner.
+- Explicit service-type inventory returned no background workers, no cron jobs and no private services. Workspace inventory returned no Render Postgres and no Key Value instances.
+- UNIFIED7 service configuration: Free web service, one instance, Oregon, auto-deploy on commit, branch `main`, public URL `https://unified7-wszf.onrender.com`, no configured health-check path. Service details expose no disk attachment; treat persistent disk as **not verified**, not as provisioned. No durable queue or separate worker service exists in this workspace inventory.
+- The current deployment is still `dep-dc8ch2btqb8s73cnobkg`, commit `68f8090ed9af0d864a02f93dd0592450c71b5c06`, status `live`, started 2026-12-03 01:40:26 UTC and finished 01:43:10 UTC. Its `updatedAt` field was 2026-12-06 16:44:21 UTC, but deploy event history contains no new deploy; this timestamp is not evidence of a new build or release.
+- Live service commands remain `bun install` and `bun run start`; main package declares `render-build` and `start` (Node `start.cjs`). Main `render.yaml` describes another service identity and different runtime/commands/disk/plan. The manifest does not describe the currently observed live `unified7` service; reconcile by PR only.
+
+### Runtime log evidence (2026-12-06 16:44–16:59 UTC)
+- Latest inspected app startup log shows Secret Manager initialization skipped because no explicit Google credential source is configured; the bootstrap reports 1 of 23 configured operational secrets loaded. It reports fallback/self-bootstrapped secrets for encryption/JWT configuration. This is a production security/configuration blocker requiring a controlled owner-led configuration review; do not rotate or replace any credentials as part of this workstream.
+- The same startup reports safe standby mode and money-moving features deactivated pending credentials. This supports the existing fail-closed posture; do not weaken it.
+- Startup scheduled an in-process read-only asset sync every 900,000 ms and logged snapshot target `/data/unified7-asset-snapshots.enc`. Two subsequent cycles at 16:45 and 16:59 failed with `UNIFIED_ASSET_SYNC_NO_AUTHENTICATED_USERS` and retained the previous snapshot. This is evidence of an in-process timer, not a durable independently supervised worker or successful owner-bound asset refresh.
+- The process then logged a SIGTERM at 16:59:53 UTC. No cause is established by this log line alone; investigate restart/deploy/event correlation before attributing it to a crash or infrastructure failure.
+- Do not expose environment values or credentials in the status board. This review recorded only configuration states and safe diagnostic messages.
+
+### Updated Integrations & Infrastructure assessment
+- Live workspace inventory disproves any assumption that the separate Integration Hub is the persistent runner. It is a Free web service in Ohio with no health check configured; the UNIFIED7 app is a distinct Free web service in Oregon.
+- There is no background worker, cron service, Postgres, Key Value or verified persistent disk. Durable queue, worker isolation, restart recovery and monitoring remain unimplemented/unverified. 24/7 execution is not claimed.
+- Render/package/Blueprint mismatch remains an infrastructure PR task. Do not alter live commands, service plan, disk, environment, auto-deploy or domain without explicit approval.
+
+### Updated Application & Quality / Wallet dependencies
+- Asset sync runtime logs confirm that the timer fires, but no authenticated users are available and the previous snapshot is retained. Wallet's owner-bound/read-only refresh dependency remains unresolved; do not create synthetic users or fake balances.
+- Secret Manager fallback and missing explicit credential source are Core-owned security/configuration dependencies. Escalate to Core without changing secrets or weakening startup guards.
+- No E2E test, provider webhook replay, settlement, signing, transfer or money movement was executed during this Render inspection.
+
+### Rollback and preservation
+- This entry is documentation-only on `ops/lead-integrator-status-2026-12-03`; rollback is to revert this status-board commit. No service setting, environment variable, disk, database, deployment, ledger, wallet, credential, secret, KYC/profile lock or audit history was modified.
+
+
+## Lead Integrator — 2026-12-07
+
+Baseline: main `625c2e1d35a1fdc9d16a51c195bebb45a17d99a0` (fresh bearer session over stale cookie). Main is unprotected and STATUS.md returns 404 on main; this board remains on draft #171.
+
+### Integrations & Infrastructure
+- Render reports live deploy `dep-dcb3ni73idrs738tk4jg` at the exact main SHA, finished 04:58:02 UTC, trigger new_commit. This happened despite failed GitHub validation. No deploy was initiated by this review. Live deployment status is not proof of readiness.
+- Current service inventory lists only web services, including UNIFIED7, Integration Hub, legacy UNIFIED6 and a UNIFIED6 PR service. Durable storage, queue, isolated workers and restart recovery remain unverified. No 24/7 claim.
+- Release proposals #137 and #140 overlap but use different deployment policies (auto-deploy vs explicit dispatch). Reconcile with #192 and existing #139/#141 before any new workflow patch. No production setting changes.
+- #189/#190/#191/#192 overlap payout routing; #191 and #192 are draft, mergeable but unstable. #192 reports isolated local tests and unsupported payout guards; independent CI and provider reconciliation are still required. Keep #20/#80/#126 webhook replay, lease fencing and provider-evidence requirements open; no new provider transactions tested.
+
+### Application & Quality
+- Main runs 47752379861 (Automated validation), 47752379851 (Production Deployment Pipeline) and 47780812039 (Keepalive) have runner_id 0 and zero steps in raw job responses. Other current failed runs: 47752379913, 47752379866, 47752379864. Do not treat these as executed test failures or passes.
+- #192 reports npm test, lint and asset observation/inventory/preflight/PACS.004 regressions passing locally with broadcasting disabled; this review did not independently execute them. Require stale-cookie/fresh-bearer precedence, rejected-session retry termination, owner scoping, and browser-to-API regression evidence at the release SHA.
+- Wallet #188/#187 and Core #186/#185/#184 remain separate dependencies; do not duplicate their patches.
+
+### AutoSort / File Organizer
+- Recovered archive SHA-256 8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4. #138 remains draft implementation proposal; #155 is a separate agent foundation proposal, not a second organizer implementation. Its description explicitly warns of synthetic accepted-to-settled behavior in the archive worker. Do not port that behavior or archive financial state.
+- #138 describes encrypted sidecar metadata/blobs, owner-scoped endpoints, deduplication, preview suppression and read-only Drive listing with actual bearer token. These are proposal claims, not verified deployed behavior. Drive selected-file ingestion remains disabled. Require quarantine, strict size/base64/MIME/signature tests, owner isolation, provenance/versioning, explicit import/delete approval and durable storage/restart tests before acceptance.
+
+### Preservation and rollback
+Documentation only; revert this commit on the governance branch to roll back. No merge, deploy, infrastructure purchase, financial state or credential changes, signing or money movement. No independent application tests executed in this review; CI runner allocation remains a blocker.

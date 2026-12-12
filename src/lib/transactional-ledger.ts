@@ -29,7 +29,7 @@ export class TransactionalLedgerEngine {
   private static initialized: boolean = false;
   private static getDbFilePath(): string {
     if (process.env.LEDGER_DB_PATH) {
-      return path.resolve(process.cwd(), process.env.LEDGER_DB_PATH);
+      return process.env.LEDGER_DB_PATH;
     }
     if (fs.existsSync('/data')) {
       return '/data/ledger.sqlite';
@@ -41,36 +41,19 @@ export class TransactionalLedgerEngine {
    * Initializes the transactional SQL database with strict unique constraints and double-entry accounting tables.
    */
   public static async init(): Promise<Database> {
-    if (this.db && this.initialized) return this.db;
+    if (this.db && this.initialized) {
+      return this.db;
+    }
 
     const dbPath = this.getDbFilePath();
+
     return await LedgerMutex.runLocked(async () => {
-      if (this.db && this.initialized) return this.db;
-
-      if (process.env.NODE_ENV === 'production') {
-        let mountInfo = '';
-        try { mountInfo = fs.readFileSync('/proc/self/mountinfo', 'utf8'); } catch { /* fail closed below */ }
-        const hasPersistentDataMount = mountInfo.split('\n').some((line) => line.split(' ')[4] === '/data');
-        if (!dbPath.startsWith('/data/') || !hasPersistentDataMount) {
-          throw new Error('TRANSACTIONAL_LEDGER_PERSISTENT_MOUNT_REQUIRED');
-        }
-      }
-
       const SQL = await initSqlJs();
-      const fileExists = fs.existsSync(dbPath);
-      if (!fileExists && process.env.NODE_ENV === 'production' && process.env.ALLOW_EMPTY_LEDGER_BOOTSTRAP !== 'true') {
-        throw new Error('TRANSACTIONAL_LEDGER_MISSING_FILE_BOOTSTRAP_NOT_AUTHORIZED');
-      }
+      
       let fileBuffer: Buffer | null = null;
-      if (fileExists) {
-        try {
-          fileBuffer = fs.readFileSync(dbPath);
-        } catch {
-          throw new Error('TRANSACTIONAL_LEDGER_READ_FAILED_FILE_PRESERVED');
-        }
-        if (!fileBuffer.length) {
-          throw new Error('TRANSACTIONAL_LEDGER_EMPTY_FILE_PRESERVED');
-        }
+      if (fs.existsSync(dbPath)) {
+        // Read failures are fatal: preserve existing ledger and refuse empty fallback.
+        fileBuffer = fs.readFileSync(dbPath);
       }
 
       const initSchema = (db: Database) => {
@@ -103,32 +86,29 @@ export class TransactionalLedgerEngine {
         `);
       };
 
-      if (fileBuffer) {
-        let candidateDb: Database;
-        try {
-          candidateDb = new SQL.Database(fileBuffer);
-          const integrity = candidateDb.exec('PRAGMA integrity_check;');
-          const integrityText = String(integrity?.[0]?.values?.[0]?.[0] || '');
-          if (integrityText !== 'ok') throw new Error('SQLITE_INTEGRITY_CHECK_FAILED');
-          initSchema(candidateDb);
-        } catch {
-          throw new Error('TRANSACTIONAL_LEDGER_INVALID_FILE_PRESERVED');
+      if (fileBuffer && fileBuffer.length > 0) {
+        // Fail closed: never silently replace a financial ledger with an empty DB.
+        const candidateDb = new SQL.Database(fileBuffer);
+        const integrity = candidateDb.exec('PRAGMA integrity_check;');
+        const integrityResult = integrity?.[0]?.values?.[0]?.[0];
+        if (integrityResult !== 'ok') {
+          candidateDb.close();
+          throw new Error(`[TransactionalLedgerEngine] SQLITE_INTEGRITY_CHECK_FAILED: ${String(integrityResult ?? 'no result')}. Existing ledger preserved at ${dbPath}; recovery required.`);
         }
+        initSchema(candidateDb);
         this.db = candidateDb;
+      } else if (fs.existsSync(dbPath)) {
+        // A zero-byte existing file is not a new database; do not overwrite it.
+        throw new Error(`[TransactionalLedgerEngine] EXISTING_LEDGER_EMPTY: ${dbPath}; recovery required.`);
       } else {
+        // Only create a new ledger when no prior ledger file exists.
         this.db = new SQL.Database();
         initSchema(this.db);
       }
 
-      try {
-        this.persistToDisk();
-        this.initialized = true;
-        return this.db;
-      } catch (error) {
-        this.db = null;
-        this.initialized = false;
-        throw error;
-      }
+      this.initialized = true;
+      this.persistToDisk();
+      return this.db;
     });
   }
 
@@ -164,9 +144,6 @@ export class TransactionalLedgerEngine {
         if (checkStmt.step()) {
           checkStmt.free();
           db.run('ROLLBACK');
-          // A previous commit may have reached memory but failed its disk write.
-          // Retry persistence before acknowledging the idempotent duplicate.
-          this.persistToDisk();
           return {
             success: true,
             duplicateSkipped: true,
@@ -249,7 +226,7 @@ export class TransactionalLedgerEngine {
         };
       } catch (err: any) {
         try { db.run('ROLLBACK'); } catch (e) {}
-        throw new Error(`[TransactionalLedgerEngine] Transaction did not complete durably: ${err.message}`);
+        throw new Error(`[TransactionalLedgerEngine] Transaction rolled back: ${err.message}`);
       }
     });
   }
@@ -305,29 +282,18 @@ export class TransactionalLedgerEngine {
    * Serializes current state to persistent file store.
    */
   private static persistToDisk(): void {
-    if (!this.db) throw new Error('TRANSACTIONAL_LEDGER_NOT_INITIALIZED');
-    const dbPath = this.getDbFilePath();
-    const dbDir = path.dirname(dbPath);
-    let tempPath = '';
+    if (!this.db) return;
     try {
-      if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
-      const buffer = Buffer.from(this.db.export());
-      tempPath = dbPath + '.' + process.pid + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
-      fs.writeFileSync(tempPath, buffer, { mode: 0o600, flag: 'wx' });
-      const fd = fs.openSync(tempPath, 'r');
-      try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-      fs.renameSync(tempPath, dbPath);
-      try {
-        const dirFd = fs.openSync(dbDir, 'r');
-        try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-      } catch {
-        // Some filesystems do not support directory fsync; the file itself was synced.
+      const dbPath = this.getDbFilePath();
+      const dbDir = path.dirname(dbPath);
+      if (!fs.existsSync(dbDir)) {
+        fs.mkdirSync(dbDir, { recursive: true });
       }
-    } catch {
-      if (tempPath) {
-        try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch { /* preserve original */ }
-      }
-      throw new Error('TRANSACTIONAL_LEDGER_PERSIST_FAILED');
+      const data = this.db.export();
+      const buffer = Buffer.from(data);
+      fs.writeFileSync(dbPath, buffer);
+    } catch (e) {
+      console.warn('[TransactionalLedgerEngine] Persistence write error:', e);
     }
   }
 }

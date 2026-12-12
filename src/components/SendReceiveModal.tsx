@@ -23,7 +23,8 @@ interface SendReceiveModalProps {
     amount: number,
     fiatAmount: number,
     details: string,
-    recipientAddress?: string
+    recipientAddress?: string,
+    exactAmountInput?: string | null
   ) => boolean | Promise<boolean>;
 }
 
@@ -213,7 +214,8 @@ export default function SendReceiveModal({
         convertedCryptoAmount,
         convertedFiatAmount,
         detailsMsg,
-        recipient
+        recipient,
+        isFiat ? null : sendAmount
       )
     ).then((executed) => {
       setLoading(false);

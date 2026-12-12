@@ -1,0 +1,356 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { EncryptedStorage } from '../lib/encrypted-db.js';
+import { TRUST_OPERATIONS, type TrustOperation } from '../lib/transaction-intent.js';
+
+let persistenceHealthy = true;
+
+export function postgresPersistenceHealthy(): boolean {
+  return persistenceHealthy;
+}
+
+function markPersistenceUnhealthy(): void {
+  persistenceHealthy = false;
+}
+
+export function ledgerSql(sql: string): string {
+  const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
+    input: sql,
+    encoding: 'utf8',
+    timeout: 15_000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
+  });
+  if (result.error || result.status !== 0) {
+    persistenceHealthy = false;
+    throw new Error('POSTGRES_LEDGER_QUERY_FAILED');
+  }
+  return result.stdout.trim();
+}
+
+export class PostgresLedger {
+  private revision = '';
+  private failed = false;
+  private readonly key: string;
+
+  constructor() {
+    this.key = String(process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '').trim();
+    if (this.key.length < 32) throw new Error('POSTGRES_LEDGER_ENCRYPTION_KEY_REQUIRED');
+  }
+
+  read(): string {
+    const row = ledgerSql("SELECT revision || ':' || ciphertext FROM unified7_ledger WHERE singleton;");
+    const match = /^([1-9]\d*):([A-Za-z0-9+/=]+)$/.exec(row);
+    if (!match) {
+      markPersistenceUnhealthy();
+      throw new Error('POSTGRES_LEDGER_RESTORE_REQUIRED');
+    }
+    const plaintext = EncryptedStorage.decrypt(match[2], this.key);
+    if (plaintext === null) {
+      markPersistenceUnhealthy();
+      throw new Error('POSTGRES_LEDGER_DECRYPTION_FAILED');
+    }
+    this.revision = match[1];
+    return plaintext;
+  }
+
+  write(plaintext: string): void {
+    if (this.failed || !this.revision) throw new Error('POSTGRES_LEDGER_RESTART_REQUIRED');
+    const ciphertext = EncryptedStorage.encrypt(plaintext, this.key);
+    try {
+      // Revision is read from PostgreSQL and validated as digits. Ciphertext is base64.
+      const next = ledgerSql(`UPDATE unified7_ledger SET revision = revision + 1,
+        ciphertext = '${ciphertext}', updated_at = now()
+        WHERE singleton AND revision = ${this.revision} RETURNING revision;`);
+      if (!/^[1-9]\d*$/.test(next)) throw new Error('POSTGRES_LEDGER_CONCURRENT_WRITER');
+      this.revision = next;
+    } catch (error) {
+      // A lost acknowledgement may follow a successful commit. Fence further writes.
+      this.failed = true;
+      markPersistenceUnhealthy();
+      throw error;
+    }
+  }
+}
+
+function sessionLiteral(sid: string): string {
+  if (!/^sess_[a-f0-9-]{36}$/.test(sid)) throw new Error('INVALID_SESSION_ID');
+  return `'${sid}'`;
+}
+
+export function postgresSessionRevoked(sid: string): boolean {
+  return ledgerSql(`SELECT 1 FROM unified7_revoked_session WHERE sid = ${sessionLiteral(sid)};`) === '1';
+}
+
+export function revokePostgresSession(sid: string, expiresAtSeconds: number): boolean {
+  if (!Number.isSafeInteger(expiresAtSeconds) || expiresAtSeconds <= 0) throw new Error('INVALID_SESSION_EXPIRY');
+  return ledgerSql(`INSERT INTO unified7_revoked_session (sid,expires_at)
+    VALUES (${sessionLiteral(sid)},to_timestamp(${expiresAtSeconds}))
+    ON CONFLICT DO NOTHING RETURNING 1;`) === '1';
+}
+
+function sqlText(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export type TrustGrant = {
+  id: string;
+  subjectId: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: TrustOperation[];
+  expiresAtSeconds: number;
+  actor: string;
+};
+
+export type TrustGrantSummary = {
+  id: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: TrustOperation[];
+  state: 'ACTIVE' | 'REVOKED';
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  providerPropagation: 'PENDING' | 'DELIVERED' | 'RETRY' | null;
+};
+
+export function listTrustGrants(subjectId: string): TrustGrantSummary[] {
+  if (!subjectId.trim() || subjectId.length > 255) throw new Error('INVALID_TRUST_GRANT_SUBJECT');
+  const rows = ledgerSql(`SELECT COALESCE(json_agg(json_build_object(
+      'id',g.id,'provider',g.provider,'providerConnectionId',g.provider_connection_id,
+      'capabilities',g.capabilities,'state',g.state,'createdAt',g.created_at,
+      'expiresAt',g.expires_at,'revokedAt',g.revoked_at,'providerPropagation',o.state
+    ) ORDER BY g.created_at DESC),'[]'::json)::text
+    FROM unified7_trust_grant g LEFT JOIN unified7_trust_revocation_outbox o ON o.grant_id=g.id AND o.provider=g.provider
+    WHERE g.subject_id=${sqlText(subjectId)};`);
+  try {
+    const result: unknown = JSON.parse(rows);
+    if (!Array.isArray(result)) throw new Error('invalid grant list');
+    return result as TrustGrantSummary[];
+  } catch {
+    throw new Error('TRUST_GRANT_LIST_INVALID');
+  }
+}
+
+export function createTrustGrant(input: TrustGrant, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  if (!input.id || input.id.length > 128 || !input.subjectId || input.subjectId.length > 255 ||
+      !input.provider || input.provider.length > 128 || !input.providerConnectionId || input.providerConnectionId.length > 255 ||
+      !input.actor || input.actor.length > 128 || !Number.isSafeInteger(input.expiresAtSeconds) ||
+      !Number.isSafeInteger(nowSeconds) || input.expiresAtSeconds <= nowSeconds || input.expiresAtSeconds - nowSeconds > 90 * 86400 ||
+      !Array.isArray(input.capabilities) || input.capabilities.length === 0 ||
+      input.capabilities.some((capability) => !TRUST_OPERATIONS.includes(capability))) {
+    throw new Error('INVALID_TRUST_GRANT');
+  }
+  const capabilities = sqlText(JSON.stringify([...new Set(input.capabilities)]));
+  const result = ledgerSql(`WITH created AS (
+    INSERT INTO unified7_trust_grant(id,subject_id,provider,provider_connection_id,capabilities,state,expires_at)
+    VALUES (${sqlText(input.id)},${sqlText(input.subjectId)},${sqlText(input.provider)},${sqlText(input.providerConnectionId)},${capabilities}::jsonb,'ACTIVE',to_timestamp(${input.expiresAtSeconds}))
+    ON CONFLICT DO NOTHING RETURNING id
+  ), audit AS (
+    INSERT INTO unified7_trust_grant_audit(grant_id,event_type,actor,details)
+    SELECT id,'CREATED',${sqlText(input.actor)},jsonb_build_object('provider',${sqlText(input.provider)},'capabilities',${capabilities}::jsonb) FROM created RETURNING id
+  ) SELECT count(*) FROM created;`);
+  return result === '1';
+}
+
+export function trustGrantAuthorized(input: { id: string; subjectId: string; provider: string; operation: TrustGrant['capabilities'][number] }, nowSeconds = Math.floor(Date.now() / 1000)): boolean {
+  if (!input.id || !input.subjectId || !input.provider || !TRUST_OPERATIONS.includes(input.operation) || !Number.isSafeInteger(nowSeconds)) return false;
+  return ledgerSql(`SELECT 1 FROM unified7_trust_grant WHERE id=${sqlText(input.id)} AND subject_id=${sqlText(input.subjectId)}
+    AND provider=${sqlText(input.provider)} AND state='ACTIVE' AND expires_at > to_timestamp(${nowSeconds})
+    AND capabilities ? ${sqlText(input.operation)};`) === '1';
+}
+
+/** Resolve the grant's exact connected provider account after authorization. */
+export function trustGrantProviderConnection(input: { id: string; subjectId: string; provider: string; operation: TrustGrant['capabilities'][number] }, nowSeconds = Math.floor(Date.now() / 1000)): string | null {
+  if (!input.id || !input.subjectId || !input.provider || !TRUST_OPERATIONS.includes(input.operation) || !Number.isSafeInteger(nowSeconds)) return null;
+  const encoded = ledgerSql(`SELECT encode(convert_to(provider_connection_id,'UTF8'),'base64')
+    FROM unified7_trust_grant WHERE id=${sqlText(input.id)} AND subject_id=${sqlText(input.subjectId)}
+      AND provider=${sqlText(input.provider)} AND state='ACTIVE' AND expires_at > to_timestamp(${nowSeconds})
+      AND capabilities ? ${sqlText(input.operation)};`);
+  if (!encoded) return null;
+  const connectionId = Buffer.from(encoded, 'base64').toString('utf8');
+  return connectionId.length > 0 && connectionId.length <= 255 ? connectionId : null;
+}
+
+export function revokeTrustGrant(input: { id: string; subjectId: string; actor: string }): boolean {
+  if (!input.id || !input.subjectId || !input.actor || input.actor.length > 128) throw new Error('INVALID_TRUST_GRANT_REVOCATION');
+  const id = sqlText(input.id);
+  const subjectId = sqlText(input.subjectId);
+  const actor = sqlText(input.actor);
+  const result = ledgerSql(`WITH revoked AS (
+    UPDATE unified7_trust_grant SET state='REVOKED',revoked_at=now(),revoked_by=${actor}
+    WHERE id=${id} AND subject_id=${subjectId} AND state='ACTIVE' RETURNING id,provider,provider_connection_id
+  ), intent_audit AS (
+    INSERT INTO unified7_trust_audit(nonce,event_type,actor,details)
+    SELECT nonce,'REVOKED',${actor},jsonb_build_object('grantId',${id})
+    FROM unified7_transaction_intent WHERE grant_id IN (SELECT id FROM revoked) AND state IN ('AUTHORIZED','EXECUTING') RETURNING id
+  ), grant_audit AS (
+    INSERT INTO unified7_trust_grant_audit(grant_id,event_type,actor)
+    SELECT id,'REVOKED',${actor} FROM revoked RETURNING id
+  ), provider_outbox AS (
+    INSERT INTO unified7_trust_revocation_outbox(grant_id,provider,provider_connection_id,state)
+    SELECT id,provider,provider_connection_id,'PENDING' FROM revoked ON CONFLICT (grant_id,provider) DO NOTHING RETURNING id
+  ) SELECT count(*) FROM revoked;`);
+  return result === '1';
+}
+
+export type TrustRevocationDelivery = {
+  id: number;
+  grantId: string;
+  provider: string;
+  providerConnectionId: string;
+  attempt: number;
+};
+
+export function claimTrustRevocations(worker: string, limit = 10): TrustRevocationDelivery[] {
+  if (!worker || worker.length > 128 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_TRUST_REVOCATION_WORKER');
+  const result = ledgerSql(`WITH selected AS (
+    SELECT id FROM unified7_trust_revocation_outbox WHERE state IN ('PENDING','RETRY')
+      AND (lease_until IS NULL OR lease_until < now()) ORDER BY id FOR UPDATE SKIP LOCKED LIMIT ${limit}
+  ), claimed AS (
+    UPDATE unified7_trust_revocation_outbox o SET state='RETRY',attempt_count=o.attempt_count+1,
+      lease_until=now()+interval '120 seconds',updated_at=now()
+    FROM selected WHERE o.id=selected.id
+    RETURNING o.id,o.grant_id,o.provider,o.provider_connection_id,o.attempt_count
+  ), audit AS (
+    INSERT INTO unified7_trust_grant_audit(grant_id,event_type,actor,details)
+    SELECT grant_id,'REVOKE_DELIVERY_CLAIMED',${sqlText(worker)},jsonb_build_object('outboxId',id,'attempt',attempt_count) FROM claimed RETURNING id
+  ) SELECT COALESCE(json_agg(json_build_object('id',id,'grantId',grant_id,'provider',provider,
+      'providerConnectionId',provider_connection_id,'attempt',attempt_count)), '[]'::json)::text FROM claimed;`);
+  let rows: unknown;
+  try { rows = JSON.parse(result); } catch { throw new Error('TRUST_REVOCATION_OUTBOX_INVALID'); }
+  if (!Array.isArray(rows)) throw new Error('TRUST_REVOCATION_OUTBOX_INVALID');
+  return rows.map((row: any) => ({
+    id: Number(row.id), grantId: String(row.grantId), provider: String(row.provider),
+    providerConnectionId: String(row.providerConnectionId), attempt: Number(row.attempt),
+  }));
+}
+
+export function completeTrustRevocation(delivery: TrustRevocationDelivery, worker: string, delivered: boolean): boolean {
+  if (!Number.isSafeInteger(delivery.id) || delivery.id < 1 || !Number.isSafeInteger(delivery.attempt) || delivery.attempt < 1 ||
+      !worker || worker.length > 128 || typeof delivered !== 'boolean') throw new Error('INVALID_TRUST_REVOCATION_DELIVERY');
+  const event = delivered ? 'REVOKE_DELIVERED' : 'REVOKE_DELIVERY_FAILED';
+  const nextState = delivered ? 'DELIVERED' : 'RETRY';
+  const delaySeconds = Math.min(3600, 2 ** Math.min(delivery.attempt, 11));
+  const result = ledgerSql(`WITH completed AS (
+    UPDATE unified7_trust_revocation_outbox SET state=${sqlText(nextState)},
+      lease_until=${delivered ? 'NULL' : `now()+interval '${delaySeconds} seconds'`},updated_at=now()
+    WHERE id=${delivery.id} AND state='RETRY' AND attempt_count=${delivery.attempt} AND lease_until > now()
+    RETURNING grant_id,id,attempt_count
+  ), audit AS (
+    INSERT INTO unified7_trust_grant_audit(grant_id,event_type,actor,details)
+    SELECT grant_id,${sqlText(event)},${sqlText(worker)},jsonb_build_object('outboxId',id,'attempt',attempt_count) FROM completed RETURNING id
+  ) SELECT count(*) FROM completed;`);
+  return result === '1';
+}
+
+export type TrustIntentClaim = {
+  nonce: string;
+  idempotencyKey: string;
+  intentHash: string;
+  grantId: string;
+  subjectId: string;
+  provider: string;
+  operation: TrustOperation;
+  expiresAtSeconds: number;
+  actor: string;
+};
+
+type TrustIntentClaimResult =
+  | { status: 'CLAIMED' | 'RECOVERED'; attempt: number }
+  | { status: 'DUPLICATE' | 'CONFLICT' | 'AUTHORIZATION_DENIED' };
+
+export function claimTrustIntent(input: TrustIntentClaim, nowSeconds = Math.floor(Date.now() / 1000)): TrustIntentClaimResult {
+  if (!TRUST_NONCE_RE.test(input.nonce) || !/^[A-Za-z0-9_-]{16,128}$/.test(input.idempotencyKey) ||
+      !/^[0-9a-f]{64}$/.test(input.intentHash) || !Number.isSafeInteger(input.expiresAtSeconds) || !Number.isSafeInteger(nowSeconds) ||
+      input.expiresAtSeconds <= nowSeconds || input.expiresAtSeconds - nowSeconds > 300 ||
+      !TRUST_OPERATIONS.includes(input.operation) || !input.grantId || input.grantId.length > 128 ||
+      !input.subjectId.trim() || input.subjectId.length > 255 || !input.provider.trim() || input.provider.length > 128 ||
+      !input.actor.trim() || input.actor.length > 128) {
+    throw new Error('INVALID_TRUST_INTENT_CLAIM');
+  }
+  const expires = `to_timestamp(${input.expiresAtSeconds})`;
+  const nonce = sqlText(input.nonce);
+  const key = sqlText(input.idempotencyKey);
+  const hash = sqlText(input.intentHash);
+  const grantId = sqlText(input.grantId);
+  const subject = sqlText(input.subjectId);
+  const provider = sqlText(input.provider);
+  const operation = sqlText(input.operation);
+  const actor = sqlText(input.actor);
+  const sql = `WITH inserted AS (
+    INSERT INTO unified7_transaction_intent(nonce,idempotency_key,intent_hash,grant_id,provider_connection_id,subject_id,provider,operation,state,authorized_at,expires_at,lease_until,attempt_count)
+    SELECT ${nonce}::uuid,${key},${hash},g.id,g.provider_connection_id,${subject},${provider},${operation},'EXECUTING',to_timestamp(${nowSeconds}),${expires},to_timestamp(${nowSeconds + 120}),1
+    FROM unified7_trust_grant g WHERE g.id=${grantId} AND g.subject_id=${subject} AND g.provider=${provider}
+      AND g.state='ACTIVE' AND g.expires_at > to_timestamp(${nowSeconds}) AND g.capabilities ? ${operation}
+    ON CONFLICT DO NOTHING RETURNING nonce,attempt_count
+  ), recovered AS (
+    UPDATE unified7_transaction_intent SET state='EXECUTING',lease_until=to_timestamp(${nowSeconds + 120}),attempt_count=attempt_count+1,updated_at=now()
+    WHERE nonce=${nonce}::uuid AND idempotency_key=${key} AND intent_hash=${hash} AND grant_id=${grantId} AND state='EXECUTING' AND lease_until < to_timestamp(${nowSeconds}) AND expires_at > to_timestamp(${nowSeconds})
+    AND EXISTS (SELECT 1 FROM unified7_trust_grant g WHERE g.id=${grantId} AND g.state='ACTIVE' AND g.expires_at > to_timestamp(${nowSeconds}) AND g.capabilities ? ${operation})
+    AND NOT EXISTS (SELECT 1 FROM inserted) RETURNING nonce,attempt_count
+  ), logged AS (
+    INSERT INTO unified7_trust_audit(nonce,event_type,actor,details)
+    SELECT nonce,CASE WHEN EXISTS(SELECT 1 FROM inserted) THEN 'EXECUTION_CLAIMED' ELSE 'RETRY_CLAIMED' END,${actor},'{}'::jsonb
+    FROM (SELECT nonce FROM inserted UNION ALL SELECT nonce FROM recovered) claimed RETURNING nonce
+  )
+  SELECT 'CLAIMED:' || attempt_count FROM inserted
+  UNION ALL
+  SELECT 'RECOVERED:' || attempt_count FROM recovered;`;
+  const result = ledgerSql(sql);
+  const claim = /^(CLAIMED|RECOVERED):([1-9]\d*)$/.exec(result);
+  if (claim) {
+    return { status: claim[1] === 'CLAIMED' ? 'CLAIMED' : 'RECOVERED', attempt: Number(claim[2]) };
+  }
+
+  // Read with a fresh snapshot after a concurrent insert has finished.
+  const status = ledgerSql(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM unified7_transaction_intent
+    WHERE (nonce=${nonce}::uuid OR idempotency_key=${key})
+      AND (nonce<>${nonce}::uuid OR idempotency_key<>${key} OR intent_hash<>${hash} OR grant_id<>${grantId})
+  ) THEN 'CONFLICT' WHEN NOT EXISTS (
+    SELECT 1 FROM unified7_trust_grant WHERE id=${grantId} AND subject_id=${subject} AND provider=${provider}
+      AND state='ACTIVE' AND expires_at > to_timestamp(${nowSeconds}) AND capabilities ? ${operation}
+  ) THEN 'AUTHORIZATION_DENIED' ELSE 'DUPLICATE' END;`);
+  return { status: status === 'CONFLICT' ? 'CONFLICT' : status === 'AUTHORIZATION_DENIED' ? 'AUTHORIZATION_DENIED' : 'DUPLICATE' };
+}
+
+export function recordTrustIntentSettlement(input: { nonce: string; attempt: number; providerReference: string; evidence: unknown; actor: string }): void {
+  if (!TRUST_NONCE_RE.test(input.nonce) || !Number.isSafeInteger(input.attempt) || input.attempt < 1 || !input.providerReference || input.providerReference.length > 255 || !input.actor || input.actor.length > 128 || input.evidence == null) throw new Error('INVALID_TRUST_SETTLEMENT');
+  const nonce = sqlText(input.nonce);
+  const reference = sqlText(input.providerReference);
+  const actor = sqlText(input.actor);
+  const evidenceJson = JSON.stringify(input.evidence);
+  const evidence = sqlText(evidenceJson);
+  const evidenceHash = sqlText(createHash('sha256').update(evidenceJson).digest('hex'));
+  const result = ledgerSql(`WITH settled AS (
+    UPDATE unified7_transaction_intent SET state='SETTLED',provider_reference=${reference},settlement_evidence=${evidence}::jsonb,lease_until=NULL,updated_at=now()
+    WHERE nonce=${nonce}::uuid AND state='EXECUTING' AND attempt_count=${input.attempt}
+      AND lease_until > now() RETURNING nonce
+  ), audit AS (
+    INSERT INTO unified7_trust_audit(nonce,event_type,actor,evidence_hash,details)
+    SELECT nonce,'SETTLED',${actor},${evidenceHash},jsonb_build_object('providerReference',${reference}) FROM settled RETURNING id
+  ) SELECT count(*) FROM settled;`);
+  if (result !== '1') throw new Error('TRUST_INTENT_NOT_SETTLEABLE');
+}
+
+export function recordTrustIntentReview(input: { nonce: string; attempt: number; reason: string; actor: string }): void {
+  if (!TRUST_NONCE_RE.test(input.nonce) || !Number.isSafeInteger(input.attempt) || input.attempt < 1 ||
+      !input.reason || input.reason.length > 256 || !input.actor || input.actor.length > 128) {
+    throw new Error('INVALID_TRUST_INTENT_REVIEW');
+  }
+  const nonce = sqlText(input.nonce);
+  const actor = sqlText(input.actor);
+  const reason = sqlText(input.reason);
+  const evidenceHash = sqlText(createHash('sha256').update(input.reason).digest('hex'));
+  const result = ledgerSql(`WITH reviewed AS (
+    UPDATE unified7_transaction_intent SET state='REVIEW',lease_until=NULL,updated_at=now()
+    WHERE nonce=${nonce}::uuid AND state='EXECUTING' AND attempt_count=${input.attempt} RETURNING nonce
+  ), audit AS (
+    INSERT INTO unified7_trust_audit(nonce,event_type,actor,evidence_hash,details)
+    SELECT nonce,'REJECTED',${actor},${evidenceHash},jsonb_build_object('reason',${reason}) FROM reviewed RETURNING id
+  ) SELECT count(*) FROM reviewed;`);
+  if (result !== '1') throw new Error('TRUST_INTENT_NOT_REVIEWABLE');
+}

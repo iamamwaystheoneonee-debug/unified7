@@ -11,7 +11,6 @@ export interface ParsedCoinbaseCredentials {
 export interface CoinbaseRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
-  query?: string;
   body?: any;
   keyId?: string;
   secretRaw?: string;
@@ -227,8 +226,7 @@ export async function coinbaseRequest<T = any>(options: CoinbaseRequestOptions):
   }
 
   const jwt = generateCoinbaseJWT(creds.apiKeyId, creds.privateKeyPem, path, method, host);
-  const query = options.query ? (options.query.startsWith('?') ? options.query : `?${options.query}`) : '';
-  const url = `https://${host}${path}${query}`;
+  const url = `https://${host}${path}`;
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${jwt}`,
