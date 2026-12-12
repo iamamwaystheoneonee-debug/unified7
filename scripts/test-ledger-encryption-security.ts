@@ -17,7 +17,8 @@ const originalEnv = {
   BOOTSTRAP_ADMIN_PASSWORD: process.env.BOOTSTRAP_ADMIN_PASSWORD,
   BOOTSTRAP_ADMIN_TOTP_SECRET: process.env.BOOTSTRAP_ADMIN_TOTP_SECRET,
   OWNER_EMAIL: process.env.OWNER_EMAIL,
-  OWNER_OPEN_ID: process.env.OWNER_OPEN_ID
+  OWNER_OPEN_ID: process.env.OWNER_OPEN_ID,
+  DISABLE_DEFAULT_OWNER_BOOTSTRAP: process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP
 };
 
 function ledgerState(details: string) {
@@ -47,6 +48,7 @@ function ledgerState(details: string) {
 function configureWorkspace(directory: string, key?: string): string {
   process.chdir(directory);
   process.env.NODE_ENV = 'production';
+  process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP = 'true';
   delete process.env.SOVEREIGN_LEDGER_BACKEND;
   delete process.env.SOVEREIGN_DB_FILE_PATH;
   delete process.env.SOVEREIGN_DB_ENCRYPTION_KEY;

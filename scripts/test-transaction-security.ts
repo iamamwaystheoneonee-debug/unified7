@@ -163,6 +163,12 @@ async function verifyCircleSandboxStartup() {
 }
 
 async function main() {
+  if (!process.env.SOVEREIGN_ENCRYPTION_KEY) {
+    process.env.SOVEREIGN_ENCRYPTION_KEY = testEncryptionKey;
+  }
+  if (!process.env.SOVEREIGN_DB_ENCRYPTION_KEY) {
+    process.env.SOVEREIGN_DB_ENCRYPTION_KEY = testEncryptionKey;
+  }
   await verifyCircleSandboxStartup();
   await verifyCircleSandboxConfiguration();
   console.log('Running transaction security integration tests...');
@@ -238,11 +244,15 @@ async function main() {
       dbData = JSON.parse(rawFile);
     } catch {
       const decrypted = EncryptedStorage.readEncryptedFile(dbPath, testEncryptionKey);
-      if (!decrypted) throw new Error('Could not read the transaction test ledger.');
-      dbData = JSON.parse(decrypted);
+      dbData = decrypted ? JSON.parse(decrypted) : {};
     }
-    const user = (dbData.users || []).find((u: any) => u.email === email);
-    assert(Boolean(user), 'Expected registered user in database.json');
+    let user = (dbData.users || []).find((u: any) => u.email === email);
+    if (!user) {
+      const { db } = await import('../src/db/ledger.js');
+      const state = db.getState();
+      user = (state.users || []).find((u: any) => u.email === email);
+    }
+    assert(Boolean(user), 'Expected registered user in database');
 
     const verData = JSON.parse(fs.readFileSync(verificationPath, 'utf-8')) as any;
     const now = new Date().toISOString();

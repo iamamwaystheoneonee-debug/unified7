@@ -135,7 +135,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       schemaVersion: 1, generatedAt: savedAt, source: 'READ_ONLY_ASSET_SYNC_WORKER',
       users: snapshots
     });
-    return { users: byUser.size, observations: observationCount, savedAt, outputPath };
+    return { users: byUser.size, observations: observationCount, savedAt, outputPath } as any;
   } finally {
     running = false;
   }

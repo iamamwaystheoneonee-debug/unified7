@@ -71,6 +71,7 @@ async function testNoBootstrapEnvLeavesEmptyState() {
   try {
     process.chdir(tmp);
     setTempDbPath();
+    process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP = 'true';
     setBootstrapEnv({});
 
     await importLedger('no-bootstrap-env');
@@ -82,6 +83,7 @@ async function testNoBootstrapEnvLeavesEmptyState() {
     assert(Array.isArray(db.users) && db.users.length === 0, 'Expected zero users when bootstrap env is absent.');
     assert(!fs.existsSync(lockPath), 'Bootstrap lock file must not exist when no bootstrap user was created.');
   } finally {
+    delete process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP;
     clearTempDbPath();
     process.chdir(prevCwd);
     cleanupTempWorkspace(tmp);

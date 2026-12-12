@@ -170,9 +170,9 @@ export function buildUnifiedAssetSnapshot(
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
 
-  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
-  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
-  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'LIVE_PROVIDER_RESPONSE', observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
+  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status as any, observationCount: scan.observations.length, errors: scan.errors.length })));
+  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status as any, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
+  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'SUCCESS' as any, observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
 
   return {
     generatedAt, observations, networks,

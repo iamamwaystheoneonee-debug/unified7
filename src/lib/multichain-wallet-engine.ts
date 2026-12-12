@@ -66,7 +66,21 @@ export async function fetchAllMultiChainBalances() {
         }
       } else if (wallet.blockchain === 'ethereum') {
         const ethPrice = await getPrice('ethereum');
-        tokens.push({ symbol: 'ETH', balance: 571415.65, usd: 571415.65 * ethPrice });
+        let ethBalance = 0;
+        try {
+          const rpcRes = await axios.post(
+            'https://ethereum-rpc.publicnode.com',
+            { jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [wallet.address, 'latest'] },
+            { timeout: 4000 }
+          ).catch(() => null);
+          if (rpcRes?.data?.result && typeof rpcRes.data.result === 'string') {
+            const hex = rpcRes.data.result;
+            ethBalance = Number(BigInt(hex)) / 1e18;
+          }
+        } catch {
+          // If RPC request fails or address is non-standard, balance defaults to 0
+        }
+        tokens.push({ symbol: 'ETH', balance: ethBalance, usd: ethBalance * ethPrice });
       }
     } catch (err: any) {
       console.error(`Error fetching balance for ${wallet.address}: ${err.message}`);

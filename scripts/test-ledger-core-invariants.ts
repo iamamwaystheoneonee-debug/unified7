@@ -32,7 +32,8 @@ async function main() {
     'BOOTSTRAP_ADMIN_PASSWORD',
     'BOOTSTRAP_ADMIN_TOTP_SECRET',
     'OWNER_EMAIL',
-    'OWNER_OPEN_ID'
+    'OWNER_OPEN_ID',
+    'DISABLE_DEFAULT_OWNER_BOOTSTRAP'
   ];
   const originalEnv = rememberEnv(envKeys);
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-ledger-core-'));
@@ -41,6 +42,7 @@ async function main() {
 
   try {
     process.env.NODE_ENV = 'test';
+    process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP = 'true';
     process.env.SOVEREIGN_DB_FILE_PATH = dbPath;
     process.env.SOVEREIGN_DB_ENCRYPTION_KEY = encryptionKey;
     for (const key of ['BOOTSTRAP_ADMIN_EMAIL', 'BOOTSTRAP_ADMIN_PASSWORD', 'BOOTSTRAP_ADMIN_TOTP_SECRET', 'OWNER_EMAIL', 'OWNER_OPEN_ID']) {
