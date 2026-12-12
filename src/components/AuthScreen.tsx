@@ -43,6 +43,7 @@ export default function AuthScreen({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mfaCode, setMfaCode] = useState('');
+  const [emailMfaChallengeId, setEmailMfaChallengeId] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [region, setRegion] = useState<'US' | 'CA'>('US');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -100,7 +101,9 @@ export default function AuthScreen({
         ? (passwordResetToken ? { token: passwordResetToken, password } : { email })
         : isSignUp
           ? { email, password, firstName, lastName, citizenship: region }
-          : { email, password, mfaCode };
+          : emailMfaChallengeId
+            ? { email, password, emailMfaChallengeId, emailMfaCode: mfaCode }
+            : { email, password, mfaCode };
 
       const result = await safeJsonFetch(endpoint, {
         method: 'POST',
@@ -128,11 +131,20 @@ export default function AuthScreen({
         return;
       }
 
+      if (result?.emailMfaRequired && typeof result.challengeId === 'string') {
+        setEmailMfaChallengeId(result.challengeId);
+        setMfaCode('');
+        showToast(result.message || 'A sign-in code was sent to your verified account email.', 'info');
+        return;
+      }
+
       if (result?.token) {
         sessionStorage.setItem('cb_auth_jwt_token', result.token);
         localStorage.setItem('cb_auth_jwt_token', result.token);
         localStorage.setItem('cb_auth_authenticated', 'true');
       }
+      setEmailMfaChallengeId('');
+      setMfaCode('');
 
       const name = result?.user?.name || email.split('@')[0];
       onLoginSuccess({
@@ -207,7 +219,11 @@ export default function AuthScreen({
                   type="email"
                   placeholder="Principal Email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailMfaChallengeId('');
+                    setMfaCode('');
+                  }}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-bold focus:border-slate-900"
                 />
               </div>
@@ -218,7 +234,11 @@ export default function AuthScreen({
                   type={showPassword ? 'text' : 'password'}
                   placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Security Token'}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setEmailMfaChallengeId('');
+                    setMfaCode('');
+                  }}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-10 py-3 rounded-xl text-xs font-mono font-bold"
                 />
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3.5">
@@ -233,11 +253,26 @@ export default function AuthScreen({
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    placeholder="Authenticator code (if enabled)"
+                    placeholder={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code (if enabled)'}
                     value={mfaCode}
                     onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                     className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-mono font-bold tracking-[0.3em]"
                   />
+                  {emailMfaChallengeId && (
+                    <div className="mt-2 flex items-center justify-between gap-3 text-[11px]">
+                      <span className="text-slate-500">Check your verified email for the 6-digit code.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmailMfaChallengeId('');
+                          setMfaCode('');
+                        }}
+                        className="shrink-0 font-bold text-indigo-700 hover:text-indigo-900"
+                      >
+                        Use authenticator
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -246,7 +281,7 @@ export default function AuthScreen({
               type="submit"
               className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-widest rounded-xl transition shadow-xl active:scale-95 flex items-center justify-center gap-2"
             >
-              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : 'Authorize Login'}
+              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : emailMfaChallengeId ? 'Verify and Sign In' : 'Authorize Login'}
               <ArrowRight className="w-4 h-4" />
             </button>
 

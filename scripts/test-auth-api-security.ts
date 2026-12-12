@@ -10,6 +10,62 @@ const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-a
 const dbPath = path.join(testDataDirectory, 'database.json');
 const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
 const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
+const smtpMessages: string[] = [];
+
+function createSmtpTestServer() {
+  return net.createServer((socket) => {
+    let buffer = '';
+    let inData = false;
+    let authStep = 0;
+    socket.write('220 localhost ESMTP test server\r\n');
+    socket.on('data', (chunk) => {
+      buffer += String(chunk);
+      while (true) {
+        if (inData) {
+          const end = buffer.indexOf('\r\n.\r\n');
+          if (end < 0) return;
+          smtpMessages.push(buffer.slice(0, end));
+          buffer = buffer.slice(end + 5);
+          inData = false;
+          socket.write('250 2.0.0 queued\r\n');
+          continue;
+        }
+
+        const lineEnd = buffer.indexOf('\r\n');
+        if (lineEnd < 0) return;
+        const line = buffer.slice(0, lineEnd);
+        buffer = buffer.slice(lineEnd + 2);
+        if (authStep === 1) {
+          authStep = 2;
+          socket.write('334 UGFzc3dvcmQ6\r\n');
+          continue;
+        }
+        if (authStep === 2) {
+          authStep = 0;
+          socket.write('235 2.7.0 authenticated\r\n');
+          continue;
+        }
+        const command = line.split(' ')[0]?.toUpperCase();
+        if (command === 'EHLO' || command === 'HELO') {
+          socket.write('250-localhost\r\n250-AUTH LOGIN\r\n250 SIZE 35882577\r\n');
+        } else if (command === 'AUTH') {
+          authStep = 1;
+          socket.write('334 VXNlcm5hbWU6\r\n');
+        } else if (command === 'MAIL' || command === 'RCPT') {
+          socket.write('250 2.1.0 accepted\r\n');
+        } else if (command === 'DATA') {
+          inData = true;
+          socket.write('354 End data with <CR><LF>.<CR><LF>\r\n');
+        } else if (command === 'QUIT') {
+          socket.write('221 2.0.0 closing connection\r\n');
+          socket.end();
+        } else {
+          socket.write('235 2.7.0 authenticated\r\n');
+        }
+      }
+    });
+  });
+}
 
 async function getAvailablePort(): Promise<number> {
   return await new Promise<number>((resolve, reject) => {
@@ -69,9 +125,18 @@ async function main() {
   console.log('Running auth API security integration tests...');
 
   let serverProc: ReturnType<typeof spawn> | null = null;
+  const smtpServer = createSmtpTestServer();
 
   try {
     const testPort = await getAvailablePort();
+    const smtpPort = await new Promise<number>((resolve, reject) => {
+      smtpServer.once('error', reject);
+      smtpServer.listen(0, '127.0.0.1', () => {
+        const address = smtpServer.address();
+        if (!address || typeof address === 'string') return reject(new Error('SMTP test server did not bind.'));
+        resolve(address.port);
+      });
+    });
 
     fs.writeFileSync(
       dbPath,
@@ -107,7 +172,13 @@ async function main() {
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
         BOOTSTRAP_ADMIN_NAME: 'Secure Admin',
         BOOTSTRAP_ADMIN_CITIZENSHIP: 'US',
-        BOOTSTRAP_ADMIN_KYC_LEVEL: '2'
+        BOOTSTRAP_ADMIN_KYC_LEVEL: '2',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: String(smtpPort),
+        SMTP_USER: 'smtp-test-user',
+        SMTP_PASS: 'smtp-test-password',
+        SMTP_FROM: 'security@example.test',
+        SMTP_FROM_NAME: 'UNIFIED7 Test'
       }
     });
 
@@ -173,6 +244,47 @@ async function main() {
     const blockedTransferBody = await blockedDisbursement.json();
     assert(blockedDisbursement.status === 403, `Expected password-only wallet send to be blocked with 403, got ${blockedDisbursement.status}.`);
     assert(blockedTransferBody?.error === 'MFA_REQUIRED', 'Expected the wallet send block to require MFA.');
+
+    const emailChallengeResponse = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@secure.local', password: 'CorrectHorseBatteryStaple!42' })
+    });
+    const emailChallengeBody = await emailChallengeResponse.json() as any;
+    assert(emailChallengeResponse.status === 200, `Expected email MFA challenge 200, got ${emailChallengeResponse.status}.`);
+    assert(emailChallengeBody?.emailMfaRequired === true, 'Expected sign-in to require email MFA for the two-factor account.');
+    assert(typeof emailChallengeBody?.challengeId === 'string', 'Expected an opaque email MFA challenge identifier.');
+    const sentEmail = smtpMessages.slice().reverse().find(message => message.includes('Your UNIFIED7 sign-in code is'));
+    const emailCode = sentEmail?.match(/Your UNIFIED7 sign-in code is (\d{6})\./)?.[1];
+    assert(Boolean(emailCode), 'Expected the local SMTP provider to accept an email containing a sign-in code.');
+
+    const emailMfaLogin = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@secure.local',
+        password: 'CorrectHorseBatteryStaple!42',
+        emailMfaChallengeId: emailChallengeBody.challengeId,
+        emailMfaCode: emailCode
+      })
+    });
+    const emailMfaLoginBody = await emailMfaLogin.json() as any;
+    const emailMfaCookie = parseCookie(emailMfaLogin.headers.get('set-cookie'));
+    assert(emailMfaLogin.status === 200, `Expected email MFA sign-in 200, got ${emailMfaLogin.status}.`);
+    assert(emailMfaLoginBody?.user?.mfa === true, 'Expected email MFA to issue an MFA-verified session.');
+    assert(Boolean(emailMfaCookie), 'Expected a session cookie after email MFA sign-in.');
+
+    const replayedEmailMfa = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'admin@secure.local',
+        password: 'CorrectHorseBatteryStaple!42',
+        emailMfaChallengeId: emailChallengeBody.challengeId,
+        emailMfaCode: emailCode
+      })
+    });
+    assert(replayedEmailMfa.status === 401, `Expected consumed email MFA challenge replay to fail with 401, got ${replayedEmailMfa.status}.`);
 
     const mfa = generateTotpCode('JBSWY3DPEHPK3PXP');
 
@@ -276,6 +388,7 @@ async function main() {
         processToStop.kill();
       });
     }
+    await new Promise<void>((resolve) => smtpServer.close(() => resolve()));
 
     fs.rmSync(testDataDirectory, { recursive: true, force: true });
   }

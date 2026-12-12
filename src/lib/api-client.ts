@@ -69,27 +69,32 @@ export async function safeJsonFetch(path: string, options: RequestInit = {}, ret
       }
     });
 
-    const contentType = response.headers.get('content-type');
-
-    if (contentType && contentType.includes('application/json')) {
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || data.error || `Server Error (${response.status})`);
-      }
-      return data;
-    }
-
-    // Handle HTML error pages (Common when URL is wrong)
+    const contentType = response.headers.get('content-type') || '';
     const text = await response.text();
-    if (text.trim().startsWith('<')) {
-      throw new Error(`Invalid Server Response: Server returned HTML instead of JSON. This usually means your "Backend Server URL" is wrong or the server is down. (URL: ${url})`);
+    if (!text.trim()) {
+      throw new Error(
+        `Backend returned an empty HTTP ${response.status} response from ${url}. Check that the UNIFIED7 API server is running and that this URL points to its forwarded backend port.`
+      );
     }
 
+    let data: any;
     try {
-      return JSON.parse(text);
+      data = JSON.parse(text);
     } catch {
-      throw new Error(`Data format error from ${url}. Please check your server configuration.`);
+      if (text.trim().startsWith('<')) {
+        throw new Error(
+          `Invalid server response (HTTP ${response.status}): the backend URL returned HTML instead of JSON. Check the backend server URL and port forwarding.`
+        );
+      }
+      throw new Error(
+        `Backend returned a non-JSON HTTP ${response.status} response (${contentType || 'unknown content type'}). Check that the URL points to the UNIFIED7 API server.`
+      );
     }
+
+    if (!response.ok) {
+      throw new Error(data?.message || data?.error || `Server Error (${response.status})`);
+    }
+    return data;
   } catch (err: any) {
     const errMessage = err.message || String(err);
     const isTransient = errMessage.includes('ERR_NETWORK_CHANGED') ||

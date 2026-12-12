@@ -33,6 +33,21 @@
       "status": "historical_report",
       "commit": "b8e1334a",
       "scope": "local lint/build/full tests and HTTP health passed; not live avatar acceptance"
+    },
+    {
+      "id": "pr215-docker-local-validation-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "Docker image built successfully; isolated startup fail-closed verified for missing production ledger",
+      "commit": "local-pr-215-review",
+      "blocker": "Production ledger database and restored backup evidence remain unavailable"
+    },
+    {
+      "id": "recovery-email-delivery-2026-12-12",
+      "status": "unknown_external_access",
+      "date": "2026-12-12",
+      "scope": "Local MailerSend, SMTP, and Twilio environment variables absent; GitHub secret-list access denied; production provider configuration could not be inspected",
+      "evidence": "Direct local environment-name check and GitHub API HTTP 403; no message sent"
     }
   ]
 }

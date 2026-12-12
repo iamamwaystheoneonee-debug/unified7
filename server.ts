@@ -7651,7 +7651,7 @@ app.post('/api/auth/google', async (req, res) => {
 
 
 app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), async (req, res) => {
-  const { email, password, mfaCode } = req.body || {};
+  const { email, password, mfaCode, emailMfaChallengeId, emailMfaCode } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'INVALID_CREDENTIALS', message: 'Email and password are required.' });
   }
@@ -7699,10 +7699,93 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
 
     let mfaVerified = false;
     if (user.twoFactorEnabled) {
-      if (!mfaCode) return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
-      const mfaResult = consumeUserTotpCode(user, String(mfaCode), ipAddress);
-      if (mfaResult.ok === false) return sendMfaFailure(res, mfaResult);
-      mfaVerified = true;
+      if (emailMfaChallengeId) {
+        const challengeId = String(emailMfaChallengeId);
+        const submittedCode = String(emailMfaCode || '');
+        if (!/^[a-f0-9]{64}$/i.test(challengeId) || !/^\d{6}$/.test(submittedCode)) {
+          return res.status(401).json({ error: 'INVALID_MFA_CODE', message: 'Enter the 6-digit code sent to your verified account email.' });
+        }
+
+        const codeHash = crypto.createHmac('sha256', JWT_SECRET)
+          .update(`login-email-mfa-v1:${user.id}:${challengeId}:${submittedCode}`)
+          .digest('hex');
+        const verification = db.consumeLoginEmailMfaChallenge(user.id, challengeId, codeHash, Date.now());
+        if (verification !== 'verified') {
+          const locked = verification === 'locked';
+          recordMfaAudit(
+            String(user.id),
+            'EMAIL_MFA_VERIFICATION',
+            'failure',
+            verification === 'expired' ? 'Email sign-in challenge expired' : 'Email sign-in code rejected',
+            ipAddress
+          );
+          return res.status(locked ? 429 : 401).json({
+            error: locked ? 'MFA_RATE_LIMITED' : verification === 'expired' ? 'MFA_CODE_EXPIRED' : 'INVALID_MFA_CODE',
+            message: locked
+              ? 'Too many email-code attempts. Request a new sign-in code.'
+              : verification === 'expired'
+                ? 'The email sign-in code expired. Sign in again to request a new one.'
+                : 'The email sign-in code is incorrect.'
+          });
+        }
+        recordMfaAudit(String(user.id), 'EMAIL_MFA_VERIFICATION', 'success', 'Email sign-in code verified', ipAddress);
+        mfaVerified = true;
+      } else if (mfaCode) {
+        const mfaResult = consumeUserTotpCode(user, String(mfaCode), ipAddress);
+        if (mfaResult.ok === false) return sendMfaFailure(res, mfaResult);
+        db.clearLoginEmailMfaChallenge(String(user.id));
+        mfaVerified = true;
+      } else {
+        const now = Date.now();
+        const existingChallenge = db.getLoginEmailMfaChallenge(String(user.id));
+        if (existingChallenge && existingChallenge.expiresAt > now && now - existingChallenge.createdAt < 60_000) {
+          return res.json({
+            success: true,
+            emailMfaRequired: true,
+            challengeId: existingChallenge.id,
+            message: 'A sign-in code was recently sent to your verified account email. Enter it to continue.'
+          });
+        }
+
+        const challengeId = crypto.randomBytes(32).toString('hex');
+        const code = String(crypto.randomInt(100000, 1000000));
+        const challenge = {
+          id: challengeId,
+          codeHash: crypto.createHmac('sha256', JWT_SECRET)
+            .update(`login-email-mfa-v1:${user.id}:${challengeId}:${code}`)
+            .digest('hex'),
+          createdAt: now,
+          expiresAt: now + 10 * 60 * 1000,
+          attempts: 0
+        };
+        db.setLoginEmailMfaChallenge(String(user.id), challenge);
+
+        const delivery = await sendServerlessEmail({
+          category: 'OTP_CODE',
+          recipientEmail: String(user.email),
+          recipientName: String(user.name || ''),
+          subject: 'Your UNIFIED7 sign-in code',
+          title: 'Sign-in verification',
+          bodyText: `Your UNIFIED7 sign-in code is ${code}. It expires in 10 minutes. If you did not request this, ignore this email.`,
+          detailsHtml: `<p style="font-size:28px;font-weight:700;letter-spacing:8px">${code}</p><p>This code expires in 10 minutes. If you did not request this, ignore this email.</p>`
+        });
+        if (!delivery.success) {
+          db.clearLoginEmailMfaChallenge(String(user.id), challengeId);
+          recordMfaAudit(String(user.id), 'EMAIL_MFA_DELIVERY', 'failure', 'Email sign-in code delivery failed', ipAddress);
+          return res.status(503).json({
+            error: 'EMAIL_MFA_DELIVERY_FAILED',
+            message: 'Email verification is temporarily unavailable. Use your authenticator code or contact support.'
+          });
+        }
+
+        recordMfaAudit(String(user.id), 'EMAIL_MFA_DELIVERY', 'success', 'Email sign-in code accepted by configured provider', ipAddress);
+        return res.json({
+          success: true,
+          emailMfaRequired: true,
+          challengeId,
+          message: 'A sign-in code was sent to your verified account email. Enter it to continue.'
+        });
+      }
     }
 
     // --- NEW: Phone OTP Integration ---
