@@ -55,6 +55,7 @@ export async function sendSovereignAlert(options: AlertNotificationOptions): Pro
   const smtpPort = parseInt(process.env.SMTP_PORT || '587', 10);
   const smtpUser = process.env.SMTP_USER;
   const smtpPass = process.env.SMTP_PASS;
+  const smtpRequireTls = (process.env.SMTP_REQUIRE_TLS || 'true').toLowerCase() === 'true';
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
@@ -62,6 +63,8 @@ export async function sendSovereignAlert(options: AlertNotificationOptions): Pro
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
+        requireTLS: smtpRequireTls,
+        tls: { rejectUnauthorized: true },
         auth: { user: smtpUser, pass: smtpPass },
       });
 

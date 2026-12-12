@@ -64,6 +64,7 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
   const smtpPort = parseInt((await secretsManager.getSecret('SMTP_PORT', '587')), 10);
   const smtpUser = await secretsManager.getSecret('SMTP_USER');
   const smtpPass = await secretsManager.getSecret('SMTP_PASS');
+  const smtpRequireTls = (await secretsManager.getSecret('SMTP_REQUIRE_TLS', 'true')).toLowerCase() === 'true';
 
   if (smtpHost && smtpUser && smtpPass) {
     try {
@@ -71,6 +72,8 @@ export async function sendServerlessEmail(options: EmailDispatchOptions): Promis
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
+        requireTLS: smtpRequireTls,
+        tls: { rejectUnauthorized: true },
         auth: { user: smtpUser, pass: smtpPass }
       });
 

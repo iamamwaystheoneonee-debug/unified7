@@ -11,3 +11,12 @@
 - GitHub: verified PR #208 state as MERGED at merge commit 49ce56a06d0b43917f49fb30ce2b5e68c809c5be; reconciled the historical open/unmerged continuity entry.
 - GitHub: counted 50 open pull requests. PR #215 remains merge-conflicting and has failing diagnostic/security checks; no merge or deployment was attempted.
 - Production: `https://sovereigns.ca` and `/api/health` both timed out, so live deployment synchronization, DNS/HTTPS, and deployed commit remain unverified external evidence needs.
+- 2026-12-12 Copilot SDK: refreshed the open-PR count to 48.
+- 2026-12-12 Copilot SDK: resolved the local PR #215 Docker/workflow merge conflicts without changing their merge intent.
+- 2026-12-12 Copilot SDK: `npm run lint`, `npm run build`, and `npm test` passed on the resolved merge tree.
+- 2026-12-12 Copilot SDK: `docker build -t unified7-pr215-validation .` passed. An isolated container startup correctly exited because the production ledger database is missing; no deployment or financial action was attempted.
+- 2026-12-12 Copilot SDK: investigated the account recovery delivery request. Local MailerSend/SMTP/Twilio variables are not configured; GitHub Actions secret listing was denied with HTTP 403, and production secret-manager/Render access is unavailable. Actual delivery remains unverified; no message was sent and no secrets were changed.
+- 2026-12-12 Copilot SDK: added email-code MFA fallback for existing TOTP-protected accounts, storing only keyed code hashes and enforcing expiry, attempt limits, one-time consumption, and provider fail-closed behavior.
+- 2026-12-12 Copilot SDK: improved the API client diagnostic for the supplied Codespaces endpoint, which returned an empty HTTP 404. Local fake-SMTP authentication integration, email-code replay rejection, `npm run lint`, `npm run build`, and `npm test` passed. Production API reachability and real email delivery remain unverified.
+- 2026-12-12 Copilot SDK: recorded verification against implementation commit `7bcbd356`; no production deployment or real email delivery was performed.
+- 2026-12-12 Copilot SDK: aligned all SMTP mail paths with `SMTP_FROM`, `SMTP_FROM_NAME`, and `SMTP_REQUIRE_TLS`; port 587 requires TLS negotiation unless explicitly disabled for local development. `npm run lint` and `npm run build` passed. The full test command reached `test:auth-api-security` but that suite timed out locally and was stopped after a repeat timeout.
