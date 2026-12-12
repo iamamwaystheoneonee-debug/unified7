@@ -1,0 +1,71 @@
+name: U7D focused validation
+on:
+  pull_request:
+    branches: [feat/u7d-reserve-observations]
+  push:
+    branches: [fix/u7d-validation-repair]
+permissions:
+  contents: read
+jobs:
+  u7d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Reproducible contract compilation
+        run: |
+          npm run --silent u7d:compile > /tmp/u7d-first.json
+          npm run --silent u7d:compile > /tmp/u7d-second.json
+          cmp /tmp/u7d-first.json /tmp/u7d-second.json
+      - run: npm run test:u7d-reserves
+      - name: Dependency security audit
+        if: always()
+        run: npm audit --audit-level=high
+  dependency-repair-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Generate compatible dependency repair candidate
+        run: npm audit fix --package-lock-only --ignore-scripts
+        continue-on-error: true
+      - name: Test targeted patched transitive dependencies
+        run: |
+          npm pkg set 'overrides.ethers.ws=>8.22.2 <9' 'overrides.viem.ws=>8.22.2 <9' 'overrides.solc.tmp=>0.2.6 <0.3'
+          npm pkg set 'overrides.@firebase/firestore.@grpc/grpc-js=>=1.14.5 <2' 'overrides.google-gax.@grpc/grpc-js=>=1.14.5 <2'
+          npm pkg set 'overrides.proxy-addr=>2.0.7 <3' 'overrides.websocket-driver=>0.8.2 <0.9'
+          npm pkg set 'dependencies.ws=8.23.2' 'overrides.ethers.ws=8.23.2' 'overrides.viem.ws=8.23.2'
+          npm install --package-lock-only --ignore-scripts
+          npm ci --ignore-scripts
+      - name: Capture structured audit evidence
+        if: always()
+        run: npm audit --json > dependency-audit.json || test -s dependency-audit.json
+      - name: Show candidate dependency changes
+        run: git diff --stat && git diff -- package.json
+      - name: Preserve candidate lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-repair-candidate
+          path: |
+            package.json
+            package-lock.json
+            dependency-audit.json
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run --silent u7d:compile > /tmp/u7d.json
+      - run: npm run test:u7d-reserves
+      - run: npm run build
+      - run: npm test
+      - name: Audit remaining vulnerabilities
+        if: always()
+        run: npm audit --audit-level=high

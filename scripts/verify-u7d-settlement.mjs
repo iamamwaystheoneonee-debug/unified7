@@ -30,6 +30,9 @@ try {
     throw new Error('The U7D contract or holder address is invalid.');
   }
   const amount = BigInt(amountRaw);
+  if (amount >= (1n << 256n) || reference.toLowerCase() === '0x' + '00'.repeat(32) || holder === token) {
+    throw new Error('Invalid settlement amount, reference or holder.');
+  }
   const request = new FetchRequest(rpcUrl);
   request.timeout = 15_000;
   provider = new JsonRpcProvider(request);
@@ -66,8 +69,12 @@ try {
   const settlement = matchingLogs(token, issue ? 'Issued' : 'Redeemed', [reference, holder, amount]);
   const u7d = matchingLogs(token, 'Transfer', issue ? [ZeroAddress, holder, amount] : [holder, ZeroAddress, amount]);
   const usdc = matchingLogs(USDC, 'Transfer', issue ? [issuer, token, amount] : [token, holder, amount]);
-  if (settlement.length !== 1 || !u7d.length || !usdc.length) {
+  if (settlement.length !== 1 || u7d.length !== 1 || usdc.length !== 1) {
     throw new Error('The finalized receipt does not contain the expected U7D and USDC settlement.');
+  }
+
+  if ((await provider.getBlock(blockTag))?.hash !== receipt.blockHash) {
+    throw new Error('The receipt block changed during settlement verification.');
   }
 
   console.log(JSON.stringify({
@@ -75,7 +82,7 @@ try {
     token, holder, usdc: USDC, amountRaw, reference, settlementLogIndex: settlement[0].index,
   }, null, 2));
 } catch (error) {
-  console.error(error instanceof TypeError ? 'Invalid settlement configuration.' : error.shortMessage ?? error.message);
+  console.error('U7D settlement verification failed. Check configuration, finality and matching events.');
   process.exitCode = 1;
 } finally {
   provider?.destroy();
