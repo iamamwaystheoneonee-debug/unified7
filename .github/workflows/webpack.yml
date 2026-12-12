@@ -2,9 +2,9 @@ name: UNIFIED7 Node 22 build
 
 on:
   push:
-    branches: [ "main", "integration/local-development" ]
+    branches: [main]
   pull_request:
-    branches: [ "main", "integration/local-development" ]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,12 +18,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22.x'
           cache: npm
       - name: Install locked dependencies
-        run: npm ci --ignore-scripts
+        run: npm ci
       - name: Build frontend and server
         run: npm run build
