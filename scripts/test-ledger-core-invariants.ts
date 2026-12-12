@@ -32,7 +32,8 @@ async function main() {
     'BOOTSTRAP_ADMIN_PASSWORD',
     'BOOTSTRAP_ADMIN_TOTP_SECRET',
     'OWNER_EMAIL',
-    'OWNER_OPEN_ID'
+    'OWNER_OPEN_ID',
+    'DISABLE_DEFAULT_OWNER_BOOTSTRAP'
   ];
   const originalEnv = rememberEnv(envKeys);
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-ledger-core-'));
@@ -41,6 +42,7 @@ async function main() {
 
   try {
     process.env.NODE_ENV = 'test';
+    process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP = 'true';
     process.env.SOVEREIGN_DB_FILE_PATH = dbPath;
     process.env.SOVEREIGN_DB_ENCRYPTION_KEY = encryptionKey;
     for (const key of ['BOOTSTRAP_ADMIN_EMAIL', 'BOOTSTRAP_ADMIN_PASSWORD', 'BOOTSTRAP_ADMIN_TOTP_SECRET', 'OWNER_EMAIL', 'OWNER_OPEN_ID']) {
@@ -50,7 +52,7 @@ async function main() {
     // A missing production ledger must fail closed without creating a new file.
     const missingProductionPath = path.join(tempRoot, 'src', 'db', 'database.json');
     const ledgerSource = pathToFileURL(path.resolve('src/db/ledger.ts')).href;
-    const childCode = `process.chdir(${JSON.stringify(tempRoot)}); import(${JSON.stringify(ledgerSource)}).then(() => process.exit(3)).catch((error) => { if (error?.message === 'JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED') process.exit(0); console.error(error); process.exit(2); });`;
+    const childCode = `process.chdir(${JSON.stringify(tempRoot)}); import(${JSON.stringify(ledgerSource)}).then(() => process.exit(3)).catch((error) => { if (typeof error?.message === 'string' && (error.message.includes('Production ledger database is missing') || error.message.includes('bootstrap lock exists'))) process.exit(0); console.error(error); process.exit(2); });`;
     const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode], {
       cwd: process.cwd(),
       encoding: 'utf8',

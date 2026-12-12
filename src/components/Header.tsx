@@ -33,8 +33,10 @@ import {
   Mail,
   FileText
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Coin, Holding } from '../types';
 import { NotificationCenter, AppNotification } from './NotificationCenter';
+import BrandMark from './BrandMark';
 
 interface HeaderProps {
   coins: Coin[];
@@ -73,13 +75,11 @@ export default function Header({
   onOpenAppDownload,
   onOpenProof,
   onOpenKeystore,
-  portfolioValue,
   userName,
   userEmail,
   citizenship,
   kycLevel,
   onLogout,
-  realCoinbaseMode,
   backendStatus = 'online',
   notifications,
   onMarkNotifRead,
@@ -104,60 +104,43 @@ export default function Header({
   const filteredCoins = useMemo(() => {
     if (!searchQuery) return [];
 
-    // Create a list of coins to search from
-    const searchList = [...coins];
-
-    // Add assets from holdings if they aren't already in coins list
-    // This handles the "I have a lot of tokens" requirement
-    holdings?.forEach(h => {
-      if (!searchList.some(c => c.symbol === h.symbol)) {
-        searchList.push({
-          id: h.symbol.toLowerCase(),
-          symbol: h.symbol,
-          name: h.symbol,
-          price: 1.00, // Placeholder
-          change24h: 0,
-          color: '#0052FF'
-        } as any);
-      }
-    });
-
-    return searchList.filter(
+    return coins.filter(
       (c) =>
         c.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         c.symbol?.toLowerCase().includes(searchQuery.toLowerCase())
     );
   }, [searchQuery, coins, holdings]);
 
-  const primaryNavItems = [
+  const primaryNavItems: Array<{ id: string; label: string; icon: LucideIcon; badge?: string }> = [
     { id: 'dashboard', label: 'Assets', icon: Wallet },
-    { id: 'copilot', label: 'Copilot AI', badge: 'Agent', icon: Bot },
-    { id: 'yield', label: 'Yield Optimization', badge: 'APY', icon: TrendingUp },
-    { id: 'wallet', label: 'Web3 Wallet', badge: 'Live', icon: Wallet },
+    { id: 'copilot', label: 'Avery AI', icon: Bot },
+    { id: 'yield', label: 'Earn & Borrow', icon: TrendingUp },
+    { id: 'wallet', label: 'Wallet', icon: Wallet },
     { id: 'trade', label: 'Trade', icon: Compass },
-    { id: 'interac-hub', label: 'Interac Hub', badge: 'Bank', icon: Landmark },
+    { id: 'interac-hub', label: 'Banking', icon: Landmark },
     { id: 'sovereign', label: 'Sovereign Hub', icon: ShieldCheck },
-    { id: 'wise-card', label: 'Wise Card', badge: 'API', icon: CreditCard },
-    { id: 'google-pay', label: 'Google Pay & Pass', badge: 'Tap', icon: Smartphone }
+    { id: 'wise-card', label: 'Wise Card', icon: CreditCard },
+    { id: 'google-pay', label: 'Payments', icon: Smartphone }
   ];
 
-  const secondaryNavItems = [
-    { id: 'documents', label: 'My Documents & Certified PDFs', badge: '5 PDFs', icon: FileText, desc: 'Master System Spec, PAD Void Cheque & Audit Proofs' },
-    { id: 'integrations', label: 'Integrations Hub', badge: 'AI/Git', icon: Sparkles, desc: 'Connect 3rd party AI & developer tools' },
-    { id: 'bitcoin-atm', label: 'Bitcoin ATM Hub', badge: 'Cash', icon: Landmark, desc: 'Buy & Sell BTC at physical ATMs' },
+  const secondaryNavItems: Array<{ id: string; label: string; icon: LucideIcon; desc: string; badge?: string }> = [
+    { id: 'documents', label: 'Documents', icon: FileText, desc: 'Documents and generated reports' },
+    { id: 'integrations', label: 'Connected Services', icon: Sparkles, desc: 'Connect authorized services' },
+    { id: 'bitcoin-atm', label: 'Bitcoin ATM', icon: Landmark, desc: 'ATM services and availability' },
     { id: 'profile', label: 'My Profile & Security', icon: User, desc: 'KYC, Security, Google Drive' },
     { id: 'onboarding', label: 'KYC & Limits', icon: ShieldCheck, desc: 'Verification tier & limits' },
-    { id: 'learn', label: 'Learning Rewards', badge: 'Earn $12', icon: Award, desc: 'Earn crypto quizzes' },
+    { id: 'learn', label: 'Learning Rewards', icon: Award, desc: 'Learning and quizzes' },
     { id: 'card', label: 'Coinbase Card', icon: CreditCard, desc: 'Physical debit card' },
     { id: 'history', label: 'Transactions', icon: Clock, desc: 'Audit log & transaction history' },
     { id: 'address', label: 'Address Hub', icon: Wallet, desc: 'Deposit & vault addresses' },
+    { id: 'wallet-creation', label: 'Wallet Creation & Recovery', badge: 'BIP-39', icon: Key, desc: 'Create and recover supported network wallets' },
     { id: 'api', label: 'Developer Hub', icon: Layers, desc: 'CDP API keys & Webhooks' },
-    { id: 'secrets-manager', label: 'Secrets & Enclave', badge: 'HSM', icon: Key, desc: 'Hardware Partition Keys & API Enclave' },
-    { id: 'email-hub', label: 'Serverless Email Hub', badge: 'Relay', icon: Mail, desc: 'Serverless Email Dispatch & Logs' },
-    { id: 'deal-room', label: 'Deal Room & M&A VDR', badge: 'VDR', icon: Briefcase, desc: 'M&A Data Room & Due Diligence' },
-    { id: 'buyer-pipeline', label: 'M&A Buyer Pipeline', badge: '$25M', icon: FileText, desc: 'Acquisition Pipeline & LOI Stage' },
+    { id: 'secrets-manager', label: 'Secrets & Vault', icon: Key, desc: 'Manage configured credentials' },
+    { id: 'email-hub', label: 'Email Hub', icon: Mail, desc: 'Email delivery and logs' },
+    { id: 'deal-room', label: 'Deal Room', icon: Briefcase, desc: 'M&A data room' },
+    { id: 'buyer-pipeline', label: 'Buyer Pipeline', icon: FileText, desc: 'Acquisition pipeline' },
     { id: 'stripe', label: 'Stripe Hub', icon: CreditCard, desc: 'Stripe balance & payouts' },
-    { id: 'deployment-dashboard', label: 'Deployment & Telemetry', badge: '17 Rails', icon: Server, desc: 'Live Gateway Telemetry & Bitcoin RPC' }
+    { id: 'deployment-dashboard', label: 'Deployment & Telemetry', icon: Server, desc: 'Service and deployment status' }
   ];
 
   // Safely deduplicate allNavItems by ID to prevent any duplicate key errors in React
@@ -166,11 +149,99 @@ export default function Header({
   );
 
   const isSecondaryActive = secondaryNavItems.some(item => item.id === currentTab);
+  const sidebarNavItems = [
+    { id: 'dashboard', label: 'Overview', icon: Compass },
+    { id: 'wallet', label: 'Wallet', icon: Wallet },
+    { id: 'interac-hub', label: 'Banking', icon: Landmark },
+    { id: 'google-pay', label: 'Payments', icon: CreditCard },
+    { id: 'trade', label: 'Trade', icon: TrendingUp },
+    { id: 'yield', label: 'Earn & Borrow', icon: Award },
+    { id: 'history', label: 'Transactions', icon: Clock },
+    { id: 'secrets-manager', label: 'Vault & Security', icon: Key },
+    { id: 'integrations', label: 'Connected Services', icon: Sparkles },
+    { id: 'profile', label: 'Settings', icon: User },
+    { id: 'api', label: 'Trust Mesh', icon: ShieldCheck },
+    { id: 'copilot', label: 'Intelligence', icon: Bot }
+  ];
+  const isSidebarMoreActive = secondaryNavItems.some(
+    (item) => item.id === currentTab && !sidebarNavItems.some((navItem) => navItem.id === item.id)
+  );
 
 
   return (
+    <>
+    <aside className="u7-desktop-sidebar" aria-label="Primary navigation">
+      <button
+        type="button"
+        onClick={() => setCurrentTab('dashboard')}
+        className="u7-sidebar-brand"
+        aria-label="UNIFIED7 overview"
+      >
+        <BrandMark size="large" />
+        <span><strong>UNIFIED7</strong><small>SOVEREIGN OS</small></span>
+      </button>
+      <div className="u7-sidebar-section-label">WORKSPACE</div>
+      <nav className="u7-sidebar-nav" aria-label="Workspace">
+        {sidebarNavItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = currentTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setCurrentTab(item.id)}
+              className={`u7-sidebar-link${isActive ? ' is-active' : ''}`}
+              aria-current={isActive ? 'page' : undefined}
+            >
+              <Icon size={17} aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          className={`u7-sidebar-link${isSidebarMoreActive ? ' is-active' : ''}`}
+          onClick={() => setShowMoreHubs((visible) => !visible)}
+          aria-expanded={showMoreHubs}
+        >
+          <Layers size={17} aria-hidden="true" />
+          <span>More modules</span>
+          <ChevronDown className={`u7-sidebar-chevron${showMoreHubs ? ' is-open' : ''}`} size={14} aria-hidden="true" />
+        </button>
+        {showMoreHubs && (
+          <div className="u7-sidebar-more">
+            {secondaryNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setCurrentTab(item.id)}
+                  className={`u7-sidebar-link u7-sidebar-link--nested${isActive ? ' is-active' : ''}`}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </nav>
+      {onOpenAppDownload && (
+        <button type="button" className="u7-sidebar-install" onClick={onOpenAppDownload}>
+          <Smartphone size={16} aria-hidden="true" />
+          <span>Install UNIFIED7</span>
+        </button>
+      )}
+      <button type="button" className="u7-sidebar-assistant" onClick={() => setCurrentTab('copilot')}>
+        <span className="u7-sidebar-assistant__icon"><Bot size={18} aria-hidden="true" /></span>
+        <span><strong>Avery</strong><small>AI · voice opt-in</small></span>
+      </button>
+    </aside>
     <header
-      className={`sticky top-0 z-50 w-full transition-all duration-200 bg-white ${
+      className={`u7-header-toolbar sticky top-0 z-50 w-full transition-all duration-200 bg-white ${
         scrolled ? 'border-b border-gray-200/90 shadow-xs' : 'border-b border-gray-200/60'
       }`}
     >
@@ -180,44 +251,43 @@ export default function Header({
         {/* Left: Brand Logo & Status Indicators */}
         <div className="flex items-center space-x-3 sm:space-x-4 shrink-0">
           <button
+            type="button"
+            onClick={() => setCurrentTab('copilot')}
+            className="u7-header-assistant-greeting"
+          >
+            <span className="u7-header-assistant-greeting__icon"><Bot size={17} aria-hidden="true" /></span>
+            <span><strong>Avery</strong><small>Your UNIFIED7 Intelligence</small></span>
+          </button>
+          <button
             onClick={() => setCurrentTab('dashboard')}
             className="flex items-center space-x-2 cursor-pointer focus:outline-none"
             id="coinbase-logo-btn"
           >
-            <svg
-              className="w-8 h-8 text-[#0052FF]"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              <circle cx="12" cy="12" r="10" />
-            </svg>
+            <BrandMark />
             <span className="text-xl font-bold text-[#0052FF] tracking-tight font-sans select-none hidden sm:inline-block">
-              coinbase
+              UNIFIED7
             </span>
           </button>
 
-          {realCoinbaseMode && (
-            <span className="hidden md:flex items-center space-x-1 px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 select-none shrink-0">
-              <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-              <span>LIVE CDP LEDGER</span>
-            </span>
-          )}
-
           {/* Hardened Vault Status */}
-          <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-full group cursor-help" title="Grounded Truth Security: AES-256-GCM Vault Active">
+          <button
+            type="button"
+            onClick={() => setCurrentTab('profile')}
+            className="u7-header-security-link hidden lg:flex items-center gap-1.5 px-3 py-1 bg-slate-900 border border-slate-800 rounded-full group cursor-pointer"
+            title="Review your account security and MFA settings"
+          >
             <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-            <span className="text-[10px] font-black text-slate-300 tracking-tight uppercase">Encrypted Vault</span>
-            <div className="w-1.5 h-1.5 rounded-full bg-blue-500 group-hover:animate-ping" />
-          </div>
+            <span className="text-[10px] font-black text-slate-300 tracking-tight uppercase">Security controls</span>
+          </button>
 
           <button
             type="button"
             onClick={() => setCurrentTab('google-pay')}
-            className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-emerald-900/90 text-emerald-300 hover:bg-emerald-800 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
+            className="u7-header-wise-link hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-slate-50 text-slate-600 hover:bg-slate-100 text-[11px] font-bold rounded-full border border-slate-200 cursor-pointer transition-all shrink-0"
+            title="Open Wise details. Balances are shown only after a live provider check."
           >
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-            <span>WISE USD: $2,478,350.00</span>
+            <Landmark className="w-3.5 h-3.5" />
+            <span>Wise account</span>
           </button>
 
           <span className={`hidden sm:flex items-center space-x-1 px-2.5 py-0.5 text-[10px] font-black rounded-full border select-none shrink-0 ${
@@ -328,7 +398,7 @@ export default function Header({
         {/* Right Side: Quick Action Buttons, Notifications & Profile */}
         <div className="flex items-center space-x-2 shrink-0">
           
-          <div className="hidden lg:flex items-center space-x-1.5">
+          <div className="u7-header-quick-actions hidden lg:flex items-center space-x-1.5">
             <button
               onClick={() => onOpenSendReceive('send')}
               className="px-2.5 py-1.5 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
@@ -372,7 +442,7 @@ export default function Header({
                 onClick={onOpenProof}
                 className="px-2.5 py-1.5 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-300/80 rounded-xl flex items-center space-x-1 transition-all cursor-pointer"
                 id="header-proof-funds-btn"
-                title="Cryptographic Proof of Ownership & Live API Handshakes"
+                title="Review recorded proof and provider-check results"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                 <span>Proof</span>
@@ -397,21 +467,11 @@ export default function Header({
                   : 'text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200/80'
               }`}
               id="header-copilot-agent-btn"
-              title="Open GitHub Copilot In-App Agent & Autonomous Controls"
+              title="Open Avery AI; supported page navigation only"
             >
               <Bot className="h-3.5 w-3.5 text-purple-600" />
-              <span>Copilot AI</span>
+              <span>Avery AI</span>
             </button>
-          </div>
-
-          {/* Quick Balance Indicator */}
-          <div className="hidden xl:flex flex-col items-end px-3 py-1 bg-gray-50 rounded-xl border border-gray-200/60 select-none">
-            <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">NET WORTH</span>
-            <span className="text-xs font-black text-gray-900 font-mono">
-              {citizenship === 'Canada' || citizenship === 'CA'
-                ? `CA$${(portfolioValue * 1.36).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
-                : `$${portfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
-            </span>
           </div>
 
           {/* Notification Center */}
@@ -433,7 +493,7 @@ export default function Header({
               id="profile-menu-btn"
             >
               <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs shadow-xs select-none uppercase">
-                {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
+                {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'U7'}
               </div>
               <ChevronDown className="h-3.5 w-3.5 text-gray-500 hidden sm:block" />
             </button>
@@ -447,19 +507,19 @@ export default function Header({
                 <div className="absolute right-0 mt-2 w-72 bg-white border border-gray-200 rounded-2xl shadow-xl z-20 py-2">
                   <div className="px-4 py-3 border-b border-gray-100">
                     <p className="text-sm font-black text-gray-900 truncate">
-                      {userName || 'Jane Doe'}
+                      {userName || 'UNIFIED7 user'}
                     </p>
                     <p className="text-xs text-gray-500 font-mono truncate">
-                      {userEmail || 'account@secure.local'}
+                      {userEmail || 'Account email unavailable'}
                     </p>
                     
                     <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
                       <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded border border-blue-100">
                         <span>{citizenship === 'Canada' || citizenship === 'CA' ? '🇨🇦 CAD' : '🇺🇸 USD'}</span>
                       </span>
-                      <span className="text-[10px] bg-emerald-50 text-emerald-800 font-extrabold px-2 py-0.5 rounded border border-emerald-200 flex items-center space-x-1">
-                        <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                        <span>KYC Live (Tier {kycLevel || 3})</span>
+                      <span className="text-[10px] bg-slate-100 text-slate-700 font-extrabold px-2 py-0.5 rounded border border-slate-200 flex items-center space-x-1">
+                        <ShieldCheck className="h-3 w-3 text-slate-500" />
+                        <span>{kycLevel > 0 ? `KYC level ${kycLevel}` : 'KYC status unavailable'}</span>
                       </span>
                     </div>
                   </div>
@@ -524,7 +584,7 @@ export default function Header({
                       className="w-full px-4 py-2 text-xs text-purple-700 hover:bg-purple-50 flex items-center space-x-2.5 cursor-pointer text-left font-black"
                     >
                       <Bot className="h-4 w-4 text-purple-600" />
-                      <span>Copilot AI Agent & GitHub</span>
+                      <span>Avery AI & GitHub</span>
                     </button>
                     <button
                       onClick={() => {
@@ -568,7 +628,7 @@ export default function Header({
       </div>
 
       {/* Navigation Sub-Bar (Desktop) */}
-      <div className="hidden lg:block border-t border-gray-100 bg-gray-50/60 py-1.5 px-4 sm:px-6 lg:px-8">
+      <div className="u7-header-desktop-nav hidden lg:block border-t border-gray-100 bg-gray-50/60 py-1.5 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           
           {/* Primary Nav Links */}
@@ -664,7 +724,7 @@ export default function Header({
           {/* Right Sub-nav info */}
           <div className="text-[11px] text-gray-400 font-medium flex items-center space-x-2">
             <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse" />
-            <span className="font-mono text-[10px] uppercase">FinCEN & FINTRAC Registered</span>
+            <span className="font-mono text-[10px] uppercase">Provider status is service-specific</span>
           </div>
 
         </div>
@@ -711,9 +771,9 @@ export default function Header({
             <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-slate-900 text-white">
               <div className="flex items-center space-x-2">
                 <div className="w-7 h-7 rounded-full bg-[#0052FF] flex items-center justify-center font-bold text-xs">
-                  CB
+                  U7
                 </div>
-                <span className="font-black text-sm">Coinbase Navigation</span>
+                <span className="font-black text-sm">UNIFIED7 Navigation</span>
               </div>
               <button
                 onClick={() => setShowMobileDrawer(false)}
@@ -727,10 +787,10 @@ export default function Header({
             <div className="p-4 bg-slate-50 border-b border-gray-100">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">
-                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
+                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'U7'}
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'Jane Doe'}</p>
+                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'User'}</p>
                   <p className="text-[10px] text-gray-500 font-mono truncate">{userEmail}</p>
                 </div>
               </div>
@@ -842,5 +902,6 @@ export default function Header({
       )}
 
     </header>
+    </>
   );
 }

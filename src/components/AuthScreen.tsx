@@ -5,9 +5,10 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
+import BrandMark from './BrandMark';
 
 interface AuthScreenProps {
-  onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number }) => void;
+  onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number; mfaEnabled: boolean; mfaVerified: boolean }) => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
   onTriggerEmail: (subject: string, sender: string, senderEmail: string, bodyHtml: string, actionType?: string, actionPayload?: any) => void;
 }
@@ -21,6 +22,16 @@ export default function AuthScreen({
 }: AuthScreenProps) {
   const [isSignUp, setIsSignUp] = useState(false);
   const [isResetPassword, setIsResetPassword] = useState(false);
+  const [passwordResetToken, setPasswordResetToken] = useState('');
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = String(params.get('passwordResetToken') || '').trim();
+    if (/^[a-f0-9]{64}$/i.test(token)) {
+      setPasswordResetToken(token);
+      setIsResetPassword(true);
+    }
+  }, []);
 
   // Server Config State
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -66,7 +77,7 @@ export default function AuthScreen({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    if (!email || (!isResetPassword || passwordResetToken) && !password) {
       showToast('Please fill out all credentials.', 'error');
       return;
     }
@@ -80,8 +91,16 @@ export default function AuthScreen({
     setLoadingStep(isResetPassword ? 'Authorizing reset...' : isSignUp ? 'Provisioning vault...' : 'Verifying authority...');
 
     try {
-      const endpoint = isResetPassword ? '/api/auth/reset-password' : isSignUp ? '/api/auth/register' : '/api/auth/login';
-      const payload = isSignUp ? { email, password, firstName, lastName, citizenship: region } : { email, password, mfaCode };
+      const endpoint = isResetPassword
+        ? (passwordResetToken ? '/api/auth/password-recovery/confirm' : '/api/auth/password-recovery/request')
+        : isSignUp
+          ? '/api/auth/register'
+          : '/api/auth/login';
+      const payload = isResetPassword
+        ? (passwordResetToken ? { token: passwordResetToken, password } : { email })
+        : isSignUp
+          ? { email, password, firstName, lastName, citizenship: region }
+          : { email, password, mfaCode };
 
       const result = await safeJsonFetch(endpoint, {
         method: 'POST',
@@ -90,14 +109,20 @@ export default function AuthScreen({
       });
 
       if (isResetPassword) {
-        showToast('Password successfully reset! Sign in now.', 'success');
+        if (passwordResetToken) {
+          showToast('Password successfully reset! Sign in now.', 'success');
+          setPasswordResetToken('');
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } else {
+          showToast('If the account exists and email delivery is configured, a recovery link has been sent.', 'info');
+          setPassword('');
+        }
         setIsResetPassword(false);
-        setPassword('');
         return;
       }
 
       if (isSignUp) {
-        showToast('Account created. Vault is now locked to your identity.', 'success');
+        showToast('Account created. Sign in, then enroll an authenticator before using protected financial operations.', 'success');
         setIsSignUp(false);
         setPassword('');
         return;
@@ -115,9 +140,16 @@ export default function AuthScreen({
         email,
         region: result?.user?.citizenship === 'CA' ? 'CA' : 'US',
         isNewUser: false,
-        kycLevel: result?.user?.kycLevel
+        kycLevel: result?.user?.kycLevel,
+        mfaEnabled: Boolean(result?.user?.mfaEnabled),
+        mfaVerified: Boolean(result?.user?.mfa)
       });
-      showToast(`Welcome back, ${name}! Authority verified.`, 'success');
+      showToast(
+        result?.user?.mfaEnabled
+          ? result?.user?.mfa ? `Welcome back, ${name}. Authenticator verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
+          : `Welcome back, ${name}. Set up an authenticator before financial operations.`,
+        result?.user?.mfa ? 'success' : 'info'
+      );
 
     } catch (err: any) {
       showToast(err.message, 'error');
@@ -128,20 +160,18 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+    <div className="u7-auth-shell min-h-screen flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
       
       <div className="absolute top-0 left-0 w-full h-1 bg-slate-900 shadow-sm" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-400/5 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
+      <div className="u7-auth-card w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
         
         {/* Header */}
         <div className="flex flex-col items-center text-center space-y-2.5 mb-8">
-          <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center shadow-lg">
-            <ShieldCheck className="w-8 h-8 text-amber-500" />
-          </div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Sovereign Hub</h2>
-          <p className="text-xs text-slate-500 font-medium">Institutional Command & Wealth Terminal</p>
+          <BrandMark size="large" />
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight">UNIFIED7</h2>
+          <p className="text-xs text-slate-500 font-medium">Secure personal finance workspace</p>
         </div>
 
         {isLoading ? (
@@ -182,11 +212,11 @@ export default function AuthScreen({
                 />
               </div>
 
-              <div className="relative">
+              {(!isResetPassword || passwordResetToken) && <div className="relative">
                 <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Security Token"
+                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Security Token'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-10 py-3 rounded-xl text-xs font-mono font-bold"
@@ -194,7 +224,22 @@ export default function AuthScreen({
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3.5">
                   {showPassword ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
                 </button>
-              </div>
+              </div>}
+              {!isSignUp && !isResetPassword && (
+                <div className="relative">
+                  <ShieldCheck className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="Authenticator code (if enabled)"
+                    value={mfaCode}
+                    onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-mono font-bold tracking-[0.3em]"
+                  />
+                </div>
+              )}
             </div>
 
             <button
@@ -247,19 +292,39 @@ export default function AuthScreen({
         )}
 
         <div className="mt-6 text-center">
-            <button
-              onClick={() => setIsSignUp(!isSignUp)}
-              className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
-            >
-              {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
-            </button>
+            {isResetPassword ? (
+              <button
+                type="button"
+                onClick={() => { setIsResetPassword(false); setPasswordResetToken(''); }}
+                className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
+              >
+                Back to Sign In
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsSignUp(!isSignUp)}
+                  className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
+                >
+                  {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsResetPassword(true)}
+                  className="ml-3 text-[10px] font-black text-slate-500 uppercase hover:text-slate-900 hover:underline"
+                >
+                  Forgot Password
+                </button>
+              </>
+            )}
         </div>
 
       </div>
 
       <div className="mt-8 flex items-center gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-widest">
         <ShieldCheck className="w-4 h-4 text-emerald-500" />
-        Quantum-Hardened Session Active
+        Sign in to begin a protected session
       </div>
 
     </div>

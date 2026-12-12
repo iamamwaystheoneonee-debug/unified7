@@ -107,7 +107,8 @@ export function createDeterministicSigner(
  */
 export async function verifySignerAndAddressSync(
   signer: ethers.Wallet | ethers.HDNodeWallet | ethers.Signer,
-  expectedAddress = PRIMARY_WEB3_AUTHORITY_ADDRESS
+  expectedAddress = PRIMARY_WEB3_AUTHORITY_ADDRESS,
+  challengeContext = 'KEY_AUTHORITY_SESSION_SYNC_VERIFICATION'
 ): Promise<{
   isValid: boolean;
   signerAddress: string;
@@ -119,8 +120,11 @@ export async function verifySignerAndAddressSync(
   const signerAddress = ethers.getAddress(await signer.getAddress());
   const formattedExpected = ethers.getAddress(expectedAddress);
 
-  // Sign a deterministic verification digest challenge
-  const challengeMessage = `KEY_AUTHORITY_SESSION_SYNC_VERIFICATION:${signerAddress}:${Date.now()}`;
+  // Sign a fresh verification challenge bound to the requested operation context.
+  if (!challengeContext || challengeContext.length > 512 || /[\r\n]/.test(challengeContext)) {
+    throw new Error('INVALID_AUTHORITY_CHALLENGE_CONTEXT');
+  }
+  const challengeMessage = `${challengeContext}:${signerAddress}:${Date.now()}`;
   const signature = await signer.signMessage(challengeMessage);
   const recoveredSigner = ethers.getAddress(ethers.verifyMessage(challengeMessage, signature));
 
@@ -136,6 +140,26 @@ export async function verifySignerAndAddressSync(
     recoveredSigner,
     signature
   };
+}
+
+/**
+ * Require a fresh cryptographic signature from the configured transaction
+ * authority and, when present, the wallet currently selected in the app.
+ */
+export async function verifyWalletSignerForExecution(
+  signer: ethers.Signer,
+  options: { expectedAuthority?: string; connectedWalletAddress?: string | null; operationContext: string }
+): Promise<Awaited<ReturnType<typeof verifySignerAndAddressSync>>> {
+  const expectedAuthority = options?.expectedAuthority || PRIMARY_WEB3_AUTHORITY_ADDRESS;
+  const proof = await verifySignerAndAddressSync(signer, expectedAuthority, options.operationContext);
+  if (!proof.isValid || !proof.isChecksumMatch) {
+    throw new Error('SIGNER_AUTHORITY_MISMATCH');
+  }
+  const connectedAddress = options?.connectedWalletAddress;
+  if (connectedAddress && ethers.getAddress(connectedAddress) !== proof.signerAddress) {
+    throw new Error('CONNECTED_WALLET_MISMATCH');
+  }
+  return proof;
 }
 
 /**

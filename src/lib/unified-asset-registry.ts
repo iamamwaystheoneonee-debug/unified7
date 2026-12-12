@@ -29,6 +29,11 @@ export interface UnifiedAssetObservation {
   evidence: string;
   addressEvidence: string;
   spendability: AssetSpendability;
+  providerAccountRef?: string;
+  availableAmount?: string;
+  heldAmount?: string;
+  creditAmount?: string;
+  creditUsedAmount?: string;
 }
 
 export interface UnifiedAssetSnapshot {
@@ -51,7 +56,7 @@ export function buildUnifiedAssetSnapshot(
   scans: EvmChainScanResult[],
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   solanaScans: SolanaWalletScan[] = [],
-  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
+  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number | string; available?: string; hold?: string; credit?: string; creditUsed?: string; providerAccountRef?: string; observedAt?: string }> = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
@@ -134,17 +139,29 @@ export function buildUnifiedAssetSnapshot(
 
   for (const balance of providerBalances) {
     const currency = String(balance.currency || '').trim().toUpperCase();
-    if (!currency || !Number.isFinite(balance.amount) || balance.amount < 0) continue;
+    const amount = String(balance.amount);
+    const available = balance.available === undefined ? undefined : String(balance.available);
+    const hold = balance.hold === undefined ? undefined : String(balance.hold);
+    const credit = balance.credit === undefined ? undefined : String(balance.credit);
+    const creditUsed = balance.creditUsed === undefined ? undefined : String(balance.creditUsed);
+    if (!currency || !/^[A-Z0-9]{2,12}$/.test(currency) || !/^\d+(?:\.\d+)?$/.test(amount) || amount.length > 80 ||
+      (available !== undefined && !/^-?\d+(?:\.\d+)?$/.test(available)) || (hold !== undefined && !/^\d+(?:\.\d+)?$/.test(hold)) ||
+      (credit !== undefined && !/^\d+(?:\.\d+)?$/.test(credit)) || (creditUsed !== undefined && !/^\d+(?:\.\d+)?$/.test(creditUsed))) continue;
     const id = stableId(['provider', balance.provider, balance.profileType, currency, balance.providerAccountRef || 'default']);
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
       id, source: 'PROVIDER_API', network: String(balance.provider) + ' ' + String(balance.profileType),
       chainId: null, walletRecordId: null, address: null, symbol: currency,
-      contractAddress: null, decimals: 2, amount: String(balance.amount),
+      contractAddress: null, decimals: null, amount,
       observedAt: balance.observedAt || generatedAt, blockNumber: null, blockHash: null,
       evidence: String(balance.provider).toUpperCase() + '_LIVE_BALANCE_API',
-      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION', spendability: 'NOT_ASSERTED'
+      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION', spendability: 'NOT_ASSERTED',
+      ...(balance.providerAccountRef ? { providerAccountRef: balance.providerAccountRef } : {}),
+      ...(available !== undefined ? { availableAmount: available } : {}),
+      ...(hold !== undefined ? { heldAmount: hold } : {}),
+      ...(credit !== undefined ? { creditAmount: credit } : {}),
+      ...(creditUsed !== undefined ? { creditUsedAmount: creditUsed } : {})
     });
   }
 
@@ -153,9 +170,9 @@ export function buildUnifiedAssetSnapshot(
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
 
-  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
-  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
-  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'LIVE_PROVIDER_RESPONSE', observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
+  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status as any, observationCount: scan.observations.length, errors: scan.errors.length })));
+  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status as any, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
+  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'SUCCESS' as any, observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
 
   return {
     generatedAt, observations, networks,

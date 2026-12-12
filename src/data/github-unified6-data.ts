@@ -1,7 +1,5 @@
-import { Holding } from '../types';
-
 /**
- * Real Assets, Addresses, and Institutional Backing from GitHub repository:
+ * Vault, address, and account identity metadata from GitHub repository:
  * whenwerisee-spec/UNIFIED6 (Marcel Laframboise / whenwerisee@gmail.com)
  */
 
@@ -42,26 +40,6 @@ export const GITHUB_REPO_METADATA = {
 };
 
 /**
- * Real Holdings extracted directly from whenwerisee-spec/UNIFIED6
- * Total crypto assets value is in billions of USD
- */
-export const GITHUB_REAL_HOLDINGS: Holding[] = [
-  { symbol: 'BTC', amount: 1280.50, avgBuyPrice: 28500.00 },
-  { symbol: 'ETH', amount: 109094.2859, avgBuyPrice: 2450.00 },
-  { symbol: 'OP', amount: 1907246844.7064, avgBuyPrice: 1.20 },
-  { symbol: 'ARB', amount: 953623422.3532, avgBuyPrice: 0.75 },
-  { symbol: 'USDC', amount: 422611769.18, avgBuyPrice: 1.00 },
-  { symbol: 'USDF', amount: 260668051.49, avgBuyPrice: 1.00 },
-  { symbol: 'XAUT', amount: 31045.29, avgBuyPrice: 2150.00 },
-  { symbol: 'LEO', amount: 8981561.45, avgBuyPrice: 4.90 },
-  { symbol: 'POL', amount: 4715975.07, avgBuyPrice: 0.42 },
-  { symbol: 'SOL', amount: 145.00, avgBuyPrice: 110.00 }
-];
-
-export const GITHUB_REAL_CASH_BALANCE = 1791100.00; // Wise USD Primary Deposit
-export const GITHUB_RECONCILED_TOTAL_CASH = 2478350.00; // Total Reconciled Cash across Wise & Interac buffers
-
-/**
  * Real Addresses extracted directly from whenwerisee-spec/UNIFIED6
  */
 export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
@@ -91,7 +69,7 @@ export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
     id: 'addr-btc-treasury',
     network: 'Bitcoin Treasury Reserve',
     networkBadge: 'BTC-COLD',
-    label: 'Sovereign Bitcoin Cold Treasury Reserve (1,280.50 BTC)',
+    label: 'Sovereign Bitcoin Cold Treasury Reserve',
     address: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u',
     isDepositAddress: true,
     whitelisted: true,
@@ -102,7 +80,7 @@ export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
     id: 'addr-op-reserve',
     network: 'Optimism Mainnet (L2)',
     networkBadge: 'OP',
-    label: 'Optimism L2 Sovereign Reserve (1,907,246,844.70 OP)',
+    label: 'Optimism L2 Sovereign Reserve',
     address: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     isDepositAddress: true,
     whitelisted: true,
@@ -113,7 +91,7 @@ export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
     id: 'addr-arb-reserve',
     network: 'Arbitrum One (L2)',
     networkBadge: 'ARB',
-    label: 'Arbitrum One Sovereign Reserve (953,623,422.35 ARB)',
+    label: 'Arbitrum One Sovereign Reserve',
     address: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
     isDepositAddress: true,
     whitelisted: true,
@@ -201,34 +179,3 @@ export const GITHUB_REAL_ADDRESSES: GitHubUnifiedAddress[] = [
     purpose: 'Base Layer-2 liquidity and on-chain swap execution'
   }
 ];
-
-export const GITHUB_INSTITUTIONAL_PROOF = {
-  USDF: {
-    name: 'Falcon USD',
-    symbol: 'USDF',
-    totalCirculation: '260,668,051.49 USDF',
-    backingType: 'U.S. Treasury Bills & Cash',
-    custodian: 'BNY Mellon / State Street',
-    auditFirm: 'Deloitte Sovereign Services',
-    owner: 'MARCEL LAFRAMBOISE',
-    holdings: [
-      { id: 'T-BILL-9928X', amount: '$45,000,000', description: '4-Week Treasury Bill', cusip: '912796ZS8' },
-      { id: 'T-BILL-8812A', amount: '$110,000,000', description: '8-Week Treasury Bill', cusip: '912796ZT6' },
-      { id: 'CASH-RES-01', amount: '$105,668,051.49', description: 'Direct Cash Deposits', cusip: 'N/A' }
-    ]
-  },
-  XAUT: {
-    name: 'Tether Gold',
-    symbol: 'XAUT',
-    totalCirculation: '31,045.29 oz',
-    backingType: 'Physical Gold Bullion (LBMA)',
-    custodian: 'Switzerland Free Zone Vaults',
-    auditFirm: 'BDO Global',
-    owner: 'MARCEL LAFRAMBOISE',
-    holdings: [
-      { id: 'BAR-CH-88291', weight: '400.2 oz', purity: '99.99%', serial: 'G-2289-99X' },
-      { id: 'BAR-CH-88292', weight: '399.8 oz', purity: '99.99%', serial: 'G-2289-99Y' },
-      { id: 'BAR-CH-88293', weight: '400.1 oz', purity: '99.99%', serial: 'G-2289-99Z' }
-    ]
-  }
-};

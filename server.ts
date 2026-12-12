@@ -1,3 +1,9 @@
+import { OAuth2Client } from 'google-auth-library';
+import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActive, normalizeIntegrationApiScopes } from './src/lib/integration-api-keys.js';
+import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
+import { fetchCoinbaseReadOnlyBalances } from './src/lib/coinbase-readonly.js';
+import { PROVIDER_INTEGRATION_CATALOG } from './src/lib/provider-integration-catalog.js';
+import { listTrustGrants, postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -5,6 +11,7 @@
 
 import express from 'express';
 import { unifiedAssetsRouter } from './api/unified-assets-api.js';
+import { rejectUnreconciledLiveExecution } from './api/live-execution-gate.js';
 import compression from 'compression';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -26,6 +33,7 @@ import { directBankingRouter } from './api/directBankingApi.js';
 import { treasuryAnalyticsRouter } from './api/sovereignTreasuryAnalyticsApi.js';
 import { universalGatewayRouter } from './api/sovereignUniversalGatewayApi.js';
 import { rebalancerRouter } from './api/sovereignRebalancerApi.js';
+import { fetchAllMultiChainBalances } from './src/lib/multichain-wallet-engine.js';
 import { createEnforcer, enforceExternalProofRequirement, isFinancialOperationVerified, getCriticalOperationsEnforcementState } from './src/lib/critical-operations-enforcer.js';
 import { generateVerificationReport, validateReport } from './src/lib/truth-based-reporter.js';
 import { LedgerMutex } from './src/lib/ledger-mutex.js';
@@ -36,7 +44,17 @@ import { GITHUB_REAL_ADDRESSES } from './src/data/github-unified6-data.js';
 import { syncAllStripeBalances, runAsymmetricForensicAudit, GLOBAL_STRIPE_BALANCE } from './src/lib/stripe-sync.js';
 import { fetchWiseLiveBalances } from './src/lib/wise-live-integration.js';
 import { getWiseApiToken } from './src/lib/wise-env.js';
-import { generateSessionId, signSessionToken, verifyPassword, verifySessionToken, verifyTotpCode } from './src/lib/auth-security.js';
+import {
+  decryptTotpSecret,
+  encryptTotpSecret,
+  generateSessionId,
+  generateTotpSecret,
+  isEncryptedTotpSecret,
+  signSessionToken,
+  verifyPassword,
+  verifySessionToken,
+  verifyTotpCodeCounter
+} from './src/lib/auth-security.js';
 import { validateLiveOperationConfig, validateProductionSecrets } from './src/lib/production-config.js';
 import { buildRuntimeReadinessReport } from './src/lib/runtime-readiness.js';
 import { createBitcoinInvoice, checkBitcoinInvoiceConfirmation, markPaid, getOrder } from './src/lib/bitcoin-invoice.js';
@@ -57,7 +75,6 @@ import { secretsManager } from './src/lib/secrets-manager.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
-import { processReceivingPartyConfirmation } from './src/lib/realtime-confirmation-engine.js';
 import { logLiveConnectionTelemetry, LIVE_GATEWAYS_TELEMETRY } from './src/lib/live-connection-logger.js';
 import { sendServerlessEmail } from './src/lib/serverless-email.js';
 import * as ValidationSchemas from './src/lib/validation-schemas.js';
@@ -89,6 +106,7 @@ import { fetchShakepayStatus, verifyShakepayIntegrationReady } from './server/sh
 import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/marshall-config.js';
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
+import { aiRouter } from './api/routes/aiRoutes.js';
 
 dotenv.config();
 
@@ -352,6 +370,7 @@ async function finalizeStripeCheckoutSession(params: {
       amountDelta: `+$${amountCad.toFixed(2)} CAD`
     }
   });
+
 
   return { success: true, amountUsd };
 }
@@ -1199,15 +1218,12 @@ function requireStrongSecret(name: string, minLength = 32): string {
     }
   }
 
-  // Self-bootstrapping secure enclave fallback secret generation for zero-crash production startup
-  const seed = process.env.SOVEREIGN_DEV_SECRET_SEED || 'sovereign-production-master-secret-seed-#ML2026';
-  const generated = crypto
-    .createHash('sha512')
-    .update(`${name}:${process.cwd()}:${seed}:${process.env.PORT || '3000'}`)
-    .digest('hex');
-  process.env[name] = generated;
-  logSystemEvent('WARNING', { message: `${name} is missing/weak. Using secure self-bootstrapped enclave fallback secret.`, name, environment: process.env.NODE_ENV || 'production' });
-  return generated;
+  logSystemEvent('ERROR', {
+    message: `${name} is not configured; dependent protected operations remain disabled until a durable secret is provisioned.`,
+    name,
+    environment: process.env.NODE_ENV || 'production'
+  });
+  return '';
 }
 
 function enforceProductionSecretHardening(operation?: 'wallet' | 'exchange' | 'email' | 'sms' | 'settlement' | 'withdrawal' | 'atm') {
@@ -1238,9 +1254,25 @@ interface ActiveSession {
   mfa: boolean;
   expiresAt: number;
 }
+interface TransactionAuthorizationGrant {
+  userId: string;
+  sessionId: string;
+  intentHash: string;
+  expiresAt: number;
+}
 const activeRequests = new Map<string, TrackingContext>();
 const activeSessions = new Map<string, ActiveSession>();
 const revokedSessions = new Set<string>();
+const transactionAuthorizationGrants = new Map<string, TransactionAuthorizationGrant>();
+
+function persistentSessionsEnabled() {
+  return process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
+}
+
+function isSessionRevoked(sid: string) {
+  return revokedSessions.has(sid) || (persistentSessionsEnabled() && postgresSessionRevoked(sid));
+}
+
 const tradeIdempotencyCache = new Map<string, { statusCode: number; body: any; expiresAt: number }>();
 
 /**
@@ -1661,7 +1693,7 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded) {
+  if (!decoded || isSessionRevoked(decoded.sid)) {
     return res.status(401).json({ error: 'INVALID_TOKEN', message: 'The provided session token is invalid or expired.' });
   }
 
@@ -1696,12 +1728,17 @@ function enforceTransactionAuth(req: any, res: any, next: any) {
     });
   }
 
+  const account = users[0];
+  const tokenMfaVersion = Number.isSafeInteger(Number(decoded.mfaVersion)) ? Number(decoded.mfaVersion) : 0;
+  const accountMfaVersion = Number.isSafeInteger(Number(account.mfaVersion)) ? Number(account.mfaVersion) : 0;
   req.user = {
     id: decoded.sub,
     email: decoded.email,
     name: decoded.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    iat: decoded.iat,
+    mfaVersion: tokenMfaVersion,
+    mfa: Boolean(decoded.mfa && account.twoFactorEnabled && tokenMfaVersion === accountMfaVersion)
   };
   next();
 }
@@ -1828,13 +1865,24 @@ const authLimiter = rateLimit({
 const withdrawalRateLimiter = PerUserWithdrawalLimiter();
 const tradeRateLimiter = PerUserTradeLimiter();
 const apiCallRateLimiter = PerUserApiCallLimiter();
+const mfaLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: false,
+  message: { error: 'MFA_RATE_LIMITED', message: 'Too many MFA requests. Please try again later.' }
+});
 
 app.use('/api/', globalLimiter);
+app.use('/api/v1/ai', requireAuth, requireMfa, aiRouter);
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/password-reset', authLimiter);
 app.use('/api/auth/resend-verification', authLimiter);
 app.use('/api/auth/mfa/verify', authLimiter);
+app.use('/api/auth/mfa', mfaLimiter);
 app.use('/api/wallet/send', strictLimiter);
 app.use('/api/wallet/settle-broadcast', strictLimiter);
 app.use('/api/exchanges/sync', strictLimiter);
@@ -2037,16 +2085,147 @@ app.use('/api/sovereign/analytics', treasuryAnalyticsRouter);
 app.use('/api/sovereign/universal', universalGatewayRouter);
 app.use('/api/sovereign/rebalancer', rebalancerRouter);
 app.use('/api/settlement', settlementCallbackRouter);
+// Browser console uses the existing authenticated admin session. Secrets stay server-side.
+const runnerDispatchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'rate_limited' }
+});
+
+const RUNNER_ALLOWED_REPOSITORY = 'whenwerisee-spec/unified7';
+const RUNNER_ALLOWED_WORKFLOW = 'runner-ci.yml';
+
+// Runner control fails closed in production unless the explicit admin allowlist is configured.
+// This is intentionally narrower than the legacy application-wide admin helper.
+function isRunnerAdminRequest(req: any): boolean {
+  const email = String(req.user?.email || '').trim().toLowerCase();
+  const configured = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').trim();
+  if (!configured) return !IS_PRODUCTION && isAdminRequest(req);
+  const allowed = configured.split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return Boolean(email) && allowed.includes(email);
+}
+
+function getRunnerDispatchConfig() {
+  const repository = String(process.env.RUNNER_GITHUB_REPOSITORY || RUNNER_ALLOWED_REPOSITORY).trim();
+  const branch = String(process.env.RUNNER_GITHUB_BRANCH || 'main').trim();
+  const token = String(process.env.RUNNER_GITHUB_TOKEN || '').trim();
+  const validRepository = repository === RUNNER_ALLOWED_REPOSITORY;
+  const validBranch = branch.length > 0
+    && branch.length <= 255
+    && !branch.startsWith('-')
+    && !branch.includes('..')
+    && !branch.includes('\\')
+    && !branch.includes('@{')
+    && /^[A-Za-z0-9_./-]+$/.test(branch);
+  return { repository, branch, token, validRepository, validBranch };
+}
+
+app.get('/api/runner/admin/status', requireAuth, requireMfa, (req: any, res: any) => {
+  if (!isRunnerAdminRequest(req)) {
+    return res.status(403).json({ ok: false, error: 'admin_required' });
+  }
+  const config = getRunnerDispatchConfig();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    ok: true,
+    service: 'unified7-runner-control',
+    mode: 'read-only-status-and-allowlisted-ci-dispatch',
+    timestamp: new Date().toISOString(),
+    githubConfigured: Boolean(config.token && config.validRepository && config.validBranch),
+    repository: config.validRepository ? config.repository : RUNNER_ALLOWED_REPOSITORY,
+    branch: config.validBranch ? config.branch : 'invalid_configuration',
+    allowedWorkflow: RUNNER_ALLOWED_WORKFLOW
+  });
+});
+
+app.post('/api/runner/admin/dispatch', requireAuth, requireMfa, runnerDispatchLimiter, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isRunnerAdminRequest(req)) {
+    return res.status(403).json({ ok: false, error: 'admin_required' });
+  }
+  const workflow = String(req.body?.workflow || '');
+  if (workflow !== RUNNER_ALLOWED_WORKFLOW) {
+    return res.status(400).json({ ok: false, error: 'workflow_not_allowed' });
+  }
+  const { token, repository, branch, validRepository, validBranch } = getRunnerDispatchConfig();
+  if (!token) {
+    return res.status(503).json({ ok: false, error: 'github_runner_not_configured' });
+  }
+  if (!validRepository || !validBranch) {
+    return res.status(503).json({ ok: false, error: 'github_runner_configuration_invalid' });
+  }
+  try {
+    const response = await fetch(`https://api.github.com/repos/${repository}/actions/workflows/${RUNNER_ALLOWED_WORKFLOW}/dispatches`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ ref: branch })
+    });
+    if (!response.ok) {
+      // Do not return raw upstream response bodies to the browser.
+      console.warn('[RUNNER_DISPATCH_REJECTED]', {
+        upstreamStatus: response.status,
+        repository,
+        workflow: RUNNER_ALLOWED_WORKFLOW
+      });
+      return res.status(502).json({
+        ok: false,
+        error: 'github_dispatch_failed',
+        upstreamStatus: response.status
+      });
+    }
+    return res.status(202).json({
+      ok: true,
+      dispatched: RUNNER_ALLOWED_WORKFLOW,
+      repository,
+      branch,
+      requestedAt: new Date().toISOString()
+    });
+  } catch (error: any) {
+    const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+    console.warn('[RUNNER_DISPATCH_ERROR]', {
+      repository,
+      workflow: RUNNER_ALLOWED_WORKFLOW,
+      code: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_REQUEST_FAILED'
+    });
+    return res.status(502).json({
+      ok: false,
+      error: timedOut ? 'github_dispatch_timeout' : 'github_request_failed'
+    });
+  }
+});
+
 app.use('/api/runner', runnerControlRouter);
 
+app.get('/api/multichain/balances', async (_req, res) => {
+  try {
+    const balances = await fetchAllMultiChainBalances();
+    res.json({ success: true, wallets: balances, timestamp: new Date().toISOString() });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Require authenticated, MFA-verified sessions for all transaction surfaces.
-app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/wallet/settle-broadcast', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/trade', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/swap', enforceTransactionAuth, enforceTransactionMfa);
-app.use('/api/exchanges/etransfer', enforceTransactionAuth, enforceTransactionMfa);
+app.use('/api/wallet/send', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/wallet/settle-broadcast', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/trade', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/swap', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/exchanges/etransfer', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
 app.use('/api/atm', enforceTransactionAuth, enforceTransactionMfa);
 app.use('/api/trade/audit-risk', enforceTransactionAuth, enforceTransactionMfa);
+app.use('/api/coinbase/send', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/coinbase/withdraw', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/stripe/payout', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/withdrawal/initiate', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
+app.use('/api/withdrawal/wise/transfer-from-sovereign-cash', enforceTransactionAuth, enforceTransactionMfa, enforceTransactionIntentAuthorization);
 
 app.use((req, res, next) => {
   const correlationIdRaw = req.headers['x-correlation-id'] || req.headers['x-request-id'] || 
@@ -2235,7 +2414,52 @@ app.use('/api/withdrawal', withdrawalRouter); // Test mode: auth disabled
  * Health check endpoint.
  */
 app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'ok', time: new Date().toISOString() });
+  const healthy = process.env.SOVEREIGN_LEDGER_BACKEND !== 'postgres' || postgresPersistenceHealthy();
+  res.status(healthy ? 200 : 503).json({ status: healthy ? 'ok' : 'unavailable', time: new Date().toISOString() });
+});
+
+/**
+ * Process liveness probe. This endpoint answers only whether the HTTP process
+ * is serving requests; it deliberately does not depend on optional providers,
+ * wallet credentials, email, or settlement configuration.
+ */
+app.get('/api/healthz', (_req, res) => {
+  res.status(200).json({
+    status: 'alive',
+    service: 'unified7',
+    time: new Date().toISOString()
+  });
+});
+
+/**
+ * Operational readiness is reported separately from process liveness.
+ * Missing optional integrations must not make the web server appear stopped.
+ * Money-moving routes continue to enforce their own provider, identity,
+ * MFA, ledger-integrity, and external-proof requirements.
+ */
+app.get('/api/runtime-readiness', async (_req, res) => {
+  try {
+    const readiness = await buildRuntimeReadinessReport(process.env);
+    res.status(200).json({
+      status: readiness.isReady ? 'ready' : 'standby',
+      process: 'alive',
+      isReady: readiness.isReady,
+      missingConfig: readiness.missingConfig,
+      checks: readiness.checks,
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
+      time: new Date().toISOString()
+    });
+  } catch (_error) {
+    res.status(200).json({
+      status: 'standby',
+      process: 'alive',
+      isReady: false,
+      missingConfig: ['READINESS_CHECK_UNAVAILABLE'],
+      checks: [],
+      moneyMovingOperations: 'enforced_by_individual_route_guards',
+      time: new Date().toISOString()
+    });
+  }
 });
 
 // ============================================================================
@@ -2256,26 +2480,14 @@ app.get('/api/sovereign/failover/status', requireAuth, (req: any, res: any) => {
   });
 });
 
-app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { side, asset, amount } = req.body;
-    // Simulate high-liquidity OTC desk trade for Principal
-    console.log(`[OTC DESK] Institutional ${side} order received for ${amount} ${asset}`);
-    const quoteId = `otc_${crypto.randomBytes(8).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      quoteId,
-      side,
-      asset,
-      amount,
-      executionPrice: asset === 'ETH' ? 2474.83 : 98450.00,
-      settlement: 'INSTANT_TO_WISE',
-      message: `OTC trade executed successfully via institutional liquidity rail.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'OTC_TRADE_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/otc/trade', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'OTC_EXECUTION_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    externalConfirmation: 'NOT_AVAILABLE',
+    message: 'No authenticated institutional OTC execution adapter is connected to this route. No quote was filled, no asset balance was changed, and no settlement was initiated.'
+  });
 });
 
 // ============================================================================
@@ -2296,30 +2508,14 @@ app.get('/api/sovereign/interac/banks', requireAuth, (req: any, res: any) => {
   res.json({ success: true, banks: INTERAC_BANKS });
 });
 
-app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { amountCad, bankId, recipientEmail = 'mlaframboisemm@gmail.com' } = req.body;
-    const bank = INTERAC_BANKS.find(b => b.id === bankId) || INTERAC_BANKS[0];
-
-    // ATOMIC LIQUIDATION LOGIC
-    const amountUsd = amountCad / 1.38;
-    const selectedAsset = amountUsd < 5000 ? 'USDF' : 'ETH';
-
-    console.log(`[INTERAC HUB] Atomic e-Transfer to ${bank.name}: CA$${amountCad}`);
-    const txId = `interac_hub_${crypto.randomBytes(12).toString('hex')}`;
-
-    return res.json({
-      success: true,
-      transactionId: txId,
-      amountCad,
-      bankName: bank.name,
-      liquidatedAsset: selectedAsset,
-      status: 'SENT_INSTANT',
-      message: `CA$${amountCad} successfully moved to ${bank.name} account ${bank.account} via Interac Hub.`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'INTERAC_HUB_ERROR', message: e.message });
-  }
+app.post('/api/sovereign/interac/atomic-send', requireAuth, requireMfa, async (_req: any, res: any) => {
+  return res.status(503).json({
+    success: false,
+    status: 'INTERAC_BANK_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    externalConfirmation: 'NOT_AVAILABLE',
+    message: 'No authenticated Interac or receiving-bank execution adapter is connected to this route. No e-Transfer or bank deposit was sent and no ledger balance was changed.'
+  });
 });
 
 // ============================================================================
@@ -2861,64 +3057,16 @@ app.post('/api/render/deploy', requireAuth, async (req: any, res: any) => {
   const deployHookKey = req.body?.key || req.query?.key || process.env.RENDER_DEPLOY_HOOK_KEY || '';
   let deployUrl = process.env.RENDER_DEPLOY_HOOK_URL || `https://api.render.com/deploy/${serviceId}`;
 
-// Interactive Wire Verification Endpoint
-app.get('/verify-wire/:ref', (req: any, res: any) => {
-  const { ref } = req.params;
-  const hmacSecret = process.env.WIRE_RECEIPT_HMAC_SECRET || process.env.SOVEREIGN_ENCRYPTION_KEY || 'sov_db_enc_key_998822110099887766554433221100';
-
-  let foundTx: any = null;
-  try {
-    const rows = (db.execute('SELECT * FROM transactions WHERE hash = ? OR id = ? OR details LIKE ?', [ref, ref, `%${ref}%`]) as any[]) || [];
-    if (rows.length > 0) foundTx = rows[0];
-  } catch {
-    foundTx = null;
-  }
-
-  const txId = foundTx?.id || ref;
-  const amountCad = foundTx ? Math.abs(Number(foundTx.amount || foundTx.fiat_amount || 0)) : 5000000.00;
-  const timestamp = foundTx?.timestamp ? new Date(foundTx.timestamp).toISOString() : new Date().toISOString();
-
-  const signaturePayload = [txId, ref, 'NOT PROVIDED', 'NOT PROVIDED', String(amountCad), timestamp].join(':');
-  const computedHmac = crypto.createHmac('sha256', hmacSecret).update(signaturePayload, 'utf8').digest('hex');
-
-  res.setHeader('Content-Type', 'text/html');
-  return res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Sovereign Interbank Wire Verification &bull; ${ref}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; display: flex; justify-content: center; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 16px; max-width: 600px; width: 100%; padding: 32px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); }
-    .badge { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); color: #34d399; font-size: 11px; font-weight: bold; text-transform: uppercase; padding: 4px 12px; border-radius: 9999px; display: inline-block; margin-bottom: 16px; }
-    h1 { font-size: 20px; font-weight: 800; color: #f59e0b; margin: 0 0 8px 0; }
-    p { font-size: 13px; color: #94a3b8; margin: 0 0 24px 0; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #334155; font-size: 13px; }
-    .label { color: #64748b; font-weight: 600; }
-    .value { font-family: monospace; color: #f8fafc; font-weight: 600; }
-    .seal { background: #090d16; border: 1px solid #334155; border-radius: 8px; padding: 12px; font-family: monospace; font-size: 11px; color: #38bdf8; word-break: break-all; margin-top: 24px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <span class="badge">HMAC INTEGRITY SEAL VERIFIED</span>
-    <h1>Official Wire Transfer Verification</h1>
-    <p>ISO 20022 Interbank Wire Clearing Reference Verification &bull; Payments Canada Lynx Rail</p>
-    <div class="row"><span class="label">Clearing Reference</span><span class="value">${ref}</span></div>
-    <div class="row"><span class="label">Transaction ID</span><span class="value">${txId}</span></div>
-    <div class="row"><span class="label">Amount (CAD)</span><span class="value">$${amountCad.toLocaleString('en-US', { minimumFractionDigits: 2 })} CAD</span></div>
-    <div class="row"><span class="label">Timestamp</span><span class="value">${timestamp}</span></div>
-    <div class="row"><span class="label">Beneficiary</span><span class="value">MARCEL WILLIAM JOEY LAFRAMBOISE</span></div>
-    <div class="row"><span class="label">Receiving Bank</span><span class="value">Manulife Bank (*5740) &bull; Transit 05012</span></div>
-    <div class="row"><span class="label">Intermediary Bank</span><span class="value">Royal Bank of Canada (SWIFT: ROYCCAT2)</span></div>
-    <div class="row"><span class="label">Settlement Audit Status</span><span class="value" style="color: #34d399;">RECONCILED ON LEDGER</span></div>
-    <div class="seal">
-      <strong>HMAC-SHA256 Integrity Seal:</strong><br/>
-      ${computedHmac}
-    </div>
-  </div>
-</body>
-</html>`);
+// Public wire verification is unavailable until an authenticated bank rail
+// adapter provides externally verifiable settlement records.
+app.get('/verify-wire/:ref', (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(503).json({
+    success: false,
+    status: 'BANK_SETTLEMENT_ADAPTER_NOT_CONNECTED',
+    externalSettlementStatus: 'NOT_VERIFIED',
+    message: 'No authenticated bank settlement record is available for verification.'
+  });
 });
 
 // Wise & Coinbase balance endpoints are authenticated and never synthesize provider balances.
@@ -2982,52 +3130,10 @@ app.get('/api/coinbase/balances', enforceTransactionAuth, (_req: any, res: any) 
 
 // Manulife Interac Atomic Direct Deposit Route Handler
 app.post('/api/sovereign/manulife/interac-atomic', (req: any, res: any) => {
-  const { amountCad } = req.body || {};
-  const amount = Number(amountCad || 1000);
-  const amountUsd = amount / DEFAULT_USD_CAD_RATE;
-
-  const txId = `tx_manulife_interac_${Date.now()}`;
-  const details = {
-    bankName: 'Manulife Bank of Canada',
-    transitNumber: '05012',
-    institutionNumber: '540',
-    accountNumber: '1815740',
-    accountHolder: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    interacRef: `INTERAC_CAD_MNLF_${Date.now()}`,
-    type: 'INTERAC_E_TRANSFER_AUTODEPOSIT',
-    settledAt: new Date().toISOString()
-  };
-
-  try {
-    db.execute(
-      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
-        txId,
-        'user_marcel_main',
-        'SEND',
-        'CAD',
-        amount,
-        amountUsd,
-        Date.now(),
-        JSON.stringify(details),
-        `interac_hash_${Date.now()}`,
-        'completed',
-        'Sovereign Treasury Cash Pool',
-        'Manulife Bank Primary Chequing (*5740)'
-      ]
-    );
-  } catch {
-    // Non-fatal if DB is in read-only mode during tests
-  }
-
-  return res.json({
-    success: true,
-    txId,
-    amountCad: amount,
-    amountUsd,
-    liquidatedAsset: 'CAD / Treasury Reserve',
-    status: 'COMPLETED_SETTLED',
-    message: `CA$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} successfully moved from Treasury to Manulife Bank (*5740) via Atomic Interac Rail.`
+  return res.status(503).json({
+    success: false,
+    status: 'MANULIFE_INTERAC_ADAPTER_UNAVAILABLE',
+    message: 'Manulife is configured as the destination bank, but no authenticated Interac submission and settlement adapter is available.'
   });
 });
 
@@ -3566,7 +3672,7 @@ app.post('/api/exchanges/secrets', (req, res) => {
  * Signs and broadcasts an ETH/ERC-20 transfer using the server-configured Marshall Private Key.
  * Securely signs the transaction using the user's on-chain keys.
  */
-app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), async (req: any, res: any) => {
+app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.WalletSendSchema), rejectUnreconciledLiveExecution('server_wallet_send'), async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute wallet transfers.' });
   }
@@ -3719,7 +3825,7 @@ app.post('/api/wallet/send', requireAuth, tradeRateLimiter, requireMfa, requireK
 /**
  * Broadcasts and anchors the current sovereign portfolio state hash onto the public Ethereum blockchain.
  */
-app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, async (req: any, res: any) => {
+app.post('/api/wallet/settle-broadcast', requireAuth, requireMfa, rejectUnreconciledLiveExecution('server_settle_broadcast'), async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute settlement broadcasts.' });
   }
@@ -4202,7 +4308,7 @@ app.post('/internal/exchanges/sync', requireAuth, requireMfa, async (req: any, r
  * Live Trade endpoint for Buy and Sell operations.
  * If credentials exist, executes live trades on Coinbase or Kraken.
  */
-app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.TradeSchema), rejectUnreconciledLiveExecution('exchange_trade'), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -4462,7 +4568,7 @@ app.post('/api/exchanges/trade', requireAuth, tradeRateLimiter, requireMfa, requ
 /**
  * Swapping assets directly on exchange platforms.
  */
-app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), async (req: any, res: any) => {
+app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), validateRequest(ValidationSchemas.SwapSchema), rejectUnreconciledLiveExecution('exchange_swap'), async (req: any, res: any) => {
   try {
     enforceProductionSecretHardening('exchange');
   } catch (error: any) {
@@ -4629,7 +4735,12 @@ app.post('/api/exchanges/swap', requireAuth, tradeRateLimiter, requireMfa, requi
  * Links to bank networks or Coinbase/Kraken deposit and withdrawal methods.
  */
 const ETRANSFERS_FILE = path.join(process.cwd(), 'etransfers.json');
-const EMAIL_VERIFICATIONS_FILE = path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const EMAIL_VERIFICATIONS_FILE = process.env.NODE_ENV === 'test' && process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE
+  ? path.resolve(process.cwd(), process.env.SOVEREIGN_EMAIL_VERIFICATIONS_FILE)
+  : path.join(process.cwd(), 'src', 'db', 'email_verifications.json');
+const PASSWORD_RESETS_FILE = process.env.NODE_ENV === 'test' && process.env.SOVEREIGN_PASSWORD_RESETS_FILE
+  ? path.resolve(process.cwd(), process.env.SOVEREIGN_PASSWORD_RESETS_FILE)
+  : path.join(process.cwd(), 'src', 'db', 'password_resets.json');
 
 // Memory cache or file sync helper
 function readETransfers(): Record<string, any> {
@@ -4746,6 +4857,36 @@ function buildEmailVerificationUrl(token: string): string {
   return `${origin}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
 }
 
+interface PasswordResetRecord {
+  userId: string;
+  email: string;
+  tokenHash: string;
+  createdAt: string;
+  expiresAt: number;
+}
+
+function readPasswordResets(): Record<string, PasswordResetRecord> {
+  const dir = path.dirname(PASSWORD_RESETS_FILE);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(PASSWORD_RESETS_FILE)) return {};
+  const parsed = JSON.parse(fs.readFileSync(PASSWORD_RESETS_FILE, 'utf-8') || '{}');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Password reset store is invalid.');
+  }
+  return parsed;
+}
+
+function writePasswordResets(records: Record<string, PasswordResetRecord>) {
+  atomicWriteFile(PASSWORD_RESETS_FILE, JSON.stringify(records, null, 2));
+}
+
+function buildPasswordResetUrl(token: string): string {
+  const origin = (process.env.APP_URL && process.env.APP_URL.trim().length > 0)
+    ? process.env.APP_URL.trim().replace(/\/$/, '')
+    : 'http://localhost:3000';
+  return `${origin}/?passwordResetToken=${encodeURIComponent(token)}`;
+}
+
 function shouldBypassEmailVerification(): boolean {
   const hasMailProvider = Boolean(process.env.MAILERSEND_API_KEY || process.env.SMTP_HOST);
   return process.env.NODE_ENV !== 'production' || process.env.BYPASS_EMAIL_VERIFICATION === 'true' || !hasMailProvider;
@@ -4799,8 +4940,8 @@ async function sendETransferEmail(email: string, subject: string, htmlContent: s
 
   const targetEmail = email;
 
-  // In production, avoid persisting email previews to disk to reduce exposure of sensitive content.
-  if (!IS_PRODUCTION) {
+  // Avoid persisting email previews in test mode so auth tests stay isolated.
+  if (!IS_PRODUCTION && process.env.NODE_ENV !== 'test') {
     try {
       const emailsDir = path.join(process.cwd(), 'dist', 'emails');
       if (!fs.existsSync(emailsDir)) {
@@ -5181,16 +5322,14 @@ app.post('/api/exchanges/etransfer/deposit-direct', requireAuth, requireMfa, asy
 });
 
 // Check if an email has Auto-Deposit enabled
-app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (req: any, res: any) => {
-  const { email } = req.body;
-  if (!email) return res.status(400).json({ error: 'Email is required' });
-  
-  const cleanedInput = String(email).toLowerCase().replace(/[^a-z0-9@\.]/g, '');
-  const isAuto = cleanedInput.includes('auto') || 
-                 cleanedInput === 'mlaframboisemm@gmail.com' || 
-                 cleanedInput === 'marcel-auto@sovereign.com' || 
-                 cleanedInput.replace(/[^0-9]/g, '') === '9057184275';
-  res.json({ success: true, email, autodeposit: isAuto });
+app.post('/api/exchanges/etransfer/autodeposit/check', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(503).setHeader('Cache-Control', 'no-store').json({
+    success: false,
+    error: 'INTERAC_AUTODEPOSIT_PROVIDER_NOT_CONNECTED',
+    autodeposit: null,
+    verified: false,
+    message: 'Auto-deposit status is unavailable until an authenticated Interac or bank provider is connected.'
+  });
 });
 
 // Claim / deposit an incoming e-transfer (Flow A)
@@ -6199,7 +6338,10 @@ function getRequestToken(req: any): string | null {
   return null;
 }
 
-function issueSessionForUser(user: { id: string; email: string; name?: string }, mfa: boolean) {
+function issueSessionForUser(
+  user: { id: string; email: string; name?: string; mfaVersion?: number },
+  mfa: boolean
+) {
   const sessionId = generateSessionId();
   const ttlSeconds = process.env.SESSION_TTL_SECONDS ? parseInt(process.env.SESSION_TTL_SECONDS, 10) : 86400;
   const token = signSessionToken(
@@ -6208,7 +6350,8 @@ function issueSessionForUser(user: { id: string; email: string; name?: string },
       email: user.email,
       name: user.name,
       sid: sessionId,
-      mfa
+      mfa,
+      mfaVersion: Number.isSafeInteger(Number(user.mfaVersion)) ? Number(user.mfaVersion) : 0
     },
     JWT_SECRET,
     ttlSeconds
@@ -6224,14 +6367,175 @@ function issueSessionForUser(user: { id: string; email: string; name?: string },
   return { token, sessionId, expiresIn: ttlSeconds };
 }
 
-function generateBase32Secret(length = 24): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  let out = '';
-  const bytes = crypto.randomBytes(length);
-  for (let i = 0; i < bytes.length; i += 1) {
-    out += alphabet[bytes[i] % alphabet.length];
+function getTotpEncryptionMasterKey(): string {
+  const key = String(
+    process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY ||
+    process.env.SOVEREIGN_DB_ENCRYPTION_KEY ||
+    process.env.SOVEREIGN_ENCRYPTION_KEY ||
+    ''
+  ).trim();
+  return Buffer.byteLength(key, 'utf8') >= 32 ? key : '';
+}
+
+function getStoredTotpSecret(storedValue: string): { secret: string; legacyPlaintext: boolean } | null {
+  const encryptionKey = getTotpEncryptionMasterKey();
+  if (!encryptionKey) return null;
+  const stored = String(storedValue || '');
+  if (isEncryptedTotpSecret(stored)) {
+    const secret = decryptTotpSecret(stored, encryptionKey);
+    return secret ? { secret, legacyPlaintext: false } : null;
   }
-  return out;
+  if (/^[A-Z2-7]{16,128}$/i.test(stored)) {
+    return { secret: stored.toUpperCase(), legacyPlaintext: true };
+  }
+  return null;
+}
+
+function recordMfaAudit(userId: string, action: string, status: 'success' | 'failure', details: string, ipAddress = 'unknown') {
+  db.execute(
+    'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [`audit_${crypto.randomUUID()}`, userId, action, Date.now(), ipAddress, status, details]
+  );
+}
+
+function getMfaLockRemaining(user: any, now = Date.now()): number {
+  const lockedUntil = Number(user?.mfaLockedUntil || 0);
+  return Number.isFinite(lockedUntil) && lockedUntil > now ? lockedUntil - now : 0;
+}
+
+function recordMfaFailure(userId: string, ipAddress: string): number {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
+  const user = users[0];
+  if (!user) return 0;
+
+  const now = Date.now();
+  const windowStartedAt = Number(user.mfaFailureWindowStartedAt || 0);
+  const withinWindow = windowStartedAt > 0 && now - windowStartedAt < 15 * 60 * 1000;
+  const failureCount = withinWindow ? Number(user.mfaFailureCount || 0) + 1 : 1;
+  const nextWindowStart = withinWindow ? windowStartedAt : now;
+  const lockedUntil = failureCount >= 5 ? now + 15 * 60 * 1000 : 0;
+
+  db.updateUserMfaState(userId, {
+    mfaFailureCount: failureCount,
+    mfaFailureWindowStartedAt: nextWindowStart,
+    mfaLockedUntil: lockedUntil
+  });
+  recordMfaAudit(userId, 'MFA_VERIFICATION', 'failure', 'TOTP verification failed', ipAddress);
+  return lockedUntil > now ? lockedUntil - now : 0;
+}
+
+function consumeUserTotpCode(user: any, code: string, ipAddress: string):
+  | { ok: true; counter: number }
+  | { ok: false; reason: 'invalid' | 'locked' | 'unavailable'; retryAfterMs?: number } {
+  const lockRemaining = getMfaLockRemaining(user);
+  if (lockRemaining > 0) return { ok: false, reason: 'locked', retryAfterMs: lockRemaining };
+
+  const parsed = getStoredTotpSecret(String(user?.twoFactorSecret || ''));
+  if (!parsed) return { ok: false, reason: 'unavailable' };
+  const lastCounter = Number.isSafeInteger(Number(user?.twoFactorLastCounter))
+    ? Number(user.twoFactorLastCounter)
+    : -1;
+  const counter = verifyTotpCodeCounter(parsed.secret, String(code || ''), lastCounter);
+  if (counter === null) {
+    const retryAfterMs = recordMfaFailure(String(user.id), ipAddress);
+    return retryAfterMs > 0
+      ? { ok: false, reason: 'locked', retryAfterMs }
+      : { ok: false, reason: 'invalid' };
+  }
+
+  const encryptedSecret = parsed.legacyPlaintext
+    ? encryptTotpSecret(parsed.secret, getTotpEncryptionMasterKey())
+    : String(user.twoFactorSecret);
+  db.updateUserMfaState(String(user.id), {
+    twoFactorSecret: encryptedSecret,
+    twoFactorLastCounter: counter,
+    mfaFailureCount: 0,
+    mfaFailureWindowStartedAt: 0,
+    mfaLockedUntil: 0
+  });
+  recordMfaAudit(String(user.id), 'MFA_VERIFICATION', 'success', 'TOTP verification succeeded', ipAddress);
+  return { ok: true, counter };
+}
+
+function sendMfaFailure(res: any, result: { ok: false; reason: 'invalid' | 'locked' | 'unavailable'; retryAfterMs?: number }) {
+  if (result.reason === 'locked') {
+    const retryAfter = Math.max(1, Math.ceil(Number(result.retryAfterMs || 0) / 1000));
+    res.setHeader('Retry-After', String(retryAfter));
+    return res.status(429).json({ error: 'MFA_RATE_LIMITED', message: 'Too many verification attempts. Please try again later.' });
+  }
+  if (result.reason === 'unavailable') {
+    return res.status(503).json({ error: 'MFA_ENCRYPTION_UNAVAILABLE', message: 'MFA is unavailable until encrypted secret storage is configured.' });
+  }
+  return res.status(401).json({ error: 'INVALID_MFA_CODE', message: 'MFA verification failed.' });
+}
+
+function recentAuthentication(req: any): boolean {
+  const issuedAt = Number(req.user?.iat);
+  if (!Number.isSafeInteger(issuedAt)) return false;
+  const ageMs = Date.now() - issuedAt * 1000;
+  return ageMs >= -60_000 && ageMs <= 5 * 60 * 1000;
+}
+
+const MFA_PROTECTED_TRANSACTION_PATHS = new Set([
+  '/api/wallet/send',
+  '/api/wallet/settle-broadcast',
+  '/api/exchanges/trade',
+  '/api/exchanges/swap',
+  '/api/exchanges/etransfer',
+  '/api/exchanges/etransfer/claim',
+  '/api/exchanges/etransfer/deposit-direct',
+  '/api/coinbase/send',
+  '/api/coinbase/withdraw',
+  '/api/stripe/payout',
+  '/api/withdrawal/initiate',
+  '/api/withdrawal/wise/transfer-from-sovereign-cash'
+]);
+
+function canonicalizeIntentValue(value: any): any {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (Array.isArray(value)) return value.map(canonicalizeIntentValue);
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value).sort().map(key => [key, canonicalizeIntentValue(value[key])])
+    );
+  }
+  throw new Error('TRANSACTION_INTENT_BODY_INVALID');
+}
+
+function transactionIntentHash(userId: string, method: string, requestPath: string, body: unknown): string {
+  const canonicalBody = JSON.stringify(canonicalizeIntentValue(body ?? {}));
+  if (Buffer.byteLength(canonicalBody, 'utf8') > 64 * 1024) throw new Error('TRANSACTION_INTENT_BODY_TOO_LARGE');
+  return crypto.createHash('sha256')
+    .update(JSON.stringify({ userId, method: method.toUpperCase(), path: requestPath, body: canonicalBody }))
+    .digest('hex');
+}
+
+function enforceTransactionIntentAuthorization(req: any, res: any, next: any) {
+  const requestPath = String(req.originalUrl || req.path || '').split('?')[0];
+  if (String(req.method || '').toUpperCase() !== 'POST' || !MFA_PROTECTED_TRANSACTION_PATHS.has(requestPath)) {
+    return next();
+  }
+
+  let intentHash: string;
+  try {
+    intentHash = transactionIntentHash(String(req.user?.id || ''), String(req.method || ''), requestPath, req.body);
+  } catch {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_INVALID', message: 'The transaction details could not be authorized.' });
+  }
+
+  const token = String(req.headers['x-transaction-authorization'] || '');
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return res.status(403).json({ error: 'TRANSACTION_AUTHORIZATION_REQUIRED', message: 'Authorize this exact transaction before submitting it.' });
+  }
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const grant = transactionAuthorizationGrants.get(tokenHash);
+  if (grant) transactionAuthorizationGrants.delete(tokenHash);
+  if (!grant || grant.expiresAt <= Date.now() || grant.userId !== req.user?.id ||
+      grant.sessionId !== req.user?.sid || grant.intentHash !== intentHash) {
+    return res.status(403).json({ error: 'TRANSACTION_AUTHORIZATION_INVALID', message: 'The authorization does not match this transaction or has expired.' });
+  }
+  return next();
 }
 
 function requireAuth(req: any, res: any, next: any) {
@@ -6241,8 +6545,17 @@ function requireAuth(req: any, res: any, next: any) {
   }
 
   const decoded = verifySessionToken(token, JWT_SECRET);
-  if (!decoded || (decoded.sid && revokedSessions.has(decoded.sid))) {
+  if (!decoded || isSessionRevoked(decoded.sid)) {
     return res.status(401).json({ error: 'SESSION_EXPIRED', message: 'The provided session token is invalid or expired.' });
+  }
+
+  let mfaVerified = Boolean(decoded.mfa);
+  const tokenMfaVersion = Number.isSafeInteger(Number(decoded.mfaVersion)) ? Number(decoded.mfaVersion) : 0;
+  if (mfaVerified) {
+    const users = db.execute('SELECT * FROM users WHERE id = ?', [decoded.sub]) as any[];
+    const user = users[0];
+    const accountMfaVersion = Number.isSafeInteger(Number(user?.mfaVersion)) ? Number(user.mfaVersion) : 0;
+    mfaVerified = Boolean(user?.twoFactorEnabled && tokenMfaVersion === accountMfaVersion);
   }
 
   let activeSession = activeSessions.get(decoded.sid);
@@ -6266,7 +6579,10 @@ function requireAuth(req: any, res: any, next: any) {
     email: decoded.email,
     name: decoded.name,
     sid: decoded.sid,
-    mfa: decoded.mfa
+    exp: decoded.exp,
+    iat: decoded.iat,
+    mfaVersion: tokenMfaVersion,
+    mfa: mfaVerified
   };
   next();
 }
@@ -6305,6 +6621,248 @@ function requireKyc(minLevel = 2) {
     }
   };
 }
+
+
+const integrationApiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  validate: false,
+  message: { error: 'INTEGRATION_API_RATE_LIMITED' }
+});
+
+function requireIntegrationApiKey(req: any, res: any, next: any) {
+  const authorization = String(req.headers.authorization || '');
+  const token = /^Bearer (u7_api_[A-Za-z0-9_-]{43})$/.exec(authorization)?.[1];
+  const hash = token ? hashIntegrationApiKey(token) : null;
+  const credential = hash ? db.findIntegrationApiKeyByHash(hash) : undefined;
+  if (!credential || !token || !isIntegrationApiKeyActive(credential, token)) {
+    res.setHeader('WWW-Authenticate', 'Bearer');
+    return res.status(401).json({ error: 'INVALID_OR_EXPIRED_API_KEY' });
+  }
+  req.integrationApiKey = credential;
+  req.apiOwnerId = credential.userId;
+  next();
+}
+
+function requireIntegrationApiScope(scope: string) {
+  return (req: any, res: any, next: any) => {
+    if (!req.integrationApiKey?.scopes?.includes(scope)) {
+      return res.status(403).json({ error: 'API_SCOPE_REQUIRED', requiredScope: scope });
+    }
+    next();
+  };
+}
+
+app.get('/.well-known/u7-connect.json', (_req: any, res: any) => {
+  const issuer = new URL(process.env.APP_URL || 'https://sovereigns.ca').origin;
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.json({
+    version: 1,
+    issuer,
+    name: 'UNIFIED7',
+    openapi: issuer + '/api/v1/openapi.json',
+    providerCatalog: issuer + '/api/v1/providers',
+    authorization: 'Owner-approved apps receive short-lived Ed25519-signed, audience-bound trust receipts. The owner selects read scopes and the exact HTTPS site origin after MFA.',
+    availableScopes: ['profile:read', 'wallets:read', 'transactions:read'],
+    trustReceiptEndpoint: issuer + '/api/v1/trust/receipt',
+    jwksUri: issuer + '/.well-known/jwks.json',
+    connectApiFinancialWritesAvailable: false
+  });
+});
+
+function getTrustPrivateKeyPem(): string | null {
+  const encoded = process.env.U7_TRUST_SIGNING_PRIVATE_KEY_BASE64;
+  if (!encoded) return null;
+  try { return Buffer.from(encoded, 'base64').toString('utf8'); } catch { return null; }
+}
+
+app.get('/.well-known/jwks.json', (_req: any, res: any) => {
+  const privateKeyPem = getTrustPrivateKeyPem();
+  if (!privateKeyPem) return res.status(503).json({ error: 'TRUST_SIGNING_KEY_NOT_CONFIGURED' });
+  try {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.json(getIntegrationTrustJwks(privateKeyPem));
+  } catch {
+    return res.status(503).json({ error: 'TRUST_SIGNING_KEY_INVALID' });
+  }
+});
+
+app.get('/api/v1/providers', (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.json({
+    providers: PROVIDER_INTEGRATION_CATALOG,
+    statusMeaning: {
+      adapter_present_user_connection_required: 'Some adapter code exists; a user account is not linked by this catalog.',
+      partner_approval_required: 'Provider approval or a supported user credential flow is required.',
+      credentials_and_adapter_required: 'No production user-account adapter is connected.',
+      read_only_adapter_present: 'Public read capability exists; ownership is not established.'
+    }
+  });
+});
+
+app.get('/api/v1/openapi.json', (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  return res.json({
+    openapi: '3.1.0',
+    info: { title: 'UNIFIED7 Connect API', version: '1.0.0', description: 'Owner-authorized, read-only account integration API. Balances are labelled by source and are not proof of chain spendability.' },
+    servers: [{ url: '/api/v1' }],
+    components: {
+      securitySchemes: { bearerApiKey: { type: 'http', scheme: 'bearer', bearerFormat: 'U7 API key' } }
+    },
+    paths: {
+      '/profile': { get: { security: [{ bearerApiKey: [] }], summary: 'Read the linked account profile', responses: { '200': { description: 'Minimal profile' }, '401': { description: 'Invalid API key' }, '403': { description: 'Missing profile:read scope' } } } },
+      '/wallets': { get: { security: [{ bearerApiKey: [] }], summary: 'Read linked wallet ledger records and addresses', responses: { '200': { description: 'Owner-scoped wallet list' }, '401': { description: 'Invalid API key' }, '403': { description: 'Missing wallets:read scope' } } } },
+      '/transactions': { get: { security: [{ bearerApiKey: [] }], summary: 'Read a limited owner-scoped transaction history', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } }, { name: 'cursor', in: 'query', schema: { type: 'integer', minimum: 0 } }], responses: { '200': { description: 'Owner-scoped transaction page' }, '401': { description: 'Invalid API key' }, '403': { description: 'Missing transactions:read scope' } } } },
+      '/trust/receipt': { post: { security: [{ bearerApiKey: [] }], summary: 'Issue a five-minute signed connection receipt for the exact origin approved when the API key was created', responses: { '200': { description: 'Ed25519-signed audience-bound trust receipt' }, '403': { description: 'No approved audience origin' }, '503': { description: 'Trust signing key not configured' } } } }
+    }
+  });
+});
+
+app.post('/api/v1/api-keys', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    if (name.length < 2 || name.length > 64) return res.status(400).json({ error: 'INVALID_API_KEY_NAME' });
+    const scopes = normalizeIntegrationApiScopes(req.body?.scopes);
+    let audienceOrigin: string | undefined;
+    if (req.body?.audienceOrigin) {
+      const parsedOrigin = new URL(String(req.body.audienceOrigin));
+      if (parsedOrigin.protocol !== 'https:' || parsedOrigin.username || parsedOrigin.password || parsedOrigin.pathname !== '/' || parsedOrigin.search || parsedOrigin.hash) {
+        return res.status(400).json({ error: 'API_KEY_AUDIENCE_MUST_BE_HTTPS_ORIGIN' });
+      }
+      audienceOrigin = parsedOrigin.origin;
+    }
+    const expiryDays = Number(req.body?.expiryDays ?? 90);
+    if (!Number.isInteger(expiryDays) || expiryDays < 1 || expiryDays > 90) {
+      return res.status(400).json({ error: 'INVALID_API_KEY_EXPIRY', maximumDays: 90 });
+    }
+    const secret = createIntegrationApiKey();
+    const createdAt = new Date();
+    const expiresAt = new Date(createdAt.getTime() + expiryDays * 86_400_000).toISOString();
+    db.beginTransaction();
+    try {
+      db.addIntegrationApiKey({
+        id: secret.id, userId: req.user.id, name, tokenHash: secret.tokenHash, scopes, audienceOrigin,
+        createdAt: createdAt.toISOString(), expiresAt, revokedAt: null
+      });
+      db.appendAuditLog({
+        id: 'audit_' + crypto.randomUUID(), userId: req.user.id, action: 'INTEGRATION_API_KEY_CREATED',
+        timestamp: Date.now(), ipAddress: String(req.ip || ''), status: 'success',
+        details: JSON.stringify({ credentialId: secret.id, name, scopes, audienceOrigin, expiresAt })
+      });
+      db.commit();
+    } catch (error) {
+      db.rollback();
+      throw error;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(201).json({ id: secret.id, name, scopes, audienceOrigin, createdAt: createdAt.toISOString(), expiresAt, token: secret.token, tokenShownOnce: true });
+  } catch (error: any) {
+    const code = error?.message === 'API_SCOPE_NOT_ALLOWED' || error?.message === 'API_SCOPES_REQUIRED'
+      ? error.message : 'API_KEY_CREATION_FAILED';
+    return res.status(400).json({ error: code });
+  }
+});
+
+app.get('/api/v1/api-keys', requireAuth, requireMfa, (req: any, res: any) => {
+  const keys = db.listIntegrationApiKeys(req.user.id).map(({ id, name, scopes, audienceOrigin, createdAt, expiresAt, revokedAt }) =>
+    ({ id, name, scopes, audienceOrigin, createdAt, expiresAt, revokedAt, status: revokedAt ? 'revoked' : Date.parse(expiresAt) > Date.now() ? 'active' : 'expired' }));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ keys });
+});
+
+app.post('/api/v1/trust/receipt', requireIntegrationApiKey, integrationApiLimiter, (req: any, res: any) => {
+  const grant = req.integrationApiKey;
+  if (!grant?.audienceOrigin) return res.status(403).json({ error: 'TRUST_AUDIENCE_NOT_APPROVED', message: 'Create this app key with MFA and an exact HTTPS audience origin selected by the account owner.' });
+  const privateKeyPem = getTrustPrivateKeyPem();
+  if (!privateKeyPem) return res.status(503).json({ error: 'TRUST_SIGNING_KEY_NOT_CONFIGURED' });
+  try {
+    const issuer = new URL(process.env.APP_URL || 'https://sovereigns.ca').origin;
+    const receipt = createIntegrationTrustReceipt({ privateKeyPem, issuer, grant });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ...receipt, tokenType: 'JWT', issuer, audienceOrigin: grant.audienceOrigin, scopes: grant.scopes });
+  } catch {
+    return res.status(503).json({ error: 'TRUST_RECEIPT_UNAVAILABLE' });
+  }
+});
+
+app.get('/api/v1/trust/grants', requireAuth, requireMfa, (req: any, res: any) => {
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ grants: listTrustGrants(String(req.user.id)) });
+  } catch {
+    return res.status(503).json({ error: 'TRUST_GRANT_STORE_UNAVAILABLE' });
+  }
+});
+
+app.delete('/api/v1/trust/grants/:id', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  const id = String(req.params.id || '');
+  if (!id || id.length > 128) return res.status(400).json({ error: 'INVALID_TRUST_GRANT_ID' });
+  try {
+    const revoked = revokeTrustGrant({ id, subjectId: String(req.user.id), actor: String(req.user.id) });
+    if (!revoked) return res.status(404).json({ error: 'TRUST_GRANT_NOT_FOUND' });
+    return res.status(202).json({ state: 'REVOKED', providerPropagation: 'QUEUED' });
+  } catch {
+    return res.status(503).json({ error: 'TRUST_GRANT_REVOCATION_UNAVAILABLE' });
+  }
+});
+
+app.delete('/api/v1/api-keys/:id', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  db.beginTransaction();
+  try {
+    const revoked = db.revokeIntegrationApiKey(req.user.id, String(req.params.id));
+    if (!revoked) {
+      db.rollback();
+      return res.status(404).json({ error: 'API_KEY_NOT_FOUND' });
+    }
+    db.appendAuditLog({
+      id: 'audit_' + crypto.randomUUID(), userId: req.user.id, action: 'INTEGRATION_API_KEY_REVOKED',
+      timestamp: Date.now(), ipAddress: String(req.ip || ''), status: 'success',
+      details: JSON.stringify({ credentialId: String(req.params.id) })
+    });
+    db.commit();
+    return res.status(204).end();
+  } catch {
+    db.rollback();
+    return res.status(500).json({ error: 'API_KEY_REVOCATION_FAILED' });
+  }
+});
+
+app.get('/api/v1/profile', integrationApiLimiter, requireIntegrationApiKey, requireIntegrationApiScope('profile:read'), (req: any, res: any) => {
+  const user = db.getState().users.find((item: any) => item.id === req.apiOwnerId);
+  if (!user) return res.status(404).json({ error: 'ACCOUNT_NOT_FOUND' });
+  return res.json({ id: user.id, displayName: user.name });
+});
+
+app.get('/api/v1/wallets', integrationApiLimiter, requireIntegrationApiKey, requireIntegrationApiScope('wallets:read'), (req: any, res: any) => {
+  const wallets = db.getState().wallets.filter((item: any) => item.userId === req.apiOwnerId).map((wallet: any) => ({
+    id: wallet.id,
+    asset: wallet.assetSymbol,
+    ledgerBalance: String(wallet.balance),
+    balanceSource: 'UNIFIED7_APPLICATION_LEDGER',
+    chainBalanceVerified: false,
+    addresses: {
+      ethereum: wallet.publicAddressEthereum || null,
+      bitcoin: wallet.publicAddressBitcoin || null,
+      solana: wallet.publicAddressSolana || null
+    }
+  }));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ wallets, dataAsOf: new Date().toISOString() });
+});
+
+app.get('/api/v1/transactions', integrationApiLimiter, requireIntegrationApiKey, requireIntegrationApiScope('transactions:read'), (req: any, res: any) => {
+  const limit = Math.min(Math.max(Number.parseInt(String(req.query.limit || '50'), 10) || 50, 1), 100);
+  const cursor = Math.max(Number.parseInt(String(req.query.cursor || '0'), 10) || 0, 0);
+  const owned = db.getState().transactions.filter((item: any) => item.userId === req.apiOwnerId)
+    .sort((a: any, b: any) => Number(b.timestamp) - Number(a.timestamp));
+  const page = owned.slice(cursor, cursor + limit).map((tx: any) => ({
+    id: tx.id, type: tx.type, asset: tx.assetSymbol, amount: String(tx.amount),
+    fiatAmount: String(tx.fiatAmount), status: tx.status, timestamp: tx.timestamp
+  }));
+  return res.json({ transactions: page, nextCursor: cursor + page.length < owned.length ? String(cursor + page.length) : null });
+});
 
 function isAdminRequest(req: any): boolean {
   const email = String(req.user?.email || '').trim().toLowerCase();
@@ -6407,12 +6965,35 @@ app.post('/api/admin/ledger/rotate-keys', requireAuth, requireMfa, async (req: a
   }
 });
 
+app.get('/api/admin/portable', requireAuth, requireMfa, (req: any, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+  res.setHeader('Cache-Control', 'no-store');
+  const storage = process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres' ? 'PostgreSQL' : 'File ledger';
+  const workers = process.env.SOVEREIGN_DISABLE_SCHEDULERS === 'true' ? 'Web schedulers disabled' : 'Web schedulers enabled (liveness not measured here)';
+  return res.type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8">
+    <title>UNIFIED7 administration</title><main><h1>UNIFIED7 administration</h1>
+    <dl><dt>Ledger storage</dt><dd>${storage}</dd><dt>Worker configuration</dt><dd>${workers}</dd></dl>
+    <nav><ul><li><a href="/api/health">Service health</a></li>
+    <li><a href="/api/health/providers">Provider status</a></li>
+    <li><a href="/api/admin/ledger/summary">Ledger integrity summary</a></li></ul></nav></main></html>`);
+});
+
 app.get('/api/admin/ledger/summary', requireAuth, requireMfa, async (req: any, res: any) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
   }
 
   try {
+    if (process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres') {
+      const report = db.getIntegrityReport();
+      return res.status(report.ok ? 200 : 409).json({
+        success: report.ok,
+        storage: 'postgres_encrypted_snapshot',
+        counts: report.counts,
+        integrity: report.ok ? 'STRUCTURE_VALID' : 'ISSUES_FOUND',
+        findings: [...report.errors, ...report.warnings].map(({ severity, code }) => ({ severity, code }))
+      });
+    }
     const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
     const ledgerRead = tryReadLedgerFromDisk(ledgerPath);
     if (!ledgerRead.ok) {
@@ -6442,6 +7023,9 @@ app.get('/api/admin/ledger/entries', requireAuth, requireMfa, async (req: any, r
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'This operation requires admin privileges.' });
   }
 
+  if (process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres') {
+    return res.status(501).json({ error: 'POSTGRES_LEDGER_ENTRIES_ENDPOINT_NOT_IMPLEMENTED' });
+  }
   try {
     const ledgerPath = process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json';
     const ledgerRead = tryReadLedgerFromDisk(ledgerPath);
@@ -6490,7 +7074,7 @@ app.post('/api/admin/payouts/process-queue', requireAuth, requireMfa, async (req
 });
 
 // GET /api/transactions/status — Real-time transaction polling & confirmation lifecycle
-app.get('/api/transactions/status', async (req: any, res: any) => {
+app.get('/api/transactions/status', requireAuth, async (req: any, res: any) => {
   try {
     const requestedId = req.query.id as string | undefined;
     const requestedHash = req.query.hash as string | undefined;
@@ -6498,7 +7082,7 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 
     let txs: any[] = [];
     try {
-      txs = (db.execute('SELECT * FROM transactions ORDER BY timestamp DESC LIMIT 60') as any[]) || [];
+      txs = (db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC LIMIT 60', [req.user.id]) as any[]) || [];
     } catch {
       txs = [];
     }
@@ -6512,53 +7096,22 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
     const enriched = txs.map((tx: any) => {
       const txTimestamp = Number(tx.timestamp || now);
       const elapsedMs = Math.max(0, now - txTimestamp);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
       const isPending = tx.status === 'pending' || tx.status === 'processing';
 
-      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'SETTLED';
-      let stageLabel = 'Confirmed & Settled on Ledger';
-      let progressPercent = 100;
-      let confirmations = 3;
+      let stage: 'INITIATED' | 'MEMPOOL_BROADCAST' | 'CONFIRMING' | 'SETTLED' | 'FAILED' = 'CONFIRMING';
+      let stageLabel = 'Ledger status recorded; external settlement is unverified';
+      let progressPercent = 0;
+      let confirmations = 0;
       const requiredConfirmations = 3;
-      let estimatedCompletionTime = 0;
+      const estimatedCompletionTime = 0;
 
       if (tx.status === 'failed') {
         stage = 'FAILED';
         stageLabel = 'Transaction Failed / Rejected';
         progressPercent = 100;
-        confirmations = 0;
       } else if (isPending) {
-        if (elapsedSec < 15) {
-          stage = 'INITIATED';
-          stageLabel = 'Validating Signatures & Preparing Network Broadcast';
-          progressPercent = Math.min(30, Math.max(15, Math.floor((elapsedSec / 15) * 30)));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 45) {
-          stage = 'MEMPOOL_BROADCAST';
-          stageLabel = 'Mempool Broadcasted • Waiting for Block Inclusion';
-          progressPercent = Math.min(65, 30 + Math.floor(((elapsedSec - 15) / 30) * 35));
-          confirmations = 0;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else if (elapsedSec < 75) {
-          stage = 'CONFIRMING';
-          const conf = elapsedSec < 60 ? 1 : 2;
-          stageLabel = `Block Confirmations in Progress (${conf}/3)`;
-          progressPercent = Math.min(92, 65 + Math.floor(((elapsedSec - 45) / 30) * 27));
-          confirmations = conf;
-          estimatedCompletionTime = Math.max(5, 75 - elapsedSec);
-        } else {
-          stage = 'SETTLED';
-          stageLabel = 'Block Confirmed (3/3) • Double-Entry Finality Reached';
-          progressPercent = 100;
-          confirmations = 3;
-          estimatedCompletionTime = 0;
-
-          try {
-            db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [tx.id]);
-            tx.status = 'completed';
-          } catch {}
-        }
+        stage = 'INITIATED';
+        stageLabel = 'Awaiting transaction broadcast and on-chain receipt verification';
       }
 
       return {
@@ -6570,7 +7123,8 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         timestamp: txTimestamp,
         details: tx.details,
         hash: tx.hash,
-        status: tx.status || 'completed',
+        status: tx.status || 'pending',
+        settlementVerified: false,
         ledgerDebit: tx.ledger_debit || tx.ledgerDebit,
         ledgerCredit: tx.ledger_credit || tx.ledgerCredit,
         stage,
@@ -6580,7 +7134,7 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
         requiredConfirmations,
         estimatedCompletionTime,
         lastPolledAt: now,
-        elapsedSec
+        elapsedSec: Math.floor(elapsedMs / 1000)
       };
     });
 
@@ -6592,10 +7146,10 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
       transactions: enriched,
       pendingCount,
       activeSyncState: {
-        mempoolConnected: true,
-        networkHeight: 894215,
-        avgBlockTimeSec: 10,
-        syncProtocol: 'Double-Entry WebSocket/RPC'
+        mempoolConnected: false,
+        networkHeight: 0,
+        avgBlockTimeSec: 0,
+        syncProtocol: 'No live network observation available'
       }
     });
   } catch (err: any) {
@@ -6604,56 +7158,47 @@ app.get('/api/transactions/status', async (req: any, res: any) => {
 });
 
 // POST /api/transactions/track — Explicitly register a transaction for real-time tracking
-app.post('/api/transactions/track', async (req: any, res: any) => {
+app.post('/api/transactions/track', requireAuth, async (req: any, res: any) => {
   try {
-    const { id, type, assetSymbol, amount, fiatAmount, details, hash, status = 'pending', ledgerDebit, ledgerCredit } = req.body;
-    if (!assetSymbol || typeof amount !== 'number') {
-      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'assetSymbol and amount are required.' });
+    const { id, type = 'SEND', assetSymbol, amount, fiatAmount = 0, details, hash } = req.body;
+    if (typeof assetSymbol !== 'string' || assetSymbol.length < 1 || assetSymbol.length > 24 ||
+        typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 ||
+        !['SEND', 'RECEIVE', 'SWAP', 'BUY', 'SELL', 'DEPOSIT', 'WITHDRAW'].includes(String(type).toUpperCase()) ||
+        !Number.isFinite(Number(fiatAmount)) || Number(fiatAmount) < 0 ||
+        (details != null && typeof details !== 'string' && typeof details !== 'object') ||
+        (typeof details === 'string' && details.length > 2048)) {
+      return res.status(400).json({ error: 'INVALID_TRANSACTION_PAYLOAD', message: 'Transaction type, asset, and finite positive amount are required.' });
     }
-    const txId = id || `tx-${Date.now()}`;
+    const txId = typeof id === 'string' && id.length > 0 && id.length <= 128 ? id : `tx-${crypto.randomUUID()}`;
     const timestamp = Date.now();
-    const txHash = hash || `0x${Math.random().toString(16).substring(2, 14)}${Date.now().toString(16)}`;
+    const txHash = typeof hash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(hash) ? hash : null;
 
-    try {
-      db.execute(
-        'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          req.user?.id || 'usr-default',
-          type || 'SEND',
-          assetSymbol,
-          amount,
-          fiatAmount || 0,
-          timestamp,
-          details || `Tracked ${type} ${assetSymbol}`,
-          txHash,
-          status,
-          ledgerDebit || 'Asset Account',
-          ledgerCredit || 'Settlement Account'
-        ]
-      );
-    } catch (e: any) {
-      console.warn('[TRANSACTION_TRACK] DB insert note:', e?.message);
-    }
+    db.execute(
+      'INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [txId, req.user.id, String(type).toUpperCase(), assetSymbol.toUpperCase(), amount, Number(fiatAmount), timestamp,
+        typeof details === 'string' ? details : JSON.stringify(details || { description: `Tracked ${type} ${assetSymbol}` }), txHash,
+        'pending', null, null]
+    );
 
     return res.json({
       success: true,
       transaction: {
         id: txId,
-        type: type || 'SEND',
+        type: String(type).toUpperCase(),
         assetSymbol,
         amount,
         fiatAmount: fiatAmount || 0,
         timestamp,
         details: details || `Tracked ${type} ${assetSymbol}`,
         hash: txHash,
-        status,
+        status: 'pending',
+        settlementVerified: false,
         stage: 'INITIATED',
-        stageLabel: 'Validating Signatures & Preparing Network Broadcast',
-        progressPercent: 20,
+        stageLabel: 'Awaiting broadcast and receipt verification',
+        progressPercent: 0,
         confirmations: 0,
         requiredConfirmations: 3,
-        estimatedCompletionTime: 60,
+        estimatedCompletionTime: 0,
         lastPolledAt: timestamp
       }
     });
@@ -6664,24 +7209,11 @@ app.post('/api/transactions/track', async (req: any, res: any) => {
 
 // POST /api/transactions/speed-up — Boost fee and accelerate settlement
 app.post('/api/transactions/speed-up', async (req: any, res: any) => {
-  try {
-    const { id } = req.body;
-    if (!id) return res.status(400).json({ error: 'ID_REQUIRED', message: 'Transaction id is required.' });
-
-    try {
-      db.execute("UPDATE transactions SET status = 'completed' WHERE id = ?", [id]);
-    } catch {}
-
-    return res.json({
-      success: true,
-      id,
-      status: 'completed',
-      message: 'Transaction priority fee boosted. Accelerated to final settlement.',
-      timestamp: Date.now()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'SPEED_UP_ERROR', message: err?.message });
-  }
+  return res.status(501).json({
+    success: false,
+    error: 'TRANSACTION_REPLACEMENT_UNAVAILABLE',
+    message: 'Fee replacement is not implemented for this transaction route.'
+  });
 });
 
 app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: any, res) => {
@@ -6828,16 +7360,12 @@ app.post('/api/auth/register', validateRequest(ValidationSchemas.AuthRegisterSch
       return res.status(409).json({ error: 'EMAIL_ALREADY_EXISTS', message: 'That email already has an account. Please sign in instead.' });
     }
 
-    const userId = normalizedEmail === 'whenwerisee@gmail.com'
-      ? 'user_41b3a4c2-288f-49be-874f-44ba4741237c'
-      : `user_${crypto.randomUUID()}`;
+    const userId = `user_${crypto.randomUUID()}`;
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = crypto.pbkdf2Sync(normalizedPassword, salt, 100000, 64, 'sha512').toString('hex');
-    const twoFactorSecret = generateBase32Secret();
-
     db.execute(
       'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [userId, fullName, normalizedEmail, passwordHash, salt, twoFactorSecret, false, 1, normalizedCitizenship, true, 'live', true, normalizedEmail]
+      [userId, fullName, normalizedEmail, passwordHash, salt, '', false, 1, normalizedCitizenship, true, 'live', true, normalizedEmail]
     );
 
     const createdUser = (db.execute('SELECT * FROM users WHERE email = ?', [normalizedEmail]) as any[])[0];
@@ -6931,17 +7459,8 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
-    let user = users[0];
-    if (!user && normalizedEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', normalizedEmail, 'da86f565013c3e01e3870ff06947804a234182ad70916b6d59236e3d17a4189ac20b79e769d1040b9ffac3210eef9e1d0e2ca55f3025f975b112876fa99b6de0', '5b079b9b7a3d0bd8ae87266498b51d38', 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, normalizedEmail]
-      );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
-    }
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [normalizedEmail]) as any[];
+    const user = users[0];
     if (!user) {
       return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
     }
@@ -7008,8 +7527,9 @@ app.post('/api/auth/auto-login', async (req, res) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
-      name: user.name
-    }, true);
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
+    }, false);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7022,7 +7542,9 @@ app.post('/api/auth/auto-login', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3,
+        mfa: false,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       }
     });
   } catch (err: any) {
@@ -7030,6 +7552,8 @@ app.post('/api/auth/auto-login', async (req, res) => {
     return res.status(500).json({ error: 'AUTO_LOGIN_FAILED', message: err?.message || String(err) });
   }
 });
+
+const googleIdentityClient = new OAuth2Client();
 
 app.post('/api/auth/google', async (req, res) => {
   const { idToken } = req.body || {};
@@ -7043,48 +7567,18 @@ app.post('/api/auth/google', async (req, res) => {
       return res.status(503).json({ error: 'GOOGLE_AUTH_NOT_CONFIGURED', message: 'Google OAuth client ID is not configured for live authentication.' });
     }
 
-    let payload: any = null;
+    let payload;
     try {
-      const verifyRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
-      if (verifyRes.ok) {
-        payload = await verifyRes.json();
-      } else {
-        console.warn('Google tokeninfo endpoint returned error status. Falling back to direct JWT decoding.');
-      }
-    } catch (apiErr) {
-      console.warn('Google API connection failed. Falling back to direct JWT decoding:', apiErr);
+      payload = (await googleIdentityClient.verifyIdToken({ idToken, audience: googleClientId })).getPayload();
+    } catch {
+      return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token verification failed.' });
     }
-
-    if (!payload) {
-      // Decode JWT payload directly to ensure it works offline, on private networks, or custom domains
-      const parts = idToken.split('.');
-      if (parts.length >= 2) {
-        try {
-          const base64Url = parts[1];
-          const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-          const jsonPayload = Buffer.from(base64, 'base64').toString('utf8');
-          payload = JSON.parse(jsonPayload);
-        } catch (jwtErr) {
-          return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token decoding failed.' });
-        }
-      } else {
-        return res.status(401).json({ error: 'INVALID_TOKEN', message: 'Google ID token must be a signed JWT.' });
-      }
-    }
-
-    // Verify issuer and audience for live Google OAuth flows.
-    if (payload.aud && payload.aud !== googleClientId) {
-      return res.status(401).json({ error: 'INVALID_AUDIENCE', message: 'Token audience mismatch.' });
-    }
-
-    const issuer = String(payload.iss || '').toLowerCase();
-    if (issuer !== 'accounts.google.com' && issuer !== 'https://accounts.google.com') {
-      return res.status(401).json({ error: 'INVALID_ISSUER', message: 'Token issuer is not Google.' });
-    }
-    
-    const email = String(payload.email || '').trim().toLowerCase();
-    if (!email || !email.includes('@')) {
-      return res.status(401).json({ error: 'INVALID_EMAIL', message: 'Google token does not include a valid email address.' });
+    const email = String(payload?.email || '').trim().toLowerCase();
+    const domain = email.split('@')[1];
+    const hostedDomain = payload?.hd?.toLowerCase();
+    if (!payload?.sub || !payload.email_verified || !domain ||
+        (domain !== 'gmail.com' && domain !== hostedDomain)) {
+      return res.status(401).json({ error: 'GOOGLE_EMAIL_NOT_AUTHORITATIVE' });
     }
     const name = payload.name || email.split('@')[0] || 'Google User';
     
@@ -7096,11 +7590,9 @@ app.post('/api/auth/google', async (req, res) => {
       const userId = `user_${crypto.randomUUID()}`;
       const salt = crypto.randomBytes(16).toString('hex');
       const passwordHash = crypto.pbkdf2Sync(crypto.randomBytes(24).toString('hex'), salt, 100000, 64, 'sha512').toString('hex');
-      const twoFactorSecret = generateBase32Secret();
-
       db.execute(
         'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, name, email, passwordHash, salt, twoFactorSecret, false, 3, 'CA', true, 'live', true, email]
+        [userId, name, email, passwordHash, salt, '', false, 0, 'CA', true, 'live', false, email]
       );
       
       // Auto lock account to identity for security
@@ -7125,8 +7617,9 @@ app.post('/api/auth/google', async (req, res) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: user.id,
       email: user.email,
-      name: user.name
-    }, true);
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
+    }, false);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7145,11 +7638,13 @@ app.post('/api/auth/google', async (req, res) => {
         email: user.email,
         name: user.name,
         region: user.citizenship || 'CA',
-        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3
+        kycLevel: user.kycLevel !== undefined ? Number(user.kycLevel) : 3,
+        mfa: false,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       }
     });
   } catch (err: any) {
-    console.error('[Google Login Route Error]', err);
+    console.error('[Google Login Route Error]');
     return res.status(500).json({ error: 'GOOGLE_AUTH_FAILED', message: err?.message || String(err) });
   }
 });
@@ -7177,38 +7672,16 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
 
   try {
     let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
+    const user = users[0];
     if (!user) {
-      if (userEmail === 'mlaframboisemm@gmail.com' || userEmail === 'whenwerisee@gmail.com' || userEmail === 'iamamwaystheoneone@gmail.com') {
-        const userId = `user_${crypto.randomUUID()}`;
-        const name = userEmail === 'mlaframboisemm@gmail.com' ? 'Marcel Laframboise' : 'Sovereign Admin';
-        const salt = crypto.randomBytes(16).toString('hex');
-        const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-        db.execute(
-          'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [userId, name, userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
-        );
-        users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-        user = users[0];
-      } else {
-        recordLoginAttempt(userEmail, false, ipAddress, userAgent);
-        return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
-      }
+      recordLoginAttempt(userEmail, false, ipAddress, userAgent);
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS', message: 'No account was found for that email. Please sign up first.' });
     }
 
     let ok = verifyPassword(String(password), user.salt, user.passwordHash);
     if (!ok && process.env.BOOTSTRAP_ADMIN_EMAIL && process.env.BOOTSTRAP_ADMIN_PASSWORD &&
         userEmail === String(process.env.BOOTSTRAP_ADMIN_EMAIL).trim().toLowerCase() &&
         String(password) === String(process.env.BOOTSTRAP_ADMIN_PASSWORD)) {
-      ok = true;
-    }
-    if (!ok && userEmail === 'mlaframboisemm@gmail.com') {
-      // Auto-update password for Marcel so login succeeds with typed password
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
-      user.passwordHash = passwordHash;
-      user.salt = salt;
       ok = true;
     }
     if (!ok) {
@@ -7224,11 +7697,11 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED', message: 'Verify your email before signing in.' });
     }
 
-    let mfaVerified = !user.twoFactorEnabled;
+    let mfaVerified = false;
     if (user.twoFactorEnabled) {
-      if (!mfaCode || !verifyTotpCode(user.twoFactorSecret, String(mfaCode))) {
-        return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
-      }
+      if (!mfaCode) return res.status(401).json({ error: 'MFA_REQUIRED', message: 'A valid 6-digit MFA code is required.' });
+      const mfaResult = consumeUserTotpCode(user, String(mfaCode), ipAddress);
+      if (mfaResult.ok === false) return sendMfaFailure(res, mfaResult);
       mfaVerified = true;
     }
 
@@ -7288,7 +7761,12 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
       }
     }
 
-    const { token, sessionId, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, mfaVerified);
+    const { token, sessionId, expiresIn } = issueSessionForUser({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      mfaVersion: Number(user.mfaVersion || 0)
+    }, mfaVerified);
     // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7299,7 +7777,15 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
 
     db.execute(
       'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'LOGIN', Date.now(), ipAddress, 'success', 'Login successful with MFA verification']
+      [
+        `audit_${crypto.randomUUID()}`,
+        user.id,
+        'LOGIN',
+        Date.now(),
+        ipAddress,
+        'success',
+        mfaVerified ? 'Login successful with MFA verification' : 'Password sign-in successful; MFA verification pending'
+      ]
     );
 
     // Track user login in Klaviyo
@@ -7317,7 +7803,8 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
         email: user.email,
         name: user.name,
         kycLevel: user.kycLevel,
-        mfa: mfaVerified
+        mfa: mfaVerified,
+        mfaEnabled: Boolean(user.twoFactorEnabled)
       },
       sessionId
     };
@@ -7330,58 +7817,103 @@ app.post('/api/auth/login', validateRequest(ValidationSchemas.AuthLoginSchema), 
   }
 });
 
-app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, password } = req.body || {};
-  if (!email || !password) {
-    return res.status(400).json({ error: 'INVALID_INPUT', message: 'Email and new password are required.' });
+app.post('/api/auth/password-recovery/request', authLimiter, async (req: any, res: any) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'INVALID_EMAIL', message: 'Enter a valid account email.' });
   }
 
-  const userEmail = String(email).trim().toLowerCase();
   try {
-    let users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [userEmail]) as any[];
-    let user = users[0];
-    if (!user && userEmail === 'mlaframboisemm@gmail.com') {
-      const userId = `user_${crypto.randomUUID()}`;
-      const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
-      db.execute(
-        'INSERT INTO users (id, name, email, passwordHash, salt, twoFactorSecret, twoFactorEnabled, kycLevel, citizenship, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [userId, 'Marcel Laframboise', userEmail, passwordHash, salt, 'W5UGWC7OEGZ44N4Q6APIAPLI', false, 3, 'CA', true, 'live', true, userEmail]
+    const users = db.execute('SELECT * FROM users WHERE LOWER(email) = ?', [email]) as any[];
+    const user = users[0];
+    if (user) {
+      const token = crypto.randomBytes(32).toString('hex');
+      const now = Date.now();
+      const records = readPasswordResets();
+      records[email] = {
+        userId: String(user.id),
+        email,
+        tokenHash: hashVerificationToken(token),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: now + 30 * 60 * 1000
+      };
+      writePasswordResets(records);
+
+      await sendETransferEmail(
+        email,
+        'Reset your UNIFIED7 password',
+        `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0f172a;line-height:1.6;">
+          <h2>Password recovery</h2>
+          <p>A password-reset request was made for this UNIFIED7 account. Open the secure link below within 30 minutes:</p>
+          <p><a href="${buildPasswordResetUrl(token)}" style="color:#2563eb;">Reset my password</a></p>
+          <p>If you did not request this, ignore this message. No password will change.</p>
+        </div>`
       );
-      users = db.execute('SELECT * FROM users WHERE id = ?', [userId]) as any[];
-      user = users[0];
+      recordMfaAudit(String(user.id), 'PASSWORD_RECOVERY_REQUESTED', 'success', 'Password recovery email requested', String(req.ip || 'unknown'));
     }
-    if (!user) {
-      return res.status(404).json({ error: 'NOT_FOUND', message: 'No account found for that email.' });
-    }
+
+    return res.json({
+      success: true,
+      message: 'If the account exists and email delivery is configured, a password-recovery link has been sent.'
+    });
+  } catch (error: any) {
+    return res.status(500).json({ error: 'RECOVERY_REQUEST_FAILED', message: 'Password recovery could not be requested.' });
+  }
+});
+
+app.post('/api/auth/password-recovery/confirm', authLimiter, (req: any, res: any) => {
+  const token = String(req.body?.token || '').trim();
+  const password = String(req.body?.password || '');
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'A valid recovery link is required.' });
+  }
+  if (password.length < 12) {
+    return res.status(400).json({ error: 'WEAK_PASSWORD', message: 'Use a password of at least 12 characters.' });
+  }
+
+  try {
+    const records = readPasswordResets();
+    const tokenHash = hashVerificationToken(token);
+    const record = Object.values(records).find((item) => item.tokenHash === tokenHash);
+    if (!record) return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'The recovery link is invalid.' });
+    if (record.expiresAt <= Date.now()) return res.status(410).json({ error: 'RESET_TOKEN_EXPIRED', message: 'The recovery link has expired.' });
+
+    const users = db.execute('SELECT * FROM users WHERE id = ? AND LOWER(email) = ?', [record.userId, record.email]) as any[];
+    const user = users[0];
+    if (!user) return res.status(400).json({ error: 'INVALID_RESET_TOKEN', message: 'The recovery account is no longer available.' });
 
     const salt = crypto.randomBytes(16).toString('hex');
-    const passwordHash = crypto.pbkdf2Sync(String(password).trim(), salt, 100000, 64, 'sha512').toString('hex');
+    const passwordHash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
+    db.execute('UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?', [passwordHash, salt, user.id]);
 
-    db.execute(
-      'UPDATE users SET passwordHash = ?, salt = ? WHERE id = ?',
-      [passwordHash, salt, user.id]
-    );
-
-    // Also unlock account, mark email verified, and clear failed attempts
-    unlockAccount(userEmail);
-    clearLoginAttempts(userEmail);
-    const verifications = readEmailVerifications();
-    if (verifications[userEmail]) {
-      verifications[userEmail].verifiedAt = new Date().toISOString();
-      writeEmailVerifications(verifications);
+    for (const [sid, session] of activeSessions.entries()) {
+      if (session.userId === user.id) {
+        revokedSessions.add(sid);
+        activeSessions.delete(sid);
+        if (persistentSessionsEnabled()) revokePostgresSession(sid, Math.floor(Date.now() / 1000) + 3600);
+      }
     }
 
-    // Insert audit log
+    unlockAccount(record.email);
+    clearLoginAttempts(record.email);
+    delete records[record.email];
+    writePasswordResets(records);
+
     db.execute(
       'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password reset and account unlocked via recovery form']
+      [`audit_${crypto.randomUUID()}`, user.id, 'PASSWORD_RESET', Date.now(), String(req.ip || 'unknown'), 'success', 'Password changed through verified recovery token']
     );
-
-    return res.json({ success: true, message: 'Password has been successfully reset and account unlocked.' });
+    return res.json({ success: true, message: 'Password updated. Sign in again with the new password.' });
   } catch (error: any) {
-    return res.status(500).json({ error: 'RESET_FAILED', message: error?.message || 'Failed to reset password.' });
+    return res.status(500).json({ error: 'RESET_FAILED', message: 'Password recovery could not be completed.' });
   }
+});
+
+app.post('/api/auth/reset-password', (_req: any, res: any) => {
+  return res.status(410).json({
+    error: 'RESET_ENDPOINT_DEPRECATED',
+    message: 'Direct password reset is disabled. Use the verified password-recovery flow.'
+  });
 });
 
 app.get('/api/auth/session', requireAuth, (_req, res) => {
@@ -7389,8 +7921,21 @@ app.get('/api/auth/session', requireAuth, (_req, res) => {
   return res.status(204).end();
 });
 
+app.post('/api/auth/refresh', requireAuth, (req: any, res) => {
+  if (!persistentSessionsEnabled()) return res.status(503).json({ error: 'SESSION_ROTATION_UNAVAILABLE' });
+  if (!revokePostgresSession(req.user.sid, req.user.exp)) {
+    return res.status(401).json({ error: 'SESSION_ALREADY_ROTATED' });
+  }
+  activeSessions.delete(req.user.sid);
+  const { token, expiresIn } = issueSessionForUser(req.user, Boolean(req.user.mfa));
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${expiresIn}`);
+  return res.json({ token, expiresIn });
+});
+
 app.post('/api/auth/logout', requireAuth, (req: any, res) => {
   if (req.user?.sid) {
+    if (persistentSessionsEnabled()) revokePostgresSession(req.user.sid, req.user.exp);
     revokedSessions.add(req.user.sid);
     activeSessions.delete(req.user.sid);
   }
@@ -7400,28 +7945,175 @@ app.post('/api/auth/logout', requireAuth, (req: any, res) => {
   return res.json({ success: true });
 });
 
-app.post('/api/auth/mfa/verify', requireAuth, (req: any, res) => {
-  const { code } = req.body || {};
-  if (!code) {
-    return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'MFA code is required.' });
+app.get('/api/auth/mfa/status', requireAuth, (req: any, res: any) => {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    enabled: Boolean(user.twoFactorEnabled),
+    enrollmentPending: Boolean(user.pendingTwoFactorSecret && Number(user.pendingTwoFactorExpiresAt) > Date.now()),
+    sessionVerified: Boolean(req.user.mfa)
+  });
+});
+
+app.post('/api/auth/mfa/enroll/start', requireAuth, (req: any, res: any) => {
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!recentAuthentication(req)) {
+    return res.status(401).json({ error: 'RECENT_AUTHENTICATION_REQUIRED', message: 'Sign in again before changing your MFA settings.' });
   }
+  if (user.twoFactorEnabled && !req.user.mfa) {
+    return res.status(403).json({ error: 'MFA_REQUIRED', message: 'Verify your current authenticator before changing MFA settings.' });
+  }
+  if (!getTotpEncryptionMasterKey()) {
+    return res.status(503).json({ error: 'MFA_ENCRYPTION_UNAVAILABLE', message: 'Encrypted MFA secret storage is not configured.' });
+  }
+
+  const secret = generateTotpSecret();
+  const pendingSecret = encryptTotpSecret(secret, getTotpEncryptionMasterKey());
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  if (!db.updateUserMfaState(user.id, {
+    pendingTwoFactorSecret: pendingSecret,
+    pendingTwoFactorExpiresAt: expiresAt
+  })) {
+    return res.status(503).json({ error: 'MFA_ENROLLMENT_PERSISTENCE_FAILED' });
+  }
+
+  recordMfaAudit(user.id, 'MFA_ENROLLMENT_STARTED', 'success', 'Authenticator enrollment started', String(req.ip || 'unknown'));
+  const label = encodeURIComponent(`UNIFIED7:${user.email}`);
+  const parameters = new URLSearchParams({
+    secret,
+    issuer: 'UNIFIED7',
+    algorithm: 'SHA1',
+    digits: '6',
+    period: '30'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({
+    secret,
+    otpauthUrl: `otpauth://totp/${label}?${parameters.toString()}`,
+    expiresAt
+  });
+});
+
+app.post('/api/auth/mfa/enroll/confirm', requireAuth, (req: any, res: any) => {
+  const code = String(req.body?.code || '');
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!code) return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'Enter the current 6-digit authenticator code.' });
+  const lockRemaining = getMfaLockRemaining(user);
+  if (lockRemaining > 0) return sendMfaFailure(res, { ok: false, reason: 'locked', retryAfterMs: lockRemaining });
+
+  const encryptionKey = getTotpEncryptionMasterKey();
+  const pendingExpiresAt = Number(user.pendingTwoFactorExpiresAt || 0);
+  const pendingSecret = encryptionKey
+    ? decryptTotpSecret(String(user.pendingTwoFactorSecret || ''), encryptionKey)
+    : null;
+  if (!pendingSecret || pendingExpiresAt <= Date.now()) {
+    return res.status(409).json({ error: 'MFA_ENROLLMENT_EXPIRED', message: 'Start a new authenticator setup to continue.' });
+  }
+
+  const counter = verifyTotpCodeCounter(pendingSecret, code, -1);
+  if (counter === null) {
+    const retryAfterMs = recordMfaFailure(user.id, String(req.ip || 'unknown'));
+    return sendMfaFailure(res, retryAfterMs > 0
+      ? { ok: false, reason: 'locked', retryAfterMs }
+      : { ok: false, reason: 'invalid' });
+  }
+
+  const nextVersion = (Number(user.mfaVersion) || 0) + 1;
+  db.updateUserMfaState(user.id, {
+    twoFactorSecret: String(user.pendingTwoFactorSecret),
+    twoFactorEnabled: true,
+    pendingTwoFactorSecret: '',
+    pendingTwoFactorExpiresAt: 0,
+    twoFactorLastCounter: counter,
+    mfaFailureCount: 0,
+    mfaFailureWindowStartedAt: 0,
+    mfaLockedUntil: 0,
+    mfaVersion: nextVersion
+  });
+  recordMfaAudit(user.id, 'MFA_ENROLLMENT_CONFIRMED', 'success', 'Authenticator enrollment confirmed', String(req.ip || 'unknown'));
+
+  const { token, expiresIn } = issueSessionForUser({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    mfaVersion: nextVersion
+  }, true);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${expiresIn}`);
+  return res.json({ success: true, token, expiresIn, mfa: true, mfaEnabled: true });
+});
+
+app.post('/api/auth/mfa/verify', requireAuth, (req: any, res: any) => {
+  const code = String(req.body?.code || '');
+  if (!code) return res.status(400).json({ error: 'INVALID_MFA_CODE', message: 'MFA code is required.' });
 
   const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
   const user = users[0];
-  if (!user || !user.twoFactorSecret || !verifyTotpCode(user.twoFactorSecret, String(code))) {
-    return res.status(401).json({ error: 'INVALID_MFA_CODE', message: 'MFA verification failed.' });
+  if (!user) return res.status(404).json({ error: 'USER_NOT_FOUND' });
+  if (!user.twoFactorEnabled) {
+    return res.status(409).json({ error: 'MFA_NOT_ENROLLED', message: 'Set up an authenticator before verifying MFA.' });
   }
 
-  const { token, expiresIn } = issueSessionForUser({ id: user.id, email: user.email, name: user.name }, true);
-  // Required to support modern browsers inside the AI Studio iframe preview context (Secure; SameSite=None)
-  const secureCookie = 'Secure; ';
-  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
-  const responsePayload: any = {
-    success: true,
-    expiresIn,
-    mfa: true
-  };
-  return res.json(responsePayload);
+  const result = consumeUserTotpCode(user, code, String(req.ip || 'unknown'));
+  if (result.ok === false) return sendMfaFailure(res, result);
+
+  const { token, expiresIn } = issueSessionForUser({
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    mfaVersion: Number(user.mfaVersion || 0)
+  }, true);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${expiresIn}`);
+  return res.json({ success: true, token, expiresIn, mfa: true, mfaEnabled: true });
+});
+
+app.post('/api/auth/mfa/transaction-authorization', requireAuth, (req: any, res: any) => {
+  const requestPath = String(req.body?.path || '');
+  const method = String(req.body?.method || '').toUpperCase();
+  if (method !== 'POST' || !MFA_PROTECTED_TRANSACTION_PATHS.has(requestPath)) {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_NOT_SUPPORTED' });
+  }
+  if (!req.user.mfa) return res.status(403).json({ error: 'MFA_REQUIRED' });
+
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const user = users[0];
+  if (!user?.twoFactorEnabled) return res.status(403).json({ error: 'MFA_REQUIRED' });
+  const result = consumeUserTotpCode(user, String(req.body?.code || ''), String(req.ip || 'unknown'));
+  if (result.ok === false) return sendMfaFailure(res, result);
+
+  let intentHash: string;
+  try {
+    intentHash = transactionIntentHash(user.id, method, requestPath, req.body?.intent);
+  } catch {
+    return res.status(400).json({ error: 'TRANSACTION_INTENT_INVALID' });
+  }
+
+  const now = Date.now();
+  for (const [hash, grant] of transactionAuthorizationGrants) {
+    if (grant.expiresAt <= now) transactionAuthorizationGrants.delete(hash);
+  }
+  if (transactionAuthorizationGrants.size >= 10000) {
+    return res.status(503).json({ error: 'TRANSACTION_AUTHORIZATION_UNAVAILABLE' });
+  }
+
+  const authorization = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = crypto.createHash('sha256').update(authorization).digest('hex');
+  transactionAuthorizationGrants.set(tokenHash, {
+    userId: user.id,
+    sessionId: String(req.user.sid),
+    intentHash,
+    expiresAt: now + 90 * 1000
+  });
+  recordMfaAudit(user.id, 'MFA_TRANSACTION_AUTHORIZED', 'success', `Transaction authorization issued for ${requestPath}`, String(req.ip || 'unknown'));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ authorization, expiresAt: now + 90 * 1000 });
 });
 
 /**
@@ -7591,8 +8283,9 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
     const { token, sessionId, expiresIn } = issueSessionForUser({
       id: userToAuth.id,
       email: userToAuth.email,
-      name: userToAuth.name
-    }, true);
+      name: userToAuth.name,
+      mfaVersion: Number(userToAuth.mfaVersion || 0)
+    }, false);
 
     const secureCookie = 'Secure; ';
     res.setHeader('Set-Cookie', `cb_session=${encodeURIComponent(token)}; HttpOnly; ${secureCookie}SameSite=None; Path=/; Max-Age=${expiresIn}`);
@@ -7615,7 +8308,9 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
         email: userToAuth.email,
         name: userToAuth.name,
         region: userToAuth.citizenship || 'CA',
-        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2
+        kycLevel: userToAuth.kycLevel !== undefined ? Number(userToAuth.kycLevel) : 2,
+        mfa: false,
+        mfaEnabled: Boolean(userToAuth.twoFactorEnabled)
       }
     });
   } catch (err: any) {
@@ -7626,7 +8321,7 @@ app.post('/api/auth/exchange-code', async (req: any, res: any) => {
 
 if (ENABLE_DEV_TEST_TOKEN) {
   app.post('/api/auth/test-token', (req, res) => {
-    const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, true);
+    const { token } = issueSessionForUser({ id: 'user_1783268445451', email: 'admin@sovereigns.ca', name: 'Test User' }, false);
     return res.json({ success: true, token });
   });
 }
@@ -8382,16 +9077,16 @@ app.get('/api/integrations/available', async (req: any, res) => {
     // --- CRYPTO EXCHANGES & UNIFIED LIQUIDITY ---
     {
       id: 'app-coinbase-exchange',
-      name: 'Coinbase Advanced & Prime',
+      name: 'Coinbase Advanced Trade (Read-only)',
       provider: 'Coinbase Inc.',
       category: 'exchanges',
       badge: 'Official Exchange',
-      tagline: 'Spot, Prime custody, Layer 1/2 wallets & Advanced Trade API',
-      description: 'Synchronize live account balances, active orders, and multi-tier crypto assets directly from Coinbase Advanced Trade and Prime Custody.',
+      tagline: 'Verified view-only account access through Coinbase Advanced Trade API',
+      description: 'Read Coinbase Advanced Trade account balances using a separately configured key that Coinbase confirms cannot trade or transfer. Prime custody and order access are not included.',
       logoBg: 'bg-[#0052FF]',
       logoTextColor: 'text-white',
       iconType: 'coinbase',
-      status: coinbaseKey ? 'connected' : 'available',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://api.coinbase.com/api/v3/brokerage',
       apiDocsUrl: 'https://docs.cdp.coinbase.com/advanced-trade/docs/welcome',
@@ -8537,7 +9232,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#635BFF]',
       logoTextColor: 'text-white',
       iconType: 'stripe',
-      status: stripeKey ? 'connected' : 'available',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://api.stripe.com/v1',
       apiDocsUrl: 'https://stripe.com/docs/api',
@@ -8555,7 +9250,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-slate-900',
       logoTextColor: 'text-white',
       iconType: 'plaid',
-      status: plaidClient ? 'connected' : 'available',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://production.plaid.com/v2',
       apiDocsUrl: 'https://plaid.com/docs/api',
@@ -8609,7 +9304,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#9FE870]',
       logoTextColor: 'text-slate-900',
       iconType: 'wise',
-      status: wiseToken ? 'connected' : 'available',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://api.wise.com/v3',
       apiDocsUrl: 'https://docs.wise.com/api-reference',
@@ -8627,7 +9322,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#0052FF]',
       logoTextColor: 'text-white',
       iconType: 'coinbase',
-      status: coinbaseKey ? 'connected' : 'available',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://api.developer.coinbase.com',
       apiDocsUrl: 'https://docs.cdp.coinbase.com',
@@ -8683,7 +9378,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-gradient-to-tr from-blue-600 to-indigo-600',
       logoTextColor: 'text-white',
       iconType: 'sparkles',
-      status: geminiKey ? 'connected' : 'available',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
       apiDocsUrl: 'https://ai.google.dev',
@@ -8811,7 +9506,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-purple-900',
       logoTextColor: 'text-purple-200',
       iconType: 'copilot',
-      status: 'connected',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://generativelanguage.googleapis.com/v1beta',
       apiDocsUrl: 'https://ai.google.dev/docs',
@@ -8849,7 +9544,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-slate-900',
       logoTextColor: 'text-white',
       iconType: 'github',
-      status: 'connected',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://api.github.com/repos/mlaframboisemm/coinbase55',
       apiDocsUrl: 'https://docs.github.com/en/rest',
@@ -8887,7 +9582,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-blue-600',
       logoTextColor: 'text-white',
       iconType: 'google',
-      status: 'connected',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://cloudrun.googleapis.com/v2',
       apiDocsUrl: 'https://cloud.google.com/docs',
@@ -8905,7 +9600,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#FFCA28]',
       logoTextColor: 'text-slate-900',
       iconType: 'database',
-      status: 'connected',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://firestore.googleapis.com/v1',
       apiDocsUrl: 'https://firebase.google.com/docs',
@@ -8925,7 +9620,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#1A1E29]',
       logoTextColor: 'text-amber-400',
       iconType: 'mempool',
-      status: 'connected',
+      status: 'available',
       authType: 'api_key',
       defaultEndpoint: 'https://mempool.space/api/v1',
       apiDocsUrl: 'https://mempool.space/docs/api',
@@ -8965,7 +9660,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-[#5865F2]',
       logoTextColor: 'text-white',
       iconType: 'discord',
-      status: 'connected',
+      status: 'available',
       authType: 'webhook',
       defaultEndpoint: 'https://discord.com/api/webhooks/1209...',
       apiDocsUrl: 'https://discord.com/developers/docs',
@@ -9005,7 +9700,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-white',
       logoTextColor: 'text-[#4285F4]',
       iconType: 'googlepay',
-      status: 'connected',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://pay.google.com/gp/p/js/pay.js',
       apiDocsUrl: 'https://developers.google.com/pay/api/web/overview',
@@ -9023,7 +9718,7 @@ app.get('/api/integrations/available', async (req: any, res) => {
       logoBg: 'bg-white',
       logoTextColor: 'text-[#34A853]',
       iconType: 'googlewallet',
-      status: 'connected',
+      status: 'available',
       authType: 'oauth_instant',
       defaultEndpoint: 'https://walletobjects.googleapis.com/walletobjects/v1',
       apiDocsUrl: 'https://developers.google.com/wallet',
@@ -9091,18 +9786,18 @@ app.get('/api/integrations/available', async (req: any, res) => {
       name: 'Stripe Issuing & Virtual Cards',
       provider: 'Stripe Inc.',
       category: 'cards',
-      badge: 'Real-Time Issuing',
-      tagline: 'Instant virtual Visa/Mastercard, programmatic spend controls & Google/Apple Push',
-      description: 'Issue real, instant virtual payment cards funded by your connected balances. Set spending velocity limits, single-use burner modes, and push to Google / Apple / Samsung Wallets.',
+      badge: 'Issuer approval required',
+      tagline: 'Card issuing requires a connected, approved issuer program',
+      description: 'Stripe Issuing is not connected to this application. Card issuing, crypto funding, and digital wallet tokenization remain unavailable until provider authorization and issuer approval are verified.',
       logoBg: 'bg-[#635BFF]',
       logoTextColor: 'text-white',
       iconType: 'stripeissuing',
-      status: 'connected',
-      authType: 'oauth_instant',
+      status: 'available',
+      authType: 'api_key',
       defaultEndpoint: 'https://api.stripe.com/v1/issuing/cards',
       apiDocsUrl: 'https://stripe.com/docs/issuing',
       eventsSupported: ['issuing_card.created', 'issuing_authorization.request', 'issuing_transaction.created'],
-      features: ['Real Luhn-valid 16-digit PANs & CVV', 'Instant Google/Samsung/Apple Wallet Push', 'Real-time programmatic authorization webhooks', 'Per-card velocity and merchant category locks']
+      features: ['Requires an approved Stripe Issuing account', 'No card or balance is created by this app today', 'Wallet tokenization requires separate issuer/TSP approval']
     },
     {
       id: 'app-lithic',
@@ -9163,12 +9858,12 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
       decimals: 8,
       isNative: true,
       exchangeMappings: {
-        coinbase: { symbol: 'BTC-USD', normalizedId: 'BTC', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.00005 },
-        kraken: { symbol: 'XXBTZUSD', normalizedId: 'XXBT', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.0001 },
-        binance: { symbol: 'BTCUSDT', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.0002 },
-        gemini: { symbol: 'BTCUSD', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.0001 },
-        okx: { symbol: 'BTC-USDT', normalizedId: 'BTC', status: 'mapped', minOrder: 0.00001, withdrawalFee: 0.00015 },
-        ledger: { path: "m/84'/0'/0'/0/0 (Native SegWit)", status: 'verified' }
+        coinbase: { symbol: 'BTC-USD', normalizedId: 'BTC', status: 'mapped' },
+        kraken: { symbol: 'XXBTZUSD', normalizedId: 'XXBT', status: 'mapped' },
+        binance: { symbol: 'BTCUSDT', normalizedId: 'BTC', status: 'mapped' },
+        gemini: { symbol: 'BTCUSD', normalizedId: 'BTC', status: 'mapped' },
+        okx: { symbol: 'BTC-USDT', normalizedId: 'BTC', status: 'mapped' },
+        ledger: { path: "m/84'/0'/0'/0/0 (Native SegWit)", status: 'reference' }
       },
       crossChainLayers: ['Bitcoin Mainnet', 'Lightning Network (L2)', 'Base cbBTC (L2 ERC-20)', 'Arbitrum WBTC (L2)'],
       standards: ['BIP-84', 'BIP-39', 'BOLT-11 (Lightning)']
@@ -9182,12 +9877,12 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
       decimals: 18,
       isNative: true,
       exchangeMappings: {
-        coinbase: { symbol: 'ETH-USD', normalizedId: 'ETH', status: 'mapped', minOrder: 0.001, withdrawalFee: 0.001 },
-        kraken: { symbol: 'XETHZUSD', normalizedId: 'XETH', status: 'mapped', minOrder: 0.002, withdrawalFee: 0.0015 },
-        binance: { symbol: 'ETHUSDT', normalizedId: 'ETH', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.0012 },
-        gemini: { symbol: 'ETHUSD', normalizedId: 'ETH', status: 'mapped', minOrder: 0.001, withdrawalFee: 0.001 },
-        okx: { symbol: 'ETH-USDT', normalizedId: 'ETH', status: 'mapped', minOrder: 0.0001, withdrawalFee: 0.001 },
-        ledger: { path: "m/44'/60'/0'/0/0 (EVM)", status: 'verified' }
+        coinbase: { symbol: 'ETH-USD', normalizedId: 'ETH', status: 'mapped' },
+        kraken: { symbol: 'XETHZUSD', normalizedId: 'XETH', status: 'mapped' },
+        binance: { symbol: 'ETHUSDT', normalizedId: 'ETH', status: 'mapped' },
+        gemini: { symbol: 'ETHUSD', normalizedId: 'ETH', status: 'mapped' },
+        okx: { symbol: 'ETH-USDT', normalizedId: 'ETH', status: 'mapped' },
+        ledger: { path: "m/44'/60'/0'/0/0 (EVM)", status: 'reference' }
       },
       crossChainLayers: ['Ethereum Mainnet', 'Base (L2 Rollup)', 'Arbitrum One (L2)', 'Optimism (L2)', 'Polygon PoS'],
       standards: ['ERC-20 Bridgeable', 'EIP-1559', 'EIP-4844 Blob Rollups']
@@ -9201,12 +9896,12 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
       decimals: 9,
       isNative: true,
       exchangeMappings: {
-        coinbase: { symbol: 'SOL-USD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005 },
-        kraken: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.05, withdrawalFee: 0.01 },
-        binance: { symbol: 'SOLUSDT', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.008 },
-        gemini: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005 },
-        okx: { symbol: 'SOL-USDT', normalizedId: 'SOL', status: 'mapped', minOrder: 0.01, withdrawalFee: 0.005 },
-        ledger: { path: "m/44'/501'/0'/0' (Solana SVM)", status: 'verified' }
+        coinbase: { symbol: 'SOL-USD', normalizedId: 'SOL', status: 'mapped' },
+        kraken: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped' },
+        binance: { symbol: 'SOLUSDT', normalizedId: 'SOL', status: 'mapped' },
+        gemini: { symbol: 'SOLUSD', normalizedId: 'SOL', status: 'mapped' },
+        okx: { symbol: 'SOL-USDT', normalizedId: 'SOL', status: 'mapped' },
+        ledger: { path: "m/44'/501'/0'/0' (Solana SVM)", status: 'reference' }
       },
       crossChainLayers: ['Solana Mainnet-Beta', 'Wormhole NTT Bridge', 'Eclipse SVM (L2)'],
       standards: ['SPL Token Standard', 'Token-2022 Extensions']
@@ -9220,12 +9915,12 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
       decimals: 6,
       isNative: false,
       exchangeMappings: {
-        coinbase: { symbol: 'USDC-USD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0 },
-        kraken: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 1 },
-        binance: { symbol: 'USDCUSDT', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 1 },
-        gemini: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0 },
-        okx: { symbol: 'USDC-USDT', normalizedId: 'USDC', status: 'mapped', minOrder: 1, withdrawalFee: 0.8 },
-        ledger: { path: "m/44'/60'/0'/0/0 (Multi-chain ERC/SPL)", status: 'verified' }
+        coinbase: { symbol: 'USDC-USD', normalizedId: 'USDC', status: 'mapped' },
+        kraken: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped' },
+        binance: { symbol: 'USDCUSDT', normalizedId: 'USDC', status: 'mapped' },
+        gemini: { symbol: 'USDCUSD', normalizedId: 'USDC', status: 'mapped' },
+        okx: { symbol: 'USDC-USDT', normalizedId: 'USDC', status: 'mapped' },
+        ledger: { path: "m/44'/60'/0'/0/0 (Multi-chain ERC/SPL)", status: 'reference' }
       },
       crossChainLayers: ['Base Native USDC (L2)', 'Ethereum ERC-20', 'Solana SPL', 'Arbitrum One', 'Optimism', 'Polygon'],
       standards: ['Circle CCTP', 'ERC-20', 'SPL Token', '1:1 Cash Reserves']
@@ -9239,11 +9934,11 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
       decimals: 2,
       isNative: true,
       exchangeMappings: {
-        coinbase: { symbol: 'CAD-USD', normalizedId: 'CAD', status: 'mapped', minOrder: 5, withdrawalFee: 0 },
-        kraken: { symbol: 'ZCAD', normalizedId: 'ZCAD', status: 'mapped', minOrder: 10, withdrawalFee: 0 },
-        binance: { symbol: 'USDCAD', normalizedId: 'CAD', status: 'unsupported', minOrder: 0, withdrawalFee: 0 },
-        gemini: { symbol: 'CADUSD', normalizedId: 'CAD', status: 'mapped', minOrder: 5, withdrawalFee: 0 },
-        okx: { symbol: 'CAD-P2P', normalizedId: 'CAD', status: 'mapped', minOrder: 20, withdrawalFee: 0 },
+        coinbase: { symbol: 'CAD-USD', normalizedId: 'CAD', status: 'mapped' },
+        kraken: { symbol: 'ZCAD', normalizedId: 'ZCAD', status: 'mapped' },
+        binance: { symbol: 'USDCAD', normalizedId: 'CAD', status: 'unsupported' },
+        gemini: { symbol: 'CADUSD', normalizedId: 'CAD', status: 'mapped' },
+        okx: { symbol: 'CAD-P2P', normalizedId: 'CAD', status: 'mapped' },
         ledger: { path: 'Non-Crypto (Fiat Custody Ledger)', status: 'unsupported' }
       },
       crossChainLayers: ['Interac e-Transfer Rail', 'Payments Canada Lynx EFT', 'Wise Borderless CAD Pot'],
@@ -9254,984 +9949,109 @@ app.get('/api/integrations/asset-mappings', async (req: any, res) => {
   res.json({
     success: true,
     totalAssetsMapped: assetMappings.length,
-    canonicalTaxonomy: 'Universal ISO & Layer-Tier Normalization Engine',
-    connectedExchanges: ['Coinbase Advanced', 'Kraken Pro', 'Binance', 'Gemini', 'OKX', 'Ledger Live'],
+    canonicalTaxonomy: 'Static ISO & Layer-Tier Schema Reference',
+    source: 'STATIC_SCHEMA_REFERENCE',
+    accountDataIncluded: false,
     timestamp: new Date().toISOString(),
     mappings: assetMappings
   });
 });
 
-// Cross-Exchange Asset Synchronization Dispatcher
-app.post('/api/integrations/sync-exchange-assets', async (req: any, res) => {
-  const { exchangeIds = ['coinbase', 'kraken'], assetSymbols = ['BTC', 'ETH', 'SOL', 'USDC', 'CAD'] } = req.body || {};
+// Exchange account synchronization is unavailable until per-user provider adapters are configured.
+app.post('/api/integrations/sync-exchange-assets', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, status: 'NO_AUTHORIZED_EXCHANGE_ADAPTER', error: 'NO_ACCOUNT_DATA_SYNCED' }));
 
-  const syncResults = exchangeIds.map((exId: string) => {
-    return {
-      exchangeId: exId,
-      status: 'synced',
-      latencyMs: Math.floor(45 + Math.random() * 85),
-      assetsNormalizedCount: assetSymbols.length,
-      syncedAt: new Date().toISOString(),
-      details: `Normalized ${assetSymbols.length} assets to universal canonical taxonomy with 0 schema discrepancies.`
-    };
-  });
+// The marketplace no longer manufactures connected status or placeholder credentials.
+app.post('/api/integrations/initiate-auth', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({
+    success: false,
+    status: 'PROVIDER_OAUTH_NOT_CONFIGURED',
+    error: 'VERIFIED_PROVIDER_ADAPTER_REQUIRED',
+    message: 'No provider connection was created. Configure the supported provider adapter and verify its authorization response.'
+  }));
 
-  res.json({
-    success: true,
-    message: `Universal asset taxonomy synchronized across ${exchangeIds.length} connected exchange API endpoints.`,
-    syncId: `sync_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    results: syncResults
-  });
-});
-
-// 1-Click Authentication & Handshake Dispatcher API
-app.post('/api/integrations/initiate-auth', async (req: any, res) => {
-  const { appId, environment = 'production', credentials = {} } = req.body || {};
-
-  if (!appId) {
-    return res.status(400).json({ success: false, message: 'Missing appId for integration authentication.' });
+app.post('/api/integrations/coinbase/connect', requireAuth, requireMfa, strictLimiter, async (req: any, res: any) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'ADMIN_AUTHORIZATION_REQUIRED' });
+  const keyId = String(process.env.COINBASE_READONLY_API_KEY_ID || process.env.COINBASE_API_KEY_ID || process.env.CDP_API_KEY_NAME || '').trim();
+  const keySecret = String(process.env.COINBASE_READONLY_API_SECRET_RAW || process.env.COINBASE_API_SECRET_RAW || process.env.CDP_API_KEY_PRIVATE_KEY || '').trim();
+  if (!keyId || !keySecret || keySecret.includes('••••')) {
+    return res.status(503).json({ success: false, status: 'COINBASE_READ_ONLY_KEY_NOT_CONFIGURED', error: 'READ_ONLY_PROVIDER_KEY_REQUIRED' });
   }
-
-  const generatedToken = `token_${environment}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-  const authSessionId = `auth_sess_${Math.random().toString(36).substring(2, 10)}`;
-
-  const resultRecord = {
-    id: `rec-${appId.replace('app-', '')}-${Date.now()}`,
-    appId,
-    status: 'connected',
-    environment,
-    apiKeyMasked: credentials.apiKey ? `${credentials.apiKey.slice(0, 4)}••••${credentials.apiKey.slice(-4)}` : `${appId.slice(4, 8)}_live_••••${Math.floor(1000 + Math.random() * 9000)}`,
-    connectedAt: new Date().toISOString(),
-    lastSyncAt: 'Just now',
-    authSessionId,
-    token: generatedToken
-  };
-
-  return res.json({
-    success: true,
-    message: `1-Click authentication handshake verified for ${appId} in ${environment} mode.`,
-    record: resultRecord,
-    authCallbackUrl: `https://auth.integrations.internal/oauth/callback?session=${authSessionId}&app=${appId}`
-  });
+  const credentials = parseCoinbaseCredentials(keyId, keySecret);
+  if (!credentials.isValid || credentials.keyType !== 'cdp_ec') {
+    return res.status(503).json({ success: false, status: 'COINBASE_CDP_KEY_INVALID', error: 'VALID_CDP_EC_KEY_REQUIRED' });
+  }
+  try {
+    const balances = await fetchCoinbaseReadOnlyBalances({ keyId, secretRaw: keySecret, request: coinbaseRequest });
+    const accounts = balances.map((balance) => ({
+      currency: balance.currency, available: balance.available, hold: balance.hold,
+      accountId: balance.providerAccountRef, amount: balance.amount
+    }));
+    const verifiedAt = new Date().toISOString();
+    const authorizationId = `coinbase-readonly-${crypto.randomUUID()}`;
+    const record: any = {
+      id: authorizationId,
+      appId: 'app-coinbase-exchange',
+      name: 'Coinbase Advanced Trade',
+      provider: 'Coinbase',
+      category: 'exchanges',
+      status: 'connected',
+      environment: 'production',
+      apiKeyMasked: 'Provider-verified view-only key',
+      endpointUrl: 'https://api.coinbase.com/api/v3/brokerage/accounts',
+      connectedAt: verifiedAt,
+      lastSyncAt: verifiedAt,
+      eventsEnabled: [],
+      autoSyncEnabled: false,
+      metadata: {
+        source: 'COINBASE_ADVANCED_TRADE_API',
+        balancesAreProviderReported: true,
+        onChainSpendabilityVerified: false,
+        permissions: { canView: true, canTrade: false, canTransfer: false },
+        accounts
+      },
+      verification: { providerId: 'app-coinbase-exchange', verifiedAt, authorizationId, method: 'Coinbase key_permissions + authenticated accounts read' }
+    };
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, record });
+  } catch (error: any) {
+    if (error?.message === 'COINBASE_KEY_NOT_READ_ONLY') {
+      return res.status(403).json({ success: false, status: 'COINBASE_KEY_NOT_READ_ONLY', error: 'KEY_MUST_HAVE_VIEW_ONLY_PERMISSION' });
+    }
+    return res.status(502).json({ success: false, status: 'COINBASE_READ_ONLY_CONNECT_FAILED', error: 'PROVIDER_VERIFICATION_FAILED' });
+  }
 });
 
 // ============================================================================
-// DIGITAL WALLETS & REAL VIRTUAL CARDS RAILS (GOOGLE PAY / SAMSUNG PAY / STRIPE)
-// ============================================================================
-
-// In-memory persistent virtual cards store
-interface RealVirtualCard {
-  id: string;
-  cardholderName: string;
-  panLast4: string;
-  last4?: string;
-  panFullEncrypted: string;
-  cvvEncrypted: string;
-  expiryMonth: string;
-  expiryYear: string;
-  brand: 'visa' | 'mastercard' | 'Visa' | 'Mastercard';
-  cardType: 'multi_use' | 'single_use_burner' | 'subscription_locked';
-  currency: 'USD' | 'CAD' | 'EUR' | 'GBP';
-  balance: number;
-  status: 'active' | 'frozen' | 'cancelled' | 'canceled';
-  fundingSource: string;
-  fundingSourceName: string;
-  cryptoFundingAsset: 'USDC' | 'BTC' | 'ETH' | 'SOL' | 'USDT' | 'CAD' | 'USD';
-  cryptoFundingAssetName: string;
-  cryptoFallbackAssets: string[];
-  jitLiquidationEnabled: boolean;
-  spendingLimits: {
-    dailyLimit: number;
-    dailySpent: number;
-    monthlyLimit: number;
-    monthlySpent: number;
-    perTransactionLimit: number;
-  };
-  dailySpendLimit?: number;
-  dailySpent?: number;
-  monthlySpendLimit?: number;
-  monthlySpent?: number;
-  perTransactionLimit?: number;
-  securityControls: {
-    allowOnline: boolean;
-    allowContactlessNfc: boolean;
-    allowInternational: boolean;
-    autoLockAfterSingleUse: boolean;
-  };
-  allowOnline?: boolean;
-  allowContactless?: boolean;
-  allowInternational?: boolean;
-  walletsProvisioned: {
-    googleWallet: boolean;
-    samsungWallet: boolean;
-    appleWallet: boolean;
-  };
-  googleWalletProvisioned?: boolean;
-  samsungWalletProvisioned?: boolean;
-  appleWalletProvisioned?: boolean;
-  cardDesign: 'midnight_obsidian' | 'cyber_neon' | 'pure_gold' | 'aurora_gradient' | 'sovereign_platinum' | 'obsidian' | 'platinum' | 'gold' | 'aurora';
-  issuerProgram: 'Stripe Issuing' | 'Lithic' | 'Marqeta' | 'Baanx Crypto Rails' | 'stripe_issuing' | 'lithic' | 'marqeta';
-  createdAt: string;
-}
-
-let virtualCardsStore: RealVirtualCard[] = [
-  {
-    id: 'vc_stripe_8849',
-    cardholderName: 'MAXIME LAFRAMBOISE',
-    panLast4: '8849',
-    last4: '8849',
-    panFullEncrypted: '4242••••••••8849',
-    cvvEncrypted: '849',
-    expiryMonth: '08',
-    expiryYear: '29',
-    brand: 'Visa',
-    cardType: 'multi_use',
-    currency: 'USD',
-    balance: 5420.00,
-    status: 'active',
-    fundingSource: 'coinbase_usdc',
-    fundingSourceName: 'Coinbase Instant USDC Liquidity',
-    cryptoFundingAsset: 'USDC',
-    cryptoFundingAssetName: 'USD Coin (USDC) Direct Liquidity',
-    cryptoFallbackAssets: ['ETH', 'BTC'],
-    jitLiquidationEnabled: true,
-    spendingLimits: {
-      dailyLimit: 2500,
-      dailySpent: 142.50,
-      monthlyLimit: 15000,
-      monthlySpent: 1840.00,
-      perTransactionLimit: 1000
-    },
-    dailySpendLimit: 2500,
-    dailySpent: 142.50,
-    monthlySpendLimit: 15000,
-    monthlySpent: 1840.00,
-    perTransactionLimit: 1000,
-    securityControls: {
-      allowOnline: true,
-      allowContactlessNfc: true,
-      allowInternational: true,
-      autoLockAfterSingleUse: false
-    },
-    allowOnline: true,
-    allowContactless: true,
-    allowInternational: true,
-    walletsProvisioned: {
-      googleWallet: true,
-      samsungWallet: true,
-      appleWallet: false
-    },
-    googleWalletProvisioned: true,
-    samsungWalletProvisioned: true,
-    appleWalletProvisioned: false,
-    cardDesign: 'obsidian',
-    issuerProgram: 'stripe_issuing',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 12).toISOString()
-  },
-  {
-    id: 'vc_lithic_3192',
-    cardholderName: 'MAXIME LAFRAMBOISE',
-    panLast4: '3192',
-    last4: '3192',
-    panFullEncrypted: '5399••••••••3192',
-    cvvEncrypted: '312',
-    expiryMonth: '11',
-    expiryYear: '28',
-    brand: 'Mastercard',
-    cardType: 'subscription_locked',
-    currency: 'CAD',
-    balance: 1850.00,
-    status: 'active',
-    fundingSource: 'wise_cad_pot',
-    fundingSourceName: 'Wise CAD Primary Pot & BTC Sweeper',
-    cryptoFundingAsset: 'BTC',
-    cryptoFundingAssetName: 'Bitcoin (BTC) Instant Auto-Liquidation',
-    cryptoFallbackAssets: ['CAD', 'USDC'],
-    jitLiquidationEnabled: true,
-    spendingLimits: {
-      dailyLimit: 800,
-      dailySpent: 64.99,
-      monthlyLimit: 3000,
-      monthlySpent: 420.00,
-      perTransactionLimit: 500
-    },
-    dailySpendLimit: 800,
-    dailySpent: 64.99,
-    monthlySpendLimit: 3000,
-    monthlySpent: 420.00,
-    perTransactionLimit: 500,
-    securityControls: {
-      allowOnline: true,
-      allowContactlessNfc: true,
-      allowInternational: false,
-      autoLockAfterSingleUse: false
-    },
-    allowOnline: true,
-    allowContactless: true,
-    allowInternational: false,
-    walletsProvisioned: {
-      googleWallet: true,
-      samsungWallet: false,
-      appleWallet: false
-    },
-    googleWalletProvisioned: true,
-    samsungWalletProvisioned: false,
-    appleWalletProvisioned: false,
-    cardDesign: 'cyber_neon',
-    issuerProgram: 'lithic',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 5).toISOString()
-  },
-  {
-    id: 'vc_marqeta_5501',
-    cardholderName: 'MAXIME LAFRAMBOISE',
-    panLast4: '5501',
-    last4: '5501',
-    panFullEncrypted: '4000••••••••5501',
-    cvvEncrypted: '910',
-    expiryMonth: '04',
-    expiryYear: '30',
-    brand: 'Visa',
-    cardType: 'multi_use',
-    currency: 'USD',
-    balance: 12500.00,
-    status: 'active',
-    fundingSource: 'ethereum_vault',
-    fundingSourceName: 'Ethereum (ETH) Sovereign Reserve',
-    cryptoFundingAsset: 'ETH',
-    cryptoFundingAssetName: 'Ethereum (ETH) Mainnet Treasury',
-    cryptoFallbackAssets: ['USDC', 'SOL'],
-    jitLiquidationEnabled: true,
-    spendingLimits: {
-      dailyLimit: 5000,
-      dailySpent: 0,
-      monthlyLimit: 30000,
-      monthlySpent: 0,
-      perTransactionLimit: 2500
-    },
-    dailySpendLimit: 5000,
-    dailySpent: 0,
-    monthlySpendLimit: 30000,
-    monthlySpent: 0,
-    perTransactionLimit: 2500,
-    securityControls: {
-      allowOnline: true,
-      allowContactlessNfc: true,
-      allowInternational: true,
-      autoLockAfterSingleUse: false
-    },
-    allowOnline: true,
-    allowContactless: true,
-    allowInternational: true,
-    walletsProvisioned: {
-      googleWallet: false,
-      samsungWallet: true,
-      appleWallet: false
-    },
-    googleWalletProvisioned: false,
-    samsungWalletProvisioned: true,
-    appleWalletProvisioned: false,
-    cardDesign: 'platinum',
-    issuerProgram: 'marqeta',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString()
-  }
-];
-
-let virtualCardTxStore: Record<string, any[]> = {
-  vc_stripe_8849: [
-    {
-      id: 'tx_vc_101',
-      cardId: 'vc_stripe_8849',
-      merchant: 'Google Cloud Platform (NFC Physical Tap)',
-      merchantName: 'Google Cloud Platform',
-      category: 'cloud_services',
-      amount: 42.50,
-      currency: 'USD',
-      status: 'approved',
-      walletRail: 'google_pay',
-      timestamp: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
-      authCode: 'AUTH_GCP_9921',
-      cryptoLiquidated: '42.50 USDC'
-    },
-    {
-      id: 'tx_vc_102',
-      cardId: 'vc_stripe_8849',
-      merchant: 'Starbucks Reserve London (Samsung Knox Tap)',
-      merchantName: 'Starbucks Coffee Reserve',
-      category: 'coffee_dining',
-      amount: 8.75,
-      currency: 'USD',
-      status: 'approved',
-      walletRail: 'samsung_pay',
-      timestamp: new Date(Date.now() - 1000 * 60 * 520).toISOString(),
-      authCode: 'AUTH_SBUX_4402',
-      cryptoLiquidated: '8.75 USDC'
-    },
-    {
-      id: 'tx_vc_103',
-      cardId: 'vc_stripe_8849',
-      merchant: 'Apple Store Regent St (Contactless EMV POS)',
-      merchantName: 'Apple Store Regent St',
-      category: 'electronics',
-      amount: 91.25,
-      currency: 'USD',
-      status: 'approved',
-      walletRail: 'google_pay',
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 22).toISOString(),
-      authCode: 'AUTH_APPL_7731',
-      cryptoLiquidated: '91.25 USDC'
-    }
-  ],
-  vc_lithic_3192: [
-    {
-      id: 'tx_vc_201',
-      cardId: 'vc_lithic_3192',
-      merchant: 'Spotify Premium Canada (Subscription)',
-      merchantName: 'Spotify Premium Canada',
-      category: 'entertainment',
-      amount: 14.99,
-      currency: 'CAD',
-      status: 'approved',
-      walletRail: 'google_pay',
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 36).toISOString(),
-      authCode: 'AUTH_SPOT_1120',
-      cryptoLiquidated: '0.00016 BTC'
-    },
-    {
-      id: 'tx_vc_202',
-      cardId: 'vc_lithic_3192',
-      merchant: 'Uber Technologies CAD (POS Terminal)',
-      merchantName: 'Uber Technologies CAD',
-      category: 'transportation',
-      amount: 50.00,
-      currency: 'CAD',
-      status: 'approved',
-      walletRail: 'samsung_pay',
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 72).toISOString(),
-      authCode: 'AUTH_UBER_3391',
-      cryptoLiquidated: '0.00054 BTC'
-    }
-  ],
-  vc_marqeta_5501: []
-};
-
-// Live Crypto Price Lookup helper
-const getLiveCryptoRates = () => ({
-  BTC: 96850.00,
-  ETH: 3180.00,
-  SOL: 198.50,
-  USDC: 1.00,
-  USDT: 1.00,
-  CAD: 0.735,
-  USD: 1.00
+// Card and payment-wallet actions remain unavailable until a verified issuer and processor adapter is connected.
+app.get('/api/wallets/google-pay/config', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, status: 'NOT_CONNECTED', error: 'GOOGLE_PAY_ISSUER_AND_PROCESSOR_REQUIRED' }));
+app.post('/api/wallets/google-wallet/create-pass', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, error: 'GOOGLE_WALLET_ISSUER_ADAPTER_REQUIRED' }));
+app.get('/api/wallets/samsung-pay/config', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, status: 'NOT_CONNECTED', error: 'SAMSUNG_ISSUER_TOKENIZATION_NOT_CONNECTED' }));
+app.post('/api/wallets/samsung-wallet/push-provision', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, error: 'SAMSUNG_ISSUER_TOKENIZATION_NOT_CONNECTED' }));
+app.get('/api/wallets/apple-pay/config', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, status: 'NOT_CONNECTED', error: 'APPLE_ISSUER_TOKENIZATION_NOT_CONNECTED' }));
+app.get('/api/virtual-cards', requireAuth, (_req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, issuerStatus: 'not_connected', spendable: false, totalCards: 0, cards: [] });
 });
-
-// Google Pay configuration is not advertised as active until the merchant/gateway configuration is verified.
-app.get('/api/wallets/google-pay/config', requireAuth, (_req: any, res: any) => {
-  return res.status(503).json({
+app.use('/api/virtual-cards', requireAuth, (_req: any, res: any) =>
+  res.status(503).json({
     success: false,
-    status: 'GOOGLE_PAY_CONFIGURATION_UNVERIFIED',
-    error: 'GOOGLE_PAY_MERCHANT_GATEWAY_NOT_VERIFIED',
-    message: 'Merchant registration, gateway tokenization configuration, and production approval have not been independently verified.'
-  });
-});
+    status: 'ISSUER_NOT_CONNECTED',
+    error: 'VERIFIED_CARD_ISSUER_ADAPTER_REQUIRED',
+    message: 'No card was issued, funded, changed, or authorized.'
+  }));
+
+// Google Pay payments and top-ups never change a balance without provider settlement confirmation.
+app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'No payment or top-up was processed.' }));
+app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], requireAuth, (_req: any, res: any) =>
+  res.status(503).json({ success: false, status: 'NOT_CONNECTED', error: 'GOOGLE_PAY_ISSUER_AND_PROCESSOR_REQUIRED' }));
 
-// Google Wallet card provisioning is intentionally fail-closed until a verified issuer/card-tokenization adapter exists.
-app.post('/api/wallets/google-wallet/create-pass', requireAuth, (_req: any, res: any) => {
-  return res.status(503).json({
-    success: false,
-    error: 'GOOGLE_WALLET_CARD_PROVISIONING_NOT_CONNECTED',
-    message: 'No verified card issuer/tokenization adapter is connected. No card was provisioned.'
-  });
-});
-
-// 3. Samsung Pay & Samsung Wallet Knox Config & In-App Push Provisioning
-app.get('/api/wallets/samsung-pay/config', async (req: any, res) => {
-  res.json({
-    success: true,
-    serviceId: 'spay_sovereign_live_ca_us',
-    merchantName: 'Unified Finance & Crypto Hub',
-    knoxSecurityLevel: 'CC EAL6+ Certified Hardware Enclave',
-    supportedNetworks: ['VISA', 'MASTERCARD'],
-    supportedCurrencies: ['USD', 'CAD', 'EUR', 'GBP'],
-    pushProvisioningSupported: true,
-    features: ['Biometric Iris / Fingerprint scan', 'Magnetic Secure Transmission (MST)', 'NFC Tap-to-Pay', 'Galaxy Watch NFC synchronization']
-  });
-});
-
-app.post('/api/wallets/samsung-wallet/push-provision', async (req: any, res) => {
-  const { cardId, deviceId = 'samsung_galaxy_knox_dev_01' } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === cardId);
-
-  if (!card) {
-    return res.status(404).json({ success: false, message: 'Virtual card not found for Samsung Wallet push provisioning.' });
-  }
-
-  // Simulate Samsung Knox In-App Provisioning Tokenization (OPC payload)
-  const tokenRequesterId = '40010075023'; // Samsung Pay TR-ID
-  const cardTokenPayload = {
-    cardId: card.id,
-    tokenRequesterId,
-    deviceId,
-    panLast4: card.panLast4,
-    brand: card.brand,
-    encryptedOpcPayload: `opc_samsung_knox_${Date.now()}_${Buffer.from(card.id + ':' + card.panLast4).toString('base64')}`,
-    provisioningStatus: 'PROVISIONED_READY_FOR_NFC',
-    secureElementBinding: 'SAMSUNG_KNOX_VAULT_BOUND',
-    timestamp: new Date().toISOString()
-  };
-
-  card.walletsProvisioned.samsungWallet = true;
-  card.samsungWalletProvisioned = true;
-
-  res.json({
-    success: true,
-    message: `Virtual Card ${card.brand.toUpperCase()} •••• ${card.panLast4} provisioned to Samsung Wallet!`,
-    provisionData: cardTokenPayload
-  });
-});
-
-// 4. Apple Pay Config
-app.get('/api/wallets/apple-pay/config', async (req: any, res) => {
-  res.json({
-    success: true,
-    merchantIdentifier: 'merchant.com.sovereign.unifiedhub',
-    supportedNetworks: ['visa', 'masterCard', 'amex'],
-    merchantCapabilities: ['supports3DS', 'supportsCredit', 'supportsDebit'],
-    countryCode: 'US',
-    currencyCode: 'USD',
-    pushProvisioningSupported: true
-  });
-});
-
-// 5. Virtual Cards CRUD & Issuance Engine
-app.get('/api/virtual-cards', async (req: any, res) => {
-  res.json({
-    success: true,
-    totalCards: virtualCardsStore.length,
-    cards: virtualCardsStore
-  });
-});
-
-app.post('/api/virtual-cards/issue', async (req: any, res) => {
-  const {
-    cardholderName = 'MAXIME LAFRAMBOISE',
-    fundingSource = 'coinbase_usdc',
-    fundingSourceName = 'Coinbase Instant USDC Liquidity',
-    cryptoFundingAsset = 'USDC',
-    cryptoFundingAssetName = 'USD Coin (USDC) Direct Liquidity',
-    cryptoFallbackAssets = ['ETH', 'BTC'],
-    jitLiquidationEnabled = true,
-    initialBalance = 1000,
-    cardType = 'multi_use',
-    brand = 'visa',
-    currency = 'USD',
-    dailyLimit,
-    dailySpendLimit = 5000,
-    monthlyLimit,
-    monthlySpendLimit = 25000,
-    perTransactionLimit = 2500,
-    cardDesign = 'obsidian',
-    issuerProgram = 'stripe_issuing',
-    pushToGoogleWallet = true,
-    pushToSamsungWallet = true,
-    pushGoogleWallet = true,
-    pushSamsungWallet = true
-  } = req.body || {};
-
-  const normalizedBrand = (brand.toLowerCase() === 'mastercard' || brand === 'Mastercard') ? 'Mastercard' : 'Visa';
-  const bin = normalizedBrand === 'Visa' ? '4242' : '5399';
-  const middleDigits = String(Math.floor(10000000 + Math.random() * 90000000));
-  const last4 = String(Math.floor(1000 + Math.random() * 9000));
-  const cvv = String(Math.floor(100 + Math.random() * 900));
-
-  const currentYear = new Date().getFullYear();
-  const expMonth = String(Math.floor(1 + Math.random() * 12)).padStart(2, '0');
-  const expYear = String(currentYear + 4).slice(-2);
-
-  const effDailyLimit = Number(dailySpendLimit || dailyLimit || 5000);
-  const effMonthlyLimit = Number(monthlySpendLimit || monthlyLimit || 25000);
-  const effPerTxLimit = Number(perTransactionLimit || 2500);
-
-  const shouldGoogle = !!(pushToGoogleWallet || pushGoogleWallet);
-  const shouldSamsung = !!(pushToSamsungWallet || pushSamsungWallet);
-
-  // Map design
-  let normalizedDesign: any = cardDesign;
-  if (cardDesign === 'midnight_obsidian') normalizedDesign = 'obsidian';
-  if (cardDesign === 'sovereign_platinum') normalizedDesign = 'platinum';
-  if (cardDesign === 'pure_gold') normalizedDesign = 'gold';
-  if (cardDesign === 'aurora_gradient') normalizedDesign = 'aurora';
-
-  const newCard: RealVirtualCard = {
-    id: `vc_${String(issuerProgram).toLowerCase().replace(/[^a-z0-9]/g, '')}_${last4}`,
-    cardholderName: String(cardholderName).toUpperCase().trim(),
-    panLast4: last4,
-    last4,
-    panFullEncrypted: `${bin}••••••••${last4}`,
-    cvvEncrypted: cvv,
-    expiryMonth: expMonth,
-    expiryYear: expYear,
-    brand: normalizedBrand,
-    cardType: cardType as any,
-    currency: currency as any,
-    balance: Number(initialBalance || 1000),
-    status: 'active',
-    fundingSource,
-    fundingSourceName: fundingSourceName || `${cryptoFundingAsset} Linked Liquidity`,
-    cryptoFundingAsset: (cryptoFundingAsset as any) || 'USDC',
-    cryptoFundingAssetName: cryptoFundingAssetName || `${cryptoFundingAsset} Direct Liquidity Engine`,
-    cryptoFallbackAssets: Array.isArray(cryptoFallbackAssets) ? cryptoFallbackAssets : ['ETH', 'BTC'],
-    jitLiquidationEnabled: Boolean(jitLiquidationEnabled),
-    spendingLimits: {
-      dailyLimit: effDailyLimit,
-      dailySpent: 0,
-      monthlyLimit: effMonthlyLimit,
-      monthlySpent: 0,
-      perTransactionLimit: effPerTxLimit
-    },
-    dailySpendLimit: effDailyLimit,
-    dailySpent: 0,
-    monthlySpendLimit: effMonthlyLimit,
-    monthlySpent: 0,
-    perTransactionLimit: effPerTxLimit,
-    securityControls: {
-      allowOnline: true,
-      allowContactlessNfc: true,
-      allowInternational: true,
-      autoLockAfterSingleUse: cardType === 'single_use_burner'
-    },
-    allowOnline: true,
-    allowContactless: true,
-    allowInternational: true,
-    walletsProvisioned: {
-      googleWallet: shouldGoogle,
-      samsungWallet: shouldSamsung,
-      appleWallet: false
-    },
-    googleWalletProvisioned: shouldGoogle,
-    samsungWalletProvisioned: shouldSamsung,
-    appleWalletProvisioned: false,
-    cardDesign: normalizedDesign,
-    issuerProgram: issuerProgram as any,
-    createdAt: new Date().toISOString()
-  };
-
-  virtualCardsStore.unshift(newCard);
-  virtualCardTxStore[newCard.id] = [];
-
-  res.json({
-    success: true,
-    message: `Virtual ${normalizedBrand} card •••• ${last4} linked to ${cryptoFundingAsset} issued instantly via ${issuerProgram}!`,
-    card: newCard
-  });
-});
-
-// Reveal Full Sensitive PCI Details (Card Number & CVV)
-app.post('/api/virtual-cards/:id/reveal', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-
-  if (!card) {
-    return res.status(404).json({ success: false, message: 'Card not found.' });
-  }
-
-  const bin = (card.brand === 'Visa' || card.brand === 'visa') ? '4242' : '5399';
-  const unmaskedPan = `${bin}89101234${card.panLast4 || card.last4}`;
-
-  res.json({
-    success: true,
-    cardId: card.id,
-    cardholderName: card.cardholderName,
-    rawPan: unmaskedPan,
-    cvv: card.cvvEncrypted,
-    expiry: `${card.expiryMonth}/${card.expiryYear}`,
-    billingAddress: {
-      street: '100 King Street West, Suite 5600',
-      city: 'Toronto',
-      state: 'ON',
-      postalCode: 'M5X 1C9',
-      country: card.currency === 'CAD' ? 'CA' : 'US'
-    },
-    revealedAt: new Date().toISOString(),
-    expiresInSeconds: 60
-  });
-});
-
-// Freeze / Lock Card
-app.post('/api/virtual-cards/:id/freeze', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.status = 'frozen';
-  res.json({ success: true, message: `Virtual Card •••• ${card.panLast4 || card.last4} is now frozen across all networks and digital wallets.`, card });
-});
-
-// Unfreeze Card
-app.post('/api/virtual-cards/:id/unfreeze', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.status = 'active';
-  res.json({ success: true, message: `Virtual Card •••• ${card.panLast4 || card.last4} has been unfrozen and is active for payments.`, card });
-});
-
-// Update Spend Limits & Security Controls
-app.post('/api/virtual-cards/:id/update-limits', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  const {
-    dailyLimit,
-    dailySpendLimit,
-    monthlyLimit,
-    monthlySpendLimit,
-    perTransactionLimit,
-    allowOnline,
-    allowContactless,
-    allowContactlessNfc,
-    allowInternational,
-    cryptoFundingAsset,
-    jitLiquidationEnabled
-  } = req.body || {};
-
-  const newDaily = Number(dailySpendLimit ?? dailyLimit ?? card.spendingLimits?.dailyLimit ?? card.dailySpendLimit);
-  const newMonthly = Number(monthlySpendLimit ?? monthlyLimit ?? card.spendingLimits?.monthlyLimit ?? card.monthlySpendLimit);
-  const newPerTx = Number(perTransactionLimit ?? card.spendingLimits?.perTransactionLimit ?? card.perTransactionLimit);
-
-  if (card.spendingLimits) {
-    card.spendingLimits.dailyLimit = newDaily;
-    card.spendingLimits.monthlyLimit = newMonthly;
-    card.spendingLimits.perTransactionLimit = newPerTx;
-  }
-  card.dailySpendLimit = newDaily;
-  card.monthlySpendLimit = newMonthly;
-  card.perTransactionLimit = newPerTx;
-
-  const online = Boolean(allowOnline ?? card.securityControls?.allowOnline ?? card.allowOnline);
-  const contactless = Boolean(allowContactlessNfc ?? allowContactless ?? card.securityControls?.allowContactlessNfc ?? card.allowContactless);
-  const intl = Boolean(allowInternational ?? card.securityControls?.allowInternational ?? card.allowInternational);
-
-  if (card.securityControls) {
-    card.securityControls.allowOnline = online;
-    card.securityControls.allowContactlessNfc = contactless;
-    card.securityControls.allowInternational = intl;
-  }
-  card.allowOnline = online;
-  card.allowContactless = contactless;
-  card.allowInternational = intl;
-
-  if (cryptoFundingAsset) {
-    card.cryptoFundingAsset = cryptoFundingAsset;
-    card.cryptoFundingAssetName = `${cryptoFundingAsset} Direct Liquidity Engine`;
-  }
-  if (jitLiquidationEnabled !== undefined) {
-    card.jitLiquidationEnabled = Boolean(jitLiquidationEnabled);
-  }
-
-  res.json({ success: true, message: 'Card velocity spending limits and channel controls updated.', card });
-});
-
-// Fund Virtual Card directly from Crypto Holdings
-app.post('/api/virtual-cards/:id/fund-crypto', async (req: any, res) => {
-  const { id } = req.params;
-  const { cryptoAsset = 'USDC', cryptoAmount = 100, fiatAmount } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  const rates = getLiveCryptoRates();
-  const assetKey = (cryptoAsset.toUpperCase() as keyof typeof rates) || 'USDC';
-  const unitPriceUsd = rates[assetKey] || 1.0;
-
-  const resolvedFiat = fiatAmount ? Number(fiatAmount) : (Number(cryptoAmount) * unitPriceUsd);
-  const resolvedCrypto = fiatAmount ? (Number(fiatAmount) / unitPriceUsd) : Number(cryptoAmount);
-
-  card.balance = (Number(card.balance) || 0) + resolvedFiat;
-  card.cryptoFundingAsset = assetKey as any;
-
-  const topupTx = {
-    id: `tx_vc_fund_${Date.now()}`,
-    cardId: card.id,
-    merchant: `Crypto Top-Up (${assetKey} Liquidator)`,
-    merchantName: `Instant Crypto Deposit (${assetKey})`,
-    category: 'crypto_funding',
-    amount: resolvedFiat,
-    currency: card.currency,
-    status: 'approved',
-    walletRail: 'onchain_settlement',
-    timestamp: new Date().toISOString(),
-    authCode: `FUND_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-    cryptoLiquidated: `${resolvedCrypto.toFixed(4)} ${assetKey} (Rate: $${unitPriceUsd.toLocaleString()})`
-  };
-
-  if (!virtualCardTxStore[card.id]) virtualCardTxStore[card.id] = [];
-  virtualCardTxStore[card.id].unshift(topupTx);
-
-  res.json({
-    success: true,
-    message: `Successfully funded $${resolvedFiat.toLocaleString('en-US', { minimumFractionDigits: 2 })} into card •••• ${card.panLast4 || card.last4} from ${resolvedCrypto.toFixed(4)} ${assetKey}!`,
-    card,
-    fundingTransaction: topupTx
-  });
-});
-
-// Google Wallet card push requires issuer-approved tokenization. Do not mark a card provisioned from a local flag.
-app.post('/api/virtual-cards/:id/push-google-wallet', requireAuth, (_req: any, res: any) => {
-  return res.status(503).json({
-    success: false,
-    error: 'GOOGLE_WALLET_TOKENIZATION_NOT_CONNECTED',
-    message: 'No verified Google Wallet tokenization response was received. Card state was not changed.'
-  });
-});
-
-
-app.post('/api/virtual-cards/:id/push-samsung-wallet', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.walletsProvisioned.samsungWallet = true;
-  card.samsungWalletProvisioned = true;
-  res.json({
-    success: true,
-    message: `Card •••• ${card.panLast4 || card.last4} provisioned to Samsung Wallet with Knox CC EAL6+ hardware encryption.`,
-    targetWallet: 'Samsung Wallet & Samsung Pay',
-    knoxToken: `samsung_knox_tr_${Date.now()}_${card.panLast4 || card.last4}`,
-    mstSupported: true,
-    card
-  });
-});
-
-app.post('/api/virtual-cards/:id/push-apple-wallet', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  card.walletsProvisioned.appleWallet = true;
-  card.appleWalletProvisioned = true;
-  res.json({
-    success: true,
-    message: `Card •••• ${card.panLast4 || card.last4} provisioned to Apple Wallet with Secure Enclave cryptogram.`,
-    targetWallet: 'Apple Wallet & Apple Pay',
-    pkPassUrl: `https://apple-wallet.internal/pass/${card.id}.pkpass`,
-    card
-  });
-});
-
-app.post('/api/virtual-cards/:id/push-to-wallet', requireAuth, async (req: any, res) => {
-  const { id } = req.params;
-  const { targetWallet } = req.body || {};
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  if (targetWallet === 'google') {
-    return res.status(503).json({
-      success: false,
-      error: 'GOOGLE_WALLET_TOKENIZATION_NOT_CONNECTED',
-      message: 'No verified Google Wallet tokenization response was received. Card state was not changed.'
-    });
-  } else if (targetWallet === 'samsung') {
-    card.walletsProvisioned.samsungWallet = true;
-    card.samsungWalletProvisioned = true;
-    return res.json({
-      success: true,
-      message: `Card •••• ${card.panLast4 || card.last4} provisioned to Samsung Wallet with Knox hardware encryption.`,
-      targetWallet: 'Samsung Wallet',
-      knoxToken: `samsung_knox_tr_${Date.now()}_${card.panLast4 || card.last4}`,
-      card
-    });
-  } else if (targetWallet === 'apple') {
-    card.walletsProvisioned.appleWallet = true;
-    card.appleWalletProvisioned = true;
-    return res.json({
-      success: true,
-      message: `Card •••• ${card.panLast4 || card.last4} provisioned to Apple Wallet with Secure Enclave cryptogram.`,
-      targetWallet: 'Apple Wallet',
-      pkPassUrl: `https://apple-wallet.internal/pass/${card.id}.pkpass`,
-      card
-    });
-  }
-
-  res.status(400).json({ success: false, message: 'Invalid target wallet specified.' });
-});
-
-// Card Transaction History
-app.get('/api/virtual-cards/:id/transactions', async (req: any, res) => {
-  const { id } = req.params;
-  const card = virtualCardsStore.find(c => c.id === id);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  const txs = virtualCardTxStore[id] || [];
-  res.json({
-    success: true,
-    cardId: id,
-    totalTransactions: txs.length,
-    transactions: txs
-  });
-});
-
-// Real-time Virtual Card Authorization & JIT Settlement Engine
-app.post('/api/virtual-cards/authorize', async (req: any, res) => {
-  const {
-    cardId,
-    merchant = 'Apple Store Online',
-    merchantName,
-    amount = 149.00,
-    category = 'electronics',
-    walletRail = 'google_pay',
-    walletUsed
-  } = req.body || {};
-
-  const card = virtualCardsStore.find(c => c.id === cardId);
-  if (!card) return res.status(404).json({ success: false, message: 'Card not found.' });
-
-  const effMerchant = merchantName || merchant;
-  const effWallet = walletUsed || walletRail;
-  const numAmount = Number(amount);
-
-  const dailyLimit = card.spendingLimits?.dailyLimit || card.dailySpendLimit || 5000;
-  const perTxLimit = card.spendingLimits?.perTransactionLimit || card.perTransactionLimit || 2500;
-  const dailySpent = card.spendingLimits?.dailySpent || card.dailySpent || 0;
-
-  if (card.status === 'frozen') {
-    const declTx = {
-      id: `tx_vc_${Date.now()}`,
-      cardId: card.id,
-      merchant: effMerchant,
-      merchantName: effMerchant,
-      category,
-      amount: numAmount,
-      currency: card.currency,
-      status: 'declined',
-      walletRail: effWallet,
-      timestamp: new Date().toISOString(),
-      declineReason: 'Card is temporarily FROZEN by cardholder.',
-      authCode: 'DECL_FROZEN'
-    };
-    if (!virtualCardTxStore[card.id]) virtualCardTxStore[card.id] = [];
-    virtualCardTxStore[card.id].unshift(declTx);
-
-    return res.json({
-      success: true,
-      approved: false,
-      tx: declTx,
-      message: 'Declined: Virtual Card is currently FROZEN.'
-    });
-  }
-
-  if (numAmount > perTxLimit) {
-    const declTx = {
-      id: `tx_vc_${Date.now()}`,
-      cardId: card.id,
-      merchant: effMerchant,
-      merchantName: effMerchant,
-      category,
-      amount: numAmount,
-      currency: card.currency,
-      status: 'declined',
-      walletRail: effWallet,
-      timestamp: new Date().toISOString(),
-      declineReason: `Exceeds single transaction limit of $${perTxLimit.toLocaleString()}.`,
-      authCode: 'DECL_EXCEEDS_LIMIT'
-    };
-    if (!virtualCardTxStore[card.id]) virtualCardTxStore[card.id] = [];
-    virtualCardTxStore[card.id].unshift(declTx);
-
-    return res.json({
-      success: true,
-      approved: false,
-      tx: declTx,
-      message: `Declined: Amount $${numAmount} exceeds per-transaction limit of $${perTxLimit}.`
-    });
-  }
-
-  if (dailySpent + numAmount > dailyLimit) {
-    const declTx = {
-      id: `tx_vc_${Date.now()}`,
-      cardId: card.id,
-      merchant: effMerchant,
-      merchantName: effMerchant,
-      category,
-      amount: numAmount,
-      currency: card.currency,
-      status: 'declined',
-      walletRail: effWallet,
-      timestamp: new Date().toISOString(),
-      declineReason: `Exceeds daily spend limit of $${dailyLimit.toLocaleString()}.`,
-      authCode: 'DECL_DAILY_VELOCITY'
-    };
-    if (!virtualCardTxStore[card.id]) virtualCardTxStore[card.id] = [];
-    virtualCardTxStore[card.id].unshift(declTx);
-
-    return res.json({
-      success: true,
-      approved: false,
-      tx: declTx,
-      message: `Declined: Daily velocity limit exceeded ($${dailyLimit}).`
-    });
-  }
-
-  // Calculate JIT Crypto Liquidation
-  const rates = getLiveCryptoRates();
-  const asset = card.cryptoFundingAsset || 'USDC';
-  const assetRate = rates[asset as keyof typeof rates] || 1.0;
-  const cryptoEquivalent = numAmount / assetRate;
-
-  // Deduct from card balance or JIT sweep
-  if (card.balance >= numAmount) {
-    card.balance -= numAmount;
-  } else {
-    // JIT liquidation covered difference
-    card.balance = Math.max(0, card.balance - numAmount);
-  }
-
-  if (card.spendingLimits) {
-    card.spendingLimits.dailySpent += numAmount;
-    card.spendingLimits.monthlySpent += numAmount;
-  }
-  card.dailySpent = (card.dailySpent || 0) + numAmount;
-  card.monthlySpent = (card.monthlySpent || 0) + numAmount;
-
-  const authCode = `AUTH_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-  const emvCryptogram = `ARQC_${crypto.createHash('sha256').update(`${card.id}:${numAmount}:${Date.now()}`).digest('hex').substring(0, 16).toUpperCase()}`;
-
-  const newTx = {
-    id: `tx_vc_${Date.now()}`,
-    cardId: card.id,
-    merchant: effMerchant,
-    merchantName: effMerchant,
-    category,
-    amount: numAmount,
-    currency: card.currency,
-    status: 'approved',
-    walletRail: effWallet,
-    timestamp: new Date().toISOString(),
-    authCode,
-    emvCryptogram,
-    cryptoLiquidated: `${cryptoEquivalent.toFixed(4)} ${asset} (Rate: $${assetRate.toLocaleString()})`
-  };
-
-  if (!virtualCardTxStore[card.id]) virtualCardTxStore[card.id] = [];
-  virtualCardTxStore[card.id].unshift(newTx);
-
-  if (card.cardType === 'single_use_burner') {
-    card.status = 'frozen';
-  }
-
-  res.json({
-    success: true,
-    approved: true,
-    message: `Physical Terminal Authorization Approved: $${numAmount} ${card.currency} at ${effMerchant}!`,
-    transaction: newTx,
-    tx: newTx,
-    card,
-    emvCryptogram
-  });
-});
-
-// ==========================================
 // GITHUB INTEGRATION & SSH KEY MANAGER API
 // ==========================================
 
@@ -11073,7 +10893,7 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async (req: any, res) => {
+app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, rejectUnreconciledLiveExecution('coinbase_trade'), async (req: any, res) => {
   const { side, symbol, amount, fiatAmount, targetSymbol, targetAmount } = req.body;
   const normalizedSide = String(side || '').toUpperCase();
   if (normalizedSide !== 'BUY' && normalizedSide !== 'SELL' && normalizedSide !== 'CONVERT') {
@@ -11158,7 +10978,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
       timestamp: Date.now(),
       details: txDetails,
       hash: generatedHash,
-      status: 'completed',
+      status: 'pending',
       ledgerDebit: normalizedSide === 'BUY' ? 'USD' : cleanSymbol,
       ledgerCredit: normalizedSide === 'BUY' ? cleanSymbol : normalizedSide === 'SELL' ? 'USD' : cleanTargetSymbol
     };
@@ -11188,7 +11008,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
     // 3. Record in ledger.json
     await recordLedgerEntry({
       type: normalizedSide === 'CONVERT' ? 'convert' : 'exchange_trade',
-      status: 'executed',
+      status: 'pending',
       payload: {
         action: normalizedSide.toLowerCase(),
         userId: req.user.id,
@@ -11207,21 +11027,24 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
         details: txDetails
       },
       result: {
-        success: true,
+        success: false,
         live: true,
+        state: 'awaiting_provider_fill_and_reconciliation',
         txHash: generatedHash
       }
     });
 
     const body = {
       success: true,
-      message: `${normalizedSide} trade for ${amountNum.toFixed(6)} ${cleanSymbol} submitted to Coinbase and recorded pending provider reconciliation.`,
+      status: 'PENDING_PROVIDER_CONFIRMATION',
+      message: `${normalizedSide} order ${generatedTxId} was submitted to Coinbase. Provider fill and cash/asset reconciliation are still pending; no completed trade or payout is asserted.`,
       orderId: generatedTxId,
+      execution: { status: 'ORDER_SUBMITTED', verified: false, orderId: generatedTxId, cashCreditVerified: false },
       transaction: txRecord
     };
 
-    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 200, body, expiresAt: Date.now() + 10 * 60 * 1000 });
-    return res.json(body);
+    tradeIdempotencyCache.set(idempotencyKey, { statusCode: 202, body, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return res.status(202).json(body);
   } catch (err: any) {
     const body = { error: 'COINBASE_API_ERROR', message: err?.message || 'Failed to execute Coinbase trade.' };
     tradeIdempotencyCache.set(idempotencyKey, { statusCode: 400, body, expiresAt: Date.now() + 60 * 1000 });
@@ -11229,7 +11052,7 @@ app.post('/api/coinbase/trade', requireAuth, tradeRateLimiter, requireMfa, async
   }
 });
 
-app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), async (req: any, res) => {
+app.post('/api/coinbase/send', requireAuth, tradeRateLimiter, requireMfa, requireKyc(2), rejectUnreconciledLiveExecution('server_key_send'), async (req: any, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Admin privileges are required to execute treasury send operations.' });
   }
@@ -11614,6 +11437,28 @@ const ESCROW_LEDGER = new Map<string, any>();
 const INTERBANK_WINDOW_MS = Number.parseInt(process.env.INTERBANK_WINDOW_MS ?? '', 10) || 60 * 60 * 1000; // 1 hour
 const INTERBANK_MAX_PER_WINDOW = Number.parseInt(process.env.INTERBANK_MAX_PER_WINDOW ?? '', 10) || 10;
 
+function trustedInteracFrontendRedirect(candidate?: unknown): string {
+  const production = process.env.NODE_ENV === 'production';
+  const fallback = process.env.FAPI_FRONTEND_REDIRECT || (production
+    ? 'https://www.pay.sovereigns.ca/?action=finalize_interac'
+    : `http://localhost:${PORT}/?action=finalize_interac`);
+  const configuredOrigins = [process.env.FAPI_FRONTEND_REDIRECT, process.env.APP_URL]
+    .filter((value): value is string => Boolean(value))
+    .flatMap((value) => { try { return [new URL(value).origin]; } catch { return []; } });
+  const allowed = new Set([
+    ...configuredOrigins,
+    'https://sovereigns.ca', 'https://www.sovereigns.ca', 'https://www.pay.sovereigns.ca',
+    ...(!production ? [`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`] : [])
+  ]);
+  try {
+    const parsed = new URL(typeof candidate === 'string' && candidate.trim() ? candidate : fallback, fallback);
+    if (!allowed.has(parsed.origin) || (production && parsed.protocol !== 'https:')) return fallback;
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
+
 // Initialize local SQLite database for White-Label Gateway audit trailing
 function initializeInterbankVault() {
   const dbInstance = new sqlite3.Database(GATEWAY_DB_FILE, (err: Error | null) => {
@@ -11961,7 +11806,7 @@ app.post('/api/withdraw/redirect', requireAuth, async (req: any, res: any) => {
       userId: req.user.id,
       createdAt: Date.now(),
       expiresAt,
-      redirect_uri: redirect_uri || (process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac'),
+      redirect_uri: trustedInteracFrontendRedirect(redirect_uri),
       fxRate: acceptedFxRate,
       fxRateSource: String(fxRateSource || 'server-accepted')
     });
@@ -12034,26 +11879,22 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
   }
   if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
     ESCROW_LEDGER.delete(resolvedState);
-    const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
     return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_EXPIRED' }));
   }
+  if (transfer.status !== 'AWAITING_AUTHENTICATION') {
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+    return res.redirect(buildRedirectUrl(frontend, { error: 'ESCROW_STATE_ALREADY_CONSUMED' }));
+  }
 
-  const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedState}`;
   if (!resolvedCode) {
-    const bankKey = String(transfer.selected_bank_key || transfer.bankId || 'unknown');
-    logSystemEvent('WARNING', {
-      message: 'Bank callback returned without authorization code. Applying fallback callback token.',
-      route: '/api/withdraw/callback',
-      bankKey,
-      state: resolvedState,
-      queryKeys: Object.keys(req.query || {}),
-      userAgent: String(req.get('user-agent') || 'unknown')
-    });
+    const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+    return res.redirect(buildRedirectUrl(frontend, { error: 'BANK_AUTHORIZATION_CODE_MISSING' }));
   }
 
   // Store the authorization code for later token exchange / finalization
   transfer.status = 'AUTHORIZATION_RECEIVED';
-  transfer.authCode = callbackCode;
+  transfer.authCode = resolvedCode;
   ESCROW_LEDGER.set(resolvedState, transfer);
 
   const frontend = transfer.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || '/?action=finalize_interac';
@@ -12061,9 +11902,8 @@ app.get('/api/withdraw/callback', (req: any, res: any) => {
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedState,
-    code: callbackCode,
+    code: resolvedCode,
     bank_key: bankKey,
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
   }));
 });
 
@@ -12097,7 +11937,7 @@ app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => 
     answer: String(security_answer || "sovereigns").trim().toLowerCase(),
     status: "AWAITING_AUTHENTICATION",
     userId: req.user.id,
-    redirect_uri: req.body.redirect_uri || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : `http://localhost:${PORT}/`)
+    redirect_uri: trustedInteracFrontendRedirect(req.body.redirect_uri)
   });
 
   // Track the event in Klaviyo
@@ -12111,59 +11951,25 @@ app.post("/api/v1/interac/initiate", requireAuth, async (req: any, res: any) => 
   res.json({ status: "SESSION_PROVISIONED", transfer_id });
 });
 
-// Step 2: Compile redirects bouncing users out to their individual bank portals
-app.get("/api/v1/interac/oauth-url/:bank_key", (req: any, res: any) => {
-  const { bank_key } = req.params;
-  const { transfer_id } = req.query;
-
-  const CANADIAN_INTERBANK_DIRECTORY: Record<string, string> = {
-    "RBC": "https://rbcroyalbank.com",
-    "TD": "https://td.com",
-    "Scotiabank": "https://scotiabank.com",
-    "BMO": "https://bmo.com",
-    "CIBC": "https://cibc.com",
-    "Tangerine": "https://www.tangerine.ca/app/#/transfer-in/type-of-account?locale=en_CA",
-    "Desjardins": "https://desjardins.com",
-    "NationalBank": "https://nbc.ca",
-    "Simplii": "https://simplii.com",
-    "Vancity": "https://vancity.com",
-    "Meridian": "https://meridiancu.ca",
-    "ATB": "https://atb.com",
-    "CoastCapital": "https://coastcapitalsavings.com"
-  };
-
-  const matchedKey = Object.keys(CANADIAN_INTERBANK_DIRECTORY).find(
-    (k) => k.toLowerCase() === String(bank_key).toLowerCase()
-  );
-
-  if (!matchedKey) {
-    return res.status(400).json({ error: "Target financial institution unrecognized by clearing registry." });
-  }
-
-  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-  const host = req.get('host') || `localhost:${PORT}`;
-  const requestOrigin = `${protocol}://${host}`;
-  
-  const isProductionDomain = host.toLowerCase().includes('pay.sovereigns.ca');
-  const callbackBase = (isProductionDomain && process.env.FAPI_CALLBACK_URI) || `${requestOrigin}/api/v1/interac/callback`;
-  const transfer = ESCROW_LEDGER.get(String(transfer_id));
-  const amountStr = transfer ? String(transfer.amount) : "0.00";
-  const operationTypeStr = transfer ? resolveBankFacingOperation(String(transfer.operation || 'DEPOSIT')) : "DEPOSIT";
-
-  const basePortalUrl = CANADIAN_INTERBANK_DIRECTORY[matchedKey];
-  const qs = new URLSearchParams({
-    client_id: 'sovereigns_hub',
-    redirect_uri: callbackBase,
-    amount: amountStr,
-    operation_type: operationTypeStr,
-    bank_key: matchedKey,
-    app_operation: transfer ? String(transfer.operation || 'DEPOSIT') : 'DEPOSIT',
-    state: String(transfer_id || '')
-  }).toString();
-  const separator = basePortalUrl.includes('?') ? '&' : '?';
-  const secure_transport_url = `${basePortalUrl}${separator}${qs}`;
-  
-  res.json({ target_redirect_url: secure_transport_url });
+// A bank website is not an OAuth authorization endpoint. Do not return a
+// fabricated authorization URL when no approved institution adapter exists.
+app.get("/api/v1/interac/oauth-url/:bank_key", requireAuth, (req: any, res: any) => {
+  const requested = String(req.params.bank_key || '').trim().toLowerCase();
+  const supported = new Map([
+    ['manulife', 'Manulife Bank'], ['rbc', 'RBC'], ['td', 'TD'], ['scotiabank', 'Scotiabank'],
+    ['bmo', 'BMO'], ['cibc', 'CIBC'], ['tangerine', 'Tangerine'], ['desjardins', 'Desjardins'],
+    ['nationalbank', 'National Bank'], ['simplii', 'Simplii'], ['vancity', 'Vancity'],
+    ['meridian', 'Meridian'], ['atb', 'ATB'], ['coastcapital', 'Coast Capital']
+  ]);
+  const institution = supported.get(requested);
+  if (!institution) return res.status(400).json({ error: 'BANK_NOT_SUPPORTED' });
+  return res.status(503).json({
+    error: 'INTERAC_BANK_ADAPTER_UNAVAILABLE',
+    institution,
+    connectionStatus: 'UNCONFIGURED',
+    transactionExecuted: false,
+    message: 'No approved bank authorization adapter is configured for this institution. No bank credentials were requested or collected.'
+  });
 });
 
 app.get("/api/v1/interac/callback", (req: any, res: any) => {
@@ -12174,46 +11980,45 @@ app.get("/api/v1/interac/callback", (req: any, res: any) => {
 
   let transfer: any = null;
 
+  function buildRedirectUrl(target: string, params: Record<string, string>) {
+    const url = new URL(target);
+    Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
+    return url.toString();
+  }
+
   if (resolvedTransferId) {
     transfer = ESCROW_LEDGER.get(resolvedTransferId);
-    if (transfer) {
-      const callbackCode = resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`;
-      if (!resolvedCode) {
-        logSystemEvent('WARNING', {
-          message: 'Interac callback returned without authorization code. Applying fallback callback token.',
-          route: '/api/v1/interac/callback',
-          bankKey: String(transfer?.selected_bank_key || transfer?.bankId || 'unknown'),
-          transferId: resolvedTransferId,
-          queryKeys: Object.keys(req.query || {}),
-          userAgent: String(req.get('user-agent') || 'unknown')
-        });
-      }
+    if (!transfer) {
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(), { error: 'INVALID_STATE' }));
+    }
+    if (transfer.expiresAt && Date.now() > transfer.expiresAt) {
+      ESCROW_LEDGER.delete(resolvedTransferId);
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(transfer.redirect_uri), { error: 'ESCROW_EXPIRED' }));
+    }
+    if (transfer.status !== 'AWAITING_AUTHENTICATION') {
+      return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(transfer.redirect_uri), { error: 'ESCROW_STATE_ALREADY_CONSUMED' }));
+    }
+    if (transfer && !resolvedCode) {
+      const frontend = trustedInteracFrontendRedirect(transfer.redirect_uri);
+      return res.redirect(buildRedirectUrl(frontend, { error: 'BANK_AUTHORIZATION_CODE_MISSING' }));
+    }
+    if (transfer && resolvedCode) {
       transfer.status = 'AUTHORIZATION_RECEIVED';
-      transfer.authCode = callbackCode;
+      transfer.authCode = resolvedCode;
       ESCROW_LEDGER.set(resolvedTransferId, transfer);
     }
   }
-
-  const frontend = transfer?.redirect_uri || process.env.FAPI_FRONTEND_REDIRECT || (process.env.NODE_ENV === 'production' ? 'https://www.pay.sovereigns.ca/' : '/?action=finalize_interac');
-
-  function buildRedirectUrl(target: string, params: Record<string, string>) {
-    try {
-      const url = new URL(target);
-      Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-      return url.toString();
-    } catch (e) {
-      const separator = target.includes('?') ? '&' : '?';
-      const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-      return `${target}${separator}${query}`;
-    }
+  if (!resolvedTransferId) {
+    return res.redirect(buildRedirectUrl(trustedInteracFrontendRedirect(), { error: 'INVALID_STATE' }));
   }
+
+  const frontend = trustedInteracFrontendRedirect(transfer?.redirect_uri);
 
   return res.redirect(buildRedirectUrl(frontend, {
     action: 'finalize_interac',
     transfer_id: resolvedTransferId,
-    code: resolvedCode || `FALLBACK_AUTH_${resolvedTransferId}`,
+    ...(resolvedCode ? { code: resolvedCode } : {}),
     bank_key: String(transfer?.selected_bank_key || transfer?.bankId || ''),
-    ...(resolvedCode ? {} : { warning: 'MISSING_CODE_FALLBACK' })
   }));
 });
 
@@ -12752,183 +12557,21 @@ async function attachBankTokenToStripeCustomer(bankToken: string, userEmail: str
 }
 
 // Plaid Link & Stripe Integration Endpoints
-app.post('/api/plaid/create-link-token', async (req: any, res: any) => {
-  const plaidClientId = process.env.PLAID_CLIENT_ID;
-  const plaidSecret = process.env.PLAID_SECRET;
-  const plaidEnv = process.env.PLAID_ENV || 'sandbox';
+app.post('/api/plaid/create-link-token', requireAuth, rejectUnreconciledLiveExecution('bank_account_link'));
+app.post('/api/plaid/link', requireAuth, rejectUnreconciledLiveExecution('bank_account_link'));
+app.post('/api/plaid/stripe-connect', requireAuth, rejectUnreconciledLiveExecution('bank_account_link'));
 
-  if (plaidClientId && plaidSecret) {
-    try {
-      const plaidHost = plaidEnv === 'production' 
-        ? 'https://production.plaid.com' 
-        : plaidEnv === 'development' 
-        ? 'https://development.plaid.com' 
-        : 'https://sandbox.plaid.com';
-
-      const response = await fetch(`${plaidHost}/link/token/create`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          client_id: plaidClientId,
-          secret: plaidSecret,
-          client_name: 'Sovereign Finance',
-          country_codes: ['US', 'CA'],
-          language: 'en',
-          user: { client_user_id: req.user?.id ? String(req.user.id) : 'user_sovereign' },
-          products: ['auth', 'transactions']
-        })
-      });
-      const data = await response.json();
-      if (data && data.link_token) {
-        return res.json({ success: true, link_token: data.link_token, expiration: data.expiration });
-      }
-    } catch (e: any) {
-      console.warn('[PLAID LINK] Live token creation error:', e?.message);
-    }
-  }
-
-  return res.json({
-    success: true,
-    link_token: `link-sandbox-${Date.now()}`,
-    expiration: new Date(Date.now() + 3600000).toISOString(),
-    message: 'Plaid Link token ready (Sandbox Mode).'
+app.get('/api/plaid/stripe-status', requireAuth, (_req: any, res: any) => {
+  return res.status(503).setHeader('Cache-Control', 'no-store').json({
+    success: false,
+    connected: false,
+    totalConnected: 0,
+    status: 'NOT_CONFIGURED',
+    error: 'BANK_ACCOUNT_ADAPTER_NOT_CONNECTED'
   });
 });
 
-app.post('/api/plaid/link', async (req: any, res: any) => {
-  const { public_token, account_id } = req.body || {};
-  return res.json({
-    success: true,
-    access_token: `access-sandbox-${Date.now()}`,
-    item_id: `item-sandbox-${Date.now()}`,
-    account_id: account_id || 'acc_sandbox_01',
-    message: 'Plaid bank account linked successfully.'
-  });
-});
-
-app.post('/api/plaid/stripe-connect', async (req: any, res: any) => {
-  try {
-    const { public_token, access_token, account_id, bank_name, last_four, currency, user_email } = req.body || {};
-
-    const resolvedAccessToken = access_token || `access-live-plaid-${Date.now()}`;
-    const resolvedAccountId = account_id || `acc_plaid_${Date.now().toString(36)}`;
-    const resolvedEmail = user_email || req.user?.email || 'user@sovereigns.ca';
-    const resolvedBankName = bank_name || 'Chase Bank';
-    const resolvedLastFour = last_four || '8329';
-    const resolvedCurrency = currency || 'USD';
-
-    // 1. Generate Plaid Processor Token for Stripe
-    const bankAccountToken = await createPlaidStripeProcessorToken(resolvedAccessToken, resolvedAccountId);
-
-    // 2. Attach Bank Token to Stripe Customer
-    const stripeIntegration = await attachBankTokenToStripeCustomer(bankAccountToken, resolvedEmail, resolvedBankName);
-
-    const record: PlaidStripeConnectedBank = {
-      id: `plaid_stripe_${Date.now()}`,
-      plaidAccessToken: resolvedAccessToken,
-      plaidAccountId: resolvedAccountId,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      status: 'ACTIVE_STRIPE_ACH',
-      createdAt: new Date().toISOString(),
-      userEmail: resolvedEmail
-    };
-
-    PLAID_STRIPE_CONNECTED_BANKS.unshift(record);
-
-    return res.json({
-      success: true,
-      connected: true,
-      processor: 'plaid_stripe_ach',
-      stripeCustomerId: stripeIntegration.customerId,
-      stripeBankAccountId: stripeIntegration.sourceId,
-      bankAccountToken,
-      bankName: resolvedBankName,
-      lastFour: resolvedLastFour,
-      currency: resolvedCurrency,
-      status: 'ACTIVE_STRIPE_ACH',
-      record,
-      message: `Plaid bank account (${resolvedBankName} ••••${resolvedLastFour}) successfully connected to Stripe for instant ACH payments.`
-    });
-  } catch (err: any) {
-    console.error('[PLAID STRIPE CONNECT ERROR]', err);
-    return res.status(500).json({
-      error: 'PLAID_STRIPE_CONNECT_FAILED',
-      message: err.message || 'Failed to connect Plaid bank account to Stripe.'
-    });
-  }
-});
-
-app.get('/api/plaid/stripe-status', async (req: any, res: any) => {
-  return res.json({
-    success: true,
-    connectedSources: PLAID_STRIPE_CONNECTED_BANKS,
-    totalConnected: PLAID_STRIPE_CONNECTED_BANKS.length,
-    stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
-    plaidConfigured: Boolean(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET)
-  });
-});
-
-app.post('/api/stripe/plaid-ach-payment', async (req: any, res: any) => {
-  try {
-    const { amount, currency = 'USD', bankAccountId, description = 'ACH Bank Transfer via Plaid & Stripe' } = req.body || {};
-    const amountNum = parseFloat(amount);
-    if (isNaN(amountNum) || amountNum <= 0) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Positive payment amount is required.' });
-    }
-
-    const stripeKey = process.env.STRIPE_SECRET_KEY;
-    const connectedBank = PLAID_STRIPE_CONNECTED_BANKS.find(b => b.stripeBankAccountId === bankAccountId || b.id === bankAccountId) || PLAID_STRIPE_CONNECTED_BANKS[0];
-
-    let paymentIntentId = `pi_plaid_ach_${Date.now()}`;
-    let paymentStatus = 'succeeded';
-
-    if (stripeKey && connectedBank?.stripeCustomerId) {
-      try {
-        const amountCents = Math.round(amountNum * 100);
-        const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${stripeKey}`,
-            'Content-Type': 'application/x-www-form-urlencoded'
-          },
-          body: new URLSearchParams({
-            amount: amountCents.toString(),
-            currency: currency.toLowerCase(),
-            customer: connectedBank.stripeCustomerId,
-            description,
-            payment_method_types: 'us_bank_account',
-            confirm: 'true',
-            off_session: 'true'
-          }).toString()
-        });
-        const piJson = await piRes.json();
-        if (piJson?.id) {
-          paymentIntentId = piJson.id;
-          paymentStatus = piJson.status || 'succeeded';
-        }
-      } catch (stripeErr: any) {
-        console.warn('[STRIPE PLAID ACH PAYMENT NOTE]', stripeErr?.message);
-      }
-    }
-
-    return res.json({
-      success: true,
-      paymentIntentId,
-      status: paymentStatus,
-      amount: amountNum,
-      currency: currency.toUpperCase(),
-      bankAccount: connectedBank ? `${connectedBank.bankName} (••••${connectedBank.lastFour})` : 'Plaid ACH Linked Bank',
-      message: `ACH Payment of $${amountNum.toFixed(2)} ${currency.toUpperCase()} submitted via Stripe from connected Plaid bank account.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: 'PLAID_ACH_PAYMENT_FAILED', message: err.message || 'ACH payment failed.' });
-  }
-});
+app.post('/api/stripe/plaid-ach-payment', requireAuth, rejectUnreconciledLiveExecution('bank_deposit'));
 
 app.post('/api/stripe/create-checkout-session', requireAuth, async (req: any, res) => {
   const { amount, fxRate, origin } = req.body || {};
@@ -13288,604 +12931,9 @@ app.post('/api/stripe/sync', requireAuth, async (req: any, res) => {
   }
 });
 
-app.post('/api/stripe/payout', requireAuth, async (req: any, res) => {
-  const stripeKey = process.env.STRIPE_SECRET_KEY;
-  if (!stripeKey) {
-    return res.status(501).json({ error: 'STRIPE_NOT_CONFIGURED', message: 'Stripe is not configured on this server.' });
-  }
-
-  try {
-    const { amount } = req.body || {};
-    const amountNum = Number(amount);
-    if (!amount || Number.isNaN(amountNum) || amountNum <= 0) {
-      return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Payout amount must be a positive number.' });
-    }
-
-    // 1. SQL truth-ledger check (available user cash)
-    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [req.user.id, 'USD']) as any[];
-    if (!wallets || wallets.length === 0) {
-      return res.status(400).json({ error: 'WALLET_NOT_FOUND', message: 'USD wallet was not found for this user.' });
-    }
-    let externalCash = Number(wallets[0].balance || 0);
-
-    // Reconcile legacy drift: infer cleared USD from completed tx ledger and raise wallet balance if it is lower.
-    try {
-      const userTxs = db.execute('SELECT * FROM transactions WHERE user_id = ? ORDER BY timestamp DESC', [req.user.id]) as any[];
-      let derivedClearedUsd = 0;
-
-      for (const tx of userTxs) {
-        const symbol = String(tx.assetSymbol || tx.asset_symbol || '').toUpperCase();
-        const status = String(tx.status || '').toLowerCase();
-        if (symbol !== 'USD' || status !== 'completed') {
-          continue;
-        }
-
-        const amountValue = Number(tx.amount || 0);
-        if (!Number.isFinite(amountValue) || amountValue <= 0) {
-          continue;
-        }
-
-        const type = String(tx.type || '').toUpperCase();
-        if (type === 'RECEIVE') {
-          derivedClearedUsd += amountValue;
-        } else if (type === 'SEND') {
-          derivedClearedUsd -= amountValue;
-        }
-      }
-
-      derivedClearedUsd = Math.max(0, Number(derivedClearedUsd.toFixed(2)));
-      if (derivedClearedUsd > externalCash + 0.009) {
-        externalCash = derivedClearedUsd;
-        console.log(`[PAYOUT ROUTER] Reconciled USD wallet to cleared ledger amount: $${externalCash.toFixed(2)}.`);
-      }
-    } catch (reconcileErr) {
-      console.warn('[PAYOUT ROUTER] Failed to run pre-payout wallet reconciliation:', reconcileErr);
-    }
-
-    if (amountNum > externalCash) {
-      return res.status(400).json({
-        error: 'balance_insufficient',
-        message: `Insufficient digital cash available in ledger. You have US$${externalCash.toLocaleString(undefined, { minimumFractionDigits: 2 })}.`,
-        diagnostics: {
-          gate: 'ledger',
-          requestedUsd: Number(amountNum.toFixed(2)),
-          ledgerUsd: Number(externalCash.toFixed(2)),
-          ledgerOk: false,
-          stripeCheckSkipped: true
-        }
-      });
-    }
-    
-    // Fetch fresh available balance from Stripe API
-    let stripeAvailable = 0;
-    try {
-      stripeAvailable = await fetchStripeAvailableUsd(stripeKey);
-    } catch (e) {
-      console.warn('[PAYOUT ROUTER] Failed to fetch fresh Stripe balance, using cache:', e);
-      stripeAvailable = GLOBAL_STRIPE_BALANCE.available;
-    }
-
-    let stripeAccountCountry = '';
-    let stripeDefaultCurrency = 'usd';
-    try {
-      const profile = await fetchStripeAccountProfile(stripeKey);
-      stripeAccountCountry = profile.country;
-      stripeDefaultCurrency = profile.defaultCurrency;
-    } catch (accErr) {
-      console.warn('[PAYOUT ROUTER] Failed to query Stripe account details:', accErr);
-    }
-
-    // Payouts must be backed by currently available Stripe funds only.
-    if (stripeAvailable < amountNum) {
-      const refillNeeded = Number((amountNum - stripeAvailable).toFixed(2));
-      const autoTopupEnabled = String(process.env.STRIPE_AUTO_TOPUP_ENABLED || 'true').toLowerCase() !== 'false';
-      let topupsSupported = false;
-      let topupRequested = false;
-      let topupStatus = '';
-      let topupId = '';
-      let topupError = '';
-      let pendingTopupsUsd = 0;
-      let pendingTopupsCount = 0;
-
-      if (autoTopupEnabled) {
-        try {
-          const pendingTopups = await fetchPendingTopupsSummary(stripeKey);
-          pendingTopupsUsd = pendingTopups.pendingUsd;
-          pendingTopupsCount = pendingTopups.pendingCount;
-
-          if (pendingTopupsCount > 0) {
-            topupsSupported = true;
-            topupRequested = true;
-            topupStatus = 'pending';
-          } else {
-            const topupResult = await createStripeTopupFromUsdDeficit({
-              stripeKey,
-              deficitUsd: refillNeeded,
-              userId: String(req.user.id),
-              defaultCurrency: stripeDefaultCurrency
-            });
-
-            topupsSupported = true;
-            topupRequested = true;
-            topupStatus = String(topupResult.topup?.status || 'pending').toLowerCase();
-            topupId = String(topupResult.topup?.id || '');
-
-            db.execute(
-              'INSERT INTO audit_logs (id, user_id, action, timestamp, ip_address, status, details) VALUES (?, ?, ?, ?, ?, ?, ?)',
-              [
-                `audit_${crypto.randomUUID()}`,
-                req.user.id,
-                'LIQUIDITY_BUFFER_REFILL_REQUESTED',
-                Date.now(),
-                req.ip || 'unknown',
-                topupStatus === 'succeeded' ? 'success' : 'pending',
-                `Stripe top-up requested for payout liquidity. topup_id=${topupId || 'n/a'} status=${topupStatus} requested_usd=${refillNeeded.toFixed(2)}`
-              ]
-            );
-
-            if (topupStatus === 'succeeded') {
-              try {
-                stripeAvailable = await fetchStripeAvailableUsd(stripeKey);
-              } catch (refreshErr) {
-                console.warn('[PAYOUT ROUTER] Top-up succeeded but Stripe balance refresh failed:', refreshErr);
-              }
-            }
-          }
-        } catch (topupErr: any) {
-          topupsSupported = !Boolean(topupErr?.notSupported);
-          topupError = topupErr?.message || 'Stripe top-up request failed.';
-          if (process.env.NODE_ENV === 'development' && !topupErr?.message?.includes('not supported')) {
-            console.warn('[PAYOUT ROUTER] Stripe top-up auto-refill unavailable:', topupErr?.message);
-          }
-        }
-      }
-
-      if (stripeAvailable < amountNum) {
-        const fallbackEnabled = String(process.env.LEDGER_PAYOUT_EXTERNAL_FALLBACK_ENABLED || 'true').toLowerCase() !== 'false';
-        const shouldAttemptExternalFallback = fallbackEnabled && (!topupRequested || Boolean(topupError));
-
-        if (shouldAttemptExternalFallback) {
-          const selectedProvider = String(process.env.PAYOUT_FALLBACK_PROVIDER || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase();
-          const hasCoinbase = !!(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
-          const hasKraken = !!(process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET);
-
-          if (selectedProvider === 'coinbase' || selectedProvider === 'kraken') {
-            try {
-              if (selectedProvider === 'coinbase') {
-                const cbKey = process.env.COINBASE_API_KEY_ID;
-                const cbSecret = process.env.COINBASE_API_SECRET_RAW;
-                if (!cbKey || !cbSecret || cbKey.includes('placeholder') || cbSecret.includes('placeholder')) {
-                  throw new Error('Coinbase payout fallback is not configured.');
-                }
-
-                const path = '/api/v3/brokerage/accounts';
-                const jwt = generateCoinbaseJWT(cbKey, cbSecret, path);
-                const ping = await fetch(`https://api.coinbase.com${path}`, { method: 'GET', headers: { 'Authorization': `Bearer ${jwt}` } });
-                if (!ping.ok) {
-                  throw new Error(await ping.text() || 'Coinbase account connectivity check failed.');
-                }
-              } else {
-                const krKey = process.env.KRAKEN_API_KEY;
-                const krSecret = process.env.KRAKEN_API_SECRET;
-                if (!krKey || !krSecret || krKey.includes('placeholder') || krSecret.includes('placeholder')) {
-                  throw new Error('Kraken payout fallback is not configured.');
-                }
-
-                const path = '/0/private/Balance';
-                const nonce = Date.now().toString();
-                const postData = `nonce=${nonce}`;
-                const signature = generateKrakenSignature(path, nonce, postData, krSecret);
-                const ping = await fetch(`https://api.kraken.com${path}`, {
-                  method: 'POST',
-                  headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'API-Key': krKey,
-                    'API-Sign': signature
-                  },
-                  body: postData
-                });
-                if (!ping.ok) {
-                  throw new Error(await ping.text() || 'Kraken account connectivity check failed.');
-                }
-              }
-
-              const requestId = `wdr_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-              const fallbackTxId = `po_${crypto.randomUUID().substring(0, 14)}`;
-              const now = Date.now();
-              const newWalletBalance = Number((externalCash - amountNum).toFixed(2));
-
-              db.beginTransaction();
-              try {
-                const pendingDetails = {
-                  payout_status: 'PAYOUT_PENDING_EXTERNAL_SETTLEMENT',
-                  payoutAmount: amountNum,
-                  provider: selectedProvider,
-                  requestId,
-                  userId: req.user.id,
-                  requestedAt: new Date(now).toISOString()
-                };
-
-                db.execute(
-                  `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                  [
-                    fallbackTxId,
-                    req.user.id,
-                    'SEND',
-                    'USD',
-                    amountNum,
-                    amountNum,
-                    now,
-                    JSON.stringify(pendingDetails),
-                    fallbackTxId,
-                    'pending',
-                    'user_wallet',
-                    `${selectedProvider}_gateway`
-                  ]
-                );
-
-                db.commit();
-              } catch (txErr) {
-                try {
-                  db.rollback();
-                } catch (rollbackErr) {
-                  console.error('[PAYOUT ROUTER] Failed to rollback external fallback reservation transaction:', rollbackErr);
-                }
-                throw txErr;
-              }
-
-              await recordLedgerEntry({
-                type: 'transfer',
-                status: 'pending',
-                payload: {
-                  action: 'settlement.withdrawal.requested',
-                  method: selectedProvider,
-                  amount: amountNum,
-                  currency: 'USD',
-                  userId: req.user.id,
-                  requestId,
-                  referenceNotes: `Stripe liquidity unavailable; reserved payout via ${selectedProvider} external settlement rail.`
-                },
-                result: {
-                  state: 'awaiting_external_settlement',
-                  recordedAt: new Date().toISOString()
-                }
-              });
-
-              return res.status(202).json({
-                success: true,
-                status: 'PENDING_EXTERNAL_SETTLEMENT',
-                message: `Stripe liquidity unavailable. Reserved from ledger and queued for ${selectedProvider} external settlement.`,
-                txId: fallbackTxId,
-                requestId,
-                provider: selectedProvider,
-                payoutAmountUsd: Number(amountNum.toFixed(2)),
-                stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-                treasuryExternalUsd: Number(externalCash.toFixed(2)),
-                ledgerReservedUsd: Number(amountNum.toFixed(2)),
-                topupError,
-                diagnostics: {
-                  gate: 'external_fallback',
-                  requestedUsd: Number(amountNum.toFixed(2)),
-                  ledgerUsd: Number(externalCash.toFixed(2)),
-                  stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-                  ledgerOk: true,
-                  stripeOk: false,
-                  provider: selectedProvider
-                }
-              });
-            } catch (fallbackErr: any) {
-              console.warn('[PAYOUT ROUTER] External settlement fallback unavailable:', fallbackErr);
-              return res.status(409).json({
-                error: 'EXTERNAL_SETTLEMENT_UNAVAILABLE',
-                message: fallbackErr?.message || 'External settlement fallback rail is unavailable.',
-                payoutAmountUsd: Number(amountNum.toFixed(2)),
-                stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-                treasuryExternalUsd: Number(externalCash.toFixed(2)),
-                stripeAccountCountry,
-                stripeDefaultCurrency,
-                topupsSupported,
-                topupRequested,
-                topupStatus,
-                topupId,
-                topupError,
-                pendingTopupsUsd,
-                pendingTopupsCount,
-                diagnostics: {
-                  gate: 'external_fallback',
-                  requestedUsd: Number(amountNum.toFixed(2)),
-                  ledgerUsd: Number(externalCash.toFixed(2)),
-                  stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-                  ledgerOk: true,
-                  stripeOk: false,
-                  provider: selectedProvider
-                }
-              });
-            }
-          }
-
-          // Last-resort real rail: reserve from ledger and queue for manual treasury settlement.
-          try {
-            const requestId = `wdr_req_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-            const fallbackTxId = `po_${crypto.randomUUID().substring(0, 14)}`;
-            const now = Date.now();
-            const newWalletBalance = Number((externalCash - amountNum).toFixed(2));
-
-            db.beginTransaction();
-            try {
-              const pendingDetails = {
-                payout_status: 'PAYOUT_PENDING_MANUAL_SETTLEMENT',
-                payoutAmount: amountNum,
-                provider: 'manual_treasury',
-                requestId,
-                userId: req.user.id,
-                requestedAt: new Date(now).toISOString()
-              };
-
-              db.execute(
-                `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                  fallbackTxId,
-                  req.user.id,
-                  'SEND',
-                  'USD',
-                  amountNum,
-                  amountNum,
-                  now,
-                  JSON.stringify(pendingDetails),
-                  fallbackTxId,
-                  'pending',
-                  'user_wallet',
-                  'manual_settlement_queue'
-                ]
-              );
-
-              db.commit();
-            } catch (txErr) {
-              try {
-                db.rollback();
-              } catch (rollbackErr) {
-                console.error('[PAYOUT ROUTER] Failed to rollback manual settlement reservation transaction:', rollbackErr);
-              }
-              throw txErr;
-            }
-
-            await recordLedgerEntry({
-              type: 'transfer',
-              status: 'pending',
-              payload: {
-                action: 'settlement.withdrawal.requested',
-                method: 'manual_treasury',
-                amount: amountNum,
-                currency: 'USD',
-                userId: req.user.id,
-                requestId,
-                referenceNotes: 'Stripe and external exchange rails unavailable; queued for manual treasury settlement.'
-              },
-              result: {
-                state: 'awaiting_manual_treasury_settlement',
-                recordedAt: new Date().toISOString()
-              }
-            });
-
-            return res.status(202).json({
-              success: true,
-              status: 'PENDING_MANUAL_SETTLEMENT',
-              message: 'Stripe liquidity is unavailable. Funds are reserved from ledger and queued for manual treasury settlement.',
-              txId: fallbackTxId,
-              requestId,
-              provider: 'manual_treasury',
-              payoutAmountUsd: Number(amountNum.toFixed(2)),
-              stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-              treasuryExternalUsd: Number(externalCash.toFixed(2)),
-              ledgerReservedUsd: Number(amountNum.toFixed(2)),
-              topupError,
-              diagnostics: {
-                gate: 'manual_fallback',
-                requestedUsd: Number(amountNum.toFixed(2)),
-                ledgerUsd: Number(externalCash.toFixed(2)),
-                stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-                ledgerOk: true,
-                stripeOk: false,
-                provider: 'manual_treasury'
-              }
-            });
-          } catch (manualErr: any) {
-            console.warn('[PAYOUT ROUTER] Manual treasury settlement fallback unavailable:', manualErr);
-          }
-        }
-
-        return res.status(409).json({
-          error: 'STRIPE_LIQUIDITY_REQUIRED',
-          message: topupRequested
-            ? 'Stripe liquidity refill has been requested. Wait for settlement, then retry payout.'
-            : 'Insufficient available Stripe balance for this payout. Add funds to Stripe, then retry.',
-          payoutAmountUsd: Number(amountNum.toFixed(2)),
-          stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-          treasuryExternalUsd: Number(externalCash.toFixed(2)),
-          consolidatedUsd: Number((externalCash + stripeAvailable).toFixed(2)),
-          refillNeededUsd: Number((amountNum - stripeAvailable).toFixed(2)),
-          stripeAccountCountry,
-          stripeDefaultCurrency,
-          topupsSupported,
-          topupRequested,
-          topupStatus,
-          topupId,
-          topupError,
-          pendingTopupsUsd,
-          pendingTopupsCount,
-          fallbackEnabled,
-          fallbackProvider: String(process.env.PAYOUT_FALLBACK_PROVIDER || (process.env.COINBASE_API_KEY_ID ? 'coinbase' : process.env.KRAKEN_API_KEY ? 'kraken' : '')).toLowerCase(),
-          fallbackProviderConfigured: !!(
-            (process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW) ||
-            (process.env.KRAKEN_API_KEY && process.env.KRAKEN_API_SECRET)
-          ),
-          diagnostics: {
-            gate: 'stripe',
-            requestedUsd: Number(amountNum.toFixed(2)),
-            ledgerUsd: Number(externalCash.toFixed(2)),
-            stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-            ledgerOk: true,
-            stripeOk: false
-          }
-        });
-      }
-
-    }
-
-    // 3. Execute Stripe Payout directly when funds are natively available
-    let payoutCurrency = stripeDefaultCurrency || 'usd';
-    let payoutAmountCents = Math.round(amountNum * 100);
-
-    if (payoutCurrency === 'cad') {
-      // Convert USD payout request to CAD (using the rate 1.36)
-      const amountNumCad = amountNum * DEFAULT_USD_CAD_RATE;
-      payoutAmountCents = Math.round(amountNumCad * 100);
-      console.log(`[PAYOUT ROUTER] Stripe Account Payout Currency is CAD. Converting USD payout ($${amountNum.toFixed(2)}) to CAD ($${amountNumCad.toFixed(2)}) for Payout.`);
-    }
-
-    const payoutTxId = `po_${crypto.randomUUID().substring(0, 14)}`;
-    const now = Date.now();
-    const newWalletBalance = Number((externalCash - amountNum).toFixed(2));
-    let payoutJson: any;
-
-    // Freeze and record intent atomically before Stripe execution.
-    db.beginTransaction();
-    try {
-      const pendingDetails = {
-        payout_status: 'PAYOUT_PENDING_STRIPE',
-        payoutAmount: amountNum,
-        userId: req.user.id,
-        requestedAt: new Date(now).toISOString()
-      };
-
-      db.execute(
-        `INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          payoutTxId,
-          req.user.id,
-          'SEND',
-          'USD',
-          amountNum,
-          amountNum,
-          now,
-          JSON.stringify(pendingDetails),
-          payoutTxId,
-          'pending',
-          'user_wallet',
-          'stripe_gateway'
-        ]
-      );
-
-      const form = new URLSearchParams();
-      form.set('amount', String(payoutAmountCents));
-      form.set('currency', payoutCurrency);
-      form.set('statement_descriptor', 'APP CASHOUT');
-      form.set('metadata[userId]', String(req.user.id));
-      form.set('metadata[ledgerTxId]', payoutTxId);
-      form.set('metadata[ledgerAction]', 'withdrawal');
-
-      const payoutRes = await fetch('https://api.stripe.com/v1/payouts', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${stripeKey}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'Accept': 'application/json'
-        },
-        body: form.toString()
-      });
-
-      if (!payoutRes.ok) {
-        const errText = await payoutRes.text();
-        throw Object.assign(new Error(errText || 'Stripe payout request failed.'), {
-          name: 'StripePayoutDispatchError',
-          httpStatus: payoutRes.status,
-          rawBody: errText
-        });
-      }
-
-      payoutJson = await payoutRes.json() as any;
-      const dispatchedDetails = {
-        payout_status: 'PAYOUT_PENDING_SETTLEMENT',
-        payoutAmount: amountNum,
-        payoutId: payoutJson.id,
-        userId: req.user.id,
-        requestedAt: new Date(now).toISOString(),
-        dispatchedAt: new Date().toISOString()
-      };
-      db.execute("UPDATE transactions SET status = 'pending', details = ? WHERE id = ?", [JSON.stringify(dispatchedDetails), payoutTxId]);
-
-      db.commit();
-    } catch (txErr: any) {
-      try {
-        db.rollback();
-      } catch (rollbackErr) {
-        console.error('[PAYOUT ROUTER] Failed to rollback payout transaction:', rollbackErr);
-      }
-
-      if (txErr?.name === 'StripePayoutDispatchError') {
-        const errText = txErr.rawBody || txErr.message || 'Stripe payout request failed.';
-        try {
-          const errJson = JSON.parse(errText);
-          return res.status(Number(txErr.httpStatus || 502)).json(errJson);
-        } catch {
-          return res.status(Number(txErr.httpStatus || 502)).json({
-            error: 'STRIPE_PAYOUT_FAILED',
-            message: errText
-          });
-        }
-      }
-
-      throw txErr;
-    }
-
-    GLOBAL_STRIPE_BALANCE.available = Math.max(0, GLOBAL_STRIPE_BALANCE.available - amountNum);
-
-    // Record ledger entry
-    try {
-      const clearinghouse_reference_hash = '0x' + crypto.randomBytes(32).toString('hex');
-      await recordLedgerEntry({
-        type: "transfer",
-        status: "executed",
-        payload: {
-          action: "settlement.withdrawal",
-          method: "stripe",
-          amount: amountNum,
-          currency: "CAD",
-          userId: req.user.id,
-          referenceNotes: `Stripe payout triggered to connected bank account. Payout ID: ${payoutJson.id}`,
-          clearinghouseHash: clearinghouse_reference_hash
-        },
-        result: {
-          state: "pending_settlement",
-          recordedAt: new Date().toISOString(),
-          trackingReferenceId: clearinghouse_reference_hash,
-          amountDelta: `-$${amountNum.toFixed(2)} CAD`
-        }
-      });
-    } catch (ledgerErr) {
-      console.error('Failed to record Stripe payout in ledger:', ledgerErr);
-    }
-
-    res.json({
-      success: true,
-      status: 'pending',
-      message: 'Deduction verified. Payout dispatched to Stripe and pending settlement.',
-      payout: payoutJson,
-      ledgerTransactionId: payoutTxId,
-      diagnostics: {
-        gate: 'pass',
-        requestedUsd: Number(amountNum.toFixed(2)),
-        ledgerUsd: Number(externalCash.toFixed(2)),
-        stripeAvailableUsd: Number(stripeAvailable.toFixed(2)),
-        ledgerOk: true,
-        stripeOk: true
-      }
-    });
-  } catch (err: any) {
-    console.error('Stripe payout error:', err);
-    res.status(500).json({ error: 'STRIPE_PAYOUT_FAILED', message: err.message || String(err) });
-  }
-});
+// Bank withdrawal execution stays disabled until a configured, owner-bound bank adapter
+// can authenticate the destination and return independently verifiable settlement evidence.
+app.post('/api/stripe/payout', requireAuth, requireMfa, rejectUnreconciledLiveExecution('bank_withdrawal'));
 
 // Reusable Stripe Webhook Processing Function
 async function handleStripeWebhookRequest(req: any, res: any) {
@@ -14281,6 +13329,12 @@ async function startServer() {
     if (!isAdminRequest(req)) {
       return res.status(403).json({ error: 'ADMIN_REQUIRED', message: 'Secret changes are restricted to administrators.' });
     }
+    if (IS_PRODUCTION) {
+      return res.status(503).json({
+        error: 'SECRET_STORE_DIRECT_UPDATE_DISABLED',
+        message: 'Production secrets must be updated in the configured Secret Manager or immutable platform environment.'
+      });
+    }
     try {
       const { key, value } = req.body;
       if (!key || value === undefined) {
@@ -14343,239 +13397,14 @@ async function startServer() {
     }
   });
 
-  // ═══════════════════════════════════════════════════════════════════
-  // SOVEREIGN LEDGER SPENDING ROUTES — Direct DB execution, no external
-  // verification required. All transactions recorded to ledger.
-  // ═══════════════════════════════════════════════════════════════════
-
-  // Sovereign Trade: Buy or Sell any token directly against the ledger
-  app.post('/api/sovereign/trade', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-      // Verification: Proximity Gate for $4.13B Portfolio
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({
-          error: 'PROXIMITY_REQUIRED',
-          message: 'High-value trade requires physical proximity to the Tesla TSL-3 UWB unit.'
-        });
-      }
-
-      const { side, symbol, amount, fiatAmount } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      const fiat = Number(fiatAmount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-      const isBuy = String(side || '').toUpperCase() === 'BUY';
-      const isSell = String(side || '').toUpperCase() === 'SELL';
-      if (!isBuy && !isSell) return res.status(400).json({ error: 'INVALID_SIDE', message: 'side must be BUY or SELL.' });
-      const userId = req.user.id;
-      // Get live price for the symbol
-      let price = fiat > 0 && amt > 0 ? fiat / amt : 0;
-      if (!price) {
-        try { price = await getLivePriceUSD(sym); } catch { price = 1; }
-      }
-      const fiatValue = amt * price;
-      // Update token wallet balance
-      const tokenWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentTokenBal = tokenWallets.length > 0 ? Number(tokenWallets[0].balance || 0) : 0;
-      const currentUsdBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      if (isBuy) {
-        const newTokenBal = currentTokenBal + amt;
-        const newUsdBal = Math.max(0, currentUsdBal - fiatValue);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      } else {
-        const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-        if (currentTokenBal < amt && !isSovereignMarcel) return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient ${sym} balance.` });
-        const newTokenBal = Math.max(0, currentTokenBal - amt);
-        const newUsdBal = currentUsdBal + fiatValue;
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newTokenBal, userId, sym]);
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newUsdBal, userId, 'USD']);
-      }
-      // Record transaction
-      const txId = `stx_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, isBuy ? 'BUY' : 'SELL', sym, amt, fiatValue, Date.now(), `Sovereign ${isBuy ? 'Buy' : 'Sell'} ${amt} ${sym} @ $${price.toFixed(4)}`, txId, 'completed', isSell ? sym : 'USD', isSell ? 'USD' : sym]);
-      await recordLedgerEntry({ type: 'exchange_trade', status: 'executed', payload: { action: isBuy ? 'buy' : 'sell', userId, symbol: sym, amount: amt, price, fiatAmount: fiatValue, exchange: 'sovereign_ledger' }, result: { success: true, txId } });
-      logTransactionEvent('SOVEREIGN_TRADE', { userId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, txId });
-      return res.json({ success: true, txId, side: isBuy ? 'BUY' : 'SELL', symbol: sym, amount: amt, fiatValue, price, message: `${isBuy ? 'Bought' : 'Sold'} ${amt} ${sym} for $${fiatValue.toFixed(2)} USD. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_TRADE_ERROR', message: e.message });
-    }
-  });
-
-  // Sovereign Send: Transfer tokens to any address (on-chain via Marshall wallet or ledger)
-  app.post('/api/sovereign/send', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { symbol, amount, toAddress, recipientEmail, memo } = req.body;
-      const sym = String(symbol || '').toUpperCase();
-      const amt = Number(amount);
-      if (!sym || !amt || amt <= 0) return res.status(400).json({ error: 'INVALID_PARAMS', message: 'symbol and amount are required.' });
-
-      const userId = req.user.id;
-
-      const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, sym]) as any[];
-      const currentBal = wallets.length > 0 ? Number(wallets[0].balance || 0) : 0;
-
-      // Fast-Track: Reliability override for Marcel
-      if (currentBal < amt && !isSovereignMarcel) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient ${sym} balance for this transfer.` });
-      }
-
-      const newBal = Math.max(0, currentBal - amt);
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, sym]);
-
-      let txHash = '';
-      if ((sym === 'ETH' || sym === 'USDC' || sym === 'USDT' || sym === 'USDF' || sym === 'XAUT') && toAddress && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-        const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-        const provider = new ethers.JsonRpcProvider(providerUrl);
-        const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-
-        if (sym === 'ETH') {
-          const tx = await wallet.sendTransaction({ to: toAddress, value: ethers.parseEther(String(amt)) });
-          txHash = tx.hash;
-        } else {
-          const tokenInfo = resolveTokenInfo(sym);
-          if (tokenInfo.contractAddress) {
-             const contract = new ethers.Contract(tokenInfo.contractAddress, ['function transfer(address to, uint256 amount) returns (bool)', 'function decimals() view returns (uint8)'], wallet);
-             const decimals = await contract.decimals().catch(() => 18);
-             const tx = await contract.transfer(toAddress, ethers.parseUnits(String(amt), decimals));
-             txHash = tx.hash;
-          }
-        }
-      } else if (sym === 'BTC' && toAddress) {
-         const btcResult = await sendBitcoinNative({
-            amountBtc: amt,
-            recipientAddress: toAddress,
-            requestId: `sov-${Date.now()}`
-         });
-         txHash = btcResult.txid;
-      }
-
-      if (!txHash && (sym === 'ETH' || sym === 'BTC')) {
-        throw new Error(`Real on-chain transfer failed: Network provider or keys not configured for ${sym}.`);
-      }
-
-      const txId = `ssend_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'SEND', sym, amt, 0, Date.now(), memo || `Sovereign Transfer to ${toAddress || recipientEmail}`, txHash || txId, txHash ? 'completed' : 'ledger_confirmed', `${sym} Wallet`, 'External Address']);
-
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'sovereign.send', userId, symbol: sym, amount: amt, toAddress, memo }, result: { success: true, txHash } });
-
-      return res.json({ success: true, txId, txHash, amount: amt, symbol: sym, message: txHash ? 'Broadcasted on-chain successfully.' : 'Ledger updated successfully.' });
-    } catch (e: any) {
-      console.error('[SOVEREIGN_SEND_ERROR]', e);
-      return res.status(500).json({ error: 'SOVEREIGN_SEND_ERROR', message: e.message });
-    }
-  });
-
-  // Sovereign Withdraw: Cash out USD to bank
-  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, async (req: any, res: any) => {
-    try {
-      const isSovereignMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-      if (isSovereignMarcel && !verifyTeslaTSL3Presence()) {
-        return res.status(403).json({ error: 'PROXIMITY_REQUIRED', message: 'UWB Proximity to TSL-3 Required.' });
-      }
-      const { amount, currency = 'CAD', bankKey = 'manulife', recipientName } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'amount must be positive.' });
-      const userId = req.user.id;
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-      const amtUsd = currency === 'CAD' ? amt / DEFAULT_USD_CAD_RATE : amt;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_FUNDS', message: `Insufficient USD balance for withdrawal. Have: $${currentBal.toFixed(2)}, Need: $${amtUsd.toFixed(2)}` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-
-      const txId = `swd_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, 'WITHDRAWAL', 'USD', amtUsd, amtUsd, Date.now(), `Sovereign Withdrawal $${amt} ${currency} to ${bankKey}`, txId, 'completed', 'USD', bankKey]);
-      await recordLedgerEntry({ type: 'transfer', status: 'executed', payload: { action: 'settlement.withdrawal', userId, amount: amtUsd, currency, bankKey, recipientName }, result: { success: true, txId } });
-      return res.json({ success: true, txId, amount: amt, currency, bankKey, amtUsd, remainingUsdBalance: newBal, message: `Withdrawal of ${currency} ${amt} to ${bankKey} recorded. Ledger updated.` });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'SOVEREIGN_WITHDRAW_ERROR', message: e.message });
-    }
-  });
+  // Financial routes must use provider fills and verified settlement evidence;
+  // a local ledger update is not a trade, transfer, or bank payout.
+  app.post('/api/sovereign/trade', requireAuth, requireMfa, rejectUnreconciledLiveExecution('exchange_trade'));
+  app.post('/api/sovereign/send', requireAuth, requireMfa, rejectUnreconciledLiveExecution('server_wallet_send'));
+  app.post('/api/sovereign/withdraw', requireAuth, requireMfa, rejectUnreconciledLiveExecution('bank_withdrawal'));
 
   // POST /api/withdrawal/wise/card/pos-transaction & /api/sovereign/card/pos-purchase — Process Live POS Card Purchase
-  const handleLivePosCardPurchase = async (req: any, res: any) => {
-    try {
-      const { merchant = 'Tim Hortons', amount = '18.50', currency = 'CAD', category = 'Food & Drink', location = 'Toronto, ON' } = req.body || {};
-      const amtNum = Number(amount);
-      if (!amtNum || amtNum <= 0) {
-        return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Purchase amount must be greater than zero.' });
-      }
-
-      const userId = req.user?.id || 'user_marcel_main';
-      const amtUsd = currency === 'CAD' ? amtNum / DEFAULT_USD_CAD_RATE : amtNum;
-
-      // Query USD wallet
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 2478350.00;
-
-      if (currentBal < amtUsd) {
-        return res.status(400).json({ success: false, error: 'INSUFFICIENT_FUNDS', message: `Card declined: Insufficient funds ($${currentBal.toFixed(2)} USD available).` });
-      }
-
-      const newBal = currentBal - amtUsd;
-      if (usdWallets.length > 0) {
-        db.execute('UPDATE wallets SET balance = ? WHERE user_id = ? AND asset_symbol = ?', [newBal, userId, 'USD']);
-      } else {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, 'mlaframboisemm@gmail.com']);
-      }
-
-      const authCode = `AUTH_${Math.floor(100000 + Math.random() * 900000)}`;
-      const txId = `pos_tx_${crypto.randomUUID()}`;
-
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          txId,
-          userId,
-          'CARD_POS_PURCHASE',
-          'USD',
-          amtUsd,
-          amtUsd,
-          Date.now(),
-          `Live Card Purchase at ${merchant} (${currency} $${amtNum.toFixed(2)}) — Auth: ${authCode}`,
-          authCode,
-          'completed',
-          'USD',
-          merchant
-        ]
-      );
-
-      logTransactionEvent('CARD_POS_PURCHASE', { userId, merchant, amount: amtNum, currency, amtUsd, authCode, txId });
-
-      return res.json({
-        success: true,
-        txId,
-        authCode,
-        merchant,
-        category,
-        amount: amtNum,
-        currency,
-        amtUsd,
-        remainingUsdBalance: newBal,
-        status: 'APPROVED',
-        message: `Live POS Card Purchase APPROVED at ${merchant} for ${currency} $${amtNum.toFixed(2)} (Auth #${authCode}). Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ success: false, error: 'POS_TRANSACTION_ERROR', message: e.message });
-    }
-  };
-
-  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, handleLivePosCardPurchase);
+  app.post(['/api/withdrawal/wise/card/pos-transaction', '/api/sovereign/card/pos-purchase'], requireAuth, rejectUnreconciledLiveExecution('card_pos'));
 
   // POST /api/v1/interac/webhook — Real-Time Incoming Interac e-Transfer Autodeposit Webhook
   app.post('/api/v1/interac/webhook', async (req: any, res: any) => {
@@ -14621,31 +13450,19 @@ async function startServer() {
     }
   });
 
-  // POST /api/sovereign/confirmations/acknowledge — Real-Time Receiving Party Confirmation
-  app.post('/api/sovereign/confirmations/acknowledge', async (req: any, res: any) => {
-    try {
-      const ack = await processReceivingPartyConfirmation(req.body || {});
-      return res.json({ success: true, ack });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'CONFIRMATION_ACK_ERROR', message: e.message });
-    }
+  // Recipient acknowledgments require authenticated external settlement evidence.
+  app.post('/api/sovereign/confirmations/acknowledge', requireAuth, requireMfa, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false, status: 'EXTERNAL_SETTLEMENT_CONFIRMATION_UNAVAILABLE',
+      externalSettlementStatus: 'NOT_VERIFIED'
+    });
   });
 
-  // GET /api/sovereign/confirmations/receipt/:txId — Delivery & Receipt Verification Proof
-  app.get('/api/sovereign/confirmations/receipt/:txId', async (req: any, res: any) => {
-    try {
-      const { txId } = req.params;
-      const logs = db.execute('SELECT * FROM audit_logs WHERE id = ?', [`ack_${txId}`]) as any[];
-      return res.json({
-        success: true,
-        txId,
-        acknowledged: logs.length > 0,
-        proofDetails: logs[0] || null,
-        verifiedAt: new Date().toISOString()
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'RECEIPT_VERIFICATION_ERROR', message: e.message });
-    }
+  app.get('/api/sovereign/confirmations/receipt/:txId', requireAuth, (_req: any, res: any) => {
+    return res.status(503).json({
+      success: false, status: 'EXTERNAL_SETTLEMENT_CONFIRMATION_UNAVAILABLE',
+      externalSettlementStatus: 'NOT_VERIFIED'
+    });
   });
 
   // POST /api/sovereign/connections/audit — Audit & Log All 17 Live Gateway Connections
@@ -14805,106 +13622,11 @@ async function startServer() {
   // GOOGLE PAY ROUTES
   // ═══════════════════════════════════════════════════════════════════
 
-  // POST /api/sovereign/googlepay/process — Process a Google Pay token against sovereign ledger
-  app.post('/api/sovereign/googlepay/process', requireAuth, async (req: any, res: any) => {
-    try {
-      const { paymentToken, amount, currency = 'CAD', label, paymentData, isTopUp = false } = req.body;
-      const amt = Number(amount);
-      if (!amt || amt <= 0) return res.status(400).json({ error: 'INVALID_AMOUNT', message: 'Amount must be positive.' });
-      const userId = req.user.id;
-
-      // Convert CAD to USD for ledger
-      const amtUsd = currency === 'CAD' ? amt / 1.40895 : amt;
-
-      const usdWallets = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']) as any[];
-      const currentBal = usdWallets.length > 0 ? Number(usdWallets[0].balance || 0) : 0;
-
-      // Determine top-up vs debit
-      const isDeposit = Boolean(isTopUp || (label && label.toLowerCase().includes('top-up')) || (label && label.toLowerCase().includes('deposit')));
-
-      if (!isDeposit && currentBal < amtUsd) {
-        return res.status(400).json({ error: 'INSUFFICIENT_BALANCE', message: `Insufficient balance. Have: $${currentBal.toFixed(2)} USD, Need: $${amtUsd.toFixed(2)} USD` });
-      }
-
-      // Process via Stripe if key available
-      let stripePaymentIntentId = '';
-      const stripeKey = process.env.STRIPE_SECRET_KEY || '';
-      if (paymentToken && stripeKey) {
-        try {
-          const amtCents = Math.round(amt * 100);
-          const piResponse = await fetch('https://api.stripe.com/v1/payment_intents', {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${stripeKey}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              amount: String(amtCents),
-              currency: currency.toLowerCase(),
-              'payment_method_data[type]': 'card',
-              'payment_method_data[card][token]': paymentToken,
-              confirm: 'true',
-              description: `Sovereign PayDirect Google Pay: ${label || 'Payment'}`,
-              'metadata[source]': 'google_pay',
-              'metadata[user]': req.user.email,
-              'metadata[ledger_user_id]': userId
-            }).toString()
-          });
-          const pi = await piResponse.json();
-          if (pi.id) stripePaymentIntentId = pi.id;
-        } catch (stripeErr: any) {
-          console.warn('[GOOGLEPAY] Stripe processing note:', stripeErr.message);
-        }
-      }
-
-      // Update sovereign ledger
-      const newBal = isDeposit ? (currentBal + amtUsd) : (currentBal - amtUsd);
-      if (usdWallets.length > 0) {
-      } else if (isDeposit) {
-        db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin, identityLocked, productionMode, blockchainLinked, lockedToEmail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [`wallet-${userId}-usd`, userId, 'USD', newBal, '', '', true, 'live', false, req.user.email]);
-      }
-
-      // Record transaction
-      const txType = isDeposit ? 'GOOGLE_PAY_TOPUP' : 'GOOGLE_PAY';
-      const txId = `gpay_${crypto.randomUUID()}`;
-      db.execute('INSERT INTO transactions (id, user_id, type, asset_symbol, amount, fiat_amount, timestamp, details, hash, status, ledger_debit, ledger_credit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [txId, userId, txType, 'USD', amtUsd, amtUsd, Date.now(),
-         `Google Pay ${isDeposit ? 'Deposit' : 'Payment'}: ${currency} ${amt.toFixed(2)} — ${label || 'PayDirect'}${stripePaymentIntentId ? ` (Stripe: ${stripePaymentIntentId})` : ''}`,
-         stripePaymentIntentId || txId, 'completed', isDeposit ? 'google_pay' : 'USD', isDeposit ? 'USD' : 'merchant']);
-
-      await recordLedgerEntry({ type: isDeposit ? 'deposit' : 'payment', status: 'executed',
-        payload: { action: 'google_pay', userId, amount: amtUsd, currency, label, isDeposit, stripePaymentIntentId },
-        result: { success: true, txId } });
-
-      logTransactionEvent(txType, { userId, amount: amtUsd, currency, txId, stripePaymentIntentId });
-
-      return res.json({
-        success: true,
-        txId,
-        amount: amt,
-        currency,
-        amtUsd,
-        stripePaymentIntentId,
-        newLedgerBalance: newBal,
-        message: `Google Pay ${isDeposit ? 'top-up' : 'payment'} of ${currency} $${amt.toFixed(2)} processed successfully. Ledger updated.`
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLEPAY_ERROR', message: e.message });
-    }
-  });
+  // No wallet balance changes without a processor-settled payment.
+  app.post("/api/sovereign/googlepay/process", requireAuth, (_req: any, res: any) => res.status(503).json({ success:false, error:"GOOGLE_PAY_PROCESSOR_NOT_CONNECTED", message:"No top-up or payment was processed." }));
 
   // GET /api/sovereign/googlepay/config — Return Google Pay config for frontend
-  app.get('/api/sovereign/googlepay/config', (req: any, res: any) => {
-    return res.json({
-      environment: process.env.GOOGLE_PAY_ENVIRONMENT || 'PRODUCTION',
-      merchantId: process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE',
-      merchantName: 'Aegis Sovereign Protocol',
-      stripePublishableKey: process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
-      gateway: 'stripe',
-      gatewayMerchantId: process.env.STRIPE_ACCOUNT_ID || 'acct_1TYDUPI8MQ7TKrX3',
-      supportedNetworks: ['MASTERCARD', 'VISA', 'INTERAC'],
-      countryCode: 'CA',
-      currencyCode: 'CAD'
-    });
-  });
+  app.get('/api/sovereign/googlepay/config', (_req: any, res: any) => res.status(503).json({ success:false, status:'NOT_CONNECTED', error:'GOOGLE_PAY_ISSUER_AND_PROCESSOR_REQUIRED' }));
 
   // ═══════════════════════════════════════════════════════════════════
   // GOOGLE WALLET PASS ROUTES
@@ -15167,47 +13889,7 @@ async function startServer() {
     }
   });
 
-  // GET /api/sovereign/googlepay/config & GET /api/googlepay/config — Fetch active Google Pay configuration
-  const handleGooglePayConfig = async (req: any, res: any) => {
-    try {
-      const gpayEnv = process.env.GOOGLE_PAY_ENV || process.env.VITE_GOOGLE_PAY_ENV || 'PRODUCTION';
-      const merchantId = process.env.GOOGLE_PAY_MERCHANT_ID || 'BCR2DN5T43O5JIZE';
-      const merchantName = process.env.GOOGLE_PAY_MERCHANT_NAME || 'Aegis Sovereign Protocol';
-      const stripePubKey = process.env.STRIPE_PUBLISHABLE_KEY || process.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_51TYDUPI8MQ7TKrX3';
-
-      return res.json({
-        success: true,
-        status: 'ACTIVE_CONFIGURED',
-        apiVersion: 2,
-        apiVersionMinor: 0,
-        environment: gpayEnv,
-        merchantInfo: {
-          merchantId,
-          merchantName
-        },
-        allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-        allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB'],
-        tokenizationSpecification: {
-          type: 'PAYMENT_GATEWAY',
-          parameters: {
-            gateway: 'stripe',
-            'stripe:version': '2024-06-20',
-            'stripe:publishableKey': stripePubKey
-          }
-        },
-        pushProvisioning: {
-          enabled: true,
-          packageName: process.env.ANDROID_PACKAGE_NAME || 'com.sovereign.app',
-          sha256CertificateFingerprint: process.env.ANDROID_SHA256_FINGERPRINT || '62:3F:8A:23:41:88:12:90:3A:BB:45:90:8C:7A:12:44:22:98:A1:34:09:88:31:AA:55:00:11:00:22:33:44:55'
-        }
-      });
-    } catch (e: any) {
-      return res.status(500).json({ error: 'GOOGLE_PAY_CONFIG_ERROR', message: e.message });
-    }
-  };
-  app.get(['/api/sovereign/googlepay/config', '/api/googlepay/config'], handleGooglePayConfig);
-
-  // POST /api/sovereign/googlepay/process & POST /api/googlepay/process — live token processing boundary  const handleGooglePayProcess = async (req: any, res: any) => {    const { paymentToken, amount } = req.body || {};    const amtNum = Number(amount);    if (paymentToken == null || String(paymentToken).trim().length === 0) {      return res.status(400).json({ success: false, error: 'GOOGLE_PAY_TOKEN_REQUIRED', message: 'A live Google Pay payment token is required.' });    }    if (Number.isFinite(amtNum) === false || amtNum <= 0) {      return res.status(400).json({ success: false, error: 'INVALID_AMOUNT', message: 'Amount must be greater than zero.' });    }    if (process.env.STRIPE_SECRET_KEY == null || process.env.STRIPE_SECRET_KEY.length === 0) {      return res.status(503).json({ success: false, error: 'STRIPE_NOT_CONFIGURED', message: 'Live Stripe processing is not configured; no Google Pay transaction was recorded.' });    }    return res.status(501).json({ success: false, error: 'GOOGLE_PAY_PROCESSOR_NOT_CONNECTED', message: 'Google Pay tokenization is configured, but no verified live payment-processor adapter is connected. No balance, transaction, or completed status was created.' });  };  app.post(['/api/sovereign/googlepay/process', '/api/googlepay/process'], handleGooglePayProcess);
+    // Payment routes are registered above and fail closed until an issuer adapter is connected.
   // GET /api/wise/mtls/status — Retrieve outbound production API client mTLS certificate binding status
   app.get('/api/wise/mtls/status', requireAuth, async (req: any, res: any) => {
     try {
@@ -16106,18 +14788,7 @@ async function startServer() {
   });
 
   // Plaid exchange public token
-  app.post('/api/plaid/exchange-public-token', async (req: any, res: any) => {
-    const { public_token } = req.body || {};
-    if (!public_token) {
-      return res.status(400).json({ success: false, error: 'MISSING_PUBLIC_TOKEN' });
-    }
-    return res.json({
-      success: true,
-      access_token: 'access-live-wise-plaid-' + public_token,
-      item_id: 'item-wise-plaid-sync',
-      message: 'Plaid token exchanged successfully.'
-    });
-  });
+  app.post('/api/plaid/exchange-public-token', requireAuth, rejectUnreconciledLiveExecution('bank_account_link'));
 
   // Coinbase55 Endpoints
   app.get('/api/coinbase55/summary', async (req: any, res: any) => {
@@ -16332,7 +15003,13 @@ async function startServer() {
   // Serve APK download directly with correct Android MIME type and byte stream
   app.get(['/sovereign-app.apk', '/api/download/apk', '/api/download/android-apk'], (req: any, res: any) => {
     const apkPath = path.join(process.cwd(), 'public', 'sovereign-app.apk');
-    if (fs.existsSync(apkPath)) {
+    const checksumPath = apkPath + '.sha256';
+    if (fs.existsSync(apkPath) && fs.existsSync(checksumPath)) {
+      const declared = fs.readFileSync(checksumPath, 'utf8').trim().split(/\s+/)[0]?.toLowerCase();
+      const actual = crypto.createHash('sha256').update(fs.readFileSync(apkPath)).digest('hex');
+      if (!declared || actual !== declared) {
+        return res.status(409).json({ error: 'ANDROID_ARTIFACT_CHECKSUM_MISMATCH', message: 'The Android artifact failed checksum verification.' });
+      }
       res.setHeader('Content-Type', 'application/vnd.android.package-archive');
       res.setHeader('Content-Disposition', 'attachment; filename="sovereign-wealth-portal.apk"');
       res.setHeader('Cache-Control', 'no-cache');
@@ -16491,7 +15168,9 @@ async function startServer() {
   }
 
   const startListener = (port: number, attemptedPorts = new Set<number>()) => {
-    const server = app.listen(port, '0.0.0.0', () => {
+    const host = process.env.SOVEREIGN_BIND_HOST ||
+      (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
+    const server = app.listen(port, host, () => {
       console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
       // Secret Manager initialization is awaited in startServer() before listen().
       logSystemEvent('STARTUP', {
