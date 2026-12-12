@@ -48,6 +48,13 @@
       "date": "2026-12-12",
       "scope": "Local MailerSend, SMTP, and Twilio environment variables absent; GitHub secret-list access denied; production provider configuration could not be inspected",
       "evidence": "Direct local environment-name check and GitHub API HTTP 403; no message sent"
+    },
+    {
+      "id": "email-signin-mfa-local-validation-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "npm run lint, npm run build, npm test passed; auth integration delivered a code through local SMTP, issued MFA session, rejected code replay; empty-404 diagnostic verified",
+      "commit": "7bcbd356"
     }
   ]
 }
