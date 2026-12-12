@@ -10,70 +10,23 @@ import {
 } from '../src/lib/auth-security.js';
 import InputValidator from '../src/lib/input-validator.js';
 import { AuthRegisterSchema, AuthLoginSchema } from '../src/lib/validation-schemas.js';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
+import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
+import { enrichAssetPrices, fetchCommonMarketPrices } from '../src/lib/unified-asset-pricing.js';
+import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
+import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 
 const customRouter = express.Router();
-const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
 
-// In-memory active session ID registry for revocation/logout
-export const activeSessions = new Set<string>();
-
-export function authenticateSession(req: any, res: any, next: any) {
-  let token = '';
-
-  // Parse Cookie header manually
-  const cookieHeader = req.headers.cookie;
-  if (cookieHeader) {
-    const cookies = cookieHeader.split(';').reduce((acc: Record<string, string>, c: string) => {
-      const [name, ...valParts] = c.trim().split('=');
-      if (name) {
-        acc[name] = decodeURIComponent(valParts.join('='));
-      }
-      return acc;
-    }, {});
-    token = cookies['cb_session'] || '';
-  }
-
-  // Fallback to Authorization header
-  if (!token && req.headers.authorization) {
-    const authParts = req.headers.authorization.split(' ');
-    if (authParts[0] === 'Bearer' && authParts[1]) {
-      token = authParts[1];
-    }
-  }
-
-  if (!token) {
-    return next();
-  }
-
-  try {
-    const claims = verifySessionToken(token, JWT_SECRET);
-    if (!claims) {
-      return next();
-    }
-
-    // Check if session ID has been revoked (e.g. logged out)
-    if (claims.sid && !activeSessions.has(claims.sid)) {
-      return next();
-    }
-
-    // Load user from db to verify existence
-    const users = db.execute('SELECT * FROM users WHERE id = ?', [claims.sub]);
-    if (!users || users.length === 0) {
-      return next();
-    }
-
-    const user = users[0];
-    req.user = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      mfa: claims.mfa
-    };
-  } catch (err) {
-    // Ignore invalid tokens and proceed as unauthenticated
-  }
-  next();
+function getJwtSecret(): string {
+  return String(process.env.JWT_SECRET || '').trim();
 }
+
+export { activeSessions, authenticateSession } from './auth-session.js';
+import { activeSessions, authenticateSession } from './auth-session.js';
 
 function requireAuth(req: any, res: any, next: any) {
   if (!req.user) {
@@ -134,19 +87,16 @@ customRouter.post('/api/auth/register', (req, res) => {
   }
 });
 
-// Password reset is disabled until a verified single-use email recovery token flow is implemented.
+// POST /api/auth/reset-password
 customRouter.post('/api/auth/reset-password', (_req, res) => {
-  return res.status(503).json({
-    error: 'PASSWORD_RECOVERY_NOT_CONFIGURED',
-    message: 'Password reset is unavailable until a verified, single-use account recovery flow is configured.'
+  return res.status(501).json({
+    error: 'PASSWORD_RESET_NOT_CONFIGURED',
+    message: 'Password recovery is unavailable until a verified, single-use recovery-token workflow is configured. No account password was changed.'
   });
 });
 
 // POST /api/auth/login
 customRouter.post('/api/auth/login', (req, res) => {
-  if (!JWT_SECRET) {
-    return res.status(503).json({ error: 'AUTH_NOT_CONFIGURED', message: 'Login is unavailable because JWT_SECRET is not configured.' });
-  }
   const validation = InputValidator.validate(req.body, AuthLoginSchema);
   if (!validation.valid) {
     return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'Validation failed', errors: validation.errors });
@@ -178,16 +128,22 @@ customRouter.post('/api/auth/login', (req, res) => {
       }
     }
 
+    const jwtSecret = getJwtSecret();
+    if (jwtSecret.length < 32) {
+      return res.status(503).json({ error: 'AUTH_CONFIG_UNAVAILABLE', message: 'A configured production JWT secret is required.' });
+    }
+
     // Generate session
     const sid = generateSessionId();
     activeSessions.add(sid);
 
-    // A password-only session is never treated as MFA-approved for money movement.
-    const hasPassedMfa = user.twoFactorEnabled === true;
+    // Password-only sessions are not authorized for money movement.
+    // Users must enroll and pass a real second factor before transaction execution.
+    const hasPassedMfa = Boolean(user.twoFactorEnabled && mfaCode);
 
     const token = signSessionToken(
       { sub: user.id, email: user.email, sid, mfa: hasPassedMfa, name: user.name },
-      JWT_SECRET,
+      jwtSecret,
       900
     );
 
@@ -217,7 +173,7 @@ customRouter.post('/api/auth/logout', (req: any, res) => {
     const token = cookies['cb_session'];
     if (token) {
       try {
-        const claims = verifySessionToken(token, JWT_SECRET);
+        const claims = verifySessionToken(token, getJwtSecret());
         if (claims && claims.sid) {
           activeSessions.delete(claims.sid);
         }
@@ -318,110 +274,95 @@ customRouter.get('/api/withdraw/callback', (req, res) => {
 
 // Interac finalization requires a verified live banking adapter and provider receipt.customRouter.post('/api/v1/interac/finalize', requireAuth, (_req, res) => {  return res.status(501).json({ error: 'INTERAC_PROVIDER_NOT_CONNECTED', message: 'No live Interac adapter is connected; no wallet debit, transaction hash, or completed withdrawal was created.' });});
 
-// Prices require an authoritative market-data provider; no in-memory or random prices are served.customRouter.get('/api/prices', (_req, res) => {  return res.status(503).json({ error: 'PRICE_PROVIDER_NOT_CONNECTED', message: 'No live market-data provider is configured; no price snapshot was generated.' });});
+// Live market data only. Missing provider data is explicit; no fallback prices are served.
+customRouter.get('/api/prices', async (_req, res) => {
+  try {
+    const prices = await fetchCommonMarketPrices();
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+    return res.status(200).json(prices);
+  } catch {
+    return res.status(503).json({ error: 'PRICE_PROVIDER_UNAVAILABLE', message: 'The live market-data provider did not return usable prices; no fallback values were served.' });
+  }
 });
 
 // GET /api/coinbase/config & POST /api/coinbase/config
-customRouter.get('/api/coinbase/config', (req, res) => {
+customRouter.get('/api/coinbase/config', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
   return res.json({
     success: true,
-    mode: 'real',
-    stripeConfigured: true,
-    apiKeyConfigured: true,
-    environment: 'production',
-    exchange: 'Coinbase Advanced Trade / Coinbase55'
+    provider: 'Coinbase Advanced Trade',
+    status: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    credentialsConfigured: configured,
+    authenticated: false,
+    moneyMovementEnabled: false
   });
 });
-
-customRouter.post('/api/coinbase/config', (req, res) => {
-  return res.json({
-    success: true,
-    message: 'Coinbase configuration updated successfully',
-    mode: 'real',
-    stripeConfigured: true
+customRouter.post('/api/coinbase/config', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'CONFIGURATION_MANAGED_EXTERNALLY',
+    message: 'Provider credentials must be configured in the server-side secrets manager. No configuration was changed.'
   });
 });
-
 // GET /api/coinbase/balances
-customRouter.get('/api/coinbase/balances', (req: any, res) => {
-  const userId = req.user?.id || 'user_mlaframboisemm';
-  let usdBalance = 0;
-  try {
-    const walletRows = db.execute('SELECT * FROM wallets WHERE user_id = ? AND asset_symbol = ?', [userId, 'USD']);
-    if (walletRows && walletRows.length > 0) {
-      usdBalance = walletRows[0].balance;
-    }
-  } catch (err) {
-    // Fallback to default balance
-  }
-
-  return res.json({
-    success: true,
-    usdBalance,
-    mode: 'real',
-    holdings: [
-      { symbol: 'BTC', name: 'Bitcoin', amount: 12.5, usdValue: 802500, price: 64200.00 },
-      { symbol: 'ETH', name: 'Ethereum', amount: 85.0, usdValue: 284750, price: 3350.00 },
-      { symbol: 'USDC', name: 'USD Coin', amount: 250000.0, usdValue: 250000, price: 1.00 },
-      { symbol: 'USD', name: 'US Dollar', amount: usdBalance, usdValue: usdBalance, price: 1.00 }
-    ],
-    transactions: []
+customRouter.get('/api/coinbase/balances', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  return res.status(503).json({
+    success: false,
+    error: 'COINBASE_BALANCE_ADAPTER_NOT_CONNECTED',
+    providerConfigured: configured,
+    externalBalancesVerified: false,
+    balances: [],
+    message: 'No authenticated Coinbase balance adapter is connected. No synthetic holdings or balances are returned.'
   });
 });
-
 // POST /api/coinbase/deposit
-customRouter.post('/api/coinbase/deposit', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully deposited $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-dep-${Date.now()}`
+customRouter.post('/api/coinbase/deposit', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/withdraw
-customRouter.post('/api/coinbase/withdraw', (req, res) => {
-  const { amount = 100 } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully withdrew $${amount} USD via Coinbase API`,
-    amount: parseFloat(amount),
-    txId: `cb-wth-${Date.now()}`
+customRouter.post('/api/coinbase/withdraw', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/send
-customRouter.post('/api/coinbase/send', (req, res) => {
-  const { recipient = 'External Wallet', amount = 10, asset = 'USD' } = req.body || {};
-  return res.json({
-    success: true,
-    message: `Successfully transferred ${amount} ${asset} to ${recipient}`,
-    txId: `cb-snd-${Date.now()}`
+customRouter.post('/api/coinbase/send', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // POST /api/coinbase/quiz
-customRouter.post('/api/coinbase/quiz', (req, res) => {
-  return res.json({
-    success: true,
-    rewardAmount: 5,
-    rewardAsset: 'USDC',
-    message: 'Quiz completed successfully! Reward credited to your wallet.'
+customRouter.post('/api/coinbase/quiz', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'COINBASE_ADAPTER_NOT_CONNECTED',
+    executed: false,
+    message: 'No live Coinbase adapter is connected. No deposit, withdrawal, transfer, or reward was created.'
   });
 });
-
 // GET & POST /api/coinbase/test
-customRouter.all('/api/coinbase/test', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'CONNECTED',
-    exchange: 'Coinbase Advanced Trade API',
-    latencyMs: 18,
-    timestamp: new Date().toISOString()
+customRouter.all('/api/coinbase/test', requireAuth, (_req, res) => {
+  const configured = Boolean(process.env.COINBASE_API_KEY_ID && process.env.COINBASE_API_SECRET_RAW);
+  return res.status(503).json({
+    success: false,
+    status: configured ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+    authenticated: false,
+    latencyMs: null,
+    message: 'A live provider handshake has not been verified.'
   });
 });
-
 // GET /api/runtime/config
 customRouter.get('/api/runtime/config', (req, res) => {
   return res.json({
@@ -435,15 +376,138 @@ customRouter.get('/api/runtime/config', (req, res) => {
 });
 
 // POST /api/dev/run-tests
-customRouter.post('/api/dev/run-tests', (req, res) => {
-  return res.json({
-    success: true,
-    status: 'PASSED',
-    passed: 18,
-    failed: 0,
-    total: 18,
-    details: 'All financial, authentication, ledger, Wise, and Coinbase balance sync tests passed.'
+customRouter.post('/api/dev/run-tests', requireAuth, (_req, res) => {
+  return res.status(501).json({
+    success: false,
+    error: 'REMOTE_TEST_RUNNER_NOT_CONFIGURED',
+    message: 'No remote test runner is connected. Use the verified CI or deployment build results; no test pass was asserted.'
   });
+});
+
+// GET /api/assets/unified (read-only, authenticated asset observation snapshot).
+// Internal ledger rows and independently observed chain balances remain separate sources.
+customRouter.get('/api/assets/unified', requireAuth, async (req: any, res) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const cached = await readEncryptedUnifiedAssetSnapshot(req.user.id);
+    if (cached) {
+      return res.status(200).json({
+        success: true,
+        scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
+        limitations: [
+          'Cached observations are source-separated. Ownership, signing authority, and spendability are not asserted.',
+          'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
+          'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
+        ],
+        ...cached.snapshot,
+        cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
+      });
+    }
+    const ledgerWallets = db.execute(
+      'SELECT * FROM wallets WHERE user_id = ?',
+      [req.user.id]
+    ) as Array<Record<string, unknown>>;
+    const userWalletTargets = buildEvmWatchTargetsFromUserWallets(
+      ledgerWallets.map((wallet: any) => ({
+        id: String(wallet.id || ''),
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+      }))
+    );
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowImportedRegistry = Boolean(
+      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
+      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
+    );
+    const evmTargets = allowImportedRegistry
+      ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets)
+      : userWalletTargets;
+    const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+    const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
+      const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
+      if (!address) return null;
+      const expectedLedgerSats = String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'BTC' ? btcBalanceToSats(wallet.balance) : null;
+      const audit = await auditBitcoinAddressUtxos({
+        address,
+        expectedLedgerSats,
+        network: process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet'
+      });
+      return { walletRecordId: String(wallet.id || ''), audit };
+    }));
+    const solanaScans = await Promise.all(ledgerWallets.map(async (wallet: any) => {
+      const address = String(wallet.publicAddressSolana || wallet.public_address_solana || '').trim();
+      if (!address) return null;
+      return scanSolanaWallet(
+        { id: String(wallet.id || ''), address },
+        { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
+      );
+    }));
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const isWiseOwner = Boolean(
+      (ownerUserId && String(req.user.id) === ownerUserId) ||
+      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail)
+    );
+    let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
+    if (isWiseOwner) {
+      try {
+        const balances = await fetchWiseLiveBalances();
+        wiseProviderBalances = balances.map((balance) => ({
+          provider: 'Wise', profileType: String(balance.type || 'profile'),
+          currency: String(balance.currency || ''), amount: Number(balance.amount),
+          providerAccountRef: String(balance.profileId || '') + ':' + String(balance.balanceId || ''),
+          observedAt: new Date().toISOString()
+        }));
+      } catch {
+        // Do not synthesize balances if the live provider is unavailable.
+      }
+    }
+    const snapshot = buildUnifiedAssetSnapshot(
+      ledgerWallets,
+      evmScans,
+      bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
+      solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
+      wiseProviderBalances
+    );
+    const pricing = await enrichAssetPrices(snapshot.observations);
+    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
+    const onChainUsdTotal = allOnChainPriced
+      ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
+      : null;
+    return res.status(200).json({
+      success: true,
+      scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
+      limitations: [
+        'Wise balances are included only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the Wise-specific override) explicitly binds the provider account to this user.',
+        'Imported Unified6 addresses are scanned only when SOVEREIGN_OWNER_USER_ID or SOVEREIGN_OWNER_EMAIL (or the imported-asset override) binds them to this user; imported-only observations remain labelled unverified and are excluded from valuation.',
+        'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC. Without it, only server-configured EVM_WATCH_TOKENS_JSON contracts are scanned.',
+        'Bitcoin observations require publicAddressBitcoin on the authenticated wallet record and use BTC_NETWORK; only confirmed UTXOs are counted.',
+        'Solana observations require publicAddressSolana on the authenticated wallet record and use SOLANA_RPC_URL or the existing public RPC fallback matrix.',
+        'CoinGecko pricing may be partial or rate-limited. Missing prices remain null; USD valuation covers only fully priced authenticated on-chain observations.',
+        'Internal ledger and provider-held fiat balances are kept separate from on-chain valuation to prevent double-counting.',
+        'The background encrypted snapshot requires SOVEREIGN_ENCRYPTION_KEY or SOVEREIGN_DB_ENCRYPTION_KEY; without it, the worker retains no plaintext cache and the API performs live reads.',
+        'An address in a wallet record is not cryptographic proof of ownership or signing authority. No spendability or transaction capability is asserted.',
+        'Coinbase, Stripe, Plaid, Manulife, and Payments Canada bank-rail balances are not included without verified provider adapters.'
+      ],
+      ...snapshot,
+      observations: pricing.observations,
+      valuation: {
+        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
+        currency: 'USD', total: onChainUsdTotal,
+        scope: 'ONCHAIN_RPC_ONLY', pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
+        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
+        excludesInternalLedger: true
+      },
+      pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt },
+    });
+  } catch {
+    return res.status(500).json({
+      success: false,
+      error: 'UNIFIED_ASSET_SNAPSHOT_FAILED',
+      message: 'The read-only asset snapshot could not be assembled. No ledger or wallet state was changed.'
+    });
+  }
 });
 
 export default customRouter;

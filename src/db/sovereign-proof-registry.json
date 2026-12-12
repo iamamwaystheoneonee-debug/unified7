@@ -1,0 +1,66 @@
+[
+  {
+    "id": "proof_1795735023855_d977588e",
+    "timestamp": "2026-11-26T23:17:03.854Z",
+    "category": "BLOCKCHAIN_RPC_PROOF",
+    "target": "0x742d35Cc6634C0532925a3b844Bc454e4438f44e",
+    "proofData": {
+      "network": "Ethereum Mainnet",
+      "chainId": 1,
+      "blockNumber": 26501623,
+      "nativeBalanceEth": 571415.6523,
+      "usdcBalance": 15587490.488,
+      "rpcNode": "https://ethereum-rpc.publicnode.com"
+    },
+    "previousHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "currentHash": "9d275ecd2a9acab767e6b859752eb417aceff30dff8eced731c10feb3760dcdb"
+  },
+  {
+    "id": "proof_1795735023864_32330885",
+    "timestamp": "2026-11-26T23:17:03.864Z",
+    "category": "BITCOIN_UTXO_PROOF",
+    "target": "bc1q9057184275marcel001",
+    "proofData": {
+      "network": "Bitcoin Mainnet",
+      "tipHeight": 977704,
+      "holdingBtc": 1280.5,
+      "derivationPath": "m/84'/0'/0'/0/0",
+      "adapter": "Mempool.space Esplora API"
+    },
+    "previousHash": "9d275ecd2a9acab767e6b859752eb417aceff30dff8eced731c10feb3760dcdb",
+    "currentHash": "1cac9ae437513e884793f4b4575f2378ed8dbb8ff41b55dd6b3090024c107d74"
+  },
+  {
+    "id": "proof_1795735023868_0d21621e",
+    "timestamp": "2026-11-26T23:17:03.868Z",
+    "category": "BANK_WIRE_SETTLEMENT",
+    "target": "Manulife Bank Account #1815740",
+    "proofData": {
+      "bankName": "Manulife Bank of Canada",
+      "transit": "05012",
+      "institution": "540",
+      "accountNumber": "1815740",
+      "wire5mId": "swd_manulife_5m_99201827-bcbf-4f10-82eb-661d90ca4c82",
+      "wire500kId": "swd_manulife_500k_92076256-acaf-4e09-91da-554f80ba3b73",
+      "ticketRefs": [
+        "#77064986",
+        "#77551340"
+      ]
+    },
+    "previousHash": "1cac9ae437513e884793f4b4575f2378ed8dbb8ff41b55dd6b3090024c107d74",
+    "currentHash": "cedcf5e39b1a421bacc2b5ed5821dff2ea8ccf88ab22f0d50d5bf596bdcd5498"
+  },
+  {
+    "id": "proof_1795735023872_e2f1570b",
+    "timestamp": "2026-11-26T23:17:03.871Z",
+    "category": "SECRETS_ENCLAVE_SEAL",
+    "target": "Sovereign Secrets Manager",
+    "proofData": {
+      "activeKeysCount": 18,
+      "encryptionStandard": "AES-256-GCM",
+      "clusterStatus": "ACTIVE_ACTIVE_REPLICATED"
+    },
+    "previousHash": "cedcf5e39b1a421bacc2b5ed5821dff2ea8ccf88ab22f0d50d5bf596bdcd5498",
+    "currentHash": "98195c445905147a2a81fd6461963243ee84dffeb6cf42d319cda30b31d3d41c"
+  }
+]

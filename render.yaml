@@ -12,8 +12,8 @@ services:
         value: production
       - key: WISE_PROFILE_ID
         value: "101924589"
-      - key: LEDGER_DB_PATH
-        value: "/data/ledger.sqlite"
+      - key: SOVEREIGN_DB_FILE_PATH
+        value: "/data/database.json"
       - key: RENDER_SERVICE_ID
         value: "srv-daakaq1srm7s73f6oamg"
       - key: VITE_MARSHALL_ADDRESS
@@ -26,14 +26,6 @@ services:
         value: "bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u"
       - key: GOOGLE_PAY_ENV
         value: "PRODUCTION"
-    disk:
-      name: ledger-db-volume
-      mountPath: /data
-      sizeGB: 1
-    disk:
-      name: ledger-db-volume
-      mountPath: /data
-      sizeGB: 1
     disk:
       name: ledger-db-volume
       mountPath: /data

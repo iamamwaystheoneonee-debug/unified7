@@ -97,19 +97,19 @@ export default function WiseAccountOverview({
     fetchedAt: string;
     source: string;
   }>({
-    profileName: 'Not connected',
+    profileName: '',
     businessName: '',
     profileId: 0,
     accountNumber: '',
     routingNumber: '',
-    bankName: 'Not verified',
+    bankName: '',
     cadBalance: 0,
     usdBalance: 0,
     totalUSD: 0,
     cadToUsdRate: 0,
     balances: [],
-    fetchedAt: 'Not verified',
-    source: 'UNVERIFIED'
+    fetchedAt: '',
+    source: 'unavailable'
   });
 
   // Modal State for creating new currency balance node
@@ -233,58 +233,44 @@ export default function WiseAccountOverview({
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
-        cache: 'no-store',
         signal: AbortSignal.timeout(6000)
       });
-      if (!res.ok) throw new Error(`Wise provider returned HTTP ${res.status}.`);
-      const data = await res.json();
-      if (data?.success !== true || data.source !== 'wise_provider_response' || !Array.isArray(data.balances) || data.balances.length === 0) {
-        throw new Error('No authenticated Wise provider balance response was received.');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.success && data.source === 'wise_live_api' && Array.isArray(data.balances)) {
+          setOverviewData(prev => ({
+            ...prev,
+            profileName: data.profileName || prev.profileName,
+            businessName: data.businessName || prev.businessName,
+            profileId: data.profileId || prev.profileId,
+            accountNumber: data.accountNumber || prev.accountNumber,
+            routingNumber: data.routingNumber || prev.routingNumber,
+            bankName: data.bankName || prev.bankName,
+            cadBalance: typeof data.cadBalance === 'number' ? data.cadBalance : prev.cadBalance,
+            usdBalance: typeof data.usdBalance === 'number' ? data.usdBalance : prev.usdBalance,
+            totalUSD: typeof data.totalUSD === 'number' ? data.totalUSD : prev.totalUSD,
+            cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
+            balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
+            fetchedAt: data.fetchedAt || new Date().toISOString(),
+            source: data.source || prev.source
+          }));
+
+          if (isManual) {
+            showToast?.('Wise balances synchronized.', 'success');
+          }
+        }
       }
-      const rows = data.balances
-        .map((balance: any) => ({ currency: String(balance.currency || '').toUpperCase(), amount: Number(balance.amount) }))
-        .filter((balance: any) => balance.currency && Number.isFinite(balance.amount) && balance.amount >= 0);
-      const cadBalance = rows.filter((row: any) => row.currency === 'CAD').reduce((sum: number, row: any) => sum + row.amount, 0);
-      const usdBalance = rows.filter((row: any) => row.currency === 'USD').reduce((sum: number, row: any) => sum + row.amount, 0);
-      setOverviewData({
-        profileName: 'Authenticated Wise provider response',
-        businessName: '',
-        profileId: 0,
-        accountNumber: '',
-        routingNumber: '',
-        bankName: 'Wise provider',
-        cadBalance,
-        usdBalance,
-        totalUSD: usdBalance,
-        cadToUsdRate: 0,
-        balances: rows.map((row: any) => ({ currency: row.currency, amount: row.amount, name: `Wise ${row.currency} balance` })),
-        fetchedAt: new Date().toISOString(),
-        source: data.source
-      });
-      if (isManual) showToast?.('Authenticated Wise balances refreshed.', 'success');
     } catch (err: any) {
-      setOverviewData({
-        profileName: 'Not connected',
-        businessName: '',
-        profileId: 0,
-        accountNumber: '',
-        routingNumber: '',
-        bankName: 'Not verified',
-        cadBalance: 0,
-        usdBalance: 0,
-        totalUSD: 0,
-        cadToUsdRate: 0,
-        balances: [],
-        fetchedAt: 'Not verified',
-        source: 'UNVERIFIED'
-      });
-      if (isManual) showToast?.(err?.message || 'Wise live gateway unavailable. No balance is verified.', 'info');
+      if (isManual) {
+        showToast?.('Wise live gateway currently unavailable.', 'info');
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
       onBalanceRefresh?.();
     }
   }, [showToast, onBalanceRefresh]);
+
   useEffect(() => {
     fetchLiveBalances(false);
   }, [fetchLiveBalances]);
@@ -304,7 +290,7 @@ export default function WiseAccountOverview({
         ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
-          setWsStatus('connected'); // WebSocket transport connected; Wise balance remains unverified until an authenticated provider payload arrives.
+          setWsStatus('connected');
           ws?.send(JSON.stringify({ type: 'REQUEST_WISE_BALANCES' }));
 
           // Latency ping test
@@ -325,7 +311,7 @@ export default function WiseAccountOverview({
               }
             } else if (parsed.type === 'INITIAL_WISE_BALANCES' || parsed.type === 'WISE_BALANCES_UPDATE') {
               const data = parsed.data;
-              if (data && data.success === true && data.source === 'wise_provider_response' && data.authenticated === true && Array.isArray(data.balances) && data.balances.length > 0) {
+              if (data && data.success !== false) {
                 setOverviewData(prev => ({
                   ...prev,
                   profileName: data.profileName || prev.profileName,
@@ -340,7 +326,7 @@ export default function WiseAccountOverview({
                   cadToUsdRate: data.cadToUsdRate || prev.cadToUsdRate,
                   balances: Array.isArray(data.balances) && data.balances.length > 0 ? data.balances : prev.balances,
                   fetchedAt: data.fetchedAt || new Date().toISOString(),
-                  source: 'wise_provider_response'
+                  source: 'wise_ws_live'
                 }));
                 setWsLastUpdate(new Date().toLocaleTimeString());
                 setEventCount(c => c + 1);

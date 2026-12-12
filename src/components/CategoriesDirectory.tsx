@@ -214,6 +214,20 @@ export default function CategoriesDirectory({ onNavigateToTab, showToast }: Cate
         { id: 'sec-passkeys', title: 'FIDO2 Biometric Passkeys & PIN Security Hub', tab: 'security', directHash: '#/security', description: 'Configures Sovereign PIN 849201, WebAuthn biometrics, and hardware session lock.', status: 'ACTIVE' },
         { id: 'sec-dev', title: 'Developer Hub, API Keys & Webhooks', tab: 'api', directHash: '#/api', description: 'Full REST API documentation for orders, general ledger, and proof of reserves.', status: 'ACTIVE' }
       ]
+    },
+    {
+      id: 'xcc',
+      name: '13. Cross-Chain Control Center',
+      badge: 'READ-ONLY MONITOR',
+      description: 'Read-only network identity and RPC health checks, latest block heights, explorer links, and evidence-gated bridge lifecycle monitoring.',
+      icon: Layers,
+      color: 'from-cyan-700 to-blue-900',
+      primaryLink: '#/xcc',
+      primaryTab: 'xcc',
+      pages: [
+        { id: 'xcc-network-health', title: 'Multi-chain RPC & Chain Identity Monitor', tab: 'xcc', directHash: '#/xcc', description: 'Checks chain IDs, block heights, RPC latency and public explorer references without signing or broadcasting transactions.', status: 'ACTIVE' },
+        { id: 'xcc-bridge-evidence', title: 'Bridge Lifecycle & Settlement Evidence', tab: 'xcc', directHash: '#/xcc', description: 'Evidence-gated bridge monitoring; submitted or UI-reported states are not treated as settlement confirmation.', status: 'ACTIVE' }
+      ]
     }
   ];
 

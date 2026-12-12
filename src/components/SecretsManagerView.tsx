@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DealConfig, SovereignSecret, SecretCategory } from '../types';
 import { INITIAL_SOVEREIGN_SECRETS } from '../data/dealData';
 import { 
@@ -43,28 +43,73 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
   onShowToast,
   onNavigateToTab,
 }) => {
-  // Load secrets from localStorage or initial data
-  const [secrets, setSecrets] = useState<SovereignSecret[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.error('Failed to load secrets:', e);
-    }
-    return INITIAL_SOVEREIGN_SECRETS;
-  });
+  // Load masked metadata from the authenticated server. Never fetch or store secret values in the browser.
+  const [secrets, setSecrets] = useState<SovereignSecret[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(true);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
 
-  // Save to localStorage
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(secrets));
-    } catch (e) {
-      console.error('Failed to save secrets:', e);
-    }
-  }, [secrets]);
+    let active = true;
+    const loadInventory = async () => {
+      setInventoryLoading(true);
+      setInventoryError(null);
+      try {
+        const response = await fetch('/api/secrets/inventory', {
+          method: 'GET',
+          credentials: 'include',
+          headers: { Accept: 'application/json' },
+        });
+        if (!response.ok) {
+          if (response.status === 401) {
+            throw new Error('Sign in with an authenticated account to view secrets metadata.');
+          }
+          if (response.status === 403) {
+            throw new Error('Administrator access is required to view secrets metadata. This read-only inventory does not require MFA.');
+          }
+          if (response.status === 503) {
+            throw new Error('Authentication is temporarily unavailable. Check production authentication configuration.');
+          }
+          throw new Error(`Secrets inventory request failed (HTTP ${response.status}).`);
+        }
+        const payload = await response.json();
+        if (!payload?.success || !Array.isArray(payload.secrets)) {
+          throw new Error('The server returned an invalid secrets inventory response.');
+        }
+        const mapped: SovereignSecret[] = payload.secrets.map((item: any) => {
+          const template = INITIAL_SOVEREIGN_SECRETS.find(secret => secret.envVariable === item.name);
+          const category: SecretCategory = template?.category ||
+            (/(WALLET|HSM|KEY|SIGNER|ENCRYPTION|TAPROOT)/i.test(item.name) ? 'HSM & Cryptographic Enclave' :
+             /(MAIL|SMTP|EMAIL|WEBHOOK)/i.test(item.name) ? 'Serverless Email & Dispatch' :
+             /(GCP|GOOGLE|AWS|NITRO|RENDER|CLOUD)/i.test(item.name) ? 'Cloud & Infrastructure' :
+             /(FINTRAC|PLAID|STRIPE|WISE|TWILIO)/i.test(item.name) ? 'Legal, Identity & Compliance' :
+             'Banking & RTGS Rails');
+          return {
+            id: template?.id || `server-${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            name: template?.name || item.name.replace(/_/g, ' '),
+            category,
+            // valuePreview is already masked by the server; never receive the underlying credential.
+            value: String(item.valuePreview || (item.isMasked ? '••••••••' : 'NOT_CONFIGURED')),
+            description: template?.description || 'Server-reported credential metadata. No secret value is exposed in this view.',
+            envVariable: item.name,
+            environment: template?.environment || 'Production',
+            lastRotated: item.lastRefreshedAt ? String(item.lastRefreshedAt).slice(0, 10) : 'Unknown',
+            rotationIntervalDays: template?.rotationIntervalDays || 90,
+            sensitivity: template?.sensitivity || 'High',
+          };
+        });
+        if (active) setSecrets(mapped);
+      } catch (error: any) {
+        if (active) {
+          setSecrets([]);
+          setInventoryError(error?.message || 'Unable to load secrets metadata.');
+        }
+      } finally {
+        if (active) setInventoryLoading(false);
+      }
+    };
+    void loadInventory();
+    return () => { active = false; };
+  }, []);
 
   // UI state
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -112,137 +157,29 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
     });
   };
 
-  const handleCopySecret = (secret: SovereignSecret) => {
-    onCopy(secret.value, `Secret '${secret.name}' copied`);
-    setCopiedId(secret.id);
-    onShowToast('info', 'Secret Copied', 'Clipboard cleared of unmasked view for security');
-    setTimeout(() => setCopiedId(null), 2500);
-  };
+  const unavailable = () => onShowToast(
+    'error',
+    'Secure secret backend not connected',
+    'This screen cannot store, reveal, copy, rotate, import, export, or delete credentials. No secret was changed.'
+  );
 
-  const handleRotateSecret = (id: string) => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_#$!';
-    let generated = 'sov_rot_' + Array.from({ length: 32 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    
-    setSecrets(prev => prev.map(s => {
-      if (s.id === id) {
-        return {
-          ...s,
-          value: generated,
-          lastRotated: new Date().toISOString().split('T')[0],
-        };
-      }
-      return s;
-    }));
-
-    onShowToast('success', 'Secret Rotated', 'Generated new 256-bit entropy token and reset rotation timer');
-  };
-
-  const handleDeleteSecret = (id: string, name: string) => {
-    if (window.confirm(`Permanently remove secret '${name}' from vault?`)) {
-      setSecrets(prev => prev.filter(s => s.id !== id));
-      onShowToast('info', 'Secret Removed', `'${name}' purged from vault`);
-    }
-  };
-
-  const handleGenerateSecretValue = (type: 'hex' | 'token' | 'base64' | 'passphrase') => {
-    if (type === 'hex') {
-      const hex = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      setNewSecretValue(`0x${hex}`);
-    } else if (type === 'token') {
-      const rand = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-      setNewSecretValue(`sov_live_${rand}_${Date.now()}`);
-    } else if (type === 'base64') {
-      const raw = Array.from({ length: 32 }, () => String.fromCharCode(Math.floor(Math.random() * 256))).join('');
-      setNewSecretValue(btoa(raw));
-    } else {
-      const words = ['sovereign', 'rtgs', 'enclave', 'taproot', 'quorum', 'lynx', 'fednow', 'interac', 'fips140', 'ledger'];
-      const chosen = Array.from({ length: 4 }, () => words[Math.floor(Math.random() * words.length)]).join('-');
-      setNewSecretValue(`${chosen}-${Math.floor(Math.random() * 9999)}`);
-    }
-  };
+  const handleCopySecret = (_secret: SovereignSecret) => unavailable();
+  const handleRotateSecret = (_id: string) => unavailable();
+  const handleDeleteSecret = (_id: string, _name: string) => unavailable();
+  const handleGenerateSecretValue = (_type: 'hex' | 'token' | 'base64' | 'passphrase') => unavailable();
 
   const handleCreateSecret = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSecretName || !newSecretValue) {
-      onShowToast('error', 'Missing Information', 'Secret Name and Value are required');
-      return;
-    }
-
-    const created: SovereignSecret = {
-      id: `sec-${Date.now().toString(36)}`,
-      name: newSecretName,
-      category: newSecretCategory,
-      value: newSecretValue,
-      description: newSecretDesc || 'Production sovereign credential',
-      envVariable: newSecretEnv.toUpperCase().replace(/\s+/g, '_'),
-      environment: newSecretEnvironment,
-      lastRotated: new Date().toISOString().split('T')[0],
-      rotationIntervalDays: Number(newSecretRotationDays),
-      sensitivity: newSecretSensitivity,
-    };
-
-    setSecrets(prev => [created, ...prev]);
-    setIsAddModalOpen(false);
-    // Reset form
     setNewSecretName('');
     setNewSecretValue('');
     setNewSecretDesc('');
-    setNewSecretEnv('PROD_API_KEY');
-    onShowToast('success', 'Secret Stored in Vault', `'${created.name}' securely cataloged`);
+    setIsAddModalOpen(false);
+    unavailable();
   };
 
-  const handleExportEnv = () => {
-    const envContent = [
-      `# ==============================================================================`,
-      `# ${config.projectName.toUpperCase()} — PRODUCTION ENVIRONMENT VAULT SECRETS`,
-      `# Founder & Title Owner: ${config.founderName}`,
-      `# Export Timestamp: ${new Date().toISOString()}`,
-      `# Target Valuation: $${config.targetValuation}M USD`,
-      `# ==============================================================================`,
-      '',
-      ...secrets.map(s => `# [${s.category}] - ${s.description}\n${s.envVariable}="${s.value}"\n`),
-    ].join('\n');
-
-    const blob = new Blob([envContent], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `.env.sovereign-vault-${Date.now()}.env`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    onShowToast('success', 'Environment File Exported', 'Downloaded secure .env configuration');
-  };
-
-  const handleExportJson = () => {
-    const jsonStr = JSON.stringify(secrets, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `sovereign-secrets-backup-${Date.now()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    onShowToast('success', 'Encrypted Vault JSON Exported', 'Full secrets payload ready for cold backup');
-  };
-
-  const handleImportJson = () => {
-    try {
-      const parsed = JSON.parse(importJsonText);
-      if (!Array.isArray(parsed)) throw new Error('Input must be a JSON array of secrets');
-      setSecrets(parsed);
-      setIsImportModalOpen(false);
-      setImportJsonText('');
-      onShowToast('success', 'Secrets Imported', `Restored ${parsed.length} secrets into local vault`);
-    } catch (err: any) {
-      onShowToast('error', 'Import Failed', err.message || 'Invalid JSON format');
-    }
-  };
+  const handleExportEnv = () => unavailable();
+  const handleExportJson = () => unavailable();
+  const handleImportJson = () => unavailable();
 
   // Filtered secrets
   const filteredSecrets = secrets.filter(sec => {
@@ -262,6 +199,11 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-200">
+      <div role={inventoryError ? 'alert' : 'status'} aria-live="polite" className={`rounded-xl border p-4 text-sm ${inventoryError ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'}`}>
+        <strong>{inventoryLoading ? 'Loading server-side secrets metadata…' : inventoryError ? 'Secrets metadata unavailable.' : `Connected to server-side Secrets Manager — ${secrets.length} entries returned.`}</strong>
+        <div className="mt-1">{inventoryError || 'Only masked metadata is displayed. Secret values are never sent to this browser view; reveal, copy, rotation, import, and export remain disabled.'}</div>
+      </div>
+
       {/* Top Banner Ribbon */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
@@ -269,13 +211,13 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-violet-100 text-violet-800 border border-violet-200">
               Module 10 / Security Infrastructure
             </span>
-            <span className="text-xs text-slate-500">Zero-Trust Hardware &amp; API Enclave</span>
+            <span className="text-xs text-slate-500">Server-reported credential metadata</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight mt-1">
             Secrets &amp; Key Enclave Manager
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Cryptographic storage, environment variable sync, and hardware partition credentials for {config.projectName}
+            Masked inventory and configuration metadata for {config.projectName}. This view does not verify hardware security modules or external provider connectivity.
           </p>
         </div>
 
@@ -324,38 +266,38 @@ export const SecretsManagerView: React.FC<SecretsManagerViewProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Total Vault Secrets</span>
+            <span>Inventory Entries</span>
             <KeyRound className="w-4 h-4 text-violet-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{secrets.length}</div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">100% Client-Side Enclave</div>
+          <div className="text-[11px] text-slate-500 font-semibold mt-0.5">Server-reported metadata only</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>HSM Quorum Isolated</span>
+            <span>HSM-Tagged Entries</span>
             <Lock className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-700 mt-1">{hsmCount} Keys</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">FIPS 140-3 L4 Partition</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Label only; not hardware attestation</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Critical Sensitivity</span>
+            <span>Critical Sensitivity Labels</span>
             <AlertTriangle className="w-4 h-4 text-rose-600" />
           </div>
           <div className="text-2xl font-black text-rose-700 mt-1">{criticalCount} Keys</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Automated Drift Protection</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Metadata classification only</div>
         </div>
 
         <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
           <div className="flex items-center justify-between text-slate-500 text-xs font-medium">
-            <span>Audit &amp; Rotation</span>
+            <span>Rotation Metadata</span>
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="text-2xl font-black text-emerald-700 mt-1">90-Day Policy</div>
-          <div className="text-[11px] text-emerald-600 font-semibold mt-0.5">All Secrets Compliant</div>
+          <div className="text-2xl font-black text-emerald-700 mt-1">90-Day Default</div>
+          <div className="text-[11px] text-slate-500 font-semibold mt-0.5">No compliance attestation performed</div>
         </div>
       </div>
 

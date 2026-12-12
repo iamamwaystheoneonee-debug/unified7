@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ArrowUpDown, HelpCircle, CheckCircle2, Wallet, RefreshCw, AlertCircle, ShieldCheck, ExternalLink, Copy, Check } from 'lucide-react';
 import { Coin, Holding } from '../types';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 function isReactEventTargetValue(e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>): string {
   return e.target.value;
@@ -21,10 +22,11 @@ interface TradeWidgetProps {
       fiatAmount: number;
       targetSymbol?: string;
     }
-  ) => void;
+  ) => Promise<any> | any;
   selectedAssetSymbol?: string;
   citizenship?: string;
   onExecuteOtcTrade?: (side: 'BUY' | 'SELL', asset: string, amount: number) => Promise<any>;
+  unifiedAssetSnapshot?: any;
 }
 
 export default function TradeWidget({
@@ -34,7 +36,8 @@ export default function TradeWidget({
   onExecuteTrade,
   selectedAssetSymbol = 'BTC',
   citizenship = 'US',
-  onExecuteOtcTrade
+  onExecuteOtcTrade,
+  unifiedAssetSnapshot
 }: TradeWidgetProps) {
   if (!coins || coins.length === 0) {
     return (
@@ -85,6 +88,7 @@ export default function TradeWidget({
   // Form Submitting and Success screens
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedAddress, setCopiedAddress] = useState(false);
 
@@ -184,6 +188,7 @@ export default function TradeWidget({
   const handleAction = async () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+    setPendingMessage(null);
 
     if (activeTab === 'buy') {
       const fiat = derivedFiatVal;
@@ -198,7 +203,12 @@ export default function TradeWidget({
         setLoading(true);
         try {
           const res = await onExecuteOtcTrade('BUY', selectedCoin.symbol, crypto);
-          setSuccessMessage(`🦅 OTC ORDER FILLED: ${res.message}`);
+          const execution = res?.execution;
+          if (res?.success !== true || execution?.verified !== true ||
+              !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+            throw new Error(res?.message || 'OTC request returned without verified execution evidence.');
+          }
+          setSuccessMessage(`OTC buy verified: ${execution.status}. ${res.message || ''}`);
           return;
         } catch (err: any) {
           setErrorMessage(`OTC Desk rejected order: ${err.message}`);
@@ -215,12 +225,20 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('BUY', {
+        const result = await onExecuteTrade('BUY', {
           symbol: selectedCoin.symbol,
           amount: crypto,
           fiatAmount: fiat / rate
         });
-        setSuccessMessage(`⚡ Successfully purchased ${crypto.toFixed(6)} ${selectedCoin.symbol} for ${currencySymbol}${totalCost.toFixed(2)}.`);
+        const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Order ${result?.orderId || ''} submitted to the exchange. Waiting for provider fill confirmation; no wallet balance has been changed.`);
+          return;
+        }
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified exchange fill or settlement was returned.');
+        }
+        setSuccessMessage(`Buy execution verified: ${execution.status} for ${crypto.toFixed(6)} ${selectedCoin.symbol}.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute buy order.');
       } finally {
@@ -245,7 +263,12 @@ export default function TradeWidget({
         setLoading(true);
         try {
           const res = await onExecuteOtcTrade('SELL', selectedCoin.symbol, cryptoAmount);
-          setSuccessMessage(`🦅 OTC LIQUIDATION FILLED: ${res.message}`);
+          const execution = res?.execution;
+          if (res?.success !== true || execution?.verified !== true ||
+              !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+            throw new Error(res?.message || 'OTC liquidation request returned without verified execution evidence.');
+          }
+          setSuccessMessage(`OTC sale verified: ${execution.status}. Cash payout remains subject to confirmed bank settlement.`);
           return;
         } catch (err: any) {
           setErrorMessage(`OTC Desk rejected liquidation: ${err.message}`);
@@ -257,19 +280,23 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('SELL', {
+        const result = await onExecuteTrade('SELL', {
           symbol: selectedCoin.symbol,
           amount: cryptoAmount,
           fiatAmount: derivedFiatVal / rate
         });
-
-        const payoutDestLabel = 
-          sellPayoutMethod === 'bank' ? (isCAD ? 'RBC Checking (*4920) via Interac Direct Offramp' : 'Chase Checking (*4920) via Direct ACH Offramp')
-          : sellPayoutMethod === 'stripe' ? 'Visa Card (*8294) via Stripe Instant Push Offramp'
-          : sellPayoutMethod === 'wise' ? 'Wise Multi-Currency International Bank Account'
-          : `${isCAD ? 'CAD' : 'USD'} Cash Balance`;
-
-        setSuccessMessage(`⚡ Successfully sold ${cryptoAmount.toFixed(6)} ${selectedCoin.symbol} for ${currencySymbol}${totalCost.toFixed(2)}. Payout dispatched to ${payoutDestLabel}.`);
+        const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Sale order ${result?.orderId || ''} submitted. Bank payout and CAD/USD cash credit have not been initiated or confirmed by this response.`);
+          return;
+        }
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified exchange sale was returned; no payout is reported as dispatched.');
+        }
+        const cashCredited = execution.cashCreditVerified === true;
+        setSuccessMessage(cashCredited
+          ? `Sale verified and cash-account credit confirmed for ${cryptoAmount.toFixed(6)} ${selectedCoin.symbol}.`
+          : `Asset sale verified: ${execution.status}. Bank payout / cash-account credit is not yet confirmed.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute sell order.');
       } finally {
@@ -296,13 +323,21 @@ export default function TradeWidget({
 
       setLoading(true);
       try {
-        await onExecuteTrade('CONVERT', {
+        const result = await onExecuteTrade('CONVERT', {
           symbol: fromCoin.symbol,
           amount: fromAmount,
           fiatAmount: swapUSDValue,
           targetSymbol: toCoin.symbol
         });
-        setSuccessMessage(`⚡ Successfully swapped ${fromAmount} ${fromCoin.symbol} for ${targetCryptoAmount.toFixed(6)} ${toCoin.symbol}.`);
+        const execution = result?.execution;
+        if (result?.status === 'PENDING_PROVIDER_CONFIRMATION' || execution?.status === 'ORDER_SUBMITTED') {
+          setPendingMessage(`Swap order ${result?.orderId || ''} submitted. Waiting for provider fill and asset reconciliation.`);
+          return;
+        }
+        if (execution?.verified !== true || !['FILLED', 'SETTLED'].includes(String(execution?.status || '').toUpperCase())) {
+          throw new Error('No verified swap execution was returned.');
+        }
+        setSuccessMessage(`Swap execution verified: ${execution.status}. Check the reconciled asset inventory for final amounts.`);
       } catch (err: any) {
         setErrorMessage(err?.message || 'Failed to execute swap order.');
       } finally {
@@ -322,6 +357,7 @@ export default function TradeWidget({
 
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-full min-h-[420px]" id="trade-widget">
+      <div className="p-3"><UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact /></div>
       {/* Tabs & 1-Click Toggle Header */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between border-b border-gray-100 bg-gray-50/50">
         <div className="flex flex-1">
@@ -389,12 +425,18 @@ export default function TradeWidget({
         )}
 
         {/* Inline Confirmed Notification (Non-blocking: Keeps trade form open and ready) */}
+        {pendingMessage && (
+          <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900">
+            <span className="block text-xs font-bold">Order submitted — confirmation pending</span>
+            <p className="mt-1 text-xs font-medium">{pendingMessage}</p>
+          </div>
+        )}
         {successMessage && (
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-3.5 flex items-start justify-between gap-2 animate-fade-in shadow-xs">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <span className="text-xs font-bold block text-emerald-950">Trade Confirmed</span>
+                <span className="text-xs font-bold block text-emerald-950">Execution Verified</span>
                 <p className="text-xs text-emerald-800 font-medium">{successMessage}</p>
               </div>
             </div>

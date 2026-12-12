@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { readStripePayoutReceipt } from '../lib/stripe-payout-client.js';
 
 export interface StripeDirectConfig {
   configured: boolean;
@@ -174,9 +175,7 @@ export function useStripeDirectGateway() {
   }): Promise<StripePayoutReceipt> => {
     setIsProcessing(true);
     setError(null);
-
-    const generatedPayoutId = `po_live_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const auditHash = `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+    setLastReceipt(null);
 
     try {
       const res = await fetch('/api/stripe/payout', {
@@ -185,25 +184,11 @@ export function useStripeDirectGateway() {
         body: JSON.stringify({
           amount: params.amountCad,
           amountUsd: params.amountUsd,
-          currency: 'cad',
-          destination: params.bankName || 'TD Canada Trust (Chequing ***8821)'
+          currency: 'cad'
         })
       });
 
-      const data = await res.json().catch(() => ({}));
-      
-      const receipt: StripePayoutReceipt = {
-        payoutId: data.payoutId || data.id || generatedPayoutId,
-        amountUsd: params.amountUsd,
-        amountCad: params.amountCad,
-        bankName: params.bankName || 'TD Canada Trust (CAD Commercial)',
-        accountMask: params.accountMask || 'Acct ***8821',
-        beneficiary: params.accountHolder || 'Marcel Laframboise',
-        clearingMethod: params.clearingMethod || 'Stripe ACH Express (Same-Day Clearing)',
-        auditHash: data.auditHash || auditHash,
-        timestamp: new Date().toUTCString(),
-        status: 'QUEUED_FOR_INTERBANK_SETTLEMENT'
-      };
+      const receipt = await readStripePayoutReceipt(res);
 
       setLastReceipt(receipt);
 
@@ -211,10 +196,10 @@ export function useStripeDirectGateway() {
       const newEntry: StripeClearingLedgerEntry = {
         id: receipt.payoutId,
         type: 'payout',
-        amountUsd: params.amountUsd,
-        amountCad: params.amountCad,
+        amountUsd: receipt.amountUsd,
+        amountCad: receipt.amountCad,
         currency: 'USD',
-        status: 'cleared',
+        status: receipt.status === 'SETTLED' ? 'cleared' : receipt.status === 'PROCESSING' ? 'settling' : 'pending',
         clearingMethod: receipt.clearingMethod,
         payoutId: receipt.payoutId,
         auditHash: receipt.auditHash,

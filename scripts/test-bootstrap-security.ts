@@ -65,13 +65,85 @@ function cleanupTempWorkspace(tempPath: string) {
   }
 }
 
-async function testNoBootstrapEnvLeavesEmptyState() {
+async function testProductionMissingLedgerFailsClosed() {
   const tmp = makeTempDbWorkspace();
   const prevCwd = process.cwd();
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    process.chdir(tmp);
+    setTempDbPath();
+    process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP = 'true';
+    setBootstrapEnv({});
+    process.env.NODE_ENV = 'production';
+
+    let threw = false;
+    try {
+      await importLedger('production-missing-ledger-fails-closed');
+    } catch (err: any) {
+      threw = true;
+      assert(
+        String(err?.message || err).includes('Production ledger database is missing'),
+        'Expected production startup to reject a missing ledger file.'
+      );
+    }
+
+    const dbPath = path.join(tmp, 'src', 'db', 'database.json');
+    const lockPath = path.join(tmp, 'src', 'db', 'bootstrap.lock');
+    assert(threw, 'Expected production startup to fail when the ledger file is missing.');
+    assert(!fs.existsSync(dbPath), 'Production missing-ledger guard must not create a replacement database.');
+    assert(!fs.existsSync(lockPath), 'Production missing-ledger guard must not create a bootstrap lock.');
+  } finally {
+    clearTempDbPath();
+    if (typeof prevNodeEnv === 'string') process.env.NODE_ENV = prevNodeEnv;
+    else delete process.env.NODE_ENV;
+    process.chdir(prevCwd);
+    cleanupTempWorkspace(tmp);
+  }
+}
+
+async function testProductionMissingLedgerWithBootstrapLockFailsClosed() {
+  const tmp = makeTempDbWorkspace();
+  const prevCwd = process.cwd();
+  const prevNodeEnv = process.env.NODE_ENV;
   try {
     process.chdir(tmp);
     setTempDbPath();
     setBootstrapEnv({});
+    process.env.NODE_ENV = 'production';
+    fs.writeFileSync(path.join(tmp, 'src', 'db', 'bootstrap.lock'), JSON.stringify({ reason: 'test' }));
+
+    let threw = false;
+    try {
+      await importLedger('production-missing-ledger-with-lock-fails-closed');
+    } catch (err: any) {
+      threw = true;
+      assert(
+        String(err?.message || err).includes('bootstrap lock exists'),
+        'Expected existing bootstrap lock to prevent production ledger reinitialization.'
+      );
+    }
+
+    const dbPath = path.join(tmp, 'src', 'db', 'database.json');
+    assert(threw, 'Expected production startup to fail when the ledger is missing and bootstrap lock exists.');
+    assert(!fs.existsSync(dbPath), 'Locked production recovery path must not create a replacement database.');
+  } finally {
+    clearTempDbPath();
+    if (typeof prevNodeEnv === 'string') process.env.NODE_ENV = prevNodeEnv;
+    else delete process.env.NODE_ENV;
+    process.chdir(prevCwd);
+    cleanupTempWorkspace(tmp);
+  }
+}
+
+async function testNoBootstrapEnvLeavesEmptyState() {
+  const tmp = makeTempDbWorkspace();
+  const prevCwd = process.cwd();
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    process.chdir(tmp);
+    setTempDbPath();
+    setBootstrapEnv({});
+    process.env.NODE_ENV = 'test';
 
     await importLedger('no-bootstrap-env');
 
@@ -82,7 +154,10 @@ async function testNoBootstrapEnvLeavesEmptyState() {
     assert(Array.isArray(db.users) && db.users.length === 0, 'Expected zero users when bootstrap env is absent.');
     assert(!fs.existsSync(lockPath), 'Bootstrap lock file must not exist when no bootstrap user was created.');
   } finally {
+    delete process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP;
     clearTempDbPath();
+    if (typeof prevNodeEnv === 'string') process.env.NODE_ENV = prevNodeEnv;
+    else delete process.env.NODE_ENV;
     process.chdir(prevCwd);
     cleanupTempWorkspace(tmp);
   }
@@ -194,19 +269,24 @@ async function testBootstrapEnvMustBeRemovedAfterProvisioning() {
 
 async function main() {
   console.log('Running bootstrap security tests...');
+  process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY = 'bootstrap-test-totp-encryption-key-32bytes';
 
+  await testProductionMissingLedgerFailsClosed();
+  await testProductionMissingLedgerWithBootstrapLockFailsClosed();
   await testNoBootstrapEnvLeavesEmptyState();
   await testPartialBootstrapEnvFailsClosed();
   await testOneTimeBootstrapLockBehavior();
   await testBootstrapEnvMustBeRemovedAfterProvisioning();
 
   setBootstrapEnv({});
+  delete process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY;
   process.chdir(repoRoot);
   console.log('Bootstrap security tests passed.');
 }
 
 main().catch((err) => {
   setBootstrapEnv({});
+  delete process.env.SOVEREIGN_TOTP_ENCRYPTION_KEY;
   process.chdir(repoRoot);
   console.error(err);
   process.exit(1);
