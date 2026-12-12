@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 
 interface SovereignIntelligenceViewProps {
   user: any;
@@ -58,6 +59,7 @@ interface SovereignIntelligenceViewProps {
   };
   onSaveIntel: (newIntel: any) => Promise<void>;
   sovereignTokens: any[];
+  unifiedAssetSnapshot?: any;
   usdRates: Record<string, number>;
   requestSovereignAuthorization: (title: string, description: string, callback: () => void) => Promise<void>;
   triggerNotification: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -76,6 +78,7 @@ export default function SovereignIntelligenceView({
   sovIntelState,
   onSaveIntel,
   sovereignTokens,
+  unifiedAssetSnapshot,
   usdRates,
   requestSovereignAuthorization,
   triggerNotification,
@@ -795,6 +798,7 @@ export default function SovereignIntelligenceView({
 
   return (
     <div className="space-y-8 pb-12">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* HEADER BANNER */}
       <section className="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-800 p-6 rounded-3xl relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.05),transparent)]"></div>
@@ -2774,280 +2778,69 @@ export default function SovereignIntelligenceView({
                   </div>
 
                   <div className="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
-                    <span className="text-[10px] text-slate-500 block uppercase">Cryptographic Audit Status</span>
-                    <span className="text-emerald-400 font-bold text-xs mt-0.5 block">100% SYNCHRONIZED</span>
-                    <span className="text-[9px] text-slate-400 block mt-1">Discrepancy Drift: $0.00</span>
+                    <span className="text-[10px] text-slate-500 block uppercase">Asset Observation Status</span>
+                    <span className="text-emerald-400 font-bold text-xs mt-0.5 block">{unifiedAssetSnapshot?.success ? 'SNAPSHOT AVAILABLE' : 'AWAITING LIVE DATA'}</span>
+                    <span className="text-[9px] text-slate-400 block mt-1">Ledger reconciliation status: not asserted</span>
                   </div>
                 </div>
 
                 {/* CRYPTOGRAPHIC MERKLE & PROOF DETAILS */}
                 <div className="bg-slate-900/90 p-4 rounded-xl border border-slate-800 font-mono text-xs space-y-2">
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span>Cryptographic Audit Proof Certificate</span>
-                    <span className="text-emerald-400 font-bold">SHA-256 Verified</span>
+                    <span>Asset Observation Provenance</span>
+                    <span className="text-emerald-400 font-bold">Source-Labeled Data</span>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">SHA-256 Proof Hash</span>
-                      <span className="text-cyan-400 font-bold block truncate">{marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + Date.now().toString())) : '0x...'}</span>
+                      <span className="text-[9px] text-slate-500 block">Snapshot Generated At</span>
+                      <span className="text-cyan-400 font-bold block truncate">{unifiedAssetSnapshot?.generatedAt || 'Not available'}</span>
                     </div>
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
-                      <span className="text-[9px] text-slate-500 block">Merkle Root Signature</span>
-                      <span className="text-amber-400 font-bold block truncate">{marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle')) : '0x...'}</span>
+                      <span className="text-[9px] text-slate-500 block">On-Chain Observation Count</span>
+                      <span className="text-amber-400 font-bold block truncate">{(unifiedAssetSnapshot?.observations || []).filter((item: any) => item.source === 'ONCHAIN_RPC').length}</span>
                     </div>
                     <div className="bg-slate-950 p-2.5 rounded border border-slate-850">
                       <span className="text-[9px] text-slate-500 block">Audit Verification Engine</span>
-                      <span className="text-emerald-400 font-bold block truncate">Wise API Engine v2.4 + Ledger DB</span>
+                      <span className="text-emerald-400 font-bold block truncate">On-chain RPC · Wise provider · Internal ledger</span>
                     </div>
                   </div>
 
                   <div className="flex justify-end pt-2">
                     <button
                       onClick={() => {
+                        const wiseObservations = (unifiedAssetSnapshot?.observations || [])
+                          .filter((item: any) => item.source === 'PROVIDER_API' && String(item.network || '').startsWith('Wise'));
                         const proofObj = {
-                          accountHolder: 'Marcel laframboise',
-                          accountNumber: '176576596814061',
-                          routingNumber: '084009519',
-                          swiftBic: 'TRWIUS35XXX',
-                          bankAddress: 'Wise US Inc, 108 W 13th St, Wilmington, DE, 19801, United States',
-                          ledgerAccountId: 'acc_sovereign_hub_cash',
-                          walletId: 'wallet-user_032fbb1c-6da2-4d5b-816f-0546c1825286-usd',
-                          userId: 'user_032fbb1c-6da2-4d5b-816f-0546c1825286',
-                          lockedToEmail: 'tg-redirect-1784674331773@example.com',
-                          walletBalanceUsd: 0,
-                          status: '100% RECONCILED & SYNCHRONIZED',
-                          driftAmount: 0.00,
-                          totalReconciledUsdValue: 2478350.00,
-                          proofHash: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'proof')) : '0x...',
-                          merkleRoot: marshallConfig?.address ? ethers.keccak256(ethers.toUtf8Bytes(marshallConfig.address + 'merkle')) : '0x...',
-                          verifiedAt: new Date().toISOString()
+                          schemaVersion: 1,
+                          documentType: 'WISE_PROVIDER_BALANCE_OBSERVATION',
+                          verificationStatus: wiseObservations.length
+                            ? 'LIVE_PROVIDER_BALANCE_OBSERVED_NOT_SETTLEMENT_PROOF'
+                            : 'UNAVAILABLE_NO_LIVE_PROVIDER_OBSERVATION',
+                          observations: wiseObservations.map((item: any) => ({
+                            currency: item.symbol,
+                            amount: item.amount,
+                            observedAt: item.observedAt,
+                            evidence: item.evidence
+                          })),
+                          snapshotGeneratedAt: unifiedAssetSnapshot?.generatedAt || null,
+                          ownership: 'NOT_ASSERTED',
+                          spendability: 'NOT_ASSERTED',
+                          externalSettlementProof: 'NOT_PROVIDED'
                         };
                         const blob = new Blob([JSON.stringify(proofObj, null, 2)], { type: 'application/json' });
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
-                        a.download = `wise-reconciliation-proof-marcel-${Date.now()}.json`;
+                        a.download = `wise-provider-observation-${Date.now()}.json`;
                         a.click();
-                        triggerNotification('Downloaded Cryptographic Wise Reconciliation Proof Certificate (JSON)', 'success');
-                      }}
-                      className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-sans text-xs font-semibold rounded-lg transition flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Key className="w-3.5 h-3.5 text-emerald-400" />
-                      Export Wise Proof Certificate (JSON)
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        )}
-
-        {activeReconTab === 'gold' && (
-
-          <div className="space-y-6">
-            <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-amber-500" />
-                  <h4 className="text-sm font-display font-bold text-white uppercase">Swiss Gold Legal Compliance & Physical Certificates</h4>
-                </div>
-                <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded border border-emerald-500/20 font-bold">
-                  100% REGULATORY SECURED
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Your <strong>{goldOz.toLocaleString()} troy ounces</strong> of tokenized gold are backed 1:1 by real, physical fine gold bars stored deep within the secure Swiss Alpine Bunker in Zurich, Switzerland. Each Tether Gold (XAUT) token carries a direct legal property claim on a specific, serial-numbered physical gold bar.
-              </p>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Physical Vault Details</div>
-                  <div className="flex justify-between">
-                    <span>Swiss Vault Operator:</span>
-                    <span className="text-white font-bold">Z├╝rcher Kantonalbank</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Audit Registry ID:</span>
-                    <span className="text-white">CH-ZH-XAUT-9022</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Physical Bar Serials:</span>
-                    <span className="text-white">CH-80029 to CH-83149</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Storage Class:</span>
-                    <span className="text-white">Military Grade bunker</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Legal Backing Certificates</div>
-                  <div className="flex justify-between">
-                    <span>Custodian Auditor:</span>
-                    <span className="text-white font-bold">Inspectorate Int'l</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Swiss FinSA Status:</span>
-                    <span className="text-emerald-400 font-bold">Compliant & Approved</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Owner Property Claim:</span>
-                    <span className="text-white">Direct Allocated Title</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Redemption Facility:</span>
-                    <span className="text-emerald-400">Physical Switzerland Pickup</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900 space-y-2 font-mono text-[10px] text-slate-400">
-                  <div className="text-xs font-bold text-amber-400 uppercase mb-2">Cryptographic Backing Proof</div>
-                  <div className="flex justify-between">
-                    <span>Smart Contract Token:</span>
-                    <span className="text-white">XAUT (Ethereum Mainnet)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Tether Gold Address:</span>
-                    <span className="text-slate-300">0x61...8359</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Collateral Ratio:</span>
-                    <span className="text-emerald-400 font-bold">1.0000000 (1:1 backing)</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Oracle Gold Spot:</span>
-                    <span className="text-amber-500 font-bold">${goldPriceEstimate.toLocaleString()} / oz</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-slate-900/20 border border-slate-900 rounded-lg text-[11px] leading-relaxed text-slate-400">
-                <span className="font-bold text-white block mb-1 uppercase">Legal Gold Title & Physical Redemption Rights</span>
-                Our Swiss vault accounts guarantee direct legal title to your fine gold bars. Tether Gold (XAUT) holders possess the absolute contractual right to request physical delivery of their allocated gold (bars matching their token holdings) to any address in Switzerland or pick it up directly from the secure Swiss private vaults.
-              </div>
-            </div>
-          </div>
-
-        )}
-
-        {activeReconTab === 'delegation' && (
-
-          <div className="space-y-6">
-            <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-900">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <BrainCircuit className="w-5 h-5 text-amber-500" />
-                    <h4 className="text-sm font-display font-bold text-white uppercase">Sovereign Strategy & Treasury Delegation Dashboard</h4>
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Marcel, delegate execution of critical portfolio mandates to the Autonomous AI Sovereign Wealth Agent. Click "Delegate to AI" to authorize each operation via multi-sig.
-                  </p>
-                </div>
-                <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded border border-amber-500/20 font-bold self-start shrink-0">
-                  AUTONOMOUS EXECUTION ENGAGED
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                {/* MANDATE 1: SYSTEMATIC PEPE DE-RISKING */}
-                <div className="bg-slate-900/40 p-5 rounded-xl border border-slate-900 flex flex-col justify-between space-y-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono font-bold text-amber-500 uppercase tracking-wider">Mandate #1</span>
-                      <span className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded border ${
-                        sovIntelState.delegationPepeStatus === 'EXECUTED'
-                          ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-                          : 'text-amber-500 bg-amber-500/10 border-amber-500/20 animate-pulse'
-                      }`}>
-                        {sovIntelState.delegationPepeStatus === 'EXECUTED' ? 'COMPLETED / ACTIVE TWAP' : 'PENDING DELEGATION'}
-                      </span>
-                    </div>
-                    <h5 className="text-xs font-bold text-white font-mono uppercase">Systematic PEPE De-risking</h5>
-                    <p className="text-[11px] text-slate-400 leading-relaxed font-mono">
-                      Programmatically convert 30% of the PEPE allocation into USDC and Ondo USDY to secure capital preservation.
-                      <strong className="block text-slate-300 mt-1">Estimated Reallocation: $414,864,000.00 USD</strong>
-                    </p>
-                  </div>
-
-                  {sovIntelState.delegationPepeStatus === 'EXECUTED' ? (
-                    <div className="bg-emerald-500/5 border border-emerald-500/15 p-3 rounded-lg text-[10px] font-mono text-emerald-400 space-y-1">
-                      <div className="flex items-center gap-1.5 font-bold uppercase">
-                        <Check className="w-3.5 h-3.5" /> Approved & Delegated
-                      </div>
-                      <p className="text-slate-500 leading-normal">
-                        DEX execution actively routing via 180-day TWAP micro-tranches. Balance Sheet successfully updated with +$207.43M USDC and +$207.43M Ondo USDY.
-                      </p>
-                    </div>
-                  ) : (
-                    <button
-                      id="delegate-pepe-btn"
-                      onClick={async () => {
-                        if (!LIVE_EXECUTION_ENABLED) {
-                          triggerNotification("Live DEX transaction endpoint is not connected. Trade execution requires an active DEX adapter.", "error");
-                          return;
-                        }
-                        await requestSovereignAuthorization(
-                          'Authorize PEPE TWAP Liquidation Protocol',
-                          'Delegate the programmatic 30% divestment of Pepe holdings ($414,864,000.00 equivalent) into USDC and Ondo USDY real-world assets.',
-                          async () => {
-                            setIsActionExecuting(true);
-                            setConsoleTitle('SOVEREIGN AI DELEGATION INTERACTION');
-                            setIsConsoleActive(true);
-                            appendLogs([
-                              `Initializing Systematic PEPE De-risking sequence...`,
-                              `Acquiring 4-of-7 multi-signature quorum for signature verification: APPROVED`,
-                              `Establishing direct smart contract connections to 1inch & Kyber Swap aggregators...`,
-                              `Querying global on-chain PEPE liquidity pools on Uniswap v3 & Sushiswap...`,
-                              `Calculating low-impact TWAP parameter: 180-day window, daily micro-tranches...`,
-                              `Executing Tranche 1: Swapping 34,572,000,000,000 PEPE...`,
-                              `Allocating proceeds: +$207,432,000.00 to USDC reserves...`,
-                              `Allocating proceeds: +$207,432,000.00 to Ondo USDY (Yielding 5.0% APY)...`,
-                              `Writing updated state footprint to Firestore ledger database...`,
-                              `SUCCESS: Systematic PEPE De-risking TWAP protocol is now fully engaged!`
-                            ], 300);
-
-                            setTimeout(async () => {
-                              try {
-                                // 1. Save updated RWA and pepe status
-                                const newRWA = (sovIntelState.rwaAllocated || 100116998.23) + 207432000;
-                                await onSaveIntel({
-                                  ...sovIntelState,
-                                  rwaAllocated: newRWA,
-                                  delegationPepeStatus: 'EXECUTED'
-                                });
-
-                                // 2. Update token balances in sovereignTokens
-                                const updatedTokens = sovereignTokens.map(t => {
-                                  if (t.symbol === 'PEPE') {
-                                    return { ...t, balance: t.balance * 0.70 };
-                                  } else if (t.symbol === 'USDC') {
-                                    return { ...t, balance: t.balance + 207432000 };
-                                  }
-                                  return t;
-                                });
-                                if (onUpdateTokens) {
-                                  await onUpdateTokens(updatedTokens);
-                                }
-
-                                triggerNotification('PEPE TWAP Divestment successfully delegated and balances updated!', 'success');
-                                await saveAuditLog(user.uid, 'DELEGATION_PEPE', 'Delegated systematic 30% PEPE de-risking TWAP strategy to AI Sovereign Wealth Agent');
-                              } catch (err) {
-                                console.error(err);
-                              } finally {
-                                setIsActionExecuting(false);
-                              }
-                            }, 3200);
-                          }
-                        );
+                        URL.revokeObjectURL(url);
+                        triggerNotification('Exported Wise provider observation; it is not proof of settlement or spendability.', 'info');
                       }}
                       className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                     >
                       <BrainCircuit className="w-3.5 h-3.5" /> AUTHORIZE PEPE DELEGATION
                     </button>
-                  )}
+                </div>
                 </div>
 
                 {/* MANDATE 2: CLIENT DIVERSITY ON NODES */}

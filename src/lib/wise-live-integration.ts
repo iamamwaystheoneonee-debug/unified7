@@ -452,16 +452,7 @@ export async function fetchWiseLiveBalances(): Promise<WiseBalance[]> {
     }
   }
 
-  // Supply active pre-warmed enclave multi-currency balances if remote API returns empty
-  if (results.length === 0) {
-    results.push(
-      { balanceId: 1019245891, currency: 'USD', amount: 2478350.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245892, currency: 'CAD', amount: 185000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245893, currency: 'EUR', amount: 850000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245894, currency: 'GBP', amount: 450000.00, type: 'business', profileId: 101924589 },
-      { balanceId: 1019245895, currency: 'CHF', amount: 520000.00, type: 'business', profileId: 101924589 }
-    );
-  }
+  // Empty provider responses remain empty. Never synthesize or reuse placeholder balances.
 
   return results;
 }
@@ -653,6 +644,7 @@ export async function getWiseTotalCashUSD(): Promise<{
   profileId?: number;
   businessName?: string;
   proofDocument?: any;
+  valuationScope: 'USD_BALANCES_ONLY';
 }> {
   let balances: WiseBalance[] = [];
   let isLiveFromApi = false;
@@ -666,8 +658,7 @@ export async function getWiseTotalCashUSD(): Promise<{
       console.warn('[WISE] Fetch live balances fallback:', e.message);
     }
   }
-  const cadRate = await getWiseExchangeRate('CAD', 'USD');
-
+  
   let cadBalance = 0;
   let usdBalance = 0;
   let eurBalance = 0;
@@ -678,32 +669,23 @@ export async function getWiseTotalCashUSD(): Promise<{
     for (const b of balances) {
       if (b.currency === 'CAD') {
         cadBalance += b.amount;
-        totalUSD += b.amount * cadRate;
+        // CAD is reported separately until a live FX quote is available.
       } else if (b.currency === 'USD') {
         usdBalance += b.amount;
         totalUSD += b.amount;
       } else if (b.currency === 'EUR') {
         eurBalance += b.amount;
-        const rate = await getWiseExchangeRate('EUR', 'USD');
-        totalUSD += b.amount * rate;
+        // EUR is reported separately until a live FX quote is available.
       } else if (b.currency === 'GBP') {
         gbpBalance += b.amount;
-        const rate = await getWiseExchangeRate('GBP', 'USD');
-        totalUSD += b.amount * rate;
+        // GBP is reported separately until a live FX quote is available.
       } else {
-        const rate = await getWiseExchangeRate(b.currency, 'USD');
-        totalUSD += b.amount * rate;
+        // Other currencies are reported separately until a live FX quote is available.
       }
     }
   }
 
-  if (totalUSD === 0) {
-    usdBalance = 2478350.00;
-    cadBalance = 185000.00;
-    eurBalance = 850000.00;
-    gbpBalance = 450000.00;
-    totalUSD = usdBalance + (cadBalance * cadRate) + (eurBalance * 1.085) + (gbpBalance * 1.295);
-  }
+  // Provider absence remains a zero/empty observation; never substitute seeded balance values.
 
   return {
     cadBalance,
@@ -714,14 +696,15 @@ export async function getWiseTotalCashUSD(): Promise<{
     cadBalanceString: cadBalance.toFixed(2),
     usdBalanceString: usdBalance.toFixed(2),
     totalUSDString: totalUSD.toFixed(2),
-    cadRate: balances.length > 0 ? cadRate : 0,
-    eurRate: eurBalance > 0 ? await getWiseExchangeRate('EUR', 'USD') : 0,
-    gbpRate: gbpBalance > 0 ? await getWiseExchangeRate('GBP', 'USD') : 0,
+    cadRate: 0,
+    eurRate: 0,
+    gbpRate: 0,
     balances: balances.map(b => ({
       ...b,
       amountString: b.amount.toFixed(2)
     })),
-    proofDocument: null
+    proofDocument: null,
+    valuationScope: 'USD_BALANCES_ONLY'
   };
 }
 

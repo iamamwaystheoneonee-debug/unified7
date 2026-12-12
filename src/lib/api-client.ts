@@ -8,22 +8,25 @@ export const getApiBase = (): string => {
   try {
     if (typeof window !== 'undefined') {
       const savedBase = localStorage.getItem('sovereign_custom_api_base');
-      if (savedBase && savedBase.trim().length > 0) return savedBase.trim();
+      if (savedBase && savedBase.trim().length > 0) {
+        const normalized = savedBase.trim().replace(/\/+$/, '');
+        return normalized === 'https://unified6-10v1.onrender.com' ? 'https://unified7-wszf.onrender.com' : normalized;
+      }
     }
   } catch {}
 
   // 2. Check for hardcoded environment variables
   const envBase = (import.meta as any).env?.VITE_API_BASE_URL || (import.meta as any).env?.VITE_API_BASE;
-  if (envBase && envBase.trim().length > 0) return envBase.trim();
+  if (envBase && envBase.trim().length > 0) return envBase.trim().replace(/\/+$/, '') === 'https://unified6-10v1.onrender.com' ? 'https://unified7-wszf.onrender.com' : envBase.trim();
 
   // 3. Web Auto-Detection
   if (typeof window !== 'undefined') {
-    if (window.location.origin && window.location.origin !== 'null' && !window.location.origin.includes('capacitor://')) {
+    if (window.location.origin && window.location.origin !== 'null' && !window.location.origin.includes('capacitor://') && !['capacitor:', 'file:'].includes(window.location.protocol) && !(window.location.hostname === 'localhost' && window.location.protocol === 'https:')) {
        return window.location.origin;
     }
   }
 
-  // 4. Default to the current UNIFIED7 deployment; native builds should set VITE_API_BASE_URL explicitly.
+  // 4. Default Fallback (Dedicated to Principal)
   return 'https://unified7-wszf.onrender.com';
 };
 

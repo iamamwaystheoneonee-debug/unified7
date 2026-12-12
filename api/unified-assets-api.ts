@@ -1,0 +1,301 @@
+import express from 'express';
+import { db } from '../src/db/ledger.js';
+import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
+import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
+import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
+import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
+import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
+import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
+import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
+import { fetchCoinbaseReadOnlyBalances, type CoinbaseProviderBalance } from '../src/lib/coinbase-readonly.js';
+import { coinbaseRequest, parseCoinbaseCredentials } from '../src/lib/coinbase-service.js';
+import { secretsManager } from '../src/lib/secrets-manager.js';
+import { fetchKrakenReadOnlyBalances, krakenPrivateReadRequest, type KrakenProviderBalance } from '../src/lib/kraken-readonly.js';
+import { fetchCircleProductionWalletBalances, type CircleProviderBalance } from '../src/lib/circle-wallet-readonly.js';
+
+export const unifiedAssetsRouter = express.Router();
+
+function requireAuthenticatedUser(req: any, res: any, next: any) {
+  const userId = req.user?.id;
+  if (!userId || !db.execute('SELECT * FROM users WHERE id = ?', [userId])?.length) {
+    return res.status(401).json({ error: 'UNAUTHORIZED_ACCESS', message: 'Authentication required' });
+  }
+  next();
+}
+
+function isCoinbaseOwner(user: any): boolean {
+  const ownerUserId = String(process.env.COINBASE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env.COINBASE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  return Boolean((ownerUserId && String(user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(user?.email || '').trim().toLowerCase() === ownerEmail));
+}
+
+async function readCoinbaseForUser(user: any): Promise<{ status: string; balances: CoinbaseProviderBalance[]; observedAt: string | null }> {
+  if (!isCoinbaseOwner(user)) return { status: 'OWNER_BINDING_REQUIRED', balances: [], observedAt: null };
+  const keyId = (await secretsManager.getSecret('COINBASE_READONLY_API_KEY_ID')) ||
+    (await secretsManager.getSecret('COINBASE_API_KEY_ID')) ||
+    (await secretsManager.getSecret('CDP_API_KEY_NAME')) || '';
+  const keySecret = (await secretsManager.getSecret('COINBASE_READONLY_API_SECRET_RAW')) ||
+    (await secretsManager.getSecret('COINBASE_API_SECRET_RAW')) ||
+    (await secretsManager.getSecret('CDP_API_KEY_PRIVATE_KEY')) || '';
+  if (!keyId.trim() || !keySecret.trim()) return { status: 'NOT_CONFIGURED', balances: [], observedAt: null };
+  const credentials = parseCoinbaseCredentials(keyId, keySecret);
+  if (!credentials.isValid || credentials.keyType !== 'cdp_ec') {
+    return { status: 'INVALID_CDP_CREDENTIALS', balances: [], observedAt: null };
+  }
+  try {
+    const observedAt = new Date().toISOString();
+    const balances = await fetchCoinbaseReadOnlyBalances({ keyId, secretRaw: keySecret, request: coinbaseRequest, observedAt });
+    return { status: 'LIVE_PROVIDER_RESPONSE', balances, observedAt };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'PROVIDER_ERROR';
+    return { status: code.startsWith('COINBASE_') ? code : 'PROVIDER_ERROR', balances: [], observedAt: null };
+  }
+}
+
+function isProviderOwner(user: any, provider: 'KRAKEN' | 'CIRCLE'): boolean {
+  const ownerUserId = String(process.env[`${provider}_OWNER_USER_ID`] || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+  const ownerEmail = String(process.env[`${provider}_OWNER_EMAIL`] || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+  return Boolean((ownerUserId && String(user?.id || '') === ownerUserId) ||
+    (ownerEmail && String(user?.email || '').trim().toLowerCase() === ownerEmail));
+}
+
+async function readKrakenForUser(user: any): Promise<{ status: string; balances: KrakenProviderBalance[] }> {
+  if (!isProviderOwner(user, 'KRAKEN')) return { status: 'OWNER_BINDING_REQUIRED', balances: [] };
+  const key = (await secretsManager.getSecret('KRAKEN_READONLY_API_KEY')) || (await secretsManager.getSecret('KRAKEN_API_KEY')) || '';
+  const secret = (await secretsManager.getSecret('KRAKEN_READONLY_API_SECRET')) || (await secretsManager.getSecret('KRAKEN_API_SECRET')) || '';
+  if (!key.trim() || !secret.trim()) return { status: 'NOT_CONFIGURED', balances: [] };
+  try {
+    return { status: 'LIVE_PROVIDER_RESPONSE', balances: await fetchKrakenReadOnlyBalances({ key, secret, request: krakenPrivateReadRequest }) };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'PROVIDER_ERROR';
+    return { status: code.startsWith('KRAKEN_') ? code : 'PROVIDER_ERROR', balances: [] };
+  }
+}
+
+async function readCircleForUser(user: any): Promise<{ status: string; balances: CircleProviderBalance[] }> {
+  if (!isProviderOwner(user, 'CIRCLE')) return { status: 'OWNER_BINDING_REQUIRED', balances: [] };
+  const [apiKey, walletId] = await Promise.all([
+    secretsManager.getSecret('CIRCLE_PRODUCTION_API_KEY'),
+    secretsManager.getSecret('CIRCLE_PRODUCTION_WALLET_ID')
+  ]);
+  if (!apiKey || !walletId) {
+    return { status: process.env.Circle_sandbox_key ? 'SANDBOX_CREDENTIAL_IGNORED' : 'PRODUCTION_WALLET_NOT_CONFIGURED', balances: [] };
+  }
+  try {
+    return { status: 'LIVE_PROVIDER_RESPONSE', balances: await fetchCircleProductionWalletBalances({ apiKey, walletId }) };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'PROVIDER_ERROR';
+    return { status: code.startsWith('CIRCLE_') ? code : 'PROVIDER_ERROR', balances: [] };
+  }
+}
+
+function withProviderObservations(snapshot: any, providerBalances: Array<CoinbaseProviderBalance | KrakenProviderBalance | CircleProviderBalance>, providerStatuses: Record<string, string>): any {
+  const providerEvidence = new Set(['COINBASE_LIVE_BALANCE_API', 'KRAKEN_LIVE_BALANCE_API', 'CIRCLE_LIVE_BALANCE_API']);
+  const observations = (Array.isArray(snapshot?.observations) ? snapshot.observations : [])
+    .filter((item: any) => !providerEvidence.has(item?.evidence));
+  const live = buildUnifiedAssetSnapshot([], [], [], [], providerBalances).observations;
+  const merged = [...observations, ...live];
+  const sourceCounts = {
+    ...(snapshot?.sourceCounts || {}),
+    PROVIDER_API: merged.filter((item) => item.source === 'PROVIDER_API').length
+  };
+  const networks = (Array.isArray(snapshot?.networks) ? snapshot.networks : [])
+    .filter((item: any) => !['Coinbase ', 'Kraken ', 'Circle '].some((prefix) => String(item?.network || '').startsWith(prefix)));
+  for (const [provider, status] of Object.entries(providerStatuses)) {
+    if (provider === 'alchemy') continue; // Alchemy is a chain RPC source, not an exchange account.
+    const balances = providerBalances.filter((item) => item.provider.toLowerCase() === provider);
+    if (balances.length || status !== 'OWNER_BINDING_REQUIRED') {
+      const profile = provider === 'circle' ? 'mainnet wallet' : 'spot';
+      networks.push({ network: `${provider[0].toUpperCase()}${provider.slice(1)} ${profile}`, status, observationCount: balances.length, errors: status === 'LIVE_PROVIDER_RESPONSE' ? 0 : 1 });
+    }
+  }
+  return { ...snapshot, observations: merged, sourceCounts, networks, providerStatuses: { ...(snapshot?.providerStatuses || {}), ...providerStatuses } };
+}
+
+function alchemyDiscoveryStatus(scans: Array<{ status: string; errors: Array<{ code?: string }> }>): string {
+  const indexedFailures = scans.reduce((sum, scan) => sum + scan.errors.filter((error) => error.code === 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE').length, 0);
+  const attemptedChains = scans.filter((scan) => scan.status === 'SUCCESS' || scan.status === 'PARTIAL');
+  if (!attemptedChains.length) return 'NO_EVM_WATCH_ADDRESSES';
+  if (indexedFailures === 0) return 'INDEXED_RPC_DISCOVERY_ACTIVE';
+  return indexedFailures < attemptedChains.length ? 'PARTIAL' : 'INDEXED_DISCOVERY_UNAVAILABLE';
+}
+
+unifiedAssetsRouter.get('/api/coinbase/balances', requireAuthenticatedUser, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const result = await readCoinbaseForUser(req.user);
+  if (result.status !== 'LIVE_PROVIDER_RESPONSE') {
+    return res.status(result.status === 'OWNER_BINDING_REQUIRED' ? 403 : result.status === 'NOT_CONFIGURED' ? 503 : 502)
+      .json({ success: false, status: result.status, balances: [], message: 'Coinbase account balances were not verified; no cached or ledger balance was substituted.' });
+  }
+  return res.status(200).json({ success: true, status: result.status, source: 'coinbase_advanced_trade_live_api', balances: result.balances, observedAt: result.observedAt });
+});
+
+unifiedAssetsRouter.get('/api/kraken/balances', requireAuthenticatedUser, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const result = await readKrakenForUser(req.user);
+  if (result.status !== 'LIVE_PROVIDER_RESPONSE') return res.status(result.status === 'OWNER_BINDING_REQUIRED' ? 403 : result.status === 'NOT_CONFIGURED' ? 503 : 502)
+    .json({ success: false, status: result.status, balances: [], message: 'Kraken account balances were not verified; no cached or ledger balance was substituted.' });
+  return res.status(200).json({ success: true, status: result.status, source: 'kraken_spot_live_api', balances: result.balances, observedAt: new Date().toISOString() });
+});
+
+unifiedAssetsRouter.get('/api/circle/balances', requireAuthenticatedUser, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const result = await readCircleForUser(req.user);
+  if (result.status !== 'LIVE_PROVIDER_RESPONSE') return res.status(result.status === 'OWNER_BINDING_REQUIRED' ? 403 : result.status === 'PRODUCTION_WALLET_NOT_CONFIGURED' || result.status === 'SANDBOX_CREDENTIAL_IGNORED' ? 503 : 502)
+    .json({ success: false, status: result.status, balances: [], message: 'Circle production wallet balances were not verified; sandbox data and other sources were not substituted.' });
+  return res.status(200).json({ success: true, status: result.status, source: 'circle_w3s_live_api', balances: result.balances, observedAt: new Date().toISOString() });
+});
+
+// Register public addresses submitted by the authenticated profile. These are watch targets only,
+// never proof of ownership, signing authority, or spendability.
+unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUser, async (req: any, res: any) => {
+  try {
+    const submitted = Array.isArray(req.body?.addresses) ? req.body.addresses : [];
+    if (submitted.length < 1 || submitted.length > 50) {
+      return res.status(400).json({ success: false, error: 'INVALID_WALLET_ADDRESS_BATCH', message: 'Submit between 1 and 50 public addresses.' });
+    }
+    const valid: Array<{ chain: 'ethereum' | 'bitcoin' | 'solana'; address: string }> = [];
+    for (const entry of submitted) {
+      const chain = String(entry?.chain || '').toLowerCase();
+      const address = String(entry?.address || '').trim();
+      const ok = chain === 'ethereum' ? /^0x[a-fA-F0-9]{40}$/.test(address)
+        : chain === 'bitcoin' ? (/^(bc1|tb1)[ac-hj-np-z02-9]{11,71}$/i.test(address) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(address))
+        : chain === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) : false;
+      if (!ok) return res.status(400).json({ success: false, error: 'INVALID_PUBLIC_WALLET_ADDRESS', message: 'One or more addresses failed network-format validation.' });
+      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address });
+    }
+    const inserted = db.registerWatchAddresses(String(req.user.id), valid);
+    return res.status(200).json({ success: true, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
+  } catch (error) {
+    return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
+  }
+});
+
+// Dedicated read-only endpoint. It deliberately does not mount the broader custom API router.
+unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
+  try {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const cached = await readEncryptedUnifiedAssetSnapshot(String(req.user.id));
+    if (cached) {
+      const [coinbase, kraken, circle] = await Promise.all([
+        readCoinbaseForUser(req.user), readKrakenForUser(req.user), readCircleForUser(req.user)
+      ]);
+      const providerBalances = [...coinbase.balances, ...kraken.balances, ...circle.balances];
+      const snapshot = withProviderObservations(cached.snapshot, providerBalances, {
+        coinbase: coinbase.status, kraken: kraken.status, circle: circle.status,
+        alchemy: 'CACHED_RPC_SCAN_PROVIDER_DETAIL_UNAVAILABLE'
+      });
+      return res.status(200).json({
+        success: true,
+        scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
+        limitations: [
+          'Cached observations are source-separated. Ownership, signing authority, and spendability are not asserted.',
+          'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
+          'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
+        ],
+        ...snapshot,
+        cache: { source: 'ENCRYPTED_PERSISTENT_SYNC_WORKER', ageMs: cached.ageMs, generatedAt: cached.generatedAt }
+      });
+    }
+
+    const ledgerWallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as Array<Record<string, any>>;
+    if (!Array.isArray(ledgerWallets)) {
+      return res.status(503).json({ success: false, error: 'USER_WALLET_INVENTORY_UNAVAILABLE', message: 'Wallet records are unavailable; no inventory was asserted.' });
+    }
+    const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
+      id: String(wallet.id || ''),
+      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+    })));
+    const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const allowImportedRegistry = Boolean(
+      (importedOwnerUserId && String(req.user.id) === importedOwnerUserId) ||
+      (importedOwnerEmail && String(req.user.email || '').trim().toLowerCase() === importedOwnerEmail)
+    );
+    const evmTargets = allowImportedRegistry ? mergeEvmWatchTargets(buildEvmWatchTargets(), userWalletTargets) : userWalletTargets;
+    const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+
+    const bitcoinAudits = await Promise.all(ledgerWallets.map(async (wallet: any) => {
+      const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
+      if (!address) return null;
+      const expectedLedgerSats = String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase() === 'BTC' ? btcBalanceToSats(wallet.balance) : null;
+      return { walletRecordId: String(wallet.id || ''), audit: await auditBitcoinAddressUtxos({
+        address, expectedLedgerSats, network: process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet'
+      }) };
+    }));
+    const solanaScans = await Promise.all(ledgerWallets.map(async (wallet: any) => {
+      const address = String(wallet.publicAddressSolana || wallet.public_address_solana || '').trim();
+      if (!address) return null;
+      return scanSolanaWallet({ id: String(wallet.id || ''), address }, {
+        rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0],
+        network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta'
+      });
+    }));
+
+    const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
+    const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
+    const isWiseOwner = Boolean((ownerUserId && String(req.user.id) === ownerUserId) ||
+      (ownerEmail && String(req.user.email || '').trim().toLowerCase() === ownerEmail));
+    let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number | string; observedAt: string }> = [];
+    if (isWiseOwner) {
+      try {
+        const balances = await fetchWiseLiveBalances();
+        wiseProviderBalances = balances.map((balance) => ({
+          provider: 'Wise', profileType: String(balance.type || 'profile'),
+          currency: String(balance.currency || ''), amount: Number(balance.amount),
+          providerAccountRef: String(balance.profileId || '') + ':' + String(balance.balanceId || ''),
+          observedAt: new Date().toISOString()
+        }));
+      } catch { /* Provider balances stay absent when live verification fails. */ }
+    }
+    const [coinbase, kraken, circle] = await Promise.all([
+      readCoinbaseForUser(req.user), readKrakenForUser(req.user), readCircleForUser(req.user)
+    ]);
+    const providerBalances = [...wiseProviderBalances, ...coinbase.balances, ...kraken.balances, ...circle.balances];
+
+    const snapshot = buildUnifiedAssetSnapshot(
+      ledgerWallets, evmScans,
+      bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
+      solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
+      providerBalances
+    );
+    const pricing = await enrichAssetPrices(snapshot.observations);
+    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
+    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
+    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
+
+    return res.status(200).json({
+      success: true,
+      scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
+      limitations: [
+        'Provider-held balances require explicit owner binding and live provider responses.',
+        'Imported addresses remain unverified and are excluded from on-chain valuation.',
+        'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC; otherwise configured watch contracts only.',
+        'Bitcoin and Solana scans use public addresses stored on authenticated wallet records and configured networks.',
+        'Prices may be partial/rate-limited; missing prices remain null.',
+        'Internal ledger/provider fiat are excluded from on-chain valuation to avoid double counting.',
+        'Address records are not proof of ownership, signing authority, or spendability. No transactions are executed.'
+      ],
+      ...snapshot,
+      providerStatuses: { coinbase: coinbase.status, kraken: kraken.status, circle: circle.status, alchemy: alchemyDiscoveryStatus(evmScans) },
+      observations: pricing.observations,
+      valuation: {
+        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
+        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
+        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
+        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
+        excludesInternalLedger: true
+      },
+      pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
+    });
+  } catch {
+    return res.status(503).json({
+      success: false, error: 'UNIFIED_ASSET_SNAPSHOT_FAILED',
+      message: 'Read-only asset observations are unavailable. No ledger or wallet state was changed.'
+    });
+  }
+});
+
+export default unifiedAssetsRouter;

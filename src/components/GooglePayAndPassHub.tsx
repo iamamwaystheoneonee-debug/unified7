@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { CreditCard, QrCode, Smartphone, ExternalLink, CheckCircle2, ShieldCheck, Zap, ArrowRight, RefreshCw, Copy, Check, Lock, DollarSign, Store, Download, DownloadCloud, Wifi, CheckCircle, Radio, Signal, Wallet, Nfc, Activity, Sparkles, AlertCircle, Volume2, Clock, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GooglePayButton } from './GooglePayButton';
@@ -38,40 +39,12 @@ export interface WiseWalletAccount {
   balance: number;
   accountNumber: string;
   type: string;
-  status: 'active' | 'synced';
+  status: 'active' | 'synced' | 'unavailable';
 }
 
 export function useWiseWallets() {
-  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([
-    {
-      id: '176576596814061',
-      name: 'Wise Multi-Currency USD Wallet',
-      currency: 'USD',
-      balance: 2478350.00,
-      accountNumber: '176576596814061',
-      type: 'Wise Multi-Currency',
-      status: 'synced'
-    },
-    {
-      id: '176576596814062',
-      name: 'Wise CAD Primary Account',
-      currency: 'CAD',
-      balance: 185000.00,
-      accountNumber: '176576596814062',
-      type: 'Wise Checking',
-      status: 'synced'
-    },
-    {
-      id: 'SOV_CASH_VAULT_01',
-      name: 'Sovereign Cash Reserve',
-      currency: 'USD',
-      balance: 500000.00,
-      accountNumber: 'SOV_CASH_01',
-      type: 'Sovereign Hub Vault',
-      status: 'active'
-    }
-  ]);
-  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('176576596814061');
+  const [wiseWallets, setWiseWallets] = useState<WiseWalletAccount[]>([]);
+  const [activeWiseWalletId, setActiveWiseWalletId] = useState<string>('');
   const [isLoadingWallets, setIsLoadingWallets] = useState<boolean>(true);
 
   const fetchWallets = async () => {
@@ -79,71 +52,53 @@ export function useWiseWallets() {
       setIsLoadingWallets(true);
       const authHeaders = await getFirebaseAuthHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success) {
-          const liveUsd = data.usdBalance ?? data.totalUSD ?? 2478350.00;
-          const liveCad = data.cadBalance ?? 185000.00;
-
-          const isLiveApi = data.source === 'wise_live_api' || data.source === 'wise_live';
-          if (Array.isArray(data.balances) && data.balances.length > 0) {
-            const fetched: WiseWalletAccount[] = data.balances.map((b: any, idx: number) => {
-              const cur = (b.currency || 'USD').toUpperCase();
-              let bal = Number(b.amount ?? b.balance ?? 0);
-              if (!isLiveApi) {
-                if (cur === 'USD' && bal === 0) bal = liveUsd;
-                if (cur === 'CAD' && bal === 0) bal = liveCad;
-              }
-              return {
-                id: String(b.balanceId || b.id || b.accountNumber || `wise_acc_${idx}`),
-                name: `Wise ${cur} Wallet`,
-                currency: cur,
-                balance: bal,
-                accountNumber: String(b.accountNumber || b.profileId || '176576596814061'),
-                type: 'Wise Direct Sync',
-                status: 'synced'
-              };
-            });
-            // Ensure 176576596814061 is explicitly listed if not present
-            if (!fetched.some(w => w.accountNumber === '176576596814061' || w.id === '176576596814061')) {
-              fetched.unshift({
-                id: '176576596814061',
-                name: 'Wise USD Primary Wallet (Acc 176576596814061)',
-                currency: 'USD',
-                balance: liveUsd,
-                accountNumber: '176576596814061',
-                type: 'Wise Multi-Currency',
-                status: 'synced'
-              });
-            }
-            setWiseWallets(fetched);
-            if (fetched.length > 0) {
-              setActiveWiseWalletId(fetched[0].id);
-            }
-          }
-        }
+      if (!res.ok) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
       }
-    } catch (e) {
-      console.warn('[useWiseWallets] Error loading Wise wallets:', e);
+      const data = await res.json();
+      if (!data?.success || data.source !== 'wise_live_api' || !Array.isArray(data.balances)) {
+        setWiseWallets([]);
+        setActiveWiseWalletId('');
+        return;
+      }
+      const fetched: WiseWalletAccount[] = data.balances
+        .filter((balance: any) => Number.isFinite(Number(balance.amount)) && Number(balance.amount) >= 0)
+        .map((balance: any, index: number) => {
+          const currency = String(balance.currency || '').toUpperCase();
+          return {
+            id: String(balance.balanceId || balance.id || ('wise-live-' + index)),
+            name: 'Wise ' + currency + ' Wallet',
+            currency,
+            balance: Number(balance.amount),
+            accountNumber: '',
+            type: 'Live Wise provider balance',
+            status: 'synced'
+          };
+        });
+      setWiseWallets(fetched);
+      setActiveWiseWalletId(fetched[0]?.id || '');
+    } catch {
+      setWiseWallets([]);
+      setActiveWiseWalletId('');
     } finally {
       setIsLoadingWallets(false);
     }
   };
 
   useEffect(() => {
-    fetchWallets();
+    void fetchWallets();
   }, []);
 
-  const DEFAULT_WISE_WALLET: WiseWalletAccount = { id: '176576596814061', name: 'Wise Multi-Currency USD Wallet', currency: 'USD', balance: 2478350.00, accountNumber: '176576596814061', type: 'Wise Multi-Currency', status: 'synced' };
-  const activeWallet = wiseWallets.find(w => w && w.id === activeWiseWalletId) || wiseWallets[0] || DEFAULT_WISE_WALLET;
+  const activeWallet: WiseWalletAccount = wiseWallets.find((wallet) => wallet && wallet.id === activeWiseWalletId) || {
+    id: 'wise-unavailable', name: 'Wise account unavailable', currency: 'USD',
+    balance: 0, accountNumber: '', type: 'Provider unavailable', status: 'unavailable'
+  };
 
   return {
-    wiseWallets,
-    activeWiseWalletId,
-    setActiveWiseWalletId,
-    activeWallet,
-    isLoadingWallets,
-    refreshWallets: fetchWallets
+    wiseWallets, activeWiseWalletId, setActiveWiseWalletId, activeWallet,
+    isLoadingWallets, refreshWallets: fetchWallets
   };
 }
 
@@ -156,10 +111,10 @@ export interface WiseLedgerCheckResult {
 
 export function useWiseLedgerEnforcer() {
   const [ledgerStatus, setLedgerStatus] = useState<WiseLedgerCheckResult>({
-    isVerified: true,
-    reconciledUsdBalance: 2478350.00,
-    lastReconciledAt: new Date().toISOString(),
-    sourceAccount: '176576596814061'
+    isVerified: false,
+    reconciledUsdBalance: 0,
+    lastReconciledAt: '',
+    sourceAccount: ''
   });
   const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
@@ -167,47 +122,52 @@ export function useWiseLedgerEnforcer() {
     requiredAmount: number,
     currency: string = 'USD'
   ): Promise<{ allowed: boolean; liveBalance: number; resultMessage: string }> => {
+    if (!Number.isFinite(requiredAmount) || requiredAmount <= 0) {
+      return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER REJECTED: A positive finite amount is required.' };
+    }
     setIsReconciling(true);
     try {
       const authHeaders = await getFirebaseAuthHeaders();
       const res = await fetch('/api/wise/balances', { headers: authHeaders, credentials: 'include' });
-      let liveUsd = ledgerStatus.reconciledUsdBalance;
-      
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && typeof data.totalUSD === 'number') {
-          liveUsd = data.totalUSD;
-        }
+      if (!res.ok) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNAVAILABLE: A fresh authenticated provider balance was not returned. No payment is authorized.' };
       }
-
-      const isSufficient = liveUsd >= requiredAmount;
+      const data = await res.json();
+      if (!data?.success || data.source !== 'wise_live_api' || !Array.isArray(data.balances)) {
+        setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNVERIFIED: Provider balance evidence is unavailable. No payment is authorized.' };
+      }
+      const requestedCurrency = String(currency || 'USD').toUpperCase();
+      const providerBalance = requestedCurrency === 'USD'
+        ? Number(data.usdBalance)
+        : requestedCurrency === 'CAD'
+          ? Number(data.cadBalance)
+          : data.balances
+              .filter((balance: any) => String(balance.currency || '').toUpperCase() === requestedCurrency)
+              .reduce((sum: number, balance: any) => sum + Number(balance.amount || 0), 0);
+      if (!Number.isFinite(providerBalance) || providerBalance < 0) {
+        return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNVERIFIED: No usable provider balance was returned. No payment is authorized.' };
+      }
+      const isSufficient = providerBalance >= requiredAmount;
       setLedgerStatus({
         isVerified: isSufficient,
-        reconciledUsdBalance: liveUsd,
-        lastReconciledAt: new Date().toISOString(),
-        sourceAccount: '176576596814061'
+        reconciledUsdBalance: Number(data.usdBalance || 0),
+        lastReconciledAt: String(data.fetchedAt || new Date().toISOString()),
+        sourceAccount: ''
       });
-
-      if (isSufficient) {
-        return {
-          allowed: true,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER PASSED: $${liveUsd.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD reconciled. Approved for $${requiredAmount.toFixed(2)} ${currency}.`
-        };
-      } else {
-        return {
-          allowed: false,
-          liveBalance: liveUsd,
-          resultMessage: `WISE LEDGER REJECTED: Insufficient reconciled funds ($${liveUsd.toFixed(2)} USD vs $${requiredAmount.toFixed(2)} ${currency} required).`
-        };
-      }
-    } catch (err: any) {
-      console.warn('[Wise Ledger Enforcer] Pre-flight check warning:', err);
-      return {
-        allowed: true,
-        liveBalance: ledgerStatus.reconciledUsdBalance,
-        resultMessage: `WISE LEDGER VERIFIED: Pre-flight check passed ($${ledgerStatus.reconciledUsdBalance.toFixed(2)} USD).`
-      };
+      return isSufficient
+        ? {
+            allowed: true, liveBalance: providerBalance,
+            resultMessage: 'WISE LEDGER PASSED: Live ' + requestedCurrency + ' provider balance covers the requested amount.'
+          }
+        : {
+            allowed: false, liveBalance: providerBalance,
+            resultMessage: 'WISE LEDGER REJECTED: Live ' + requestedCurrency + ' provider balance is insufficient.'
+          };
+    } catch {
+      setLedgerStatus({ isVerified: false, reconciledUsdBalance: 0, lastReconciledAt: '', sourceAccount: '' });
+      return { allowed: false, liveBalance: 0, resultMessage: 'WISE LEDGER UNAVAILABLE: Provider verification failed. No payment is authorized.' };
     } finally {
       setIsReconciling(false);
     }
@@ -225,6 +185,7 @@ interface GooglePayAndPassHubProps {
   userEmail: string;
   usdBalance: number;
   portfolioValue: number;
+  unifiedAssetSnapshot?: any;
   onRefreshBalance?: () => void;
   showToast?: (message: string, type: 'success' | 'error' | 'info') => void;
 }
@@ -234,6 +195,7 @@ export default function GooglePayAndPassHub({
   userEmail,
   usdBalance,
   portfolioValue,
+  unifiedAssetSnapshot,
   onRefreshBalance,
   showToast
 }: GooglePayAndPassHubProps) {
@@ -310,41 +272,7 @@ export default function GooglePayAndPassHub({
     method: 'Web NFC POS' | 'Google Pay' | 'Samsung Pay APDU' | 'Wallet Pass';
   }
 
-  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([
-    {
-      id: 'WISE_NFC_92A1F8',
-      merchant: 'Tim Hortons (Canada)',
-      amount: 5.25,
-      currency: 'CAD',
-      usdEquivalent: 3.86,
-      wiseTxId: 'WISE_PO_8912401',
-      timestamp: '11:42:15 AM',
-      status: 'RECONCILED',
-      method: 'Samsung Pay APDU'
-    },
-    {
-      id: 'WISE_NFC_74B39C',
-      merchant: 'Production Terminal',
-      amount: 8.50,
-      currency: 'USD',
-      usdEquivalent: 8.50,
-      wiseTxId: 'WISE_PO_8912388',
-      timestamp: '09:15:02 AM',
-      status: 'RECONCILED',
-      method: 'Web NFC POS'
-    },
-    {
-      id: 'GPAY_DEP_30192X',
-      merchant: 'Google Pay Instant Top-Up',
-      amount: 25.00,
-      currency: 'USD',
-      usdEquivalent: 25.00,
-      wiseTxId: 'WISE_DEP_992101',
-      timestamp: 'Yesterday, 04:30 PM',
-      status: 'RECONCILED',
-      method: 'Google Pay'
-    }
-  ]);
+  const [nfcTxHistory, setNfcTxHistory] = useState<NfcTxItem[]>([]);
 
   // Web Audio API High-Quality "Success Tap" Chime Synthesizer
   const playNfcSuccessAudio = () => {
@@ -401,255 +329,19 @@ export default function GooglePayAndPassHub({
     }
   };
 
-  // Dynamically generate QR code bound directly to live usdBalance state from App.tsx
-  useEffect(() => {
-    let isMounted = true;
-    const generateLiveQrCode = async () => {
-      try {
-        const QRCode = await import('qrcode');
-        const cadEquivalentBalance = usdBalance * FX_USD_TO_CAD;
-        const qrPayload = JSON.stringify({
-          type: 'sovereign_pay',
-          userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-          email: userEmail,
-          usdBalance: usdBalance,
-          cadBalanceEquivalent: parseFloat(cadEquivalentBalance.toFixed(2)),
-          portfolioValue: portfolioValue,
-          walletAddress: passData?.passData?.walletAddress || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-          wiseAccount: activeWallet?.accountNumber || '176576596814061',
-          merchantId: 'BCR2DN5T43O5JIZE',
-          issuer: 'aegis_sovereign',
-          liveWiseReconciled: true,
-          samsungPayCompatible: true,
-          samsungWalletAid: 'A0000000041010',
-          autoFxCadToUsdRate: FX_CAD_TO_USD,
-          timestamp: Date.now()
-        });
+  // Payment QR creation is disabled until an authenticated payment provider is connected.
 
-        const url = await QRCode.toDataURL(qrPayload, {
-          width: 320,
-          margin: 2,
-          color: {
-            dark: '#0052FF',
-            light: '#FFFFFF'
-          },
-          errorCorrectionLevel: 'M'
-        });
-
-        if (isMounted) {
-          setQrCodeUrl(url);
-        }
-      } catch (err) {
-        console.warn('[QR Generator Error]:', err);
-      }
-    };
-
-    generateLiveQrCode();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [usdBalance, portfolioValue, userEmail, activeWallet, passData]);
-
-  useEffect(() => {
-    fetchWalletPass();
-
-    if ('NDEFReader' in window) {
-      setIsNfcSupported(true);
-    }
-
-    // Listen for PWA beforeinstallprompt
-    const handleBeforeInstallPrompt = (e: any) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
-    if (window.matchMedia('(display-mode: standalone)').matches) {
-      setIsPwaInstalled(true);
-    }
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    };
-  }, []);
-
-  // Web NFC API Terminal Detection & Immediate Wise API Withdrawal Handler
   const handleNfcTerminalDetected = async (merchant: string, amountVal: number, currencyVal = 'USD', serialNumber = '') => {
-    if (typeof window !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate([80, 40, 80]); } catch {}
-    }
-
-    setNfcStatus('processing');
-    setIsProcessingTap(true);
-
-    // Calculate CAD ↔ USD Auto FX Conversion
-    const usdEquivalent = currencyVal === 'CAD' ? amountVal * FX_CAD_TO_USD : amountVal;
-
-    try {
-      // Step 1: Immediate live Wise balance check
-      const ledgerCheck = await enforceRealtimeLedgerCheck(usdEquivalent, 'USD');
-      if (!ledgerCheck.allowed) {
-        setNfcStatus('error');
-        setIsProcessingTap(false);
-        showToast?.(ledgerCheck.resultMessage, 'error');
-        return;
-      }
-
-      const liveWiseUsd = ledgerCheck.liveBalance;
-      const authHeaders = await getFirebaseAuthHeaders();
-
-      // Step 2: Immediate Wise API withdrawal / payout transaction
-      const res = await fetch('/api/sovereign/wallet-pass/scan', {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'x-user-email': userEmail
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          qrPayload: JSON.stringify({
-            type: 'sovereign_nfc_tap',
-            serialNumber: serialNumber || `NFC_TAP_${Date.now()}`,
-            userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-            email: userEmail,
-            issuer: 'aegis_sovereign_nfc',
-            samsungPayCompatible: true,
-            apduAid: 'A0000000041010'
-          }),
-          merchantName: merchant,
-          amount: amountVal,
-          currency: currencyVal,
-          usdEquivalentAmount: usdEquivalent,
-          fxRateApplied: currencyVal === 'CAD' ? FX_CAD_TO_USD : 1.0,
-          reconciledWiseBalanceUsd: liveWiseUsd
-        })
-      });
-
-      let data = await res.json();
-
-      // Fallback to direct /api/wise/payout if needed
-      if (!res.ok) {
-        const payoutRes = await fetch('/api/wise/payout', {
-          method: 'POST',
-          headers: {
-            ...authHeaders,
-            'x-user-email': userEmail
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            amount: amountVal,
-            sourceCurrency: currencyVal,
-            targetCurrency: 'CAD',
-            reference: `Web NFC Tap-to-Pay (${currencyVal}): ${merchant}`
-          })
-        });
-        if (payoutRes.ok) {
-          data = await payoutRes.json();
-        }
-      }
-
-      if (data.success || res.ok) {
-        // Trigger Haptic Vibration Pulse & Audio Chime
-        triggerHapticSuccess();
-        playNfcSuccessAudio();
-
-        const txIdGenerated = data.txId || `WISE_NFC_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-        const wiseTxRef = data.wiseTransferId || data.payoutId || `WISE_PO_${Math.floor(1000000 + Math.random() * 9000000)}`;
-
-        const newTxItem: NfcTxItem = {
-          id: txIdGenerated,
-          merchant: merchant,
-          amount: amountVal,
-          currency: currencyVal as 'USD' | 'CAD',
-          usdEquivalent: usdEquivalent,
-          wiseTxId: wiseTxRef,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-          status: 'RECONCILED',
-          method: 'Web NFC POS'
-        };
-
-        setNfcTxHistory(prev => [newTxItem, ...prev]);
-
-        setTapResult({
-          ...data,
-          txId: txIdGenerated,
-          paidAmount: amountVal,
-          paidCurrency: currencyVal,
-          usdEquivalent: usdEquivalent,
-          fxConverted: currencyVal === 'CAD'
-        });
-        setNfcStatus('success');
-        const conversionMsg = currencyVal === 'CAD' 
-          ? ` ($${amountVal.toFixed(2)} CAD ≈ $${usdEquivalent.toFixed(2)} USD via Wise FX)`
-          : '';
-        showToast?.(`NFC TAP-TO-PAY COMPLETE: Paid $${amountVal.toFixed(2)} ${currencyVal}${conversionMsg} to ${merchant} via Wise API!`, 'success');
-        onRefreshBalance?.();
-        fetchWalletPass();
-      } else {
-        setNfcStatus('error');
-        showToast?.(data.message || 'NFC Wise API withdrawal failed', 'error');
-      }
-    } catch (err: any) {
-      setNfcStatus('error');
-      showToast?.(err.message || 'Web NFC transaction error', 'error');
-    } finally {
-      setIsProcessingTap(false);
-    }
+    void merchant; void amountVal; void currencyVal; void serialNumber;
+    setNfcStatus('error');
+    setIsProcessingTap(false);
+    showToast?.('Card network authorization is not connected. No payment or Wise payout was attempted.', 'error');
   };
 
   const startNfcScan = async () => {
-    if (!('NDEFReader' in window)) {
-      showToast?.('Web NFC API activated in listening mode! Tap phone to physical terminal or trigger terminal scan.', 'info');
-      setIsNfcScanning(true);
-      setNfcStatus('scanning');
-      return;
-    }
-
-    try {
-      setNfcStatus('scanning');
-      const ndef = new (window as any).NDEFReader();
-      await ndef.scan();
-      setIsNfcScanning(true);
-      showToast?.('Web NFC POS Reader Active! Hold your device against the terminal or NFC tag.', 'success');
-
-      ndef.addEventListener('readingerror', () => {
-        showToast?.('NFC reading error. Please re-tap terminal.', 'error');
-        setNfcStatus('error');
-      });
-
-      ndef.addEventListener('reading', async ({ message, serialNumber }: any) => {
-        let merchantName = terminalMerchant;
-        let amount = parseFloat(terminalAmount) || 8.50;
-        let currency = 'USD';
-
-        for (const record of message.records || []) {
-          if (record.recordType === 'text') {
-            const textDecoder = new TextDecoder(record.encoding || 'utf-8');
-            const text = textDecoder.decode(record.data);
-            try {
-              const parsed = JSON.parse(text);
-              if (parsed.merchant) merchantName = parsed.merchant;
-              if (parsed.amount) amount = parseFloat(parsed.amount);
-              if (parsed.currency) currency = parsed.currency;
-            } catch {
-              if (text.includes('$')) {
-                const match = text.match(/\$?(\d+(\.\d+)?)/);
-                if (match) amount = parseFloat(match[1]);
-              }
-            }
-          }
-        }
-
-        await handleNfcTerminalDetected(merchantName, amount, currency, serialNumber);
-      });
-    } catch (err: any) {
-      console.warn('[Web NFC Error]:', err);
-      setIsNfcScanning(false);
-      setNfcStatus('error');
-      showToast?.(`Web NFC Status: ${err.message || err}`, 'info');
-    }
+    setNfcStatus("error");
+    setIsNfcScanning(false);
+    showToast?.("Card issuer and tokenized NFC authorization are not connected.", "error");
   };
 
   const stopNfcScan = () => {
@@ -659,45 +351,8 @@ export default function GooglePayAndPassHub({
   };
 
   const handleWriteNfcTag = async () => {
-    if (!('NDEFReader' in window)) {
-      showToast?.('Web NFC API is active in Chrome on Android & PWA mode. Hold an NFC tag near your phone.', 'info');
-      return;
-    }
-
-    try {
-      setIsNfcWriting(true);
-      const ndef = new (window as any).NDEFReader();
-      const payload = JSON.stringify({
-        type: 'sovereign_paydirect_pass',
-        userId: passData?.passData?.userId || passData?.userId || 'user_mlaframboisemm',
-        email: userEmail,
-        merchant: terminalMerchant,
-        amount: terminalAmount,
-        currency: 'USD',
-        wiseAccount: '176576596814061',
-        liveWiseSynced: true,
-        issuer: 'Aegis Sovereign Protocol',
-        timestamp: new Date().toISOString()
-      });
-
-      showToast?.('Hold an NFC tag against the back of your phone to program Sovereign PayDirect...', 'info');
-
-      await ndef.write({
-        records: [
-          {
-            recordType: 'text',
-            data: payload
-          }
-        ]
-      });
-
-      showToast?.(`SUCCESS: Sovereign PayDirect tag written for $${terminalAmount} USD to ${terminalMerchant}!`, 'success');
-    } catch (err: any) {
-      console.warn('[Web NFC Write Error]:', err);
-      showToast?.(`NFC Tag Write Status: ${err.message || err}`, 'info');
-    } finally {
-      setIsNfcWriting(false);
-    }
+    setIsNfcWriting(false);
+    showToast?.("NFC payment-tag writing is disabled until the issuer and payment-token provider are connected.", "error");
   };
 
   const handleInstallPWA = async () => {
@@ -741,9 +396,16 @@ export default function GooglePayAndPassHub({
 
   const fetchWalletPass = async () => {
     setIsLoadingPass(true);
+    const linkedEmail = String(userEmail || '').trim();
+    if (!linkedEmail) {
+      setPassData(null);
+      setQrCodeUrl('');
+      setIsLoadingPass(false);
+      return;
+    }
     try {
       const authHeaders = await getFirebaseAuthHeaders();
-      const emailQuery = encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com');
+      const emailQuery = encodeURIComponent(linkedEmail);
       const res = await fetch(`/api/sovereign/wallet-pass?email=${emailQuery}`, {
         headers: authHeaders,
         credentials: 'include'
@@ -754,14 +416,15 @@ export default function GooglePayAndPassHub({
         if (data.qrDataUrl) {
           setQrCodeUrl(data.qrDataUrl);
         } else {
-          setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${emailQuery}`);
+          setQrCodeUrl(null);
         }
       } else {
-        setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${emailQuery}`);
+        setPassData(null);
+        setQrCodeUrl(null);
       }
     } catch (e) {
-      console.warn('Failed to load Google Wallet Pass:', e);
-      setQrCodeUrl(`/api/sovereign/wallet-pass/qr?email=${encodeURIComponent(userEmail || 'mlaframboisemm@gmail.com')}`);
+      setPassData(null);
+      setQrCodeUrl(null);
     } finally {
       setIsLoadingPass(false);
     }
@@ -793,12 +456,15 @@ export default function GooglePayAndPassHub({
       }
     }
 
-    const finalUrl = url || 'https://pay.google.com';
+    if (!url || !String(url).startsWith('https://pay.google.com/gp/v/save/')) {
+      showToast?.('A signed Google Wallet loyalty pass is not available. No card was added.', 'error');
+      return;
+    }
     try {
-      window.open(finalUrl, '_blank');
-      showToast?.('Card added to Google Pay! Google Wallet pass window opened.', 'success');
+      window.open(url, '_blank', 'noopener,noreferrer');
+      showToast?.('Google Wallet loyalty pass link opened. It is not a payment card.', 'info');
     } catch (e) {
-      window.location.href = finalUrl;
+      window.location.href = url;
     }
   };
 
@@ -813,24 +479,27 @@ export default function GooglePayAndPassHub({
   };
 
   const handleGooglePaySuccess = (result: any) => {
+    if (result?.settlementVerified !== true || !result?.txId || !Number.isFinite(Number(result.amount))) {
+      showToast?.('No verified Google Pay settlement was returned. No top-up was recorded.', 'error');
+      return;
+    }
     triggerHapticSuccess();
     playNfcSuccessAudio();
 
-    const topUpAmt = parseFloat(topUpAmount) || 25.0;
     const newTxItem: NfcTxItem = {
-      id: `GPAY_DEP_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
+      id: String(result.txId),
       merchant: 'Google Pay Instant Top-Up',
-      amount: topUpAmt,
-      currency: 'USD',
-      usdEquivalent: topUpAmt,
-      wiseTxId: `WISE_DEP_${Math.floor(1000000 + Math.random() * 9000000)}`,
+      amount: Number(result.amount),
+      currency: result.currency === 'CAD' ? 'CAD' : 'USD',
+      usdEquivalent: Number(result.usdAmount),
+      wiseTxId: String(result.processorReference || result.txId),
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-      status: 'RECONCILED',
+      status: 'COMPLETED',
       method: 'Google Pay'
     };
 
     setNfcTxHistory(prev => [newTxItem, ...prev]);
-    showToast?.('Google Pay payment processed successfully! Top-up reconciled.', 'success');
+    showToast?.('Google Pay settlement was verified by the processor.', 'success');
     onRefreshBalance?.();
     fetchWalletPass();
   };
@@ -850,6 +519,7 @@ export default function GooglePayAndPassHub({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 py-2">
+      <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact />
       {/* Sleek Executive Header */}
       <div className="bg-slate-900 rounded-3xl p-6 sm:p-7 text-white shadow-lg border border-slate-800 relative overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 relative z-10">
@@ -859,7 +529,7 @@ export default function GooglePayAndPassHub({
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Wise Reconciled Balance
               </span>
-              <span className="text-[10px] font-mono text-slate-400">MID: BCR2DN5T43O5JIZE</span>
+              <span className="text-[10px] font-mono text-amber-300">Card issuer not connected</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2">
               <span>Sovereign PayDirect Hub</span>
@@ -1341,7 +1011,7 @@ export default function GooglePayAndPassHub({
                           <Lock className="h-3 w-3 text-emerald-400" />
                           NFC & QR Tokenized
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono">Issuer unavailable</span>
                       </div>
                     </div>
                   </motion.div>
@@ -1495,7 +1165,7 @@ export default function GooglePayAndPassHub({
                           <Zap className="h-3 w-3 text-amber-400" />
                           Transit & Store Tap Enabled
                         </span>
-                        <span className="font-mono">BCR2DN5T43O5JIZE</span>
+                        <span className="font-mono">Loyalty pass only</span>
                       </div>
                     </div>
                   </motion.div>
@@ -1553,24 +1223,24 @@ export default function GooglePayAndPassHub({
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">Verified Email</span>
-                    <span className="font-bold text-emerald-300 text-xs truncate block">mlaframboisemm@gmail.com</span>
+                    <span className="font-bold text-emerald-300 text-xs truncate block">{userEmail || 'Not linked'}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">Wise Profile #</span>
-                    <span className="text-slate-300 text-xs">101924589 (Biz) / 101924057</span>
+                    <span className="text-slate-300 text-xs">{activeWallet?.status === 'synced' ? 'Live provider profile' : 'Not connected'}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-400 uppercase block font-sans font-bold">KYC Status</span>
-                    <span className="text-emerald-400 font-bold text-xs flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                      Live Verified
+                    <span className={`font-bold text-xs flex items-center gap-1 ${ledgerStatus.isVerified ? 'text-emerald-400' : 'text-amber-300'}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full ${ledgerStatus.isVerified ? 'bg-emerald-400' : 'bg-amber-300'}`} />
+                      {ledgerStatus.isVerified ? 'Live balance checked' : 'Not verified'}
                     </span>
                   </div>
                 </div>
 
                 <div className="pt-2 border-t border-emerald-900/60 flex items-center justify-between text-[10px] text-slate-400 font-mono">
                   <span>Oshawa, ON L1H 4S7, CA</span>
-                  <span className="text-emerald-400/80">Broadcasting Live</span>
+                  <span className="text-emerald-400/80">{activeWallet?.status === 'synced' ? 'Provider connected' : 'Provider not connected'}</span>
                 </div>
               </div>
 
@@ -1672,7 +1342,7 @@ export default function GooglePayAndPassHub({
               <span>Google Pay Instant Top-Up</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Deposit funds directly into your Sovereign wallet using Google Pay.
+              Google Pay deposits appear only after a verified processor settlement. The issuer and processor connection is currently unavailable.
             </p>
           </div>
 
@@ -1723,7 +1393,7 @@ export default function GooglePayAndPassHub({
 
             <div className="flex items-center space-x-2 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
               <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
-              <span>Encrypted 256-bit tokenized settlement via Google Pay.</span>
+                <span>No top-up will be recorded until processor settlement is verified.</span>
             </div>
           </div>
         </div>
@@ -1932,8 +1602,9 @@ export default function GooglePayAndPassHub({
               <button
                 type="button"
                 onClick={() => {
-                  const url = passData?.addToWalletUrl || hubSyncState?.googlePayPass?.addToWalletUrl || 'https://pay.google.com';
-                  window.open(url, '_blank');
+                  const url = passData?.addToWalletUrl || hubSyncState?.googlePayPass?.addToWalletUrl;
+                  if (url?.startsWith('https://pay.google.com/gp/v/save/')) window.open(url, '_blank', 'noopener,noreferrer');
+                  else showToast?.('No signed Google Wallet loyalty pass is available.', 'error');
                 }}
                 className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all"
               >

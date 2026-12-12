@@ -63,7 +63,7 @@ interface EsploraAddress {
  */
 export function btcBalanceToSats(value: unknown): number | null {
   const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
-  if (!/^(?:0|[1-9]\\d*)(?:\\.\\d{1,8})?$/.test(raw)) return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/.test(raw)) return null;
   const [whole, fraction = ''] = raw.split('.');
   try {
     const sats = BigInt(whole) * 100_000_000n + BigInt((fraction + '00000000').slice(0, 8));
@@ -133,8 +133,11 @@ export async function auditBitcoinAddressUtxos(
       throw new Error('expectedLedgerSats must be null or a non-negative safe integer.');
     }
     const bitcoinNetwork = network === 'testnet' ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
-    // Address parsing checks the actual network and checksum, not just a prefix regex.
-    bitcoin.address.toOutputScript(options.address, bitcoinNetwork);
+    try {
+      bitcoin.address.toOutputScript(options.address, bitcoinNetwork);
+    } catch {
+      throw new Error(`Invalid Bitcoin address for ${network}.`);
+    }
 
     const [heightResponse, hashResponse, utxoResponse, addressResponse] = await Promise.all([
       safeFetch(fetcher, `${baseUrl}/blocks/tip/height`, options.signal),

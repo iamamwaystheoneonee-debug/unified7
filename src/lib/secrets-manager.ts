@@ -19,15 +19,73 @@ class SovereignSecretsManager {
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
   private projectId: string;
   private isInitialized = false;
+  private hasWarnedAboutMissingGcpCredentials = false;
 
   constructor() {
-    this.projectId = process.env.GCP_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'sovereign-wealth-hub';
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS || process.env.GCP_PROJECT_ID) {
-      try {
-        this.gcpClient = new SecretManagerServiceClient();
-      } catch (err: any) {
-        console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
+    this.projectId =
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID ||
+      process.env.GCP_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT ||
+      'sovereign-wealth-hub';
+    this.initializeGcpClient();
+  }
+
+  /**
+   * Uses Google Application Default Credentials. On Render/GCP this can be
+   * supplied by workload identity or an attached service account; a local
+   * GOOGLE_APPLICATION_CREDENTIALS file is not mandatory.
+   */
+  private initializeGcpClient(): void {
+    const configuredProjectId =
+      process.env.SOVEREIGN_SECRET_MANAGER_PROJECT_ID ||
+      process.env.GCP_PROJECT_ID ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GCLOUD_PROJECT;
+
+    if (configuredProjectId) {
+      this.projectId = configuredProjectId;
+    }
+    if (this.gcpClient || !configuredProjectId) return;
+
+    // Render does not provide Google ADC metadata by default. Do not create a
+    // client from project ID alone: that causes unhandled metadata-auth
+    // rejections at runtime. Require an explicit credential source, or an
+    // explicit opt-in for platforms that really provide attached ADC.
+    const credentialsJson =
+      process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON ||
+      process.env.GCP_SERVICE_ACCOUNT_JSON;
+    const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    // Render creates an external-account ADC file when GCP_WORKLOAD_IDENTITY_PROVIDER is set.
+    // Treat WIF as an explicit ADC opt-in; never require a long-lived service-account key.
+    const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
+      Boolean(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER?.trim());
+
+    if (!credentialsJson && !credentialsPath && !useAdc) {
+      if (!this.hasWarnedAboutMissingGcpCredentials) {
+        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
+        this.hasWarnedAboutMissingGcpCredentials = true;
       }
+      return;
+    }
+
+    try {
+      if (credentialsJson) {
+        const credentials = JSON.parse(credentialsJson);
+        this.gcpClient = new SecretManagerServiceClient({
+          projectId: configuredProjectId,
+          credentials
+        });
+      } else if (credentialsPath) {
+        this.gcpClient = new SecretManagerServiceClient({
+          projectId: configuredProjectId,
+          keyFilename: credentialsPath
+        });
+      } else if (useAdc) {
+        this.gcpClient = new SecretManagerServiceClient({ projectId: configuredProjectId });
+      }
+    } catch (err: any) {
+      console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
     }
   }
 
@@ -46,6 +104,24 @@ class SovereignSecretsManager {
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
@@ -58,7 +134,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
     ];
 
     let loadedCount = 0;
@@ -86,7 +164,11 @@ class SovereignSecretsManager {
       return cached.value;
     }
 
-    // 1. Try GCP Secret Manager if initialized
+    // Re-check project configuration because server bootstrap may resolve it
+    // from firebase-applet-config.json after this singleton was constructed.
+    this.initializeGcpClient();
+
+    // 1. Try GCP Secret Manager using ADC if initialized
     if (this.gcpClient && this.projectId) {
       try {
         const name = `projects/${this.projectId}/secrets/${key}/versions/latest`;
@@ -123,9 +205,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes: even partial credential disclosure is sensitive.
+    return val && val.length > 0 ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
@@ -135,11 +216,32 @@ class SovereignSecretsManager {
     await this.initializeOnStartup();
 
     const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
       'SOVEREIGN_DB_ENCRYPTION_KEY',
       'MARSHALL_WALLET_PRIVATE_KEY',
       'MAILERSEND_API_KEY',
       'SMTP_PASS',
       'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
       'STRIPE_SECRET_KEY',
       'TWILIO_AUTH_TOKEN',
       'PLAID_SECRET',
@@ -152,7 +254,9 @@ class SovereignSecretsManager {
       'SERVERLESS_EMAIL_API_KEY',
       'DEALROOM_WEBHOOK_SECRET',
       'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
     ];
 
     const inventory: SecretMetadata[] = [];
@@ -162,7 +266,7 @@ class SovereignSecretsManager {
       inventory.push({
         name: key,
         source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
+        lastRefreshedAt: cached?.fetchedAt ? new Date(cached.fetchedAt).toISOString() : 'Unknown',
         isMasked: Boolean(val && val.length > 0),
         valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
       });
