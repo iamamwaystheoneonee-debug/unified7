@@ -3,10 +3,18 @@
   "entries": [
     {
       "id": "pr208",
-      "status": "directly_observed",
-      "date": "2026-12-11",
+      "status": "verified_merged",
+      "date": "2026-12-12",
       "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/pull/208",
-      "scope": "open, unmerged; modernization/portable-platform"
+      "merge_commit": "49ce56a06d0b43917f49fb30ce2b5e68c809c5be",
+      "scope": "merged modernization/portable-platform"
+    },
+    {
+      "id": "local-validation-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "npm ci, npm run lint, npm run build, and npm test passed after restoring dependencies",
+      "commit": "567d0213"
     },
     {
       "id": "circle-fixtures",

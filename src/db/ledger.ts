@@ -293,12 +293,6 @@ class RelationalLedgerDatabase {
       this.lastPersistedState = this.cloneState(this.state);
       return;
     }
-    // In production, a missing ledger file is a recovery incident, not permission
-    // to create a fresh empty database at the configured path.
-    if (!fs.existsSync(DB_FILE_PATH) && process.env.NODE_ENV === 'production') {
-      throw new Error('JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED');
-    }
-
     const dir = path.dirname(DB_FILE_PATH);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });

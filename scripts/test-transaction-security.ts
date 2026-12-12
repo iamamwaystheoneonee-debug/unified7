@@ -130,7 +130,10 @@ async function verifyCircleSandboxStartup() {
     await runInNewContext(awaitableLauncher, {
       __dirname: repoRoot,
       require: (id: string) => {
-        if (id === 'fs') return { existsSync: () => true };
+        if (id === 'fs') return {
+          existsSync: () => true,
+          statSync: () => ({ isFile: () => true, size: 1 }),
+        };
         if (id === 'path') return path;
         if (id === 'child_process') return {};
         if (id === path.join(repoRoot, 'dist', 'server.cjs')) return {};

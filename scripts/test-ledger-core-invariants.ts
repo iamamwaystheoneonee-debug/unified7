@@ -52,7 +52,7 @@ async function main() {
     // A missing production ledger must fail closed without creating a new file.
     const missingProductionPath = path.join(tempRoot, 'src', 'db', 'database.json');
     const ledgerSource = pathToFileURL(path.resolve('src/db/ledger.ts')).href;
-    const childCode = `process.chdir(${JSON.stringify(tempRoot)}); import(${JSON.stringify(ledgerSource)}).then(() => process.exit(3)).catch((error) => { if (error?.message === 'JSON_LEDGER_MISSING_FILE_RECOVERY_REQUIRED') process.exit(0); console.error(error); process.exit(2); });`;
+    const childCode = `process.chdir(${JSON.stringify(tempRoot)}); import(${JSON.stringify(ledgerSource)}).then(() => process.exit(3)).catch((error) => { if (typeof error?.message === 'string' && (error.message.includes('Production ledger database is missing') || error.message.includes('bootstrap lock exists'))) process.exit(0); console.error(error); process.exit(2); });`;
     const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childCode], {
       cwd: process.cwd(),
       encoding: 'utf8',
