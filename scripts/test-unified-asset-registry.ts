@@ -5,7 +5,8 @@ const snapshot = buildUnifiedAssetSnapshot(
   [
     { id: 'ledger-eth', assetSymbol: 'ETH', balance: 3 },
     { id: 'ledger-usd', asset_symbol: 'USD', balance: '120.00' },
-    { id: 'bad-row', assetSymbol: '', balance: 10 }
+    { id: 'bad-row', assetSymbol: '', balance: 10 },
+    { id: 'watch-user-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' }
   ],
   [{
     chainId: 1, chainName: 'Ethereum', status: 'SUCCESS',
@@ -29,15 +30,18 @@ const snapshot = buildUnifiedAssetSnapshot(
   }],
   [],
   [],
-  [{ provider: 'Wise', profileType: 'business', currency: 'CAD', amount: 123.45, observedAt: '2026-11-26T00:00:30.000Z' }],
+  [
+    { provider: 'Wise', profileType: 'business', currency: 'CAD', amount: 123.45, observedAt: '2026-11-26T00:00:30.000Z' },
+    { provider: 'Coinbase', profileType: 'spot', currency: 'USDC', amount: '12.50', available: '12.00', hold: '0.50', providerAccountRef: 'coinbase-account-1', observedAt: '2026-11-26T00:00:30.000Z' }
+  ],
   '2026-11-26T00:01:00.000Z'
 );
 
 assert.equal(snapshot.sourceCounts.INTERNAL_LEDGER, 2);
 assert.equal(snapshot.sourceCounts.ONCHAIN_RPC, 1);
 assert.equal(snapshot.sourceCounts.IMPORTED_REGISTRY, 1);
-assert.equal(snapshot.sourceCounts.PROVIDER_API, 1);
-assert.equal(snapshot.observations.length, 5);
+assert.equal(snapshot.sourceCounts.PROVIDER_API, 2);
+assert.equal(snapshot.observations.length, 6);
 assert.equal(snapshot.valuation.status, 'UNAVAILABLE');
 assert.equal(snapshot.valuation.total, null);
 assert.equal(snapshot.ownership, 'NOT_ASSERTED');
@@ -48,4 +52,47 @@ assert.equal(snapshot.observations[3].addressEvidence, 'IMPORTED_REGISTRY_UNVERI
 assert.equal(snapshot.observations[4].source, 'PROVIDER_API');
 assert.equal(snapshot.observations[4].symbol, 'CAD');
 assert.equal(snapshot.observations[4].evidence, 'WISE_LIVE_BALANCE_API');
+assert.equal(snapshot.observations[5].amount, '12.50');
+assert.equal(snapshot.observations[5].availableAmount, '12.00');
+assert.equal(snapshot.observations[5].heldAmount, '0.50');
+assert.equal(snapshot.observations[5].providerAccountRef, 'coinbase-account-1');
+assert.equal(snapshot.observations[5].spendability, 'NOT_ASSERTED');
+
+const watchOnlySnapshot = buildUnifiedAssetSnapshot(
+  [
+    { id: 'watch-btc-1', assetSymbol: 'WATCH_BITCOIN_ABC123', balance: 0, publicAddressBitcoin: 'bc1qexample' },
+    { id: 'watch-sol-1', assetSymbol: 'WATCH_SOLANA_DEF456', balance: 0, publicAddressSolana: '11111111111111111111111111111111' },
+  ],
+  [],
+  [{
+    walletRecordId: 'watch-btc-1',
+    audit: {
+      status: 'CHAIN_CONSISTENT', network: 'mainnet', address: 'bc1qexample',
+      provider: 'mempool.space Esplora', checkedAt: '2026-11-26T00:00:00.000Z',
+      tipHeight: 100, tipHash: '0xblock', confirmedUtxoCount: 1,
+      unconfirmedUtxoCount: 0, confirmedBalanceSats: 100000000,
+      expectedLedgerSats: null, varianceSats: null, chainStatsBalanceSats: 100000000,
+      utxos: [], errors: []
+    } as any
+  }],
+  [{
+    addressId: 'watch-sol-1', address: '11111111111111111111111111111111',
+    status: 'SUCCESS', slot: 100, errors: [],
+    observations: [{
+      network: 'mainnet-beta', addressId: 'watch-sol-1',
+      address: '11111111111111111111111111111111', asset: 'SOL', mint: null,
+      decimals: 9, rawAmount: '1000000000', formattedAmount: '1', slot: 100,
+      observedAt: '2026-11-26T00:00:00.000Z',
+      evidence: 'SOLANA_JSON_RPC_NATIVE_BALANCE',
+      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
+    }]
+  } as any],
+  [],
+  '2026-11-26T00:01:00.000Z'
+);
+assert.equal(watchOnlySnapshot.observations.length, 2);
+assert.ok(watchOnlySnapshot.observations.every((item) =>
+  item.source === 'ONCHAIN_RPC' && item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+), 'Bitcoin and Solana watch-only records must retain unverified provenance after chain scans.');
+
 console.log('PASS: unified asset registry preserves source provenance and never merges ledger balances with chain observations.');

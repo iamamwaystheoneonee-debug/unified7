@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "pr208",
+      "status": "directly_observed",
+      "date": "2026-12-11",
+      "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/pull/208",
+      "scope": "open, unmerged; modernization/portable-platform"
+    },
+    {
+      "id": "circle-fixtures",
+      "status": "historical_report",
+      "commit": "f88c9f1",
+      "scope": "Circle read-only fixture suites passed"
+    },
+    {
+      "id": "eth-usdc",
+      "status": "historical_report",
+      "commit": "8cb63486",
+      "scope": "signer-bound send, lint/build and read-only simulations; no broadcast"
+    },
+    {
+      "id": "avery-redesign",
+      "status": "historical_report",
+      "commit": "b8e1334a",
+      "scope": "local lint/build/full tests and HTTP health passed; not live avatar acceptance"
+    }
+  ]
+}

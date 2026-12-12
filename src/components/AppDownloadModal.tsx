@@ -31,7 +31,7 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
 }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'pwa' | 'instructions' | 'sdk'>('pwa');
+  const [activeTab, setActiveTab] = useState<'pwa' | 'instructions'>('pwa');
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [isIframe, setIsIframe] = useState<boolean>(false);
 
@@ -88,17 +88,6 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
         showToast('To install: Tap the top-right menu (⋮) and tap "Install app" or "Add to Home Screen".', 'info');
       }
     }
-  };
-
-  const handleDownloadSdk = () => {
-    const link = document.createElement('a');
-    link.href = '/api/download/android-sdk';
-    link.download = 'sovereign-android-sdk.zip';
-    link.target = '_blank';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    showToast('Downloading complete Android Studio SDK (.zip)...', 'success');
   };
 
   const openInDirectBrowser = () => {
@@ -166,30 +155,19 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
             <Info className="h-3.5 w-3.5" />
             <span>2-Step Guide</span>
           </button>
-          <button
-            onClick={() => setActiveTab('sdk')}
-            className={`flex-1 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center space-x-1.5 ${
-              activeTab === 'sdk'
-                ? 'bg-white text-[#0052FF] shadow-xs'
-                : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            <FileArchive className="h-3.5 w-3.5" />
-            <span>Developer SDK (.zip)</span>
-          </button>
         </div>
 
         {/* TAB 1: 1-Tap Mobile Install */}
         {activeTab === 'pwa' && (
           <div className="space-y-4 animate-in fade-in duration-150">
-            {/* Parse Error Notice & Solution */}
+            {/* APK availability notice */}
             <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-900 space-y-1.5">
               <div className="flex items-center space-x-1.5 text-xs font-black text-emerald-800">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                <span>Zero Parse Errors — Installs as Real Android App</span>
+                <span>Verified installation options</span>
               </div>
               <p className="text-[11px] text-emerald-700 leading-relaxed font-medium">
-                Do not open downloaded .apk files directly in Android files (which causes Android's "Problem parsing package" error). Instead, tap <strong>Install App Now</strong> below to install directly to your home screen!
+                Install a browser PWA when this HTTPS origin supports it. APK distribution is available only after a successful locally verified Android build and checksum validation.
               </p>
             </div>
 
@@ -217,11 +195,11 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
                 </div>
                 <div className="flex items-center space-x-1.5 text-slate-300">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                  <span>Offline Ledger Access</span>
+                  <span>Local Browser Cache</span>
                 </div>
                 <div className="flex items-center space-x-1.5 text-slate-300">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                  <span>Biometric Passkeys & NFC</span>
+                  <span>Platform Passkey Support</span>
                 </div>
               </div>
             </div>
@@ -310,58 +288,6 @@ export const AppDownloadModal: React.FC<AppDownloadModalProps> = ({
                 <li>Scroll down and tap <strong>"Add to Home Screen"</strong>.</li>
                 <li>Tap <strong>Add</strong> at top right.</li>
               </ol>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: Complete Android Studio SDK Project (.zip) */}
-        {activeTab === 'sdk' && (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            <div className="bg-slate-900 text-white p-5 rounded-2xl space-y-3 shadow-md">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-blue-400 uppercase tracking-wider flex items-center">
-                  <FolderGit2 className="h-4 w-4 mr-1 text-blue-400" />
-                  Full Android Studio SDK & Gradle Source (.zip)
-                </span>
-                <span className="text-[10px] bg-blue-500/30 text-blue-200 px-2 py-0.5 rounded-full font-mono border border-blue-400/30">
-                  Gradle 8.2 + Android 14
-                </span>
-              </div>
-
-              <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                For developers who want to compile a signed APK file in Android Studio: Download the complete native Android project source archive containing <code className="bg-slate-800 text-blue-300 px-1 py-0.5 rounded font-mono text-[10px]">/android</code>, Gradle wrapper (<code className="text-blue-300">gradlew</code>), native Java activities, and biometrics security.
-              </p>
-
-              <button
-                onClick={handleDownloadSdk}
-                className="w-full py-3 bg-[#0052FF] hover:bg-blue-600 active:scale-95 text-white font-extrabold text-xs rounded-xl transition-all flex items-center justify-center space-x-2 cursor-pointer shadow-lg shadow-blue-900/30"
-              >
-                <Download className="h-4 w-4" />
-                <span>Download sovereign-android-sdk.zip (282 KB)</span>
-              </button>
-            </div>
-
-            {/* Build Terminal Box */}
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 border-b border-slate-800 pb-2">
-                <span className="flex items-center text-slate-300">
-                  <Terminal className="h-3.5 w-3.5 mr-1.5 text-blue-400" />
-                  Android Studio / CLI Compilation
-                </span>
-                <span className="text-gray-500">Gradle Wrapper</span>
-              </div>
-
-              <div className="space-y-2 font-mono text-[11px]">
-                <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800 flex items-center justify-between">
-                  <span className="text-emerald-400 select-all">cd android && ./gradlew assembleDebug</span>
-                  <button
-                    onClick={() => copyToClipboard('cd android && ./gradlew assembleDebug', 'Build Command')}
-                    className="p-1 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    {copiedCmd === 'Build Command' ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
         )}
