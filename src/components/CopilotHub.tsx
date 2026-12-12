@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Send, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import {
+  Bot, Check, ChevronRight, CircleStop, Headphones, LoaderCircle, Mic, MicOff,
+  Send, ShieldAlert, ShieldCheck, Sparkles, Trash2, Volume2, VolumeX
+} from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
 import { buildApiUrl } from '../lib/api-client';
+import { resolveVoiceNavigation } from '../lib/voice-navigation';
+import { AssistantAvatar, type AssistantAvatarMode } from './AssistantAvatar';
 
 interface CopilotHubProps {
   coins: Coin[];
@@ -21,6 +26,25 @@ interface ChatEntry {
   content: string;
 }
 
+interface TrustGrant {
+  capabilities?: string[];
+  state?: string;
+  expiresAt?: string;
+}
+
+interface VoiceRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
 const STARTER_PROMPTS = [
   'Explain how to review a portfolio without making a trade',
   'What should I verify before a crypto transfer?',
@@ -28,8 +52,16 @@ const STARTER_PROMPTS = [
   'How does MFA protect my UNIFIED7 account?'
 ];
 
+function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
+  return voices.find((voice) => voice.name === preferredName)
+    ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name));
+}
+
+function isActiveGrant(grant: TrustGrant, now: number): boolean {
+  return grant.state === 'ACTIVE' && typeof grant.expiresAt === 'string' && Date.parse(grant.expiresAt) > now;
+}
+
 export default function CopilotHub({
-  usdBalance,
   transactions,
   showToast,
   onNavigateTab
@@ -38,17 +70,125 @@ export default function CopilotHub({
     {
       id: 'welcome',
       role: 'assistant',
-      content: 'UNIFIED7 AI is a provider-backed assistant for education and app guidance. It cannot execute trades, move funds, change account settings, or claim live provider data.'
+      content: 'Hi, I’m Avery, UNIFIED7’s AI guide. I can answer general questions and open supported areas of your workspace. I can’t submit financial transactions or change account settings.'
     }
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [providerStatus, setProviderStatus] = useState<'unchecked' | 'available' | 'unavailable'>('unchecked');
+  const [listening, setListening] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('Voice is off until you enable it.');
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceName, setSelectedVoiceName] = useState('');
+  const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
+  const [speechPulse, setSpeechPulse] = useState(0);
+  const [trustStatus, setTrustStatus] = useState<'loading' | 'ready' | 'mfa-required' | 'unavailable'>('loading');
+  const [activeCapabilities, setActiveCapabilities] = useState<string[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<VoiceRecognition | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, loading]);
+
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) {
+      setVoiceStatus('Spoken replies are not supported in this browser.');
+      return;
+    }
+    const synthesis = window.speechSynthesis;
+    const updateVoices = () => setVoices(synthesis.getVoices());
+    const previousHandler = synthesis.onvoiceschanged;
+    updateVoices();
+    synthesis.onvoiceschanged = updateVoices;
+    return () => {
+      if (synthesis.onvoiceschanged === updateVoices) synthesis.onvoiceschanged = previousHandler;
+      synthesis.cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const loadTrustGrants = async () => {
+      try {
+        const response = await fetch(buildApiUrl('/api/v1/trust/grants'), {
+          credentials: 'include',
+          cache: 'no-store'
+        });
+        if (!active) return;
+        if (response.status === 401 || response.status === 403) {
+          setTrustStatus('mfa-required');
+          return;
+        }
+        if (!response.ok) {
+          setTrustStatus('unavailable');
+          return;
+        }
+        const payload: unknown = await response.json();
+        if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { grants?: unknown }).grants)) {
+          throw new Error('Invalid Trust Mesh grant response.');
+        }
+        const grants = (payload as { grants: TrustGrant[] }).grants;
+        const now = Date.now();
+        const capabilities = grants
+          .filter((grant) => isActiveGrant(grant, now))
+          .flatMap((grant) => Array.isArray(grant.capabilities) ? grant.capabilities : [])
+          .filter((capability): capability is string => typeof capability === 'string');
+        setActiveCapabilities([...new Set(capabilities)]);
+        setTrustStatus('ready');
+      } catch {
+        if (active) setTrustStatus('unavailable');
+      }
+    };
+    void loadTrustGrants();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => () => {
+    recognitionRef.current?.abort();
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  }, []);
+
+  const speakMessage = (id: string, text: string) => {
+    if (!('speechSynthesis' in window)) {
+      setVoiceStatus('Spoken replies are not supported in this browser.');
+      showToast('Spoken replies are not supported in this browser.', 'error');
+      return;
+    }
+    const synthesis = window.speechSynthesis;
+    synthesis.cancel();
+    const voice = chooseAssistantVoice(synthesis.getVoices(), selectedVoiceName);
+    if (!voice) {
+      setVoiceStatus('No feminine voice is available yet. Choose an available voice from the selector.');
+      showToast('Choose an available voice before playing this reply.', 'error');
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
+    utterance.rate = 0.96;
+    utterance.pitch = 1.04;
+    utterance.volume = 1;
+    utterance.onstart = () => {
+      setActiveSpeechId(id);
+      setVoiceStatus(`Speaking with ${voice.name}.`);
+    };
+    utterance.onboundary = () => setSpeechPulse((pulse) => pulse + 1);
+    utterance.onend = () => setActiveSpeechId(null);
+    utterance.onerror = () => {
+      setActiveSpeechId(null);
+      setVoiceStatus('Speech playback stopped. No action was taken.');
+      showToast('Speech playback failed.', 'error');
+    };
+    synthesis.speak(utterance);
+  };
+
+  const stopSpeaking = () => {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    setActiveSpeechId(null);
+    setVoiceStatus('Speech playback stopped.');
+  };
 
   const sendMessage = async (text = input) => {
     const message = text.trim();
@@ -58,8 +198,20 @@ export default function CopilotHub({
     const nextMessages = [...messages, userEntry];
     setMessages(nextMessages);
     setInput('');
-    setLoading(true);
 
+    const navigationTab = resolveVoiceNavigation(message);
+    if (navigationTab) {
+      const assistantEntry = {
+        id: `navigation-${Date.now()}`,
+        role: 'assistant' as const,
+        content: 'Opening that area of your UNIFIED7 workspace. This navigation does not authorize or perform a financial action.'
+      };
+      setMessages([...nextMessages, assistantEntry]);
+      onNavigateTab(navigationTab);
+      return;
+    }
+
+    setLoading(true);
     try {
       const response = await fetch(buildApiUrl('/api/v1/ai/chat'), {
         method: 'POST',
@@ -71,141 +223,315 @@ export default function CopilotHub({
         })
       });
       const data = await response.json();
-      if (!response.ok || data?.success !== true || typeof data?.reply !== 'string') {
-        setProviderStatus('unavailable');
+      if (!response.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
         throw new Error(data?.error === 'MFA_REQUIRED'
-          ? 'MFA verification is required.'
+          ? 'MFA verification is required to use the protected AI service.'
           : data?.error === 'UNAUTHORIZED_ACCESS'
-            ? 'Sign in is required.'
+            ? 'Sign in is required to use the protected AI service.'
             : 'The configured AI provider is unavailable.');
       }
 
-      setProviderStatus('available');
-      setMessages((current) => [
-        ...current,
-        { id: `assistant-${Date.now()}`, role: 'assistant', content: data.reply.trim() }
-      ]);
+      const assistantEntry: ChatEntry = {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        content: data.reply.trim()
+      };
+      setMessages((current) => [...current, assistantEntry]);
+      if (voiceEnabled) speakMessage(assistantEntry.id, assistantEntry.content);
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'The configured AI provider is unavailable.';
       showToast(detail, 'error');
       setMessages((current) => [
         ...current,
-        { id: `unavailable-${Date.now()}`, role: 'assistant', content: `${detail} No response was generated.` }
+        { id: `unavailable-${Date.now()}`, role: 'assistant', content: `${detail} No response or action was generated.` }
       ]);
     } finally {
       setLoading(false);
     }
   };
 
+  const startListening = () => {
+    if (loading) return;
+    stopSpeaking();
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => VoiceRecognition;
+      webkitSpeechRecognition?: new () => VoiceRecognition;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceStatus('Microphone input is not supported by this browser.');
+      showToast('Browser speech recognition is unavailable.', 'error');
+      return;
+    }
+
+    const recognition = new Recognition();
+    recognitionRef.current = recognition;
+    recognition.lang = navigator.language.startsWith('en-CA') ? 'en-CA' : 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.onstart = () => {
+      setListening(true);
+      setTranscript('');
+      setVoiceStatus('Listening. Only supported page navigation is treated as an action.');
+    };
+    recognition.onresult = (event) => {
+      const result = event.results[event.results.length - 1];
+      const spoken = result?.[0]?.transcript?.trim() ?? '';
+      setTranscript(spoken);
+      if (spoken && result?.isFinal) void sendMessage(spoken);
+    };
+    recognition.onerror = (event) => {
+      setListening(false);
+      const message = event.error === 'not-allowed'
+        ? 'Microphone access was denied. No audio was processed.'
+        : 'Microphone recognition failed. No command was processed.';
+      setVoiceStatus(message);
+      showToast(message, 'error');
+    };
+    recognition.onend = () => {
+      setListening(false);
+      recognitionRef.current = null;
+    };
+    try {
+      recognition.start();
+    } catch {
+      setListening(false);
+      setVoiceStatus('Microphone recognition could not start. No command was processed.');
+      showToast('Microphone recognition could not start.', 'error');
+    }
+  };
+
   const clearConversation = () => {
+    stopSpeaking();
     setMessages([{
       id: 'welcome',
       role: 'assistant',
-      content: 'Conversation cleared. UNIFIED7 AI remains informational and cannot execute financial operations.'
+      content: 'Conversation cleared. I can answer general questions and navigate supported workspace areas; financial actions still require the normal approved flow.'
     }]);
   };
 
+  const avatarMode: AssistantAvatarMode = listening
+    ? 'listening'
+    : loading
+      ? 'thinking'
+      : activeSpeechId
+        ? 'speaking'
+        : 'idle';
+
+  const trustSummary = trustStatus === 'ready'
+    ? activeCapabilities.length > 0
+      ? `${activeCapabilities.length} active permission${activeCapabilities.length === 1 ? '' : 's'}`
+      : 'No active grants'
+    : trustStatus === 'mfa-required'
+      ? 'Sign in and verify MFA'
+      : trustStatus === 'loading'
+        ? 'Checking grants'
+        : 'Grant service unavailable';
+
   return (
-    <div className="space-y-6 animate-fade-in pb-16 max-w-7xl mx-auto">
-      <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 p-6 sm:p-8 text-white shadow-2xl">
-        <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl" />
-        <div className="relative flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-2xl space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-400/30 bg-blue-500/15 px-3 py-1 text-xs font-bold text-blue-200">
-                <Sparkles className="h-3.5 w-3.5" />
-                UNIFIED7 INTELLIGENCE
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-200">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Protected AI endpoint
-              </span>
-            </div>
-            <h1 className="text-2xl font-black tracking-tight sm:text-4xl">Provider-backed AI workspace</h1>
-            <p className="max-w-xl text-sm leading-relaxed text-slate-300">
-              Ask for educational explanations and app guidance. Responses are provider-backed only and are not live market, trade, or execution data.
-            </p>
+    <div className="u7-copilot-page animate-fade-in pb-16">
+      <section className="u7-assistant-hero">
+        <div className="u7-assistant-hero__glow" aria-hidden="true" />
+        <div className="u7-assistant-hero__portrait">
+          <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
+        </div>
+        <div className="u7-assistant-hero__content">
+          <div className="u7-assistant-kicker"><Sparkles size={14} /> UNIFIED7 INTELLIGENCE</div>
+          <div className="u7-assistant-name-row">
+            <h1>Avery</h1>
+              <span className="u7-assistant-ai-badge">AI · locally animated portrait</span>
           </div>
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-              <span className="block text-slate-400">Cash context</span>
-              <span className="mt-1 block font-mono text-sm font-bold">${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
-              <span className="block text-slate-400">Local records</span>
-              <span className="mt-1 block font-mono text-sm font-bold">{transactions.length}</span>
-            </div>
+          <p className="u7-assistant-intro">
+              A voice-enabled guide for learning and navigating your workspace. Voice is opt-in and handled by browser speech services; the portrait animates locally, with no streaming avatar provider or camera input connected. No spoken command can authorize money movement.
+          </p>
+          <div className="u7-assistant-status-row" aria-live="polite">
+            <span className={`u7-assistant-status-dot u7-assistant-status-dot--${avatarMode}`} />
+            <span>{listening ? 'Listening' : loading ? 'Preparing a response' : activeSpeechId ? 'Speaking' : 'Ready when you are'}</span>
+            <span className="u7-assistant-status-divider" />
+            <span>{transactions.length.toLocaleString()} local transaction records</span>
           </div>
+          <div className="u7-assistant-controls">
+            <button type="button" className="u7-assistant-button u7-assistant-button--primary" onClick={listening ? () => recognitionRef.current?.stop() : startListening} aria-pressed={listening}>
+              {listening ? <MicOff size={17} /> : <Mic size={17} />}
+              {listening ? 'Stop listening' : 'Talk to Avery'}
+            </button>
+            <button
+              type="button"
+              className="u7-assistant-button u7-assistant-button--glass"
+              onClick={() => {
+                if (!('speechSynthesis' in window)) {
+                  setVoiceStatus('Spoken replies are not supported by this browser.');
+                  showToast('Spoken replies are not supported by this browser.', 'error');
+                  return;
+                }
+                if (voiceEnabled) {
+                  stopSpeaking();
+                  setVoiceEnabled(false);
+                  setVoiceStatus('Spoken replies turned off.');
+                  return;
+                }
+                if (!chooseAssistantVoice(window.speechSynthesis.getVoices(), selectedVoiceName)) {
+                  setVoiceStatus('No feminine voice is available yet. Choose an available voice from the selector.');
+                  showToast('Choose an available voice before enabling spoken replies.', 'error');
+                  return;
+                }
+                setVoiceEnabled(true);
+                setVoiceStatus('Spoken replies enabled for new responses.');
+              }}
+              aria-pressed={voiceEnabled}
+            >
+              {voiceEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
+              {voiceEnabled ? 'Voice replies on' : 'Enable voice replies'}
+            </button>
+            {activeSpeechId && (
+              <button type="button" className="u7-assistant-button u7-assistant-button--glass" onClick={stopSpeaking}>
+                <CircleStop size={17} /> Stop voice
+              </button>
+            )}
+          </div>
+          {voices.length > 0 && (
+            <label className="u7-assistant-voice-select">
+              <Headphones size={14} />
+              <span>Spoken voice</span>
+              <select value={selectedVoiceName} onChange={(event) => setSelectedVoiceName(event.target.value)} aria-label="Choose a spoken voice">
+                <option value="">Preferred English voice</option>
+                {voices.map((voice) => (
+                  <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="u7-assistant-voice-status" aria-live="polite">{voiceStatus}</p>
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#0052FF]">
-              <Bot className="h-5 w-5" />
-            </div>
+      <div className="u7-assistant-grid">
+        <section className="u7-assistant-conversation" aria-label="Assistant conversation">
+          <div className="u7-assistant-section-heading">
             <div>
-              <h2 className="text-sm font-black text-gray-900">Assistant conversation</h2>
-              <p className="text-xs text-gray-500">
-                Provider: {providerStatus === 'available' ? 'response received' : providerStatus === 'unavailable' ? 'not available' : 'not checked'}
-              </p>
+              <span className="u7-assistant-eyebrow">TEXT AND VOICE</span>
+              <h2>Talk or type</h2>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => onNavigateTab('integrations')} className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50">
-              Integrations
-            </button>
-            <button type="button" onClick={clearConversation} className="rounded-xl border border-gray-200 p-2 text-gray-500 hover:bg-gray-50" title="Clear conversation">
-              <Trash2 className="h-4 w-4" />
+            <button type="button" className="u7-assistant-icon-button" onClick={clearConversation} title="Clear conversation" aria-label="Clear conversation">
+              <Trash2 size={17} />
             </button>
           </div>
-        </div>
 
-        <div className="h-[420px] space-y-4 overflow-y-auto bg-slate-50/60 p-4 sm:p-6">
-          {messages.map((entry) => (
-            <div key={entry.id} className={`flex ${entry.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                entry.role === 'user'
-                  ? 'rounded-br-md bg-[#0052FF] text-white'
-                  : 'rounded-bl-md border border-gray-200 bg-white text-gray-800'
-              }`}>
-                {entry.content}
+          <div className="u7-assistant-messages" aria-live="polite" aria-relevant="additions text">
+            {messages.map((entry) => (
+              <div key={entry.id} className={`u7-assistant-message u7-assistant-message--${entry.role}`}>
+                {entry.role === 'assistant' && (
+                  <span className="u7-assistant-message-avatar"><Bot size={16} aria-hidden="true" /></span>
+                )}
+                <div className="u7-assistant-message-content">
+                  <p>{entry.content}</p>
+                  {entry.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="u7-assistant-speak-button"
+                      onClick={() => activeSpeechId === entry.id ? stopSpeaking() : speakMessage(entry.id, entry.content)}
+                      aria-label={activeSpeechId === entry.id ? 'Stop speaking this response' : 'Speak this response'}
+                    >
+                      {activeSpeechId === entry.id ? <CircleStop size={14} /> : <Volume2 size={14} />}
+                      {activeSpeechId === entry.id ? 'Stop' : 'Listen'}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-          {loading && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <span className="h-2 w-2 animate-bounce rounded-full bg-blue-500" />
-              Waiting for a verified provider response
-            </div>
-          )}
-          <div ref={endRef} />
-        </div>
+            ))}
+            {loading && (
+              <div className="u7-assistant-thinking" role="status">
+                <LoaderCircle size={16} className="u7-spin" />
+                Waiting for a verified provider response
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
 
-        <div className="border-t border-gray-100 p-4 sm:p-6">
-          <div className="mb-3 flex gap-2 overflow-x-auto pb-1">
+          {transcript && <p className="u7-assistant-transcript" aria-live="polite">Heard: “{transcript}”</p>}
+          <div className="u7-assistant-prompts" aria-label="Suggested questions">
             {STARTER_PROMPTS.map((prompt) => (
-              <button key={prompt} type="button" onClick={() => sendMessage(prompt)} disabled={loading}
-                className="shrink-0 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:border-blue-200 hover:text-blue-700 disabled:opacity-50">
+              <button key={prompt} type="button" onClick={() => void sendMessage(prompt)} disabled={loading}>
                 {prompt}
               </button>
             ))}
           </div>
-          <form onSubmit={(event) => { event.preventDefault(); sendMessage(); }} className="flex gap-2">
-            <input value={input} onChange={(event) => setInput(event.target.value)}
-              placeholder="Ask for an explanation or app guidance..."
-              className="min-w-0 flex-1 rounded-xl border border-gray-200 px-4 py-3 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15" />
-            <button type="submit" disabled={!input.trim() || loading}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0052FF] text-white disabled:opacity-40">
-              <Send className="h-4 w-4" />
+          <form onSubmit={(event) => { event.preventDefault(); void sendMessage(); }} className="u7-assistant-composer">
+            <input
+              value={input}
+              onChange={(event) => {
+                setInput(event.target.value);
+                setTranscript('');
+              }}
+              placeholder="Ask a question or say “open portfolio”…"
+              aria-label="Message Avery"
+              autoComplete="off"
+            />
+            <button type="button" className="u7-assistant-mic-button" onClick={listening ? () => recognitionRef.current?.stop() : startListening} aria-label={listening ? 'Stop microphone' : 'Start microphone'}>
+              {listening ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
+            <button type="submit" className="u7-assistant-send-button" disabled={!input.trim() || loading} aria-label="Send message">
+              <Send size={17} />
             </button>
           </form>
-          <p className="mt-2 text-center text-[11px] text-gray-400">
-            Informational only. No financial action is taken from this interface.
+          <p className="u7-assistant-disclaimer">
+            Informational only. Financial actions, account changes, and transaction approvals are never performed from chat or voice.
           </p>
-        </div>
-      </section>
+        </section>
+
+        <aside className="u7-assistant-side">
+          <section className="u7-assistant-trust-card">
+            <div className="u7-assistant-side-title">
+              <span className="u7-assistant-side-icon"><ShieldCheck size={18} /></span>
+              <div><h2>Trust Mesh permissions</h2><p>{trustSummary}</p></div>
+            </div>
+            {trustStatus === 'ready' && activeCapabilities.length > 0 && (
+              <div className="u7-assistant-capabilities">
+                {activeCapabilities.map((capability) => <span key={capability}><Check size={12} /> {capability}</span>)}
+              </div>
+            )}
+            <div className="u7-assistant-notice">
+              <ShieldAlert size={17} />
+              <p>Permission grants alone do not enable AI transactions. This runtime has no registered assistant execution adapter, so money movement stays disabled.</p>
+            </div>
+            {trustStatus !== 'ready' && (
+              <p className="u7-assistant-trust-help">
+                {trustStatus === 'mfa-required'
+                  ? 'Sign in and verify MFA to view your active Trust Mesh permissions.'
+                  : trustStatus === 'unavailable'
+                    ? 'Permission status could not be verified. No assistant action is authorized.'
+                    : 'Checking the server-owned permission list…'}
+              </p>
+            )}
+            <button type="button" className="u7-assistant-manage-link" onClick={() => onNavigateTab('api')}>
+              Review security permissions <ChevronRight size={15} />
+            </button>
+          </section>
+
+          <section className="u7-assistant-trust-card">
+            <div className="u7-assistant-side-title">
+              <span className="u7-assistant-side-icon u7-assistant-side-icon--blue"><Sparkles size={18} /></span>
+              <div><h2>Supported workspace actions</h2><p>Explicit page navigation only</p></div>
+            </div>
+            <div className="u7-assistant-navigation-actions">
+              {[
+                ['Open portfolio', 'open portfolio'],
+                ['Open transactions', 'open transactions'],
+                ['Open banking', 'open banking'],
+                ['Open trading', 'open trading']
+              ].map(([label, command]) => (
+                <button key={command} type="button" onClick={() => void sendMessage(command)}>
+                  {label}<ChevronRight size={14} />
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <p className="u7-assistant-privacy-note">
+            Microphone access starts only after you press Talk. Browser speech-recognition services may process audio; spoken replies use your device’s available speech voices.
+          </p>
+        </aside>
+      </div>
     </div>
   );
 }

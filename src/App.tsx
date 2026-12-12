@@ -9,6 +9,7 @@ import {
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
+import BrandMark from './components/BrandMark';
 const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
 import { hashPin, encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
@@ -174,47 +175,19 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
     color: color || '#0052FF',
     description: `${name || symbol} live market asset`,
     circulatingSupply: 'N/A',
-    allTimeHigh: usd,
+    allTimeHigh: 0,
     popularity,
-    sparkline: Array(10).fill(usd),
-    history1D: Array(24).fill(usd),
-    history1W: Array(50).fill(usd),
-    history1M: Array(100).fill(usd),
-    history1Y: Array(200).fill(usd)
+    sparkline: [],
+    history1D: [],
+    history1W: [],
+    history1M: [],
+    history1Y: []
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
 const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
-
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
-const DEFAULT_COIN_LIST: Coin[] = [
-  buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
-  buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
-  buildCoinFromLive('USDC', 1.00, 3, 'USD Coin', '#2775CA'),
-  buildCoinFromLive('SOL', 145.00, 4, 'Solana', '#14F195'),
-  buildCoinFromLive('CADC', 0.74, 5, 'CAD Coin', '#D8232A'),
-  buildCoinFromLive('XRP', 2.35, 6, 'XRP Ledger', '#23292F'),
-  buildCoinFromLive('DOGE', 0.28, 7, 'Dogecoin', '#C2A633'),
-  buildCoinFromLive('ADA', 0.85, 8, 'Cardano', '#0033AD'),
-  buildCoinFromLive('AVAX', 38.20, 9, 'Avalanche', '#E84142'),
-  buildCoinFromLive('LINK', 18.50, 10, 'Chainlink', '#375BD2'),
-];
 
 export default function App() {
   const hasLoggedPriceFetchError = useRef(false);
@@ -250,14 +223,14 @@ export default function App() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map((c: any) => {
-            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
+            const base = buildCoinFromLive(c?.symbol || 'BTC', Number.isFinite(Number(c?.price)) ? Number(c.price) : 0, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
             return {
               ...base,
               ...c,
-              history1D: Array.isArray(c?.history1D) && c.history1D.length > 0 ? c.history1D : base.history1D,
-              history1W: Array.isArray(c?.history1W) && c.history1W.length > 0 ? c.history1W : base.history1W,
-              history1M: Array.isArray(c?.history1M) && c.history1M.length > 0 ? c.history1M : base.history1M,
-              history1Y: Array.isArray(c?.history1Y) && c.history1Y.length > 0 ? c.history1Y : base.history1Y,
+              history1D: Array.isArray(c?.history1D) ? c.history1D : base.history1D,
+              history1W: Array.isArray(c?.history1W) ? c.history1W : base.history1W,
+              history1M: Array.isArray(c?.history1M) ? c.history1M : base.history1M,
+              history1Y: Array.isArray(c?.history1Y) ? c.history1Y : base.history1Y,
             };
           });
         }
@@ -265,7 +238,7 @@ export default function App() {
         // Fallthrough
       }
     }
-    return DEFAULT_COIN_LIST;
+    return [];
   });
 
   const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
@@ -275,8 +248,8 @@ export default function App() {
       const saved = localStorage.getItem('cb_holdings');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
+        if (Array.isArray(parsed)) {
+          return parsed;
         }
       }
       return DEFAULT_HOLDINGS;
@@ -288,12 +261,12 @@ export default function App() {
   const [usdBalance, setUsdBalance] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('cb_usd_balance');
-      if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
+      if (saved !== null && Number.isFinite(parseFloat(saved)) && parseFloat(saved) >= 0) {
         return parseFloat(saved);
       }
-      return DEFAULT_USD_BALANCE;
+      return 0;
     } catch {
-      return DEFAULT_USD_BALANCE;
+      return 0;
     }
   });
 
@@ -626,17 +599,7 @@ export default function App() {
       const saved = localStorage.getItem('cb_sovereign_tokens');
       if (saved) return JSON.parse(saved);
     } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    return [];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -903,8 +866,8 @@ export default function App() {
       const scopedHoldings = read('cb_holdings');
       if (scopedHoldings) {
         const parsed = JSON.parse(scopedHoldings);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
+        if (Array.isArray(parsed)) {
+          setHoldings(parsed);
         } else {
           setHoldings(DEFAULT_HOLDINGS);
         }
@@ -916,10 +879,10 @@ export default function App() {
     }
 
     const scopedUsdBalance = read('cb_usd_balance');
-    if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
+    if (scopedUsdBalance !== null && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) >= 0) {
       setUsdBalance(Number(scopedUsdBalance));
     } else {
-      setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
+      setUsdBalance(0);
     }
 
     try {
@@ -1221,7 +1184,7 @@ export default function App() {
                 next.push(h);
               }
             });
-            return mergePublishedBitcoinHolding(next);
+            return next;
           });
         }
 
@@ -1866,11 +1829,9 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
-    return activeHoldings.reduce((sum, hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
-        DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
+    return holdings.reduce((sum, hold) => {
+      const coin = coins.find((c) => c && c.symbol === hold.symbol);
+      const coinPrice = coin && Number.isFinite(Number(coin.price)) ? Number(coin.price) : 0;
       return sum + (hold.amount * coinPrice);
     }, 0);
   }, [holdings, coins]);
@@ -1913,7 +1874,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = holdings;
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -1929,12 +1890,11 @@ export default function App() {
     });
 
     Array.from(consolidatedMap.values()).forEach((hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol) || 
-        DEFAULT_COIN_LIST.find((c) => c && c.symbol === hold.symbol) ||
-        buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
+      const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
+        buildCoinFromLive(hold.symbol, 0, 1, hold.symbol, '#F7931A');
       
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
+      const coinPrice = coin && Number.isFinite(Number(coin.price)) ? Number(coin.price) : 0;
       const assetVal = assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
@@ -2487,7 +2447,8 @@ export default function App() {
       const backingHolding = holdings.find((h) => h.symbol === backingSymbol);
       if (!backingHolding) return false;
 
-      const coinPrice = coins.find((c) => c && c.symbol === backingSymbol)?.price || 1;
+      const coinPrice = coins.find((c) => c && c.symbol === backingSymbol)?.price || 0;
+      if (coinPrice <= 0) return false;
       const cryptoNeeded = fiatAmount / coinPrice;
 
       if (cryptoNeeded > backingHolding.amount) return false;
@@ -2520,7 +2481,7 @@ export default function App() {
       id: `tx-visa-${Date.now()}`,
       type: 'SELL',
       assetSymbol: backingSymbol,
-      amount: backingSymbol === 'USD' ? fiatAmount : fiatAmount / (coins.find((c) => c && c.symbol === backingSymbol)?.price || 1),
+      amount: backingSymbol === 'USD' ? fiatAmount : fiatAmount / (coins.find((c) => c && c.symbol === backingSymbol)?.price || 0),
       fiatAmount: fiatAmount,
       timestamp: Date.now(),
       details: `Coinbase Visa Card Spend. Earned +$${rewardFiat.toFixed(2)} cashback`
@@ -2604,13 +2565,11 @@ export default function App() {
   if (!isAuthenticated) {
     return (
       <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
-      <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
+      <div className="u7-app-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
         <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
           <div className="flex items-center space-x-2">
-            <svg className="w-8 h-8 text-[#0052FF]" viewBox="0 0 24 24" fill="currentColor">
-              <circle cx="12" cy="12" r="10" />
-            </svg>
+            <BrandMark />
             <span className="text-xl font-bold text-[#0052FF] tracking-tight">UNIFIED7</span>
           </div>
         </header>
@@ -2651,11 +2610,9 @@ export default function App() {
           <div className="fixed bottom-6 left-6 z-50 bg-white border border-gray-250 rounded-2xl p-4 shadow-2xl space-y-3 max-w-xs animate-bounce flex flex-col animate-fade-in">
             <div className="flex items-start justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0052FF] flex items-center justify-center font-extrabold text-sm shrink-0 shadow-sm border border-blue-100">
-                  S
-                </div>
+                <BrandMark />
                 <div>
-                  <h4 className="text-xs font-bold text-gray-900">Install Sovereign App</h4>
+                  <h4 className="text-xs font-bold text-gray-900">Install UNIFIED7</h4>
                   <p className="text-[10px] text-gray-500 mt-0.5">Download PWA or direct Android app package</p>
                 </div>
               </div>
@@ -2702,7 +2659,7 @@ export default function App() {
 
   return (
     <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
-    <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
+    <div className="u7-app-shell min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
       {/* Dynamic Toast Notifications */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 transform transition-all duration-300 translate-y-0 scale-100 flex items-center space-x-2 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-white/5 max-w-sm">
@@ -2991,14 +2948,14 @@ export default function App() {
                   {currentCoin ? (
                     <CoinChart
                       data={Array.isArray(currentCoin.history1D) && currentCoin.history1D.length > 0
-                        ? currentCoin.history1D.map(p => (Number.isFinite(p) ? p : 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1))
-                        : [currentCoin.price || 100, currentCoin.price || 100]}
+                        ? currentCoin.history1D.map(p => (Number.isFinite(p) ? p : 0) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 0))
+                        : []}
                       title={`${currentCoin.name || currentCoin.symbol} Portfolio Backing`}
                       change24h={currentCoin.change24h || 0}
                       symbol={currentCoin.symbol || 'BTC'}
                       selectedTimeframe="1D"
                       setSelectedTimeframe={() => {}}
-                      basePrice={(currentCoin.price || 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1)}
+                      basePrice={(currentCoin.price || 0) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 0)}
                     />
                   ) : (
                     <div className="text-xs text-gray-500 font-semibold py-8 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50">
@@ -3514,7 +3471,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="BitcoinAtmHubTab">
               <BitcoinAtmHub
-                btcBalance={PUBLISHED_BTC_BALANCE}
+                btcBalance={holdings.find((holding) => holding.symbol === 'BTC')?.amount || 0}
                 btcAddress={PUBLISHED_BTC_ADDRESS}
                 coins={coins}
                 holdings={holdings}
@@ -4697,11 +4654,9 @@ export default function App() {
         <div className="fixed bottom-6 left-6 z-50 bg-white border border-gray-250 rounded-2xl p-4 shadow-2xl space-y-3 max-w-xs animate-bounce flex flex-col animate-fade-in">
           <div className="flex items-start justify-between">
             <div className="flex items-center space-x-2.5">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0052FF] flex items-center justify-center font-extrabold text-sm shrink-0 shadow-sm border border-blue-100">
-                S
-              </div>
+              <BrandMark />
               <div>
-                <h4 className="text-xs font-bold text-gray-900">Install Sovereign App</h4>
+                <h4 className="text-xs font-bold text-gray-900">Install UNIFIED7</h4>
                 <p className="text-[10px] text-gray-500 mt-0.5">Download PWA or direct Android app package</p>
               </div>
             </div>

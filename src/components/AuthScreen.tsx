@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
+import BrandMark from './BrandMark';
 
 interface AuthScreenProps {
   onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number; mfaEnabled: boolean; mfaVerified: boolean }) => void;
@@ -159,18 +160,16 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+    <div className="u7-auth-shell min-h-screen flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
       
       <div className="absolute top-0 left-0 w-full h-1 bg-slate-900 shadow-sm" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-400/5 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
+      <div className="u7-auth-card w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
         
         {/* Header */}
         <div className="flex flex-col items-center text-center space-y-2.5 mb-8">
-          <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center shadow-lg">
-            <ShieldCheck className="w-8 h-8 text-amber-500" />
-          </div>
+          <BrandMark size="large" />
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">UNIFIED7</h2>
           <p className="text-xs text-slate-500 font-medium">Secure personal finance workspace</p>
         </div>
