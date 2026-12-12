@@ -77,6 +77,32 @@ async function main() {
       mountInfoText: ''
     }), /LEDGER_SOURCE_NOT_FOUND/);
 
+    // Exercise configuration without touching a production ledger.
+    const envKeys = ['NODE_ENV', 'SOVEREIGN_DB_FILE_PATH', 'SOVEREIGN_LEDGER_PATH', 'SOVEREIGN_LEDGER_BACKEND'] as const;
+    const previous = envKeys.map(key => [key, process.env[key]] as const);
+    try {
+      process.env.NODE_ENV = 'test';
+      process.env.SOVEREIGN_DB_FILE_PATH = plainPath;
+      delete process.env.SOVEREIGN_LEDGER_PATH;
+      delete process.env.SOVEREIGN_LEDGER_BACKEND;
+      const configured = createLedgerBackup({ backupDir, mountInfoText: '' });
+      assert.equal(fs.readFileSync(configured.backupPath, 'utf8'), plainPayload);
+      process.env.SOVEREIGN_LEDGER_PATH = encryptedPath;
+      assert.throws(() => createLedgerBackup({ backupDir }), /LEDGER_BACKUP_PATH_CONFLICT/);
+      delete process.env.SOVEREIGN_LEDGER_PATH;
+      process.env.SOVEREIGN_LEDGER_BACKEND = 'postgres';
+      assert.throws(() => createLedgerBackup({ backupDir }), /POSTGRES_LEDGER_REQUIRES_DATABASE_BACKUP/);
+      delete process.env.SOVEREIGN_LEDGER_BACKEND;
+      process.env.NODE_ENV = 'production';
+      assert.throws(() => createLedgerBackup({ backupDir }), /LEDGER_BACKUP_ACTIVE_PATH_REQUIRES_VERIFICATION/);
+      assert.equal(createLedgerBackup({ ledgerPath: plainPath, backupDir }).copyVerification, 'BYTE_FOR_BYTE_MATCH');
+    } finally {
+      for (const [key, value] of previous) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+
     console.log('PASS: backup byte verification, encrypted payload readback, mount classification, owner-only file mode, and no pruning.');
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });

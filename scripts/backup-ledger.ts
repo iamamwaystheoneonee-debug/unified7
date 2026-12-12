@@ -149,7 +149,25 @@ export function createLedgerBackup(options: BackupOptions = {}): LedgerBackupRes
   const defaultLedgerPath = fs.existsSync(path.join(process.cwd(), 'src', 'db', 'database.json'))
     ? path.join(process.cwd(), 'src', 'db', 'database.json')
     : path.join(process.cwd(), 'ledger_db.json');
-  const sourcePath = path.resolve(options.ledgerPath || process.env.SOVEREIGN_LEDGER_PATH || defaultLedgerPath);
+  const runtimePath = process.env.SOVEREIGN_DB_FILE_PATH?.trim();
+  const legacyOverride = process.env.SOVEREIGN_LEDGER_PATH?.trim();
+  if (!options.ledgerPath && process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres') {
+    throw new Error('POSTGRES_LEDGER_REQUIRES_DATABASE_BACKUP');
+  }
+  if (!options.ledgerPath && runtimePath && legacyOverride &&
+      path.resolve(runtimePath) !== path.resolve(legacyOverride)) {
+    throw new Error('LEDGER_BACKUP_PATH_CONFLICT');
+  }
+  // A configured runtime path may be ignored by the application on an
+  // unmounted host. Require explicit operator selection rather than guessing.
+  if (!options.ledgerPath && runtimePath && process.env.NODE_ENV !== 'test') {
+    const resolved = path.resolve(runtimePath);
+    if (!resolved.startsWith('/data/') || !fs.existsSync('/data') ||
+        !fs.statSync('/data').isDirectory()) {
+      throw new Error('LEDGER_BACKUP_ACTIVE_PATH_REQUIRES_VERIFICATION');
+    }
+  }
+  const sourcePath = path.resolve(options.ledgerPath || runtimePath || legacyOverride || defaultLedgerPath);
   const backupDir = path.resolve(options.backupDir || process.env.SOVEREIGN_BACKUP_DIR || path.join(process.cwd(), 'backups'));
 
   if (!fs.existsSync(sourcePath)) throw new Error('LEDGER_SOURCE_NOT_FOUND');
