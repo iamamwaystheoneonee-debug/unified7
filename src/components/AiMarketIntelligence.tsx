@@ -12,7 +12,7 @@ interface AiMarketIntelligenceProps {
 export default function AiMarketIntelligence({ showToast }: AiMarketIntelligenceProps) {
   const [insight, setInsight] = useState<AiMarketInsight | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [sourceTag, setSourceTag] = useState('Gemini 2.5 Flash');
+  const [sourceTag, setSourceTag] = useState('Verified market data: not connected');
 
   const fetchAiInsight = async () => {
     setIsLoading(true);
@@ -25,13 +25,21 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
       if (d.success && d.data) {
         setInsight(d.data);
         if (d.source === 'gemini-2.5-flash') {
-          setSourceTag('Live Gemini 2.5 Flash Intelligence');
+          setSourceTag('Gemini 2.5 Flash response');
         } else {
-          setSourceTag('Coinbase Institutional Engine');
+          setSourceTag('Configured provider response');
         }
+      } else {
+        setInsight(null);
+        setSourceTag(d.error === 'MARKET_DATA_NOT_CONNECTED'
+          ? 'Verified market data: not connected'
+          : 'Market intelligence unavailable');
+        showToast(d.message || 'No AI market response was generated.', 'info');
       }
     } catch {
-      showToast('Fetched institutional crypto intelligence model.', 'info');
+      setInsight(null);
+      setSourceTag('Market intelligence unavailable');
+      showToast('Market intelligence service is unavailable. No market metrics were generated.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -53,7 +61,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
             <h2 className="text-xl font-black text-gray-900 tracking-tight">AI Quantitative Market Intelligence</h2>
           </div>
           <p className="text-xs text-gray-500 mt-1 max-w-2xl">
-            Real-time macroeconomic analysis, institutional whale tracker, and predictive support/resistance indicators powered by server-side Gemini AI.
+            Live market, sentiment, and on-chain feeds are not connected. This page will not display AI-invented prices, whale activity, or trading signals.
           </p>
         </div>
 
@@ -67,7 +75,7 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
             className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#0052FF] hover:bg-blue-600 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{isLoading ? 'Synthesizing...' : 'Refresh AI'}</span>
+            <span>{isLoading ? 'Checking...' : 'Check availability'}</span>
           </button>
         </div>
       </div>
@@ -205,8 +213,8 @@ export default function AiMarketIntelligence({ showToast }: AiMarketIntelligence
         </div>
       ) : (
         <div className="p-12 text-center bg-white rounded-2xl border border-gray-150">
-          <Sparkles className="w-8 h-8 text-purple-500 animate-spin mx-auto mb-3" />
-          <p className="text-sm font-bold text-gray-700">Synthesizing live Gemini quantitative analysis...</p>
+          <Sparkles className={`w-8 h-8 text-purple-500 mx-auto mb-3 ${isLoading ? 'animate-spin' : ''}`} />
+          <p className="text-sm font-bold text-gray-700">{isLoading ? 'Checking whether verified market data is available...' : 'No verified market data is connected. No market signals were generated.'}</p>
         </div>
       )}
     </div>

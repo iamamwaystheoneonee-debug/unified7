@@ -151,6 +151,7 @@ export default function Header({
     { id: 'card', label: 'Coinbase Card', icon: CreditCard, desc: 'Physical debit card' },
     { id: 'history', label: 'Transactions', icon: Clock, desc: 'Audit log & transaction history' },
     { id: 'address', label: 'Address Hub', icon: Wallet, desc: 'Deposit & vault addresses' },
+    { id: 'wallet-creation', label: 'Wallet Creation & Recovery', badge: 'BIP-39', icon: Key, desc: 'Create and recover supported network wallets' },
     { id: 'api', label: 'Developer Hub', icon: Layers, desc: 'CDP API keys & Webhooks' },
     { id: 'secrets-manager', label: 'Secrets & Enclave', badge: 'HSM', icon: Key, desc: 'Hardware Partition Keys & API Enclave' },
     { id: 'email-hub', label: 'Serverless Email Hub', badge: 'Relay', icon: Mail, desc: 'Serverless Email Dispatch & Logs' },
@@ -193,7 +194,7 @@ export default function Header({
               <circle cx="12" cy="12" r="10" />
             </svg>
             <span className="text-xl font-bold text-[#0052FF] tracking-tight font-sans select-none hidden sm:inline-block">
-              coinbase
+              UNIFIED7
             </span>
           </button>
 
@@ -711,9 +712,9 @@ export default function Header({
             <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-slate-900 text-white">
               <div className="flex items-center space-x-2">
                 <div className="w-7 h-7 rounded-full bg-[#0052FF] flex items-center justify-center font-bold text-xs">
-                  CB
+                  U7
                 </div>
-                <span className="font-black text-sm">Coinbase Navigation</span>
+                <span className="font-black text-sm">UNIFIED7 Navigation</span>
               </div>
               <button
                 onClick={() => setShowMobileDrawer(false)}
@@ -727,10 +728,10 @@ export default function Header({
             <div className="p-4 bg-slate-50 border-b border-gray-100">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">
-                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
+                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'U7'}
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'Jane Doe'}</p>
+                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'User'}</p>
                   <p className="text-[10px] text-gray-500 font-mono truncate">{userEmail}</p>
                 </div>
               </div>
