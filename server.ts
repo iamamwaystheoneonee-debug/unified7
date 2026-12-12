@@ -5032,6 +5032,8 @@ async function sendETransferEmail(email: string, subject: string, htmlContent: s
         host,
         port,
         secure: port === 465,
+        requireTLS: (process.env.SMTP_REQUIRE_TLS || 'true').toLowerCase() === 'true',
+        tls: { rejectUnauthorized: true },
         auth: { user, pass },
         connectionTimeout: 5000,
         socketTimeout: 5000

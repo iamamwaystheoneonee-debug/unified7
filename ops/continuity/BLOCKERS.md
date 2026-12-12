@@ -8,3 +8,4 @@
 - Production ledger restore and live provider settlement: historical pending reports; reconcile newer evidence before reopening.
 - Avery live interaction and installer acceptance: obtain latest evidence; do not repeat completed redesign.
 - Record actual failures with owner, evidence, next action and timestamp. Separate unavailable access from failures.
+- 2026-12-12: The local `test:auth-api-security` integration suite did not complete within 240 seconds and returned a headers timeout; it was retried once and stopped by the Copilot SDK. This is a local runner timing observation, not evidence of a passing or failing auth assertion.

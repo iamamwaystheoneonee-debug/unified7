@@ -10,6 +10,6 @@ Email codes:
 - Are stored as keyed hashes in the encrypted account database; the raw code is not persisted.
 - Fail closed if delivery is unavailable. The authenticator-code option remains available.
 
-Production must have a working MailerSend or SMTP provider configured in the secret manager. For MailerSend, configure `MAILERSEND_API_KEY` and a verified `SMTP_FROM` sender address. For SMTP, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASS`; configure `SMTP_FROM` to a sender address accepted by the provider. Never put provider credentials in source control or chat.
+Production must have a working MailerSend or SMTP provider configured in the secret manager. For MailerSend, configure `MAILERSEND_API_KEY` and a verified `SMTP_FROM` sender address. For SMTP, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, and `SMTP_FROM_NAME`; use `SMTP_REQUIRE_TLS=true` for port 587 and TLS certificate validation remains enabled. Never put provider credentials in source control or chat.
 
 This feature does not send SMS codes or replace password recovery. A successful provider API response confirms acceptance by the provider, not inbox delivery.
