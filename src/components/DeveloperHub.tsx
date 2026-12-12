@@ -37,10 +37,25 @@ interface ApiKey {
   name: string;
   keyId: string;
   keySecret: string;
-  permissions: string[]; // 'read' | 'trade' | 'transfer'
-  allowedIps: string;
-  createdAt: number;
-  status: 'active' | 'inactive';
+  permissions: string[];
+  scopes: string[];
+  audienceOrigin?: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  status: 'active' | 'revoked' | 'expired';
+}
+
+interface TrustMeshGrant {
+  id: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: string[];
+  state: 'ACTIVE' | 'REVOKED';
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  providerPropagation: 'PENDING' | 'DELIVERED' | 'RETRY' | null;
 }
 
 export default function DeveloperHub({
@@ -50,48 +65,19 @@ export default function DeveloperHub({
   showToast,
   onRefreshBalances
 }: DeveloperHubProps) {
-  const [apiKeys, setApiKeys] = useState<ApiKey[]>(() => {
-    const saved = localStorage.getItem('cb_api_keys');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved) as Array<Omit<ApiKey, 'keySecret'>>;
-        return parsed.map((key) => ({ ...key, keySecret: '' }));
-      } catch {
-        return [];
-      }
-    }
-    return [
-      {
-        id: 'key-1',
-        name: 'Automated Trading Bot Key',
-        keyId: 'cdp_api_83fa10d8a291',
-        keySecret: '',
-        permissions: ['read', 'trade'],
-        allowedIps: '*',
-        createdAt: Date.now() - 10 * 24 * 60 * 60 * 1000,
-        status: 'active'
-      }
-    ];
-  });
-
-  useEffect(() => {
-    // Never persist key secrets in browser storage.
-    const sanitized = apiKeys.map(({ keySecret, ...rest }) => rest);
-    localStorage.setItem('cb_api_keys', JSON.stringify(sanitized));
-  }, [apiKeys]);
+  const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
+  const [trustGrants, setTrustGrants] = useState<TrustMeshGrant[]>([]);
+  const [trustGrantLoadError, setTrustGrantLoadError] = useState('');
+  const [revokingTrustGrantId, setRevokingTrustGrantId] = useState<string | null>(null);
 
   // Key creation inputs
   const [newKeyName, setNewKeyName] = useState('');
-  const [selectedPermissions, setSelectedPermissions] = useState<string[]>(['read']);
-  const [allowedIps, setAllowedIps] = useState('*');
+  const [audienceOrigin, setAudienceOrigin] = useState('');
   const [showSecretId, setShowSecretId] = useState<string | null>(null);
 
   // Playground state
-  const [selectedEndpoint, setSelectedEndpoint] = useState<'accounts' | 'prices' | 'createOrder'>('accounts');
+  const [selectedEndpoint, setSelectedEndpoint] = useState<'profile' | 'wallets' | 'transactions'>('profile');
   const [selectedLanguage, setSelectedLanguage] = useState<'curl' | 'node' | 'python'>('node');
-  const [orderSide, setOrderSide] = useState<'BUY' | 'SELL'>('BUY');
-  const [orderCoin, setOrderCoin] = useState('BTC');
-  const [orderAmount, setOrderAmount] = useState('0.05');
   const [selectedKeyId, setSelectedKeyId] = useState(apiKeys[0]?.keyId || '');
   
   // Terminal response execution states
@@ -106,41 +92,81 @@ export default function DeveloperHub({
   const [isSendingWebhook, setIsSendingWebhook] = useState(false);
 
   // Handle key creation
-  const handleCreateApiKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newKeyName.trim()) {
-      showToast('Please enter an API key name.', 'error');
-      return;
-    }
-
-    const hex = '0123456789abcdef';
-    let randKeyId = 'cdp_api_';
-    let randSecret = 'cdp_secret_';
-    for (let i = 0; i < 12; i++) randKeyId += hex[Math.floor(Math.random() * hex.length)];
-    for (let i = 0; i < 32; i++) randSecret += hex[Math.floor(Math.random() * hex.length)];
-
-    const newKey: ApiKey = {
-      id: `key-${Date.now()}`,
-      name: newKeyName.trim(),
-      keyId: randKeyId,
-      keySecret: randSecret,
-      permissions: selectedPermissions,
-      allowedIps: allowedIps.trim() || '*',
-      createdAt: Date.now(),
-      status: 'active'
-    };
-
-    setApiKeys([...apiKeys, newKey]);
-    setSelectedKeyId(newKey.keyId);
-    setNewKeyName('');
-    setSelectedPermissions(['read']);
-    setAllowedIps('*');
-    showToast(`Created API credential "${newKey.name}" successfully!`, 'success');
+  const refreshApiKeys = async () => {
+    const response = await fetch('/api/v1/api-keys', { credentials: 'same-origin' });
+    if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'Sign in and complete MFA to manage app grants.' : 'Could not load app grants.');
+    const data = await response.json();
+    setApiKeys((data.keys || []).map((key: any) => ({
+      id: key.id, keyId: key.id, name: key.name, keySecret: '', scopes: key.scopes,
+      permissions: key.scopes, audienceOrigin: key.audienceOrigin, createdAt: key.createdAt,
+      expiresAt: key.expiresAt, revokedAt: key.revokedAt, status: key.status
+    })));
   };
 
-  const handleDeleteKey = (id: string, name: string) => {
-    setApiKeys(apiKeys.filter(k => k.id !== id));
-    showToast(`Deleted API key: ${name}`, 'info');
+  const refreshTrustGrants = async () => {
+    const response = await fetch('/api/v1/trust/grants', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'Sign in and complete MFA to view transaction permissions.' : 'Trust Mesh grant storage is unavailable.');
+    const data = await response.json();
+    setTrustGrants(Array.isArray(data.grants) ? data.grants : []);
+    setTrustGrantLoadError('');
+  };
+
+  useEffect(() => {
+    refreshApiKeys().catch(() => setApiKeys([]));
+    refreshTrustGrants().catch((error) => setTrustGrantLoadError(error instanceof Error ? error.message : 'Could not load transaction permissions.'));
+  }, []);
+
+  const handleRevokeTrustGrant = async (grant: TrustMeshGrant) => {
+    setRevokingTrustGrantId(grant.id);
+    try {
+      const response = await fetch(`/api/v1/trust/grants/${encodeURIComponent(grant.id)}`, {
+        method: 'DELETE', credentials: 'same-origin',
+      });
+      const result = response.status === 202 ? await response.json() : null;
+      if (response.status !== 202 || result?.state !== 'REVOKED') throw new Error('Trust Mesh could not revoke this permission.');
+      setTrustGrants((previous) => previous.map((item) => item.id === grant.id
+        ? { ...item, state: 'REVOKED', revokedAt: new Date().toISOString(), providerPropagation: 'PENDING' }
+        : item));
+      showToast('UNIFIED7 revoked this permission and queued provider revocation.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Trust Mesh revocation failed.', 'error');
+    } finally {
+      setRevokingTrustGrantId(null);
+    }
+  };
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newKeyName.trim() || !audienceOrigin.trim()) return showToast('Enter an app name and the exact HTTPS site origin.', 'error');
+    try {
+      const response = await fetch('/api/v1/api-keys', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newKeyName.trim(), scopes: ['profile:read', 'wallets:read', 'transactions:read'], audienceOrigin: audienceOrigin.trim(), expiryDays: 90 })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'App grant creation failed.');
+      const newKey: ApiKey = {
+        id: data.id, name: data.name, keyId: data.id, keySecret: data.token,
+        scopes: data.scopes, permissions: data.scopes, audienceOrigin: data.audienceOrigin,
+        createdAt: data.createdAt, expiresAt: data.expiresAt, revokedAt: null, status: 'active'
+      };
+      setApiKeys((previous) => [newKey, ...previous]);
+      setSelectedKeyId(newKey.id);
+      setShowSecretId(newKey.id);
+      setNewKeyName('');
+      showToast('App grant created. Copy its bearer token now; it is shown once.', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'App grant creation failed.', 'error');
+    }
+  };
+
+  const handleDeleteKey = async (id: string, name: string) => {
+    try {
+      const response = await fetch(`/api/v1/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Could not revoke app grant.');
+      setApiKeys((previous) => previous.filter(k => k.id !== id));
+      showToast(`Revoked app grant for ${name}.`, 'info');
+    } catch (error) { showToast(error instanceof Error ? error.message : 'Could not revoke app grant.', 'error'); }
   };
 
   const handleCopy = async (text: string) => {
@@ -151,231 +177,34 @@ export default function DeveloperHub({
     }
   };
 
-  // Generate dynamic code templates
+  // Generate examples for the owner-authorized read-only UNIFIED7 Connect API.
   const getCodeSnippet = () => {
-    const keyToUse = apiKeys.find(k => k.keyId === selectedKeyId) || { keyId: 'cdp_api_key_id', keySecret: '' };
-    const domain = 'https://api.coinbase.com';
-
-    if (selectedEndpoint === 'accounts') {
-      if (selectedLanguage === 'curl') {
-        return `curl -X GET "${domain}/v3/brokerage/accounts" \\
-  -H "CB-ACCESS-KEY: ${keyToUse.keyId}" \\
-  -H "CB-ACCESS-SIGN: <HMAC_SHA256_SIGNATURE>" \\
-  -H "CB-ACCESS-TIMESTAMP: ${Math.floor(Date.now() / 1000)}" \\
-  -H "Content-Type: application/json"`;
-      } else if (selectedLanguage === 'node') {
-        return `import { CoinbaseApp } from '@coinbase/coinbase-sdk';
-
-const client = new CoinbaseApp({
-  apiKeyId: '${keyToUse.keyId}',
-  apiSecret: '${keyToUse.keySecret || '<SET_SERVER_SIDE_SECRET>'}'
-});
-
-async function getBalances() {
-  const accounts = await client.getAccounts();
-  console.log('My Coinbase Ledger Accounts:', JSON.stringify(accounts, null, 2));
-}
-
-getBalances();`;
-      } else {
-        return `from coinbase.rest import RESTClient
-
-client = RESTClient(api_key="${keyToUse.keyId}", api_secret="${keyToUse.keySecret || '<SET_SERVER_SIDE_SECRET>'}")
-
-accounts = client.get_accounts()
-print("My Coinbase Ledger Accounts:\\n", accounts)`;
-      }
-    } else if (selectedEndpoint === 'prices') {
-      if (selectedLanguage === 'curl') {
-        return `curl -X GET "${domain}/v3/brokerage/products/BTC-USD/ticker" \\
-  -H "CB-ACCESS-KEY: ${keyToUse.keyId}" \\
-  -H "Content-Type: application/json"`;
-      } else if (selectedLanguage === 'node') {
-        return `import { CoinbaseApp } from '@coinbase/coinbase-sdk';
-
-const client = new CoinbaseApp({ apiKeyId: '${keyToUse.keyId}' });
-
-async function getTicker() {
-  const ticker = await client.getProductTicker('BTC-USD');
-  console.log('Real-time ticker rate:', ticker.price);
-}
-
-getTicker();`;
-      } else {
-        return `from coinbase.rest import RESTClient
-
-client = RESTClient(api_key="${keyToUse.keyId}")
-
-ticker = client.get_product_ticker(product_id="BTC-USD")
-print("Real-time BTC rate:", ticker['price'])`;
-      }
-    } else {
-      // Order creation
-      if (selectedLanguage === 'curl') {
-        return `curl -X POST "${domain}/v3/brokerage/orders" \\
-  -H "CB-ACCESS-KEY: ${keyToUse.keyId}" \\
-  -H "CB-ACCESS-SIGN: <HMAC_SHA256_SIGNATURE>" \\
-  -H "CB-ACCESS-TIMESTAMP: ${Math.floor(Date.now() / 1000)}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "client_order_id": "order_${Date.now()}",
-    "product_id": "${orderCoin}-USD",
-    "side": "${orderSide.toLowerCase()}",
-    "order_configuration": {
-      "market_market_ioc": {
-        "base_size": "${orderAmount}"
-      }
-    }
-  }'`;
-      } else if (selectedLanguage === 'node') {
-        return `import { CoinbaseApp } from '@coinbase/coinbase-sdk';
-
-const client = new CoinbaseApp({
-  apiKeyId: '${keyToUse.keyId}',
-  apiSecret: '${keyToUse.keySecret || '<SET_SERVER_SIDE_SECRET>'}'
-});
-
-async function placeMarketOrder() {
-  const order = await client.createMarketOrder({
-    productId: '${orderCoin}-USD',
-    side: '${orderSide.toLowerCase()}',
-    size: '${orderAmount}'
-  });
-  console.log('Market order placed! Order ID:', order.order_id);
-}
-
-placeMarketOrder();`;
-      } else {
-        return `from coinbase.rest import RESTClient
-
-client = RESTClient(api_key="${keyToUse.keyId}", api_secret="${keyToUse.keySecret || '<SET_SERVER_SIDE_SECRET>'}")
-
-order = client.create_market_order(
-    product_id="${orderCoin}-USD",
-    side="${orderSide.toLowerCase()}",
-    size="${orderAmount}"
-)
-print("Order executed:", order['order_id'])`;
-      }
-    }
+    const key = apiKeys.find(item => item.id === selectedKeyId);
+    const endpoint = `https://sovereigns.ca/api/v1/${selectedEndpoint}`;
+    const token = key?.keySecret || '<U7_API_KEY_SHOWN_ONCE>';
+    if (selectedLanguage === 'curl') return `curl -H "Authorization: Bearer ${token}" "${endpoint}"`;
+    if (selectedLanguage === 'node') return `const response = await fetch('${endpoint}', {\n  headers: { Authorization: 'Bearer ${token}' }\n});\nconsole.log(await response.json());`;
+    return `import requests\n\nresponse = requests.get('${endpoint}', headers={'Authorization': 'Bearer ${token}'})\nprint(response.json())`;
   };
 
-  // Run the API request console
-  const handleRunPlayground = () => {
+  // Send real read-only API requests only; no generated provider balances or orders.
+  const handleRunPlayground = async () => {
     setApiExecutionStatus('calling');
     setHttpResponseJson('');
-
-    const targetKey = apiKeys.find(k => k.keyId === selectedKeyId);
-    if (!targetKey) {
-      setTimeout(() => {
-        setApiExecutionStatus('idle');
-        showToast('Please select a valid, active API key.', 'error');
-      }, 800);
+    const targetKey = apiKeys.find(item => item.id === selectedKeyId);
+    if (!targetKey?.keySecret) {
+      setApiExecutionStatus('idle');
+      setHttpResponseJson('The one-time token is not available in this session. Create a new owner-approved key or use the generated request example.');
       return;
     }
-
-    if (selectedEndpoint === 'createOrder' && !targetKey.permissions.includes('trade')) {
-      setTimeout(() => {
-        setApiExecutionStatus('idle');
-        showToast(`API Key "${targetKey.name}" lacks "trade" permission permissions. HTTP 403 Forbidden.`, 'error');
-        setHttpResponseJson(JSON.stringify({
-          error: "FORBIDDEN_API_SCOPE",
-          message: "The provided API credential lacks permissions to make trade operations on accounts.",
-          details: "Lacking 'trade' scope inside CB-ACCESS-KEY headers."
-        }, null, 2));
-      }, 1000);
-      return;
-    }
-
-    // Generate API responses using the current holdings values
-    setTimeout(() => {
+    try {
+      const response = await fetch(`/api/v1/${selectedEndpoint}`, { headers: { Authorization: `Bearer ${targetKey.keySecret}` } });
+      setHttpResponseJson(JSON.stringify({ status: response.status, data: await response.json() }, null, 2));
       setApiExecutionStatus('success');
-      
-      if (selectedEndpoint === 'accounts') {
-        const payloadAccounts = [
-          {
-            uuid: "fiat-usd-account-01a2b",
-            name: "US Cash Balance Wallet",
-            currency: "USD",
-            available_balance: {
-              value: usdBalance.toFixed(2),
-              currency: "USD"
-            },
-            accounting_ledger: {
-              double_entry: "Asset Ledger",
-              vault_type: "USD_BANK_ACH"
-            }
-          },
-          ...holdings.map((h, i) => {
-            const coinPrice = coins.find(c => c.symbol === h.symbol)?.price || 1;
-            return {
-              uuid: `crypto-${h.symbol.toLowerCase()}-account-0${i}x`,
-              name: `${h.symbol} Ledger Deposit`,
-              currency: h.symbol,
-              available_balance: {
-                value: h.amount.toFixed(6),
-                currency: h.symbol
-              },
-              accounting_ledger: {
-                double_entry: "Crypto Asset Holdings",
-                fiat_valuation: (h.amount * coinPrice).toFixed(2)
-              }
-            };
-          })
-        ];
-        
-        setHttpResponseJson(JSON.stringify({
-          status: "SUCCESS",
-          timestamp: new Date().toISOString(),
-          headers: {
-            "Content-Type": "application/json",
-            "Rate-Limit-Remaining": "119",
-            "Server": "Coinbase-CDP-Engine"
-          },
-          data: {
-            accounts: payloadAccounts
-          }
-        }, null, 2));
-      } else if (selectedEndpoint === 'prices') {
-        const coin = coins.find(c => c.symbol === 'BTC') || { price: 63820, change24h: 1.25, volume24h: 182390123 };
-        setHttpResponseJson(JSON.stringify({
-          product_id: "BTC-USD",
-          price: coin.price.toString(),
-          bid: (coin.price * 0.9995).toFixed(2),
-          ask: (coin.price * 1.0005).toFixed(2),
-          volume_24h: coin.volume24h.toString(),
-          price_percentage_change_24h: coin.change24h.toFixed(4),
-          accounting_ticker_source: "Universal Coinbase Oracles"
-        }, null, 2));
-      } else {
-        // Submit the order request
-        const coin = coins.find(c => c.symbol === orderCoin) || { price: 100, name: orderCoin };
-        const sizeNum = parseFloat(orderAmount) || 0;
-        const totalCost = sizeNum * coin.price;
-        const netFee = totalCost * 0.005; // 0.5% api developer fee
-
-        setHttpResponseJson(JSON.stringify({
-          order_id: `cdp_order_${Math.floor(Date.now() / 1000)}_${Math.floor(Math.random() * 90000)}`,
-          client_order_id: `order_${Date.now()}`,
-          product_id: `${orderCoin}-USD`,
-          side: orderSide.toLowerCase(),
-          status: "FILLED",
-          time_in_force: "IMMEDIATE_OR_CANCEL",
-          created_time: new Date().toISOString(),
-          completion_time: new Date().toISOString(),
-          filled_size: sizeNum.toString(),
-          average_filled_price: coin.price.toString(),
-          accounting_ledger: {
-            debit_account: orderSide === 'BUY' ? `Crypto Asset Holdings (${orderCoin})` : "US Cash Balance Wallet",
-            credit_account: orderSide === 'BUY' ? "US Cash Balance Wallet" : `Crypto Asset Holdings (${orderCoin})`,
-            fiat_principal_cost: totalCost.toFixed(2),
-            coinbase_commission_fee: netFee.toFixed(2),
-            settled_net_total: (orderSide === 'BUY' ? totalCost + netFee : totalCost - netFee).toFixed(2)
-          }
-        }, null, 2));
-        showToast(`Order request completed! API key ${targetKey.name} authenticated the action securely.`, 'success');
-      }
-    }, 1200);
+    } catch {
+      setHttpResponseJson('Request failed. No simulated response was generated.');
+      setApiExecutionStatus('idle');
+    }
   };
 
   // Webhook dispatch handler
@@ -864,13 +693,13 @@ print("Order executed:", order['order_id'])`;
               </div>
               <div className="relative z-10 space-y-2">
                 <span className="text-[10px] bg-[#0052FF] text-white font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-                  CDP (Coinbase Developer Platform)
+                  UNIFIED7 CONNECT
                 </span>
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-tight">
                   Universal Endpoint Connections
                 </h2>
                 <p className="text-xs text-gray-300 leading-relaxed">
-                  Integrate Coinbase services directly. Issue secure HMAC-signed API credentials to trade, transfer assets, and read ledger accounts programmatically.
+                  Create an owner-approved read-only app grant. The selected HTTPS site receives a short-lived Ed25519-signed trust receipt; financial actions are not enabled.
                 </p>
               </div>
             </div>
@@ -879,61 +708,29 @@ print("Order executed:", order['order_id'])`;
             <form onSubmit={handleCreateApiKey} className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">
               <h3 className="text-sm font-bold text-gray-900 flex items-center space-x-2">
                 <Key className="h-4.5 w-4.5 text-[#0052FF]" />
-                <span>Generate Connect APIs</span>
+                <span>Approve an app connection</span>
               </h3>
 
               <div>
-                <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">API Key Description Name</label>
+                <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">App name</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. My Algorithmic Trading Script"
+                  placeholder="e.g. My accounting site"
                   value={newKeyName}
                   onChange={(e) => setNewKeyName(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 text-xs sm:text-sm px-3 py-2.5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0052FF]"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-3">
                 <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1.5">Configure Scopes / Permissions</label>
-                  <div className="space-y-1.5">
-                    {[
-                      { id: 'read', label: 'Read (View Account Balances)' },
-                      { id: 'trade', label: 'Trade (Buy, Sell, Convert)' },
-                      { id: 'transfer', label: 'Transfer (Deposit, Withdraw)' }
-                    ].map((permission) => {
-                      const isChecked = selectedPermissions.includes(permission.id);
-                      return (
-                        <label key={permission.id} className="flex items-center space-x-2 text-xs text-gray-600 font-semibold cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {
-                              if (isChecked) {
-                                  setSelectedPermissions(selectedPermissions.filter(p => p !== permission.id));
-                              } else {
-                                  setSelectedPermissions([...selectedPermissions, permission.id]);
-                              }
-                            }}
-                            className="rounded-sm text-[#0052FF] focus:ring-[#0052FF] h-3.5 w-3.5"
-                          />
-                          <span>{permission.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
+                  <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">Approved site origin (HTTPS)</label>
+                  <input type="url" required placeholder="https://app.example.com" value={audienceOrigin} onChange={(e) => setAudienceOrigin(e.target.value)} className="w-full bg-gray-50 border border-gray-200 text-xs px-3 py-2.5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0052FF] font-mono" />
+                  <p className="mt-1 text-[10px] text-gray-500">This exact origin is bound into its signed receipt. Path, wildcard, and non-HTTPS origins are rejected.</p>
                 </div>
-
-                <div>
-                  <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">IP Whitelisting Range</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. *, 192.168.1.1 (Use * for all)"
-                    value={allowedIps}
-                    onChange={(e) => setAllowedIps(e.target.value)}
-                    className="w-full bg-gray-50 border border-gray-200 text-xs px-3 py-2.5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0052FF] font-mono"
-                  />
+                <div className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-900">
+                  Granted scopes: <strong>profile:read, wallets:read, transactions:read</strong>. MFA is required. No trading or transfer scopes are issued.
                 </div>
               </div>
 
@@ -941,7 +738,7 @@ print("Order executed:", order['order_id'])`;
                 type="submit"
                 className="w-full py-2.5 bg-[#0052FF] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl cursor-pointer"
               >
-                Create API Credential
+                Approve app and issue key
               </button>
             </form>
 
@@ -955,7 +752,7 @@ print("Order executed:", order['order_id'])`;
                       <div>
                         <h5 className="text-xs sm:text-sm font-bold text-gray-900">{key.name}</h5>
                         <span className="text-[9px] text-gray-400 font-mono font-medium block mt-0.5">
-                          Issued: {new Date(key.createdAt).toLocaleDateString()}
+                        Issued: {new Date(key.createdAt).toLocaleDateString()} · expires {new Date(key.expiresAt).toLocaleDateString()}
                         </span>
                       </div>
                       <button
@@ -979,10 +776,10 @@ print("Order executed:", order['order_id'])`;
                       </div>
 
                       <div className="flex justify-between items-center">
-                        <span>Secret Key:</span>
+                        <span>Bearer token (shown once):</span>
                         <div className="flex items-center space-x-2">
                           {showSecretId === key.id ? (
-                            <span className="text-red-700 break-all select-all font-semibold max-w-[180px] truncate">{key.keySecret || 'Not stored client-side'}</span>
+                            <span className="text-red-700 break-all select-all font-semibold max-w-[180px] truncate">{key.keySecret || 'No longer available; rotate the key if lost.'}</span>
                           ) : (
                             <span className="text-gray-400">••••••••••••••••</span>
                           )}
@@ -996,14 +793,10 @@ print("Order executed:", order['order_id'])`;
                       </div>
 
                       <div className="flex justify-between">
-                        <span>IP Filter:</span>
-                        <span className="text-gray-800">{key.allowedIps}</span>
-                      </div>
-
-                      <div className="flex justify-between">
                         <span>Scopes:</span>
-                        <span className="text-gray-800 font-semibold uppercase text-[9px]">{key.permissions.join(', ')}</span>
+                        <span className="text-gray-800 font-semibold text-[9px]">{key.scopes.join(', ')}</span>
                       </div>
+                      <div className="flex justify-between"><span>Approved origin:</span><span className="text-gray-800">{key.audienceOrigin || 'No site bound'}</span></div>
                     </div>
                   </div>
                 ))}
@@ -1015,6 +808,47 @@ print("Order executed:", order['order_id'])`;
                 )}
               </div>
             </div>
+
+            <section className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-xs font-bold text-gray-900 flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#0052FF]" />
+                    <span>Trust Mesh transaction permissions</span>
+                  </h4>
+                  <p className="mt-1 text-[10px] text-gray-500">Owner-approved provider access is bound to one connection and specific actions. Revocation blocks UNIFIED7 execution and queues provider propagation.</p>
+                </div>
+                <button type="button" onClick={() => refreshTrustGrants().catch((error) => setTrustGrantLoadError(error instanceof Error ? error.message : 'Could not refresh permissions.'))}
+                  className="shrink-0 rounded-lg border border-gray-200 px-3 py-2 text-[10px] font-bold text-gray-600 hover:bg-gray-50">
+                  Refresh
+                </button>
+              </div>
+              {trustGrantLoadError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{trustGrantLoadError}</p>}
+              <div className="divide-y divide-gray-100">
+                {trustGrants.map((grant) => (
+                  <div key={grant.id} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-gray-900">{grant.provider}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${grant.state === 'ACTIVE' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>{grant.state}</span>
+                      </div>
+                      <p className="text-[10px] text-gray-500">Connection ···{grant.providerConnectionId.slice(-6)} · Actions: {grant.capabilities.join(', ')}</p>
+                      <p className="text-[10px] text-gray-400">Expires {new Date(grant.expiresAt).toLocaleString()}{grant.revokedAt ? ` · Revoked ${new Date(grant.revokedAt).toLocaleString()}` : ''}</p>
+                      {grant.revokedAt && <p className="text-[10px] text-gray-500">Provider revocation: {grant.providerPropagation === 'DELIVERED' ? 'delivered' : grant.providerPropagation === 'RETRY' ? 'retry queued' : 'awaiting delivery'}</p>}
+                    </div>
+                    {grant.state === 'ACTIVE' && (
+                      <button type="button" onClick={() => handleRevokeTrustGrant(grant)} disabled={revokingTrustGrantId === grant.id}
+                        className="shrink-0 rounded-lg border border-rose-200 px-3 py-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                        {revokingTrustGrantId === grant.id ? 'Revoking…' : 'Revoke permission'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {!trustGrantLoadError && trustGrants.length === 0 && (
+                  <p className="py-6 text-center text-xs text-gray-400">No transaction permissions have been created.</p>
+                )}
+              </div>
+            </section>
 
             {/* Webhook subscriptions */}
             <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">
@@ -1125,9 +959,9 @@ print("Order executed:", order['order_id'])`;
                     onChange={(e: any) => setSelectedEndpoint(e.target.value)}
                     className="w-full bg-[#252526] border border-gray-800 text-xs text-white font-mono px-2.5 py-2 rounded-lg outline-none cursor-pointer"
                   >
-                    <option value="accounts">GET /v3/brokerage/accounts</option>
-                    <option value="prices">GET /v3/brokerage/products/BTC-USD/ticker</option>
-                    <option value="createOrder">POST /v3/brokerage/orders</option>
+                    <option value="profile">GET /api/v1/profile</option>
+                    <option value="wallets">GET /api/v1/wallets</option>
+                    <option value="transactions">GET /api/v1/transactions</option>
                   </select>
                 </div>
 
@@ -1145,40 +979,6 @@ print("Order executed:", order['order_id'])`;
                   </select>
                 </div>
 
-                {selectedEndpoint === 'createOrder' && (
-                  <div className="sm:col-span-2 grid grid-cols-3 gap-2.5 animate-slide-up bg-[#252526]/40 p-3 rounded-lg border border-gray-800">
-                    <div>
-                      <label className="text-[9px] font-mono text-gray-500 uppercase block mb-1">Trade Direction</label>
-                      <select
-                        value={orderSide}
-                        onChange={(e: any) => setOrderSide(e.target.value)}
-                        className="w-full bg-[#252526] text-white font-mono text-xs px-2 py-1.5 rounded border border-gray-800"
-                      >
-                        <option value="BUY">BUY</option>
-                        <option value="SELL">SELL</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono text-gray-500 uppercase block mb-1">Token Product</label>
-                      <select
-                        value={orderCoin}
-                        onChange={(e: any) => setOrderCoin(e.target.value)}
-                        className="w-full bg-[#252526] text-white font-mono text-xs px-2 py-1.5 rounded border border-gray-800"
-                      >
-                        {coins.map(c => <option key={c.symbol} value={c.symbol}>{c.symbol}-USD</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[9px] font-mono text-gray-500 uppercase block mb-1">Target size</label>
-                      <input
-                        type="number"
-                        value={orderAmount}
-                        onChange={(e) => setOrderAmount(e.target.value)}
-                        className="w-full bg-[#252526] text-white font-mono text-xs px-2 py-1 rounded border border-gray-800 outline-none"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Editor Code panel */}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Send, X, Sparkles, User, RefreshCw, MessageSquare, ArrowRight } from 'lucide-react';
 import { ChatMessage } from '../types';
+import { buildApiUrl } from '../lib/api-client';
 
 interface AiChatAssistantProps {
   isOpen: boolean;
@@ -9,11 +10,11 @@ interface AiChatAssistantProps {
 }
 
 const SUGGESTED_PROMPTS = [
-  'Analyze current BTC & ETH macro market structure',
+  'Explain the difference between a market order and a limit order',
   'How does Dollar-Cost Averaging (DCA) reduce risk?',
-  'What are the tax implications of crypto staking yields?',
-  'Explain Base Layer-2 blob gas vs Ethereum L1',
-  'Should I rebalance into stablecoins during high fear?'
+  'What questions should I ask before using a staking service?',
+  'Explain how Layer 2 networks relate to Ethereum',
+  'What are common risks of holding stablecoins?'
 ];
 
 export default function AiChatAssistant({
@@ -27,7 +28,7 @@ export default function AiChatAssistant({
         id: 'msg-init',
         role: 'assistant',
         content:
-          'Welcome to Coinbase Intelligence! I am your AI Market Strategist powered by Gemini. Ask me anything about cryptocurrency market trends, token tokenomics, staking yields, portfolio diversification, or tax efficiency.',
+          'Welcome to UNIFIED7 Intelligence. I can help explain blockchain concepts, market terminology, and portfolio risk. Responses are informational, not financial advice.',
         timestamp: Date.now()
       }
     ];
@@ -64,9 +65,10 @@ export default function AiChatAssistant({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/v1/ai/chat', {
+      const res = await fetch(buildApiUrl('/api/v1/ai/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({
           message: query,
           history: newHistory.map((m) => ({ role: m.role, content: m.content }))
@@ -74,25 +76,27 @@ export default function AiChatAssistant({
       });
 
       const data = await res.json();
-      const replyContent = data.reply || 'Market analysis completed.';
+      if (!res.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
+        throw new Error('UNIFIED7 Intelligence is not available right now.');
+      }
 
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-ai-${Date.now()}`,
           role: 'assistant',
-          content: replyContent,
+          content: data.reply,
           timestamp: Date.now()
         }
       ]);
-    } catch (err) {
+    } catch {
+      showToast('UNIFIED7 Intelligence is unavailable. No AI response was generated.', 'error');
       setMessages((prev) => [
         ...prev,
         {
           id: `msg-err-${Date.now()}`,
           role: 'assistant',
-          content:
-            'Coinbase Intelligence analyzes that current macro signals favor disciplined DCA and prudent risk management. Ethereum and Bitcoin institutional ETF inflows remain supportive over multi-month timeframes.',
+          content: 'UNIFIED7 Intelligence could not answer this message. Please try again later.',
           timestamp: Date.now()
         }
       ]);
@@ -114,12 +118,12 @@ export default function AiChatAssistant({
             </div>
             <div>
               <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
-                Coinbase AI Strategist
+                UNIFIED7 Intelligence
                 <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 text-[#0052FF]">
-                  Gemini 2.5
+                  AI assistant
                 </span>
               </h3>
-              <p className="text-xs text-gray-400">Institutional Market & Blockchain Intelligence</p>
+              <p className="text-xs text-gray-400">Provider-backed education and app guidance; no live market feed</p>
             </div>
           </div>
 
@@ -171,7 +175,7 @@ export default function AiChatAssistant({
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-150" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-300" />
-                <span className="text-gray-500 text-xs ml-1">Analyzing blockchain data...</span>
+                <span className="text-gray-500 text-xs ml-1">Waiting for a provider response...</span>
               </div>
             </div>
           )}
@@ -189,7 +193,8 @@ export default function AiChatAssistant({
               <button
                 key={prompt}
                 onClick={() => handleSendMessage(prompt)}
-                className="whitespace-nowrap px-2.5 py-1 rounded-full bg-gray-100 hover:bg-blue-50 hover:text-[#0052FF] text-gray-600 text-xs font-medium transition-colors cursor-pointer shrink-0"
+                disabled={loading}
+                className="whitespace-nowrap px-2.5 py-1 rounded-full bg-gray-100 hover:bg-blue-50 hover:text-[#0052FF] text-gray-600 text-xs font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
               >
                 {prompt}
               </button>

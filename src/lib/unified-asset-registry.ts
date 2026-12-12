@@ -29,6 +29,11 @@ export interface UnifiedAssetObservation {
   evidence: string;
   addressEvidence: string;
   spendability: AssetSpendability;
+  providerAccountRef?: string;
+  availableAmount?: string;
+  heldAmount?: string;
+  creditAmount?: string;
+  creditUsedAmount?: string;
 }
 
 export interface UnifiedAssetSnapshot {
@@ -51,14 +56,23 @@ export function buildUnifiedAssetSnapshot(
   scans: EvmChainScanResult[],
   bitcoinAudits: Array<{ walletRecordId: string; audit: BitcoinUtxoAuditResult }> = [],
   solanaScans: SolanaWalletScan[] = [],
-  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; providerAccountRef?: string; observedAt?: string }> = [],
+  providerBalances: Array<{ provider: string; profileType: string; currency: string; amount: number | string; available?: string; hold?: string; credit?: string; creditUsed?: string; providerAccountRef?: string; observedAt?: string }> = [],
   generatedAt = new Date().toISOString()
 ): UnifiedAssetSnapshot {
   const observations: UnifiedAssetObservation[] = [];
   const seen = new Set<string>();
+  const watchOnlyWalletIds = new Set(ledgerWallets
+    .filter((wallet) => String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase().startsWith('WATCH_'))
+    .map((wallet) => String(wallet.id ?? ''))
+    .filter(Boolean));
+  const addressEvidenceForWallet = (walletRecordId: string): string =>
+    watchOnlyWalletIds.has(walletRecordId)
+      ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+      : 'AUTHENTICATED_USER_WALLET_RECORD';
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
+    if (symbol.startsWith('WATCH_')) continue; // Watch targets are not financial ledger assets.
     const amount = String(wallet.balance ?? '0');
     const walletRecordId = String(wallet.id ?? '');
     if (!symbol || !walletRecordId || !/^-?\d+(\.\d+)?$/.test(amount)) continue;
@@ -80,7 +94,8 @@ export function buildUnifiedAssetSnapshot(
       if (seen.has(id)) continue;
       seen.add(id);
       observations.push({
-        id, source: 'ONCHAIN_RPC', network: item.chainName, chainId: item.chainId,
+        id, source: item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED' ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
+        network: item.chainName, chainId: item.chainId,
         walletRecordId: item.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
@@ -102,7 +117,7 @@ export function buildUnifiedAssetSnapshot(
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD', spendability: 'NOT_ASSERTED'
+      addressEvidence: addressEvidenceForWallet(walletRecordId), spendability: 'NOT_ASSERTED'
     });
   }
 
@@ -117,35 +132,47 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: item.addressEvidence, spendability: 'NOT_ASSERTED'
+        addressEvidence: addressEvidenceForWallet(scan.addressId), spendability: 'NOT_ASSERTED'
       });
     }
   }
 
   for (const balance of providerBalances) {
     const currency = String(balance.currency || '').trim().toUpperCase();
-    if (!currency || !Number.isFinite(balance.amount) || balance.amount < 0) continue;
+    const amount = String(balance.amount);
+    const available = balance.available === undefined ? undefined : String(balance.available);
+    const hold = balance.hold === undefined ? undefined : String(balance.hold);
+    const credit = balance.credit === undefined ? undefined : String(balance.credit);
+    const creditUsed = balance.creditUsed === undefined ? undefined : String(balance.creditUsed);
+    if (!currency || !/^[A-Z0-9]{2,12}$/.test(currency) || !/^\d+(?:\.\d+)?$/.test(amount) || amount.length > 80 ||
+      (available !== undefined && !/^-?\d+(?:\.\d+)?$/.test(available)) || (hold !== undefined && !/^\d+(?:\.\d+)?$/.test(hold)) ||
+      (credit !== undefined && !/^\d+(?:\.\d+)?$/.test(credit)) || (creditUsed !== undefined && !/^\d+(?:\.\d+)?$/.test(creditUsed))) continue;
     const id = stableId(['provider', balance.provider, balance.profileType, currency, balance.providerAccountRef || 'default']);
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
       id, source: 'PROVIDER_API', network: String(balance.provider) + ' ' + String(balance.profileType),
       chainId: null, walletRecordId: null, address: null, symbol: currency,
-      contractAddress: null, decimals: 2, amount: String(balance.amount),
+      contractAddress: null, decimals: null, amount,
       observedAt: balance.observedAt || generatedAt, blockNumber: null, blockHash: null,
       evidence: String(balance.provider).toUpperCase() + '_LIVE_BALANCE_API',
-      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION', spendability: 'NOT_ASSERTED'
+      addressEvidence: 'AUTHENTICATED_PROVIDER_CONNECTION', spendability: 'NOT_ASSERTED',
+      ...(balance.providerAccountRef ? { providerAccountRef: balance.providerAccountRef } : {}),
+      ...(available !== undefined ? { availableAmount: available } : {}),
+      ...(hold !== undefined ? { heldAmount: hold } : {}),
+      ...(credit !== undefined ? { creditAmount: credit } : {}),
+      ...(creditUsed !== undefined ? { creditUsedAmount: creditUsed } : {})
     });
   }
 
-  const networks = scans.map((scan) => ({
+  const networks: UnifiedAssetSnapshot['networks'] = scans.map((scan) => ({
     network: scan.chainName, status: scan.status,
     observationCount: scan.observations.length, errors: scan.errors.length
   }));
 
-  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status, observationCount: scan.observations.length, errors: scan.errors.length })));
-  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
-  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'LIVE_PROVIDER_RESPONSE', observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
+  networks.push(...solanaScans.map((scan) => ({ network: 'Solana', status: scan.status as any, observationCount: scan.observations.length, errors: scan.errors.length })));
+  networks.push(...bitcoinAudits.map(({ audit }) => ({ network: 'Bitcoin ' + audit.network, status: audit.status as any, observationCount: audit.confirmedUtxoCount, errors: audit.errors.length })));
+  networks.push(...[...new Set(providerBalances.map((balance) => String(balance.provider) + ' ' + String(balance.profileType)))].map((network) => ({ network, status: 'SUCCESS' as any, observationCount: providerBalances.filter((balance) => String(balance.provider) + ' ' + String(balance.profileType) === network).length, errors: 0 })));
 
   return {
     generatedAt, observations, networks,
