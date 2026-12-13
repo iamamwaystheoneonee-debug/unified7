@@ -18,3 +18,9 @@ jobs:
           persist-credentials: false
       - name: Check pinned avatar, embedded resources, rig and mouth controls
         run: node ops/avery/install-open-source.mjs
+      - name: Install locked build dependencies
+        run: npm ci --ignore-scripts
+      - name: Render close-up and full-body views in Chrome
+        run: node ops/avery/test-render.mjs
+      - name: Verify the application bundle includes the model
+        run: npm run build && cmp public/models/avery.glb dist/models/avery.glb
