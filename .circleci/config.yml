@@ -24,6 +24,12 @@ jobs:
           name: Asset observation regression tests
           command: npm run test:asset-observations
       - run:
+          name: Offline AES-GCM staging and recovery tests
+          command: |
+            node --import tsx scripts/test-recovery-staging.ts
+            npm run test:backup-ledger
+            npm run test:ledger-core-invariants
+      - run:
           name: Production client and server build
           command: npm run build
       - run:
@@ -77,6 +83,13 @@ jobs:
       - run:
           name: Test encrypted PostgreSQL writes, conflict fencing, sessions and archive restore
           command: npm run portable:test-postgres
+      - run:
+          name: Restore December-shaped synthetic ciphertext and restart the ledger twice
+          command: |
+            export PGDATABASE=unified7_portable_test_recovery
+            createdb "$PGDATABASE"
+            psql -X -v ON_ERROR_STOP=1 -f ops/portable/sql/001-ledger.sql
+            node --import tsx scripts/test-recovery-staging.ts --postgres
 
   portable-terraform:
     docker:
