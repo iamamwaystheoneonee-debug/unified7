@@ -119,6 +119,14 @@
       "scope": "Direct Render https://unified6-10v1.onrender.com/api/health returned HTTP 200; sovereigns.ca DNS resolves but custom-domain health timed out",
       "commit": "1b773f74",
       "blocker": "Cloudflare/custom-domain routing and production credential import remain externally unverified"
+    },
+    {
+      "id": "render-restart-contract-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Render liveness moved to /api/healthz, Docker liveness aligned, startup listener rejects an occupied Render port instead of silently shifting ports, and fatal startup errors exit non-zero",
+      "commit": "working-tree",
+      "blocker": "Live Render redeploy and restored production ledger remain unavailable"
     }
   ]
 }

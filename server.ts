@@ -15256,7 +15256,7 @@ async function startServer() {
     setInterval(runCycle, intervalMs);
   }
 
-  const startListener = (port: number, attemptedPorts = new Set<number>()) => {
+  const startListener = (port: number) => {
     const host = process.env.SOVEREIGN_BIND_HOST ||
       (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
     const server = app.listen(port, host, () => {
@@ -15333,24 +15333,32 @@ async function startServer() {
     });
 
     server.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' && !attemptedPorts.has(port)) {
-        attemptedPorts.add(port);
-        const fallbackPort = port + 1;
-        logSystemEvent('WARNING', {
+      if (error.code === 'EADDRINUSE') {
+        logSystemEvent('ERROR', {
+          error: error.message,
+          code: error.code,
           port,
-          fallbackPort,
-          message: `Port ${port} is busy; retrying on ${fallbackPort}`
+          message: `Port ${port} is already in use. The process will exit so the platform restarts a clean instance.`
         });
-        startListener(fallbackPort, attemptedPorts);
-        return;
+        console.error(`[Startup] Port ${port} is already in use.`);
+      } else {
+        logSystemEvent('ERROR', { error: error.message, code: error.code, port });
+        console.error(`[Startup] Listener failed on port ${port}: ${error.message}`);
       }
-
-      logSystemEvent('ERROR', { error: error.message, code: error.code });
       process.exit(1);
     });
   };
 
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    console.error(`[Startup] Invalid PORT value: ${String(process.env.PORT)}.`);
+    process.exit(1);
+  }
+
   startListener(PORT);
 }
 
-startServer();
+startServer().catch((error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`[Startup] Fatal startup failure: ${message}`);
+  process.exit(1);
+});
