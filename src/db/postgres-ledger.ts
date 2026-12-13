@@ -19,7 +19,7 @@ export function ledgerSql(sql: string): string {
     encoding: 'utf8',
     timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
+    env: { ...process.env, ...(process.env.DATABASE_URL ? { PGDATABASE: process.env.DATABASE_URL } : {}), PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
