@@ -1,10 +1,22 @@
 import React from 'react';
+import { wordMotion } from '../lib/avery-mouth.mjs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import CopilotHub, { chooseAssistantVoice, buildAveryRequest, isActiveGrant, parseAveryTurns } from './CopilotHub';
 import { resolveVoiceNavigation } from '../lib/voice-navigation';
 
 describe('Avery workspace', () => {
+  it('maps English words to bounded mouth poses and rejects unsuitable inputs', () => {
+    const motion = wordMotion('mom')!;
+    expect(motion.frames[0].opacity).toBeLessThan(motion.frames[1].opacity);
+    expect(motion.frames.at(-1)?.offset).toBe(1);
+    expect(motion.duration).toBeLessThanOrEqual(650);
+    expect(wordMotion('open')?.frames[0].transform).toContain('0.68');
+    for (const word of ['', '123', 'not one word', 'x'.repeat(25)]) {
+      expect(wordMotion(word)).toBeNull();
+    }
+  });
+
   it('prefers enhanced English speech while honoring explicit selection and empty inventories', () => {
     const voices = ['Tom', 'Samantha', 'Ava (Premium)'].map(name => ({ name, lang: 'en-US' } as SpeechSynthesisVoice));
     expect(chooseAssistantVoice(voices, '')).toBe(voices[2]);

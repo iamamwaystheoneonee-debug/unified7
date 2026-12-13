@@ -109,6 +109,7 @@ export default function CopilotHub({
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState('');
   const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
+  const [spokenWord, setSpokenWord] = useState('');
   const [speechPulse, setSpeechPulse] = useState(0);
   const [trustStatus, setTrustStatus] = useState<'loading' | 'ready' | 'mfa-required' | 'unavailable'>('loading');
   const [activeCapabilities, setActiveCapabilities] = useState<string[]>([]);
@@ -218,6 +219,7 @@ export default function CopilotHub({
     const current = speech.current;
     speech.current = null;
     if (current) window.speechSynthesis.cancel();
+    setSpokenWord('');
     setActiveSpeechId(null);
     setVoiceStatus('Speech playback stopped.');
   };
@@ -327,12 +329,17 @@ export default function CopilotHub({
     utterance.onstart = () => {
       if (speech.current === utterance) setVoiceStatus('Speaking with ' + (voice?.name ?? 'the device voice') + '.');
     };
-    utterance.onboundary = () => {
-      if (speech.current === utterance) setSpeechPulse(pulse => pulse + 1);
+    utterance.onboundary = event => {
+      if (speech.current !== utterance || event.name === 'sentence') return;
+      const word = /^en\b/i.test(utterance.lang)
+        ? utterance.text.slice(event.charIndex).match(/^[a-z]+\b/i)?.[0] : '';
+      setSpokenWord(word ?? '');
+      setSpeechPulse(pulse => pulse + 1);
     };
     utterance.onend = () => {
       if (speech.current !== utterance) return;
       speech.current = null;
+      setSpokenWord('');
       setActiveSpeechId(null);
       setVoiceStatus('Playback finished.');
     };
@@ -538,7 +545,7 @@ export default function CopilotHub({
       <section className="u7-assistant-hero" style={compact ? {gridTemplateColumns: "1fr", padding: 16, gap: 8} : undefined}>
         <div className="u7-assistant-hero__glow" aria-hidden="true" />
         <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
-          <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
+          <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord} />
         </div>
         <div className="u7-assistant-hero__content">
           <div className="u7-assistant-kicker"><Sparkles size={14} /> UNIFIED7 INTELLIGENCE</div>

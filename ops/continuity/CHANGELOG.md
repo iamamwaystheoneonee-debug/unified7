@@ -32,3 +32,4 @@
 ## 2026-12-13 16:57 UTC
 - Codex integration review of c7054102 and draft #226 (e604e34d). GitHub push workflows and CircleCI passed on main. Render reported 7ad2105c live, four commits behind. Keep the recovery hold pending ledger and key verification.
 - Combined the Avery adapter with voice selection, unmount cleanup and motion preference handling. Added two offline test workers on the existing CircleCI executor. Branch CI, model registration, licensed rig, speech synchronization and device acceptance require independent evidence.
+- 17:00 UTC Codex. CircleCI validate passed on 9243ad3d. Confirmed all 81 direct relative imports in src/App.tsx resolve to files. Integrated the MIT English viseme processor from https://github.com/met4citizen/TalkingHead/tree/1563de184c19b310de4b636664d5835e2c74dbba with its license. V8 checked bounded word timings. Portrait poses are estimated from browser word events. Device playback, rigged animation and neural speech remain open.
