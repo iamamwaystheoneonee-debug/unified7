@@ -125,7 +125,7 @@
       "status": "directly_observed",
       "date": "2026-12-13",
       "scope": "Render liveness moved to /api/healthz, Docker liveness aligned, startup listener rejects an occupied Render port instead of silently shifting ports, and fatal startup errors exit non-zero",
-      "commit": "working-tree",
+      "commit": "ed623474",
       "blocker": "Live Render redeploy and restored production ledger remain unavailable"
     }
   ]
