@@ -19,7 +19,9 @@ ENV PORT=10000
 # Install dumb-init for proper signal handling
 RUN apt-get update && apt-get install -y --no-install-recommends \
     dumb-init \
+    postgresql-client \
     ca-certificates \
+    && command -v psql \
     && test -x /usr/bin/dumb-init \
     && rm -rf /var/lib/apt/lists/*
 
