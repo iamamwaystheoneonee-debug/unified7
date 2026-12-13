@@ -35,3 +35,56 @@ Apply to srv-dandh86gekts738k9tpg only. The root Blueprint names a different ser
 With the application offline, securely transfer encrypted bytes to a private staging file on the disk. Verify against the independent digest again. Preserve existing files and stop on any destination conflict. Set application ownership and mode 0600, sync and publish with a same-filesystem hard link without overwrite. Sync the directory. Preserve any original bootstrap lock. Keep the independent backup offline.
 
 Verify the mounted file digest before starting. Check deploy logs, HTTP 200 and expected health response, reconcile records again and repeat after restart before enabling writes. On mismatch stop service and preserve disk evidence for investigation. Never bootstrap or reset keys.
+
+## December restoration gates for the existing service
+
+Keep production writers and scheduled jobs stopped. Run scripts from a reviewed, pinned recovery checkout with Node 22 and installed locked dependencies. Use private paths outside the checkout. Never enable synthetic initialization. No service purchase or deployment is authorized by this document.
+
+1. Run `python3 scripts/account2-evidence.py "$RECOVERY" "$REPO"` with the original full-history clone. Optional private JSON exports go under `$RECOVERY/provider-receipts/`. Account index 2 is zero-based. Inspect the returned commits locally. Identify provider, currency and account independently. Reconcile the opening balance, all posted credits/debits, reversals, fees, holds and releases through the cutover. Require provider-confirmed references and timestamps, including evidence covering the period after December 7. Never infer a settlement from a generated receipt, matching delta or empty transaction list.
+2. Compare signer public identities, owner, registered addresses, MFA and credential lineage against the trusted configuration and original independent records. Do not export live keys. Require a reconciled source digest. The locally generated checksum manifest alone does not establish authority.
+3. Use the existing protected environment. The application trims SOVEREIGN_DB_ENCRYPTION_KEY with fallback to SOVEREIGN_ENCRYPTION_KEY. Stop if provisioning differs from the original or contains unintended surrounding whitespace. Never print either value. Use a fresh, nonexistent private staging directory.
+
+```bash
+set -euo pipefail
+umask 077
+: "${source:?}" "${approved_source_sha256:?}" "${stage:?}"
+node --import tsx scripts/stage-december-ledger.ts "$source" "$approved_source_sha256" "$stage"
+```
+
+Record the candidate ciphertext digest privately before secure transfer. At the target use the independently provisioned original key and compare against that digest and approved plaintext digest. Run both checks before promotion.
+
+```bash
+node --import tsx scripts/check-recovery.ts "$stage/candidate.enc" "$cipher_sha256" --december-2026 "$approved_source_sha256"
+node --import tsx scripts/check-recovery-roundtrip.ts "$stage/candidate.enc" "$approved_source_sha256"
+```
+
+Any changed source field blocks promotion. Independently review fields added by normalization and confirm identity and signer continuity. The round-trip checks use a disposable encrypted copy. They do not authenticate a real login.
+
+### PostgreSQL option instead of a disk for the relational ledger
+
+Use a dedicated, approved durable database with backups, a tested restore and a verified TLS endpoint. Use PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD from the secret manager and PGSSLMODE=verify-full with the provider CA via PGSSLROOTCERT. The adapter uses psql. A URL alone is insufficient. Verify database identity before applying any schema. Inspect existing schema and rows first. Stop on existing data, conflicts or missing permissions. Preserve separate entries, session and trust records independently. A relational restore does not recover them.
+
+On a confirmed new dedicated destination, use the reviewed migrations with the provisioning role. Never run on an existing populated database. Run with shell tracing disabled. Keep tool output in private storage.
+
+```bash
+psql -X -w -v ON_ERROR_STOP=1 --single-transaction -f ops/portable/sql/001-ledger.sql -f ops/portable/sql/002-trust-mesh.sql
+node --import tsx ops/portable/ledger-tool.ts verify "$stage/candidate.archive.json"
+node --input-type=module -e 'import fs from "node:fs"; const [a,b]=process.argv.slice(1); if (JSON.parse(fs.readFileSync(a,"utf8")).ciphertext!==fs.readFileSync(b,"utf8")) process.exit(1)' "$stage/candidate.archive.json" "$stage/candidate.enc"
+node --import tsx ops/portable/ledger-tool.ts restore "$stage/candidate.archive.json"
+node --import tsx ops/portable/ledger-tool.ts backup "$stage/readback.archive.json"
+node --input-type=module -e 'import fs from "node:fs"; const [a,b]=process.argv.slice(1); if (JSON.parse(fs.readFileSync(a,"utf8")).ciphertext!==fs.readFileSync(b,"utf8")) process.exit(1)' "$stage/readback.archive.json" "$stage/candidate.enc"
+```
+
+Set SOVEREIGN_LEDGER_BACKEND=postgres only after readback. Use a least-privilege runtime role. Do not use the file backup command for PostgreSQL. Confirm separate entries-file durability before enabling any dependent operations.
+
+### Cutover and rollback
+
+Keep auto-deploy disabled. Deploy only the tested commit to the existing service. Preserve Docker settings and existing secrets. Disable default owner bootstrap with DISABLE_DEFAULT_OWNER_BOOTSTRAP=true and ensure no BOOTSTRAP_ADMIN_* provisioning variables are active. Confirm the service and sovereigns.ca route to the intended release. Keep financial writes disabled externally while checking both endpoints.
+
+```bash
+for origin in https://unified7-wszf.onrender.com https://sovereigns.ca; do
+  test "$(curl -sS --max-time 90 -o /dev/null -w '%{http_code}' "$origin/api/healthz")" = 200
+done
+```
+
+Check health body and storage diagnostics privately. Validate owner-directed login and MFA, registered wallet ownership, signer public identities and authorization denials without transfers. Compare all approved records, then restart and repeat. Account for expected authentication audit entries and MFA counters. On mismatch freeze writes, preserve evidence and quarantine the destination. Roll back only to a compatible release and a reconciled recovery point. Never overwrite newer financial activity.
