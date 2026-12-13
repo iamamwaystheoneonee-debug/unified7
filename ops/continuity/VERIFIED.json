@@ -111,6 +111,14 @@
       "date": "2026-12-13",
       "scope": "Render environment group evg-dcf02gl6e07s73b32la0; no credential values changed",
       "blocker": "No Render API key or integration-hub owner credential was available; GitHub secret APIs returned HTTP 403 and the integration-hub health endpoint timed out"
+    },
+    {
+      "id": "render-direct-health-200-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Direct Render https://unified6-10v1.onrender.com/api/health returned HTTP 200; sovereigns.ca DNS resolves but custom-domain health timed out",
+      "commit": "1b773f74",
+      "blocker": "Cloudflare/custom-domain routing and production credential import remain externally unverified"
     }
   ]
 }
