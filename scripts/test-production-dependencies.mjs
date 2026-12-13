@@ -29,7 +29,25 @@ test('CircleCI check rejects missing and failed jobs', async () => {
   });
   await assert.rejects(
     checkCircleStatus('owner', 'repo', 'commit', 'token', fetchImpl),
-    /CircleCI gates are incomplete or failing/
+    /CircleCI gates failed/
+  );
+});
+
+test('CircleCI check waits for statuses to appear on the current commit', async () => {
+  const responses = [
+    jsonResponse(200, { statuses: [{ context: circleContexts[0], state: 'pending' }] }),
+    jsonResponse(200, {
+      statuses: circleContexts.map(context => ({ context, state: 'success' }))
+    })
+  ];
+  await checkCircleStatus(
+    'owner',
+    'repo',
+    'commit',
+    'token',
+    async () => responses.shift(),
+    1000,
+    async () => {}
   );
 });
 

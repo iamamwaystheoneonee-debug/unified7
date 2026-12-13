@@ -27,26 +27,52 @@ async function fetchJson(url, headers = {}, fetchImpl = fetch) {
   return { status: response.status, payload };
 }
 
-export async function checkCircleStatus(owner, repository, commit, token, fetchImpl = fetch) {
+export async function checkCircleStatus(
+  owner,
+  repository,
+  commit,
+  token,
+  fetchImpl = fetch,
+  waitMs = 0,
+  delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+) {
   const url = `https://api.github.com/repos/${owner}/${repository}/commits/${commit}/status`;
-  const { status, payload } = await fetchJson(url, {
+  const headers = {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${token}`,
     'X-GitHub-Api-Version': '2022-11-28'
-  }, fetchImpl);
-  if (status !== 200) {
-    throw new Error(`GitHub commit status API returned HTTP ${status}`);
-  }
+  };
+  const deadline = Date.now() + waitMs;
+  while (true) {
+    const { status, payload } = await fetchJson(url, headers, fetchImpl);
+    if (status !== 200) {
+      throw new Error(`GitHub commit status API returned HTTP ${status}`);
+    }
 
-  const contexts = new Map((payload.statuses || []).map(({ context, state }) => [context, state]));
-  const failed = requiredCircleContexts.filter(context => contexts.get(context) !== 'success');
-  if (failed.length > 0) {
-    const details = requiredCircleContexts
-      .map(context => `${context}=${contexts.get(context) || 'missing'}`)
-      .join(', ');
-    throw new Error(`CircleCI gates are incomplete or failing: ${details}`);
+    const contexts = new Map((payload.statuses || []).map(({ context, state }) => [context, state]));
+    const failed = requiredCircleContexts.filter(context =>
+      ['error', 'failure'].includes(contexts.get(context))
+    );
+    if (failed.length > 0) {
+      const details = requiredCircleContexts
+        .map(context => `${context}=${contexts.get(context) || 'missing'}`)
+        .join(', ');
+      throw new Error(`CircleCI gates failed: ${details}`);
+    }
+    if (requiredCircleContexts.every(context => contexts.get(context) === 'success')) {
+      console.log(`PASS CircleCI: all four required jobs succeeded for ${commit.slice(0, 12)}`);
+      return;
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      const details = requiredCircleContexts
+        .map(context => `${context}=${contexts.get(context) || 'missing'}`)
+        .join(', ');
+      throw new Error(`CircleCI gates did not finish in time: ${details}`);
+    }
+    await delay(Math.min(10_000, remaining));
   }
-  console.log(`PASS CircleCI: all four required jobs succeeded for ${commit.slice(0, 12)}`);
 }
 
 export async function checkService(label, baseUrl, fetchImpl = fetch) {
@@ -81,7 +107,8 @@ async function main() {
   }
 
   const [owner, name] = repository.split('/', 2);
-  await checkCircleStatus(owner, name, commit, token);
+  const circleWaitMs = Number(process.env.CIRCLE_STATUS_WAIT_MS || 0);
+  await checkCircleStatus(owner, name, commit, token, fetch, circleWaitMs);
   await checkService('sovereigns.ca', process.env.SOVEREIGNS_URL || 'https://www.sovereigns.ca');
   await checkService('Render origin', process.env.RENDER_URL || 'https://unified7-wszf.onrender.com');
 }
