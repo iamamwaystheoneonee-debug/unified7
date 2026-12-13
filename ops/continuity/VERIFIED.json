@@ -85,8 +85,17 @@
       "status": "directly_observed",
       "date": "2026-12-13",
       "scope": "Configured the auth API integration fake SMTP transport with SMTP_REQUIRE_TLS=false and verified npm run lint, npm run build, and npm run test:auth-api-security pass locally",
-      "commit": "working-tree",
+      "commit": "428fb017",
       "blocker": "GitHub Actions rerun and production email delivery remain pending"
+    },
+    {
+      "id": "pr219-merged-main-2026-12-13",
+      "status": "verified_merged",
+      "date": "2026-12-13",
+      "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/pull/219",
+      "merge_commit": "6fab1ef19580a4fa69e29b1a91949d648f6f8349",
+      "scope": "Email MFA fallback and Brevo STARTTLS support; CI workflow script aliases; integration gateway and secrets router hardening; ledger fail-closed preservation",
+      "blocker": "Live Brevo delivery and sovereigns.ca reachability remain externally unverified"
     }
   ]
 }
