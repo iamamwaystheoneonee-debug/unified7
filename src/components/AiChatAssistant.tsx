@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, X, Sparkles, User, Volume2, VolumeX, Mic, MicOff } from 'lucide-react';
+import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff } from 'lucide-react';
 import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
 import { speakWithAvery, stopAverySpeech } from '../lib/avery-voice-engine';
+import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 
 interface AiChatAssistantProps {
   isOpen: boolean;
@@ -41,7 +42,7 @@ export default function AiChatAssistant({
       id: 'msg-init',
       role: 'assistant',
       content:
-        'Welcome to UNIFIED7 Intelligence. I am Avery, your AI copilot. I can help explain blockchain concepts, market terminology, and portfolio risk. Responses are informational, not financial advice.',
+        'Welcome to UNIFIED7. I am Avery, your interactive AI assistant. Ask me anything about markets, DCA, staking, or app navigation.',
       timestamp: Date.now()
     }
   ]);
@@ -49,7 +50,7 @@ export default function AiChatAssistant({
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
-  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [isListening, setIsListening] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -65,7 +66,7 @@ export default function AiChatAssistant({
     } else {
       stopAverySpeech();
       recognitionRef.current?.abort();
-      setIsSpeaking(false);
+      setAvatarState('idle');
       setIsListening(false);
     }
     return () => {
@@ -77,15 +78,17 @@ export default function AiChatAssistant({
   const toggleVoiceMode = () => {
     if (isVoiceEnabled) {
       stopAverySpeech();
-      setIsSpeaking(false);
+      setAvatarState('idle');
       setIsVoiceEnabled(false);
       showToast('Avery female voice speech disabled.', 'info');
     } else {
       setIsVoiceEnabled(true);
       showToast('Avery realistic female voice speech enabled.', 'success');
-      speakWithAvery('Hello, I am Avery. Voice responses enabled.', {
-        onStart: () => setIsSpeaking(true),
-        onEnd: () => setIsSpeaking(false)
+      setAvatarState('talking');
+      speakWithAvery('Hello, I am Avery. Voice and face responses enabled.', {
+        onStart: () => setAvatarState('talking'),
+        onEnd: () => setAvatarState('idle'),
+        onError: () => setAvatarState('idle')
       });
     }
   };
@@ -104,6 +107,7 @@ export default function AiChatAssistant({
     if (isListening) {
       recognitionRef.current?.stop();
       setIsListening(false);
+      setAvatarState('idle');
       return;
     }
 
@@ -116,29 +120,38 @@ export default function AiChatAssistant({
 
     recognition.onstart = () => {
       setIsListening(true);
+      setAvatarState('listening');
       showToast('Listening... Speak your message to Avery.', 'info');
     };
 
     recognition.onresult = (event) => {
       const heard = event.results[0]?.[0]?.transcript?.trim() ?? '';
       setIsListening(false);
+      setAvatarState('thinking');
       if (heard) {
         setInputValue(heard);
         handleSendMessage(heard);
+      } else {
+        setAvatarState('idle');
       }
     };
 
     recognition.onerror = (event) => {
       setIsListening(false);
+      setAvatarState('idle');
       showToast('Voice input error: ' + (event.error || 'speech failed'), 'error');
     };
 
-    recognition.onend = () => setIsListening(false);
+    recognition.onend = () => {
+      setIsListening(false);
+      if (avatarState === 'listening') setAvatarState('idle');
+    };
 
     try {
       recognition.start();
     } catch {
       setIsListening(false);
+      setAvatarState('idle');
     }
   };
 
@@ -147,7 +160,7 @@ export default function AiChatAssistant({
     if (!query || loading) return;
 
     stopAverySpeech();
-    setIsSpeaking(false);
+    setAvatarState('thinking');
 
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
@@ -189,10 +202,14 @@ export default function AiChatAssistant({
       ]);
 
       if (isVoiceEnabled) {
+        setAvatarState('talking');
         speakWithAvery(replyText, {
-          onStart: () => setIsSpeaking(true),
-          onEnd: () => setIsSpeaking(false)
+          onStart: () => setAvatarState('talking'),
+          onEnd: () => setAvatarState('idle'),
+          onError: () => setAvatarState('idle')
         });
+      } else {
+        setAvatarState('idle');
       }
     } catch {
       showToast('UNIFIED7 Intelligence is unavailable. No AI response was generated.', 'error');
@@ -206,12 +223,7 @@ export default function AiChatAssistant({
           timestamp: Date.now()
         }
       ]);
-      if (isVoiceEnabled) {
-        speakWithAvery(errText, {
-          onStart: () => setIsSpeaking(true),
-          onEnd: () => setIsSpeaking(false)
-        });
-      }
+      setAvatarState('idle');
     } finally {
       setLoading(false);
     }
@@ -222,20 +234,18 @@ export default function AiChatAssistant({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-2xs transition-opacity">
       <div className="bg-white w-full max-w-lg h-full shadow-2xl flex flex-col border-l border-gray-200">
-        {/* Header */}
-        <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-white">
+        {/* Header with Interactive Human Avatar Face */}
+        <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-slate-900 text-white">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-blue-50 flex items-center justify-center text-[#0052FF]">
-              <Sparkles className={`w-5 h-5 ${isSpeaking ? 'animate-pulse text-indigo-600' : ''}`} />
-            </div>
+            <AveryHumanAvatar state={avatarState} size="sm" />
             <div>
-              <h3 className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
-                Avery Intelligence
-                <span className="text-2xs font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 text-[#0052FF]">
-                  Female AI Voice
+              <h3 className="font-bold text-white text-sm flex items-center gap-1.5">
+                Avery AI
+                <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
+                  Interactive Human Avatar
                 </span>
               </h3>
-              <p className="text-xs text-gray-400">Human-realistic voice & interactive assistance</p>
+              <p className="text-xs text-slate-400">Lip-synced speech & real-time visual reactions</p>
             </div>
           </div>
 
@@ -246,15 +256,15 @@ export default function AiChatAssistant({
               title={isVoiceEnabled ? 'Mute Avery female voice' : 'Enable Avery female voice'}
               className={`p-2 rounded-lg cursor-pointer transition-colors ${
                 isVoiceEnabled
-                  ? 'bg-blue-50 text-[#0052FF] hover:bg-blue-100'
-                  : 'bg-gray-100 text-gray-400 hover:text-gray-700'
+                  ? 'bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 hover:bg-indigo-600/50'
+                  : 'bg-slate-800 text-slate-400 hover:text-white'
               }`}
             >
               {isVoiceEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
             </button>
             <button
               onClick={onClose}
-              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg cursor-pointer"
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -301,7 +311,7 @@ export default function AiChatAssistant({
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-150" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-300" />
-                <span className="text-gray-500 text-xs ml-1">Avery is processing response...</span>
+                <span className="text-gray-500 text-xs ml-1">Avery is thinking...</span>
               </div>
             </div>
           )}
@@ -368,9 +378,9 @@ export default function AiChatAssistant({
             </button>
           </form>
           <div className="text-2xs text-gray-400 text-center mt-2 flex items-center justify-center gap-1">
-            <span>Avery Voice AI</span>
+            <span>Avery Interactive Face AI</span>
             <span>•</span>
-            <span>Natural human female voice engine</span>
+            <span>60fps Lip-sync & Natural Female Speech</span>
           </div>
         </div>
       </div>
