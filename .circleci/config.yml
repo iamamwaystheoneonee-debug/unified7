@@ -14,11 +14,14 @@ jobs:
             set -euo pipefail
             image=unified7-recovery:ci
             volume=$(docker volume create)
-            app="recovery-$RANDOM-$"
+            app="recovery-$RANDOM-$$"
             tmp=$(mktemp -d)
             trap 'docker rm -f "$app" >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null; rm -rf "$tmp"' EXIT
             # Use tracked files only. Never share runner settings or a host mount with the image.
-            git archive HEAD | docker build --tag "$image" -
+            mkdir -p "$tmp/context"
+            git archive HEAD | tar -x -C "$tmp/context"
+            docker build --tag "$image" "$tmp/context"
+            echo "Image build succeeded"
             flags=(--network none -e RENDER=true -e SOVEREIGN_DB_FILE_PATH=/data/database.json
                    -e SOVEREIGN_DISABLE_SCHEDULERS=true -e DISABLE_DEFAULT_OWNER_BOOTSTRAP=true
                    -e JWT_SECRET=isolated-ci-only-secret-not-valid-outside-fixture
@@ -29,7 +32,8 @@ jobs:
               docker run -d --name "$app" "${flags[@]}" "$@" "$image" >/dev/null
               test "$(timeout 40 docker wait "$app")" = 1
               docker logs "$app" >"$tmp/exit" 2>&1
-              grep -Fq "Error: $reason" "$tmp/exit"
+              grep -Fq "Error: $reason" "$tmp/exit" || { grep -m1 -oE "^Error: [A-Z_]{5,80}" "$tmp/exit" || true; return 1; }
+              echo "Startup rejected as expected: $reason"
               docker rm "$app" >/dev/null
             }
             reject_start RENDER_LEDGER_PERSISTENT_STORAGE_REQUIRED
@@ -96,6 +100,7 @@ jobs:
           command: |
             python3 scripts/test-account2.py
             node --import tsx scripts/test-recovery-staging.ts
+            ./node_modules/.bin/vitest run src/components/CopilotHub.test.tsx
             npm run test:backup-ledger
             npm run test:ledger-core-invariants
       - run:
@@ -159,6 +164,12 @@ jobs:
             createdb "$PGDATABASE"
             psql -X -v ON_ERROR_STOP=1 -f ops/portable/sql/001-ledger.sql
             node --import tsx scripts/test-recovery-staging.ts --postgres
+            export PGDATABASE=unified7_portable_test_avery
+            createdb "$PGDATABASE"
+            node --import tsx scripts/test-avery-worker.ts
+            export PGDATABASE=unified7_portable_test_memory
+            createdb "$PGDATABASE"
+            node --import tsx scripts/test-avery-memory.ts
 
   portable-terraform:
     docker:
