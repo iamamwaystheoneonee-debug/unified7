@@ -8,6 +8,7 @@ RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm 
 
 COPY . .
 RUN npm run build
+RUN node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfile=dist/recovery.js && cp ops/recovery.cjs ops/recovery.css dist/ && node ops/test-public-recovery.mjs
 RUN npm prune --omit=dev --ignore-scripts
 
 # Production runtime stage
@@ -32,9 +33,9 @@ EXPOSE 10000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:10000/api/healthz', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+  CMD node -e "require('http').get('http://127.0.0.1:'+(process.env.PORT||10000)+'/api/healthz', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
 
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-CMD ["node", "dist/server.cjs"]
+CMD ["node", "dist/recovery.cjs"]
