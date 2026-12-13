@@ -178,7 +178,8 @@ async function main() {
         SMTP_USER: 'smtp-test-user',
         SMTP_PASS: 'smtp-test-password',
         SMTP_FROM: 'security@example.test',
-        SMTP_FROM_NAME: 'UNIFIED7 Test'
+        SMTP_FROM_NAME: 'UNIFIED7 Test',
+        SMTP_REQUIRE_TLS: 'false'
       }
     });
 

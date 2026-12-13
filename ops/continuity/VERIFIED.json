@@ -79,6 +79,14 @@
       "scope": "Added missing workflow npm aliases; mounted integration and secrets routers; removed browser-held credential state; fixed Coinbase query typing and transaction ledger preservation. npm lint/build and targeted gateway, secrets, repository hub and ledger tests passed locally.",
       "commit": "working-tree",
       "blocker": "GitHub Actions rerun, live production delivery, ledger restore and deployment remain unverified"
+    },
+    {
+      "id": "auth-api-fake-smtp-repair-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Configured the auth API integration fake SMTP transport with SMTP_REQUIRE_TLS=false and verified npm run lint, npm run build, and npm run test:auth-api-security pass locally",
+      "commit": "working-tree",
+      "blocker": "GitHub Actions rerun and production email delivery remain pending"
     }
   ]
 }
