@@ -228,6 +228,9 @@ preserveLegacyLedgerOnPersistentMount();
 class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
+  // Keep historical sections out of getState() and API responses. They are
+  // opaque evidence, never a source of authorization or spendable balances.
+  private preservedSections: Record<string, unknown> = {};
   private lastLoadedAt = 0;
   private readonly postgres = usePostgresLedger ? new PostgresLedger() : undefined;
   private lastPersistedState: DatabaseState;
@@ -489,7 +492,7 @@ class RelationalLedgerDatabase {
     const encryptionKey = String(
       process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
     ).trim();
-    const jsonState = JSON.stringify(this.state, null, 2);
+    const jsonState = JSON.stringify({ ...this.state, ...this.preservedSections }, null, 2);
     if (this.postgres) {
       try {
         this.postgres.write(jsonState);
@@ -667,7 +670,7 @@ class RelationalLedgerDatabase {
     // Never synthesize an identity, KYC level, verification timestamp, or
     // authentication profile from a wallet row. Keep every wallet untouched;
     // getIntegrityReport() reports an orphan owner reference for explicit recovery.
-    return {
+    const normalized: DatabaseState = {
       users,
       wallets,
       transactions,
@@ -689,6 +692,12 @@ class RelationalLedgerDatabase {
           }))
         : []
     };
+    const sections: Record<string, unknown> = {};
+    for (const name of ['accounts', 'assets', 'owner']) {
+      if (Object.prototype.hasOwnProperty.call(parsed, name)) sections[name] = parsed[name];
+    }
+    this.preservedSections = sections;
+    return normalized;
   }
 
   private initializeEmptyState() {
