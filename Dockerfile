@@ -8,6 +8,7 @@ RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm 
 
 COPY . .
 RUN npm run build
+RUN npm prune --omit=dev --ignore-scripts
 
 # Production runtime stage
 FROM node:22-slim
@@ -19,15 +20,10 @@ ENV PORT=10000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     dumb-init \
     ca-certificates \
-    python3 \
-    make \
-    g++ \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm ci --omit=dev
-
-# Copy compiled artifacts from builder
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
 
