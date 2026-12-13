@@ -70,8 +70,12 @@ const STARTER_PROMPTS = [
   'How does MFA protect my UNIFIED7 account?'
 ];
 
-function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
+export function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
+  const femaleEnglish = voices.filter(voice => /^en\b/i.test(voice.lang)
+    && /\b(female|samantha|ava|serena|zira|jenny|aria|libby|sonia|susan|moira|karen|hazel)\b/i.test(voice.name));
   return voices.find((voice) => voice.name === preferredName)
+    ?? femaleEnglish.find(voice => /\b(natural|neural|premium|enhanced)\b/i.test(voice.name))
+    ?? femaleEnglish[0]
     ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name))
     ?? voices.find((voice) => /^en\b/i.test(voice.lang))
     ?? voices.find((voice) => voice.default)
@@ -244,8 +248,10 @@ export default function CopilotHub({
       const mic = recognitionRef.current;
       recognitionRef.current = null;
       mic?.abort();
+      const pendingSpeech = speech.current;
       speech.current = null;
       inConversation.current = false;
+      if (pendingSpeech) window.speechSynthesis.cancel();
     };
   }, []);
 

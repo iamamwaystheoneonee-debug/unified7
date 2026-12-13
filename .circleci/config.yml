@@ -93,6 +93,9 @@ jobs:
           name: TypeScript validation
           command: npm run lint
       - run:
+          name: Parallel offline RPC and service watchdog regression workers
+          command: node --import tsx --test --test-concurrency=2 scripts/test-rpc-fallback.ts scripts/test-production-dependencies.mjs
+      - run:
           name: Asset observation regression tests
           command: npm run test:asset-observations
       - run:

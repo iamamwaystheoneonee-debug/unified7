@@ -1,10 +1,18 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import CopilotHub, { buildAveryRequest, isActiveGrant, parseAveryTurns } from './CopilotHub';
+import CopilotHub, { chooseAssistantVoice, buildAveryRequest, isActiveGrant, parseAveryTurns } from './CopilotHub';
 import { resolveVoiceNavigation } from '../lib/voice-navigation';
 
 describe('Avery workspace', () => {
+  it('prefers enhanced English speech while honoring explicit selection and empty inventories', () => {
+    const voices = ['Tom', 'Samantha', 'Ava (Premium)'].map(name => ({ name, lang: 'en-US' } as SpeechSynthesisVoice));
+    expect(chooseAssistantVoice(voices, '')).toBe(voices[2]);
+    expect(chooseAssistantVoice(voices, 'Tom')).toBe(voices[0]);
+    expect(chooseAssistantVoice(voices.slice(0, 2), '')).toBe(voices[1]);
+    expect(chooseAssistantVoice([], '')).toBeUndefined();
+  });
+
   it('keeps the approved portrait and starts with speech and memory off', () => {
     const markup = renderToStaticMarkup(<CopilotHub coins={[]} holdings={[]} usdBalance={0} transactions={[]}
       onNavigateTab={() => { throw Error('Unexpected navigation'); }}
