@@ -187,6 +187,7 @@ export interface LedgerIntegrityReport {
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const usePostgresLedger = process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
+const renderProduction = process.env.NODE_ENV === 'production' && process.env.RENDER === 'true';
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 // Do not point the active ledger at an unmounted /data directory: on Render Free
@@ -220,14 +221,37 @@ function preserveLegacyLedgerOnPersistentMount() {
     source: defaultDbFilePath, destination: DB_FILE_PATH, bytes: legacyBytes.length
   });
 }
-if (configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
+// A directory in the Docker layer is not evidence of a mounted disk.
+if (renderProduction && !usePostgresLedger) {
+  const mounted = fs.readFileSync('/proc/self/mountinfo', 'utf8')
+    .split('\n').some(line => line.split(' ')[4] === '/data');
+  if (!mounted || DB_FILE_PATH !== '/data/database.json') {
+    throw new Error('RENDER_LEDGER_PERSISTENT_STORAGE_REQUIRED');
+  }
+  if (!fs.existsSync(DB_FILE_PATH) || !fs.lstatSync(DB_FILE_PATH).isFile() ||
+      fs.realpathSync(DB_FILE_PATH) !== DB_FILE_PATH) {
+    throw new Error('RENDER_LEDGER_VERIFIED_RESTORE_REQUIRED');
+  }
+  const entriesPath = path.resolve(process.cwd(), process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json');
+  if (fs.existsSync(entriesPath)) {
+    const entries = fs.statSync(entriesPath);
+    const relational = fs.statSync(DB_FILE_PATH);
+    if (entries.dev === relational.dev && entries.ino === relational.ino) {
+      throw new Error('RENDER_LEDGER_STORE_PATH_COLLISION');
+    }
+  }
+}
+if (!usePostgresLedger && configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
   console.error('[LEDGER DATABASE] Persistent mount unavailable. Falling back to legacy project-path ledger; data persistence is NOT guaranteed.');
 }
-preserveLegacyLedgerOnPersistentMount();
+if (!renderProduction) preserveLegacyLedgerOnPersistentMount();
 
 class RelationalLedgerDatabase {
   private state: DatabaseState;
   private transactionSnapshot: DatabaseState | null = null;
+  // Keep historical sections out of getState() and API responses. They are
+  // opaque evidence, never a source of authorization or spendable balances.
+  private preservedSections: Record<string, unknown> = {};
   private lastLoadedAt = 0;
   private readonly postgres = usePostgresLedger ? new PostgresLedger() : undefined;
   private lastPersistedState: DatabaseState;
@@ -291,6 +315,9 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (renderProduction && this.hasBootstrapEnvConfigured()) {
+      throw new Error('RENDER_LEDGER_BOOTSTRAP_CONFIGURATION_FORBIDDEN');
+    }
     if (this.postgres) {
       const state = JSON.parse(this.postgres.read());
       if (!['users', 'wallets', 'transactions', 'auditLogs', 'yieldDestinations'].every(name => Array.isArray(state?.[name]))) {
@@ -310,8 +337,10 @@ class RelationalLedgerDatabase {
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.lastPersistedState = this.cloneState(this.state);
       this.enforceBootstrapEnvGuard();
-      this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+      if (!renderProduction) {
+        this.maybeBootstrapAdminUser();
+        this.maybeBootstrapUserMlaframboise();
+      }
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       this.lastPersistedState = this.cloneState(this.state);
       return;
@@ -349,6 +378,7 @@ class RelationalLedgerDatabase {
       }
     }
 
+    if (renderProduction) throw new Error('RENDER_LEDGER_AUTHENTICATED_DECRYPTION_REQUIRED');
     try {
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === 'object') {
@@ -489,7 +519,7 @@ class RelationalLedgerDatabase {
     const encryptionKey = String(
       process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
     ).trim();
-    const jsonState = JSON.stringify(this.state, null, 2);
+    const jsonState = JSON.stringify({ ...this.state, ...this.preservedSections }, null, 2);
     if (this.postgres) {
       try {
         this.postgres.write(jsonState);
@@ -660,6 +690,12 @@ class RelationalLedgerDatabase {
   }
 
   private normalizeState(parsed: any): DatabaseState {
+    if (renderProduction && (!Array.isArray(parsed?.users) || !parsed.users.length ||
+        !Array.isArray(parsed.wallets) || !parsed.wallets.length ||
+        !Array.isArray(parsed.transactions) || !Array.isArray(parsed.auditLogs) ||
+        !Array.isArray(parsed.yieldDestinations))) {
+      throw new Error('RENDER_LEDGER_INVALID_OR_EMPTY_STATE');
+    }
     const users = Array.isArray(parsed?.users) ? parsed.users.map((user: any) => this.normalizeUser(user)) : [];
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
@@ -667,7 +703,7 @@ class RelationalLedgerDatabase {
     // Never synthesize an identity, KYC level, verification timestamp, or
     // authentication profile from a wallet row. Keep every wallet untouched;
     // getIntegrityReport() reports an orphan owner reference for explicit recovery.
-    return {
+    const normalized: DatabaseState = {
       users,
       wallets,
       transactions,
@@ -689,6 +725,12 @@ class RelationalLedgerDatabase {
           }))
         : []
     };
+    const sections: Record<string, unknown> = {};
+    for (const name of ['accounts', 'assets', 'owner']) {
+      if (Object.prototype.hasOwnProperty.call(parsed, name)) sections[name] = parsed[name];
+    }
+    this.preservedSections = sections;
+    return normalized;
   }
 
   private initializeEmptyState() {

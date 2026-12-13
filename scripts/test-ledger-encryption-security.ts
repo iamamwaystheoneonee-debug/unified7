@@ -138,6 +138,20 @@ async function testEncryptedReloadUsesAuthenticatedRead(): Promise<void> {
 async function main(): Promise<void> {
   console.log('Running ledger encryption security tests...');
   try {
+    await withWorkspace(async ledgerPath => {
+      process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
+      const sections = { owner: { id: 'test-user' }, accounts: [{ available_minor: '123' }], assets: [{ symbol: 'USD' }] };
+      const original = { ...ledgerState('before'), ...sections };
+      EncryptedStorage.writeEncryptedFile(ledgerPath, JSON.stringify(original), encryptionKey);
+      const { db } = await importLedger('historical-sections');
+      for (const name of Object.keys(sections)) assert.equal(name in db.getState(), false);
+      db.updateTransaction('test-transaction', { details: 'after' });
+      const saved = JSON.parse(EncryptedStorage.decrypt(readFileSync(ledgerPath, 'utf8'), encryptionKey)!);
+      for (const [name, value] of Object.entries(sections)) assert.deepEqual(saved[name], value);
+      assert.equal(saved.transactions[0].details, 'after');
+      const reopened = await importLedger('historical-reopened');
+      assert.equal(reopened.db.getTransaction('test-transaction')?.details, 'after');
+    });
     await testMissingKeyFailsClosed();
     await testWrongKeyFailsClosed();
     await testLegacyPlaintextIsReadOnlyInProduction();
