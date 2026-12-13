@@ -225,13 +225,20 @@ function preserveLegacyLedgerOnPersistentMount() {
 if (renderProduction && !usePostgresLedger) {
   const mounted = fs.readFileSync('/proc/self/mountinfo', 'utf8')
     .split('\n').some(line => line.split(' ')[4] === '/data');
-  if (!mounted || DB_FILE_PATH !== '/data/database.json' ||
-      (process.env.SOVEREIGN_LEDGER_PATH && process.env.SOVEREIGN_LEDGER_PATH !== DB_FILE_PATH)) {
+  if (!mounted || DB_FILE_PATH !== '/data/database.json') {
     throw new Error('RENDER_LEDGER_PERSISTENT_STORAGE_REQUIRED');
   }
   if (!fs.existsSync(DB_FILE_PATH) || !fs.lstatSync(DB_FILE_PATH).isFile() ||
       fs.realpathSync(DB_FILE_PATH) !== DB_FILE_PATH) {
     throw new Error('RENDER_LEDGER_VERIFIED_RESTORE_REQUIRED');
+  }
+  const entriesPath = path.resolve(process.cwd(), process.env.SOVEREIGN_LEDGER_PATH || './ledger_db.json');
+  if (fs.existsSync(entriesPath)) {
+    const entries = fs.statSync(entriesPath);
+    const relational = fs.statSync(DB_FILE_PATH);
+    if (entries.dev === relational.dev && entries.ino === relational.ino) {
+      throw new Error('RENDER_LEDGER_STORE_PATH_COLLISION');
+    }
   }
 }
 if (!usePostgresLedger && configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
