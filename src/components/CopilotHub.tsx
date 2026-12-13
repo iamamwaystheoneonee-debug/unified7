@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot, Check, ChevronRight, CircleStop, Headphones, LoaderCircle, Mic, MicOff,
@@ -18,12 +19,29 @@ interface CopilotHubProps {
   onAddTransaction?: (tx: Transaction) => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
   onNavigateTab: (tab: string) => void;
+  onFloatChange?: (floating: boolean) => void;
+  workspaceVisible?: boolean;
 }
 
 interface ChatEntry {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+}
+
+export function buildAveryRequest(message: string, messages: ChatEntry[], remember: boolean) {
+  const history = messages.filter(entry => /^(user|assistant|saved)-/.test(entry.id))
+    .slice(-6).map(({role, content}) => ({role, content}));
+  return { message, history, ...(remember ? { remember: true } : {}) };
+}
+
+export function parseAveryTurns(raw: unknown): ChatEntry[] {
+  if (!Array.isArray(raw)) throw new Error('Malformed memory response');
+  return raw.slice(-6).flatMap((turn, i): ChatEntry[] => {
+    if (typeof turn?.message !== 'string' || typeof turn?.reply !== 'string') throw new Error('Malformed turn');
+    return [{ id: 'saved-q-' + i, role: 'user', content: turn.message },
+      { id: 'saved-a-' + i, role: 'assistant', content: turn.reply }];
+  });
 }
 
 interface TrustGrant {
@@ -54,17 +72,22 @@ const STARTER_PROMPTS = [
 
 function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
   return voices.find((voice) => voice.name === preferredName)
-    ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name));
+    ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name))
+    ?? voices.find((voice) => /^en\b/i.test(voice.lang))
+    ?? voices.find((voice) => voice.default)
+    ?? voices[0];
 }
 
-function isActiveGrant(grant: TrustGrant, now: number): boolean {
+export function isActiveGrant(grant: TrustGrant, now: number): boolean {
   return grant.state === 'ACTIVE' && typeof grant.expiresAt === 'string' && Date.parse(grant.expiresAt) > now;
 }
 
 export default function CopilotHub({
   transactions,
   showToast,
-  onNavigateTab
+  onNavigateTab,
+  onFloatChange,
+  workspaceVisible = true
 }: CopilotHubProps) {
   const [messages, setMessages] = useState<ChatEntry[]>([
     {
@@ -88,8 +111,23 @@ export default function CopilotHub({
   const endRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
 
+  const [layout, setLayout] = useState<'integrated' | 'floating' | 'full'>('integrated');
+  const [continuous, setContinuous] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [confirmErase, setConfirmErase] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const memoryRequest = useRef<AbortController | null>(null);
+  const speech = useRef<SpeechSynthesisUtterance | null>(null);
+  const useVoice = useRef(false);
+  const inConversation = useRef(false);
+  const nextListen = useRef<() => void>(() => {});
+  const latestVoice = useRef('');
+  const dialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const box = endRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [messages, loading]);
 
   useEffect(() => {
@@ -110,7 +148,15 @@ export default function CopilotHub({
 
   useEffect(() => {
     let active = true;
+    let pending = false;
+    let refresh: number | undefined;
     const loadTrustGrants = async () => {
+      if (pending || !active || document.hidden) return;
+      pending = true;
+      window.clearTimeout(refresh);
+      setTrustStatus('loading');
+      setActiveCapabilities([]);
+      let delay = 60000;
       try {
         const response = await fetch(buildApiUrl('/api/v1/trust/grants'), {
           credentials: 'include',
@@ -129,8 +175,12 @@ export default function CopilotHub({
         if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { grants?: unknown }).grants)) {
           throw new Error('Invalid Trust Mesh grant response.');
         }
+        if (!active) return;
         const grants = (payload as { grants: TrustGrant[] }).grants;
         const now = Date.now();
+        for (const grant of grants) {
+          if (isActiveGrant(grant, now)) delay = Math.min(delay, Date.parse(grant.expiresAt!) - now);
+        }
         const capabilities = grants
           .filter((grant) => isActiveGrant(grant, now))
           .flatMap((grant) => Array.isArray(grant.capabilities) ? grant.capabilities : [])
@@ -139,60 +189,160 @@ export default function CopilotHub({
         setTrustStatus('ready');
       } catch {
         if (active) setTrustStatus('unavailable');
+      } finally {
+        pending = false;
+        if (active) refresh = window.setTimeout(loadTrustGrants, delay);
       }
     };
     void loadTrustGrants();
-    return () => { active = false; };
+    document.addEventListener('visibilitychange', loadTrustGrants);
+    return () => {
+      active = false;
+      window.clearTimeout(refresh);
+      document.removeEventListener('visibilitychange', loadTrustGrants);
+    };
   }, []);
 
-  useEffect(() => () => {
-    recognitionRef.current?.abort();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-  }, []);
-
-  const speakMessage = (id: string, text: string) => {
-    if (!('speechSynthesis' in window)) {
-      setVoiceStatus('Spoken replies are not supported in this browser.');
-      showToast('Spoken replies are not supported in this browser.', 'error');
-      return;
-    }
-    const synthesis = window.speechSynthesis;
-    synthesis.cancel();
-    const voice = chooseAssistantVoice(synthesis.getVoices(), selectedVoiceName);
-    if (!voice) {
-      setVoiceStatus('No feminine voice is available yet. Choose an available voice from the selector.');
-      showToast('Choose an available voice before playing this reply.', 'error');
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
-    utterance.rate = 0.96;
-    utterance.pitch = 1.04;
-    utterance.volume = 1;
-    utterance.onstart = () => {
-      setActiveSpeechId(id);
-      setVoiceStatus(`Speaking with ${voice.name}.`);
-    };
-    utterance.onboundary = () => setSpeechPulse((pulse) => pulse + 1);
-    utterance.onend = () => setActiveSpeechId(null);
-    utterance.onerror = () => {
-      setActiveSpeechId(null);
-      setVoiceStatus('Speech playback stopped. No action was taken.');
-      showToast('Speech playback failed.', 'error');
-    };
-    synthesis.speak(utterance);
+  const cancelMic = () => {
+    const current = recognitionRef.current;
+    recognitionRef.current = null;
+    current?.abort();
+    setListening(false);
   };
 
   const stopSpeaking = () => {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    const current = speech.current;
+    speech.current = null;
+    if (current) window.speechSynthesis.cancel();
     setActiveSpeechId(null);
     setVoiceStatus('Speech playback stopped.');
   };
 
+  const stopReply = () => {
+    request.current?.abort();
+    request.current = null;
+    setLoading(false);
+  };
+
+  const endVoice = () => {
+    inConversation.current = false;
+    setContinuous(false);
+    cancelMic();
+    stopSpeaking();
+    setVoiceStatus('Microphone and playback stopped.');
+  };
+
+  useEffect(() => {
+    const quiet = () => {
+      if (document.hidden) { endVoice(); stopReply(); }
+    };
+    document.addEventListener('visibilitychange', quiet);
+    return () => {
+      document.removeEventListener('visibilitychange', quiet);
+      request.current?.abort();
+      memoryRequest.current?.abort();
+      const mic = recognitionRef.current;
+      recognitionRef.current = null;
+      mic?.abort();
+      speech.current = null;
+      inConversation.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceVisible) { endVoice(); stopReply(); }
+  }, [workspaceVisible]);
+
+  useEffect(() => {
+    if (layout === 'full') dialog.current?.showModal();
+  }, [layout]);
+
+  const switchMode = (mode: typeof layout) => {
+    if (mode !== 'floating' && !workspaceVisible) onNavigateTab('copilot');
+    setLayout(mode);
+    onFloatChange?.(mode === 'floating');
+  };
+
+  const changeMemory = async (erase = false) => {
+    if (memoryRequest.current || request.current) return;
+    endVoice();
+    setConfirmErase(false);
+    if (remember && !erase) {
+      setRemember(false);
+      setMessages(current => current.filter(m => !m.id.startsWith('saved-')));
+      return;
+    }
+    const gate = new AbortController();
+    memoryRequest.current = gate;
+    setMemoryBusy(true);
+    try {
+      const response = await fetch(buildApiUrl('/api/v1/ai/memory'), {
+        method: erase ? 'DELETE' : 'GET', cache: 'no-store', credentials: 'include', signal: gate.signal
+      });
+      if (!response.ok) throw new Error();
+      const turns = erase ? [] : parseAveryTurns((await response.json()).turns);
+      if (gate.signal.aborted) return;
+      setRemember(!erase);
+      setMessages(current => erase ? current.slice(0, 1) : [current[0], ...turns, ...current.slice(1)]);
+      if (erase) {
+        setInput('');
+        setTranscript('');
+        showToast('Saved conversations deleted.', 'success');
+      }
+    } catch {
+      if (!gate.signal.aborted) showToast('Memory request failed. Check sign-in and MFA.', 'error');
+    } finally {
+      if (!gate.signal.aborted) {
+        memoryRequest.current = null;
+        setMemoryBusy(false);
+      }
+    }
+  };
+
+  const speakMessage = (id: string, text: string) => {
+    if (!('speechSynthesis' in window)) {
+      endVoice();
+      setVoiceStatus('Spoken replies are not supported in this browser.');
+      showToast('Spoken replies are not supported in this browser.', 'error');
+      return;
+    }
+    cancelMic();
+    stopSpeaking();
+    const synthesis = window.speechSynthesis;
+    const voice = chooseAssistantVoice(synthesis.getVoices(), latestVoice.current);
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
+    speech.current = utterance;
+    setActiveSpeechId(id);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang ?? 'en-US';
+    utterance.rate = 0.96;
+    utterance.pitch = 1.04;
+    utterance.onstart = () => {
+      if (speech.current === utterance) setVoiceStatus('Speaking with ' + (voice?.name ?? 'the device voice') + '.');
+    };
+    utterance.onboundary = () => {
+      if (speech.current === utterance) setSpeechPulse(pulse => pulse + 1);
+    };
+    utterance.onend = () => {
+      if (speech.current !== utterance) return;
+      speech.current = null;
+      setActiveSpeechId(null);
+      setVoiceStatus('Playback finished.');
+    };
+    const failed = () => {
+      if (speech.current !== utterance) return;
+      endVoice();
+      setVoiceStatus('Playback unavailable. Read the reply below.');
+    };
+    utterance.onerror = failed;
+    try { synthesis.speak(utterance); } catch { failed(); }
+  };
+
   const sendMessage = async (text = input) => {
     const message = text.trim();
-    if (!message || loading) return;
+    if (!message || request.current || memoryRequest.current) return;
+    if (speech.current) stopSpeaking();
+    if (recognitionRef.current) cancelMic();
 
     const userEntry: ChatEntry = { id: `user-${Date.now()}`, role: 'user', content: message };
     const nextMessages = [...messages, userEntry];
@@ -207,22 +357,24 @@ export default function CopilotHub({
         content: 'Opening that area of your UNIFIED7 workspace. This navigation does not authorize or perform a financial action.'
       };
       setMessages([...nextMessages, assistantEntry]);
+      endVoice();
       onNavigateTab(navigationTab);
       return;
     }
 
+    const gate = new AbortController();
+    request.current = gate;
     setLoading(true);
     try {
       const response = await fetch(buildApiUrl('/api/v1/ai/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({
-          message,
-          history: nextMessages.map(({ role, content }) => ({ role, content }))
-        })
+        signal: gate.signal,
+        body: JSON.stringify(buildAveryRequest(message, messages, remember))
       });
       const data = await response.json();
+      if (gate.signal.aborted) return;
       if (!response.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
         throw new Error(data?.error === 'MFA_REQUIRED'
           ? 'MFA verification is required to use the protected AI service.'
@@ -237,8 +389,10 @@ export default function CopilotHub({
         content: data.reply.trim()
       };
       setMessages((current) => [...current, assistantEntry]);
-      if (voiceEnabled) speakMessage(assistantEntry.id, assistantEntry.content);
+      if ((useVoice.current || inConversation.current) && !document.hidden) speakMessage(assistantEntry.id, assistantEntry.content);
     } catch (error) {
+      if (gate.signal.aborted) return;
+      endVoice();
       const detail = error instanceof Error ? error.message : 'The configured AI provider is unavailable.';
       showToast(detail, 'error');
       setMessages((current) => [
@@ -246,12 +400,16 @@ export default function CopilotHub({
         { id: `unavailable-${Date.now()}`, role: 'assistant', content: `${detail} No response or action was generated.` }
       ]);
     } finally {
-      setLoading(false);
+      if (request.current === gate && !gate.signal.aborted) {
+        request.current = null;
+        setLoading(false);
+      }
     }
   };
 
   const startListening = () => {
-    if (loading) return;
+    if (memoryRequest.current || recognitionRef.current || document.hidden) return;
+    stopReply();
     stopSpeaking();
     const speechWindow = window as Window & {
       SpeechRecognition?: new () => VoiceRecognition;
@@ -259,29 +417,38 @@ export default function CopilotHub({
     };
     const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
+      endVoice();
       setVoiceStatus('Microphone input is not supported by this browser.');
       showToast('Browser speech recognition is unavailable.', 'error');
       return;
     }
 
-    const recognition = new Recognition();
+    let recognition: VoiceRecognition;
+    try { recognition = new Recognition(); } catch { endVoice(); return; }
+    setListening(true);
     recognitionRef.current = recognition;
     recognition.lang = navigator.language.startsWith('en-CA') ? 'en-CA' : 'en-US';
     recognition.continuous = false;
     recognition.interimResults = true;
     recognition.onstart = () => {
+      if (recognitionRef.current !== recognition) return;
       setListening(true);
       setTranscript('');
       setVoiceStatus('Listening. Only supported page navigation is treated as an action.');
     };
     recognition.onresult = (event) => {
+      if (recognitionRef.current !== recognition) return;
       const result = event.results[event.results.length - 1];
       const spoken = result?.[0]?.transcript?.trim() ?? '';
       setTranscript(spoken);
-      if (spoken && result?.isFinal) void sendMessage(spoken);
+      if (spoken && result?.isFinal) {
+        if (/^(stop listening|end conversation|stop avery)[.!?]*$/i.test(spoken)) { endVoice(); return; }
+        void sendMessage(spoken);
+      }
     };
     recognition.onerror = (event) => {
-      setListening(false);
+      if (recognitionRef.current !== recognition) return;
+      endVoice();
       const message = event.error === 'not-allowed'
         ? 'Microphone access was denied. No audio was processed.'
         : 'Microphone recognition failed. No command was processed.';
@@ -289,24 +456,39 @@ export default function CopilotHub({
       showToast(message, 'error');
     };
     recognition.onend = () => {
-      setListening(false);
+      if (recognitionRef.current !== recognition) return;
       recognitionRef.current = null;
+      endVoice();
+      setVoiceStatus('Listening ended. Tap the microphone to start again.');
     };
     try {
       recognition.start();
     } catch {
-      setListening(false);
+      endVoice();
       setVoiceStatus('Microphone recognition could not start. No command was processed.');
       showToast('Microphone recognition could not start.', 'error');
     }
   };
 
+  // One recognition session per turn keeps synthesized speech out of the microphone.
+  nextListen.current = startListening;
+  useEffect(() => {
+    if (!continuous || listening || loading || activeSpeechId || memoryBusy) return;
+    const timer = window.setTimeout(() => {
+      if (inConversation.current && !speech.current && !request.current) nextListen.current();
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [continuous, listening, loading, activeSpeechId, memoryBusy]);
+
   const clearConversation = () => {
-    stopSpeaking();
+    endVoice();
+    stopReply();
+    setTranscript('');
+    setInput('');
     setMessages([{
       id: 'welcome',
       role: 'assistant',
-      content: 'Conversation cleared. I can answer general questions and navigate supported workspace areas; financial actions still require the normal approved flow.'
+      content: 'This view is clear. Use Delete saved turns to remove stored conversations.'
     }]);
   };
 
@@ -328,11 +510,21 @@ export default function CopilotHub({
         ? 'Checking grants'
         : 'Grant service unavailable';
 
-  return (
+  const compact = layout === 'floating';
+  const content = (
     <div className="u7-copilot-page animate-fade-in pb-16">
-      <section className="u7-assistant-hero">
+      <div role="group" aria-label="Avery display" className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 mb-3 text-xs">
+        {(['integrated','floating','full'] as const).map(mode => (
+          <button type="button" key={mode} aria-pressed={layout === mode} onClick={() => switchMode(mode)}
+            className={layout === mode ? 'rounded-lg px-3 py-2 bg-cyan-200 text-slate-950' : 'rounded-lg px-3 py-2 text-white hover:bg-slate-700'}>
+            {mode === 'full' ? 'Full screen' : mode === 'floating' ? 'Float' : 'In workspace'}
+          </button>
+        ))}
+        {compact && <button type="button" className="ml-auto p-2" onClick={() => {endVoice(); stopReply(); setLayout('integrated'); onFloatChange?.(false);}}>Close</button>}
+      </div>
+      <section className="u7-assistant-hero" style={compact ? {gridTemplateColumns: "1fr", padding: 16, gap: 8} : undefined}>
         <div className="u7-assistant-hero__glow" aria-hidden="true" />
-        <div className="u7-assistant-hero__portrait">
+        <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
           <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
         </div>
         <div className="u7-assistant-hero__content">
@@ -341,8 +533,8 @@ export default function CopilotHub({
             <h1>Avery</h1>
               <span className="u7-assistant-ai-badge">AI · locally animated portrait</span>
           </div>
-          <p className="u7-assistant-intro">
-              A voice-enabled guide for learning and navigating your workspace. Voice is opt-in and handled by browser speech services; the portrait animates locally, with no streaming avatar provider or camera input connected. No spoken command can authorize money movement.
+          <p className="u7-assistant-intro" hidden={compact}>
+              A voice-enabled guide for learning and navigating your workspace. Browser speech services may process your voice. The portrait animates on this device. Voice commands can open pages but cannot authorize payments.
           </p>
           <div className="u7-assistant-status-row" aria-live="polite">
             <span className={`u7-assistant-status-dot u7-assistant-status-dot--${avatarMode}`} />
@@ -351,12 +543,24 @@ export default function CopilotHub({
             <span>{transactions.length.toLocaleString()} local transaction records</span>
           </div>
           <div className="u7-assistant-controls">
-            <button type="button" className="u7-assistant-button u7-assistant-button--primary" onClick={listening ? () => recognitionRef.current?.stop() : startListening} aria-pressed={listening}>
+            <button type="button" className="u7-assistant-button u7-assistant-button--primary" disabled={memoryBusy} onClick={listening ? endVoice : startListening} aria-pressed={listening}>
               {listening ? <MicOff size={17} /> : <Mic size={17} />}
-              {listening ? 'Stop listening' : 'Talk to Avery'}
+              {listening ? 'Stop listening' : activeSpeechId || loading ? 'Interrupt and talk' : 'Talk to Avery'}
             </button>
+            <button type="button" aria-pressed={continuous} disabled={memoryBusy}
+              className="u7-assistant-button u7-assistant-button--glass"
+              onClick={() => {
+                if (continuous) { endVoice(); return; }
+                inConversation.current = true;
+                setContinuous(true);
+                startListening();
+              }}>
+              {continuous ? 'End conversation' : 'Start voice conversation'}
+            </button>
+            {loading && <button type="button" className="u7-assistant-button u7-assistant-button--glass" onClick={() => {stopReply(); endVoice();}}>Stop reply</button>}
             <button
               type="button"
+              disabled={continuous}
               className="u7-assistant-button u7-assistant-button--glass"
               onClick={() => {
                 if (!('speechSynthesis' in window)) {
@@ -366,22 +570,19 @@ export default function CopilotHub({
                 }
                 if (voiceEnabled) {
                   stopSpeaking();
+                  useVoice.current = false;
                   setVoiceEnabled(false);
                   setVoiceStatus('Spoken replies turned off.');
                   return;
                 }
-                if (!chooseAssistantVoice(window.speechSynthesis.getVoices(), selectedVoiceName)) {
-                  setVoiceStatus('No feminine voice is available yet. Choose an available voice from the selector.');
-                  showToast('Choose an available voice before enabling spoken replies.', 'error');
-                  return;
-                }
+                useVoice.current = true;
                 setVoiceEnabled(true);
                 setVoiceStatus('Spoken replies enabled for new responses.');
               }}
               aria-pressed={voiceEnabled}
             >
               {voiceEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
-              {voiceEnabled ? 'Voice replies on' : 'Enable voice replies'}
+              {continuous || voiceEnabled ? 'Voice replies on' : 'Enable voice replies'}
             </button>
             {activeSpeechId && (
               <button type="button" className="u7-assistant-button u7-assistant-button--glass" onClick={stopSpeaking}>
@@ -393,7 +594,7 @@ export default function CopilotHub({
             <label className="u7-assistant-voice-select">
               <Headphones size={14} />
               <span>Spoken voice</span>
-              <select value={selectedVoiceName} onChange={(event) => setSelectedVoiceName(event.target.value)} aria-label="Choose a spoken voice">
+              <select value={selectedVoiceName} onChange={(event) => {latestVoice.current = event.target.value; setSelectedVoiceName(event.target.value);}} aria-label="Choose a spoken voice">
                 <option value="">Preferred English voice</option>
                 {voices.map((voice) => (
                   <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>
@@ -401,22 +602,34 @@ export default function CopilotHub({
               </select>
             </label>
           )}
+          <p className="u7-assistant-voice-status">Voice conversation speaks replies and reopens the microphone after each turn. Tap Interrupt to talk over a reply or say “Stop listening” while listening.</p>
           <p className="u7-assistant-voice-status" aria-live="polite">{voiceStatus}</p>
         </div>
       </section>
 
-      <div className="u7-assistant-grid">
+      <div className="u7-assistant-grid" style={compact ? {gridTemplateColumns: '1fr'} : undefined}>
         <section className="u7-assistant-conversation" aria-label="Assistant conversation">
           <div className="u7-assistant-section-heading">
             <div>
               <span className="u7-assistant-eyebrow">TEXT AND VOICE</span>
               <h2>Talk or type</h2>
             </div>
-            <button type="button" className="u7-assistant-icon-button" onClick={clearConversation} title="Clear conversation" aria-label="Clear conversation">
+            <button type="button" className="u7-assistant-icon-button" onClick={clearConversation} disabled={memoryBusy} title="Clear this view" aria-label="Clear this view">
               <Trash2 size={17} />
             </button>
           </div>
 
+          <div className="flex flex-wrap gap-3 items-center px-5 py-3 text-xs text-slate-700">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" disabled={loading || memoryBusy} checked={remember} onChange={() => void changeMemory()} />
+              Remember new turns and load saved history
+            </label>
+            <button type="button" disabled={loading || memoryBusy} className="underline" onClick={() => confirmErase ? void changeMemory(true) : setConfirmErase(true)}>
+              {confirmErase ? 'Confirm deletion of saved turns' : 'Delete saved turns'}
+            </button>
+            {confirmErase && <button type="button" onClick={() => setConfirmErase(false)}>Cancel</button>}
+            {memoryBusy && <span role="status">Updating saved history…</span>}
+          </div>
           <div className="u7-assistant-messages" aria-live="polite" aria-relevant="additions text">
             {messages.map((entry) => (
               <div key={entry.id} className={`u7-assistant-message u7-assistant-message--${entry.role}`}>
@@ -458,7 +671,7 @@ export default function CopilotHub({
           </div>
           <form onSubmit={(event) => { event.preventDefault(); void sendMessage(); }} className="u7-assistant-composer">
             <input
-              value={input}
+              value={input} maxLength={4000}
               onChange={(event) => {
                 setInput(event.target.value);
                 setTranscript('');
@@ -467,10 +680,10 @@ export default function CopilotHub({
               aria-label="Message Avery"
               autoComplete="off"
             />
-            <button type="button" className="u7-assistant-mic-button" onClick={listening ? () => recognitionRef.current?.stop() : startListening} aria-label={listening ? 'Stop microphone' : 'Start microphone'}>
+            <button type="button" className="u7-assistant-mic-button" disabled={memoryBusy} onClick={listening ? endVoice : startListening} aria-label={listening ? 'Stop microphone' : 'Start microphone'}>
               {listening ? <MicOff size={18} /> : <Mic size={18} />}
             </button>
-            <button type="submit" className="u7-assistant-send-button" disabled={!input.trim() || loading} aria-label="Send message">
+            <button type="submit" className="u7-assistant-send-button" disabled={!input.trim() || loading || memoryBusy} aria-label="Send message">
               <Send size={17} />
             </button>
           </form>
@@ -503,7 +716,7 @@ export default function CopilotHub({
                     : 'Checking the server-owned permission list…'}
               </p>
             )}
-            <button type="button" className="u7-assistant-manage-link" onClick={() => onNavigateTab('api')}>
+            <button type="button" className="u7-assistant-manage-link" onClick={() => { endVoice(); stopReply(); onNavigateTab('api'); }}>
               Review security permissions <ChevronRight size={15} />
             </button>
           </section>
@@ -518,7 +731,8 @@ export default function CopilotHub({
                 ['Open portfolio', 'open portfolio'],
                 ['Open transactions', 'open transactions'],
                 ['Open banking', 'open banking'],
-                ['Open trading', 'open trading']
+                ['Open trading', 'open trading'],
+                ['Trust Mesh permissions', 'open security permissions']
               ].map(([label, command]) => (
                 <button key={command} type="button" onClick={() => void sendMessage(command)}>
                   {label}<ChevronRight size={14} />
@@ -528,10 +742,23 @@ export default function CopilotHub({
           </section>
 
           <p className="u7-assistant-privacy-note">
-            Microphone access starts only after you press Talk. Browser speech-recognition services may process audio; spoken replies use your device’s available speech voices.
+            Microphone access starts when you choose voice input. Browser speech services may process audio. Turning memory off leaves saved turns intact until you delete them.
           </p>
         </aside>
       </div>
     </div>
+  );
+
+  if (layout === 'integrated') return content;
+  if (compact) return createPortal(
+    <aside aria-label="Floating Avery" className="fixed right-3 bottom-20 z-40 max-h-[76dvh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-3xl bg-slate-950 p-3 shadow-2xl">
+      {content}
+    </aside>, document.body
+  );
+  return createPortal(
+    <dialog ref={dialog} aria-label="Avery full screen" onCancel={() => switchMode('integrated')}
+      style={{ width:'100vw', height:'100dvh', maxWidth:'none', maxHeight:'none', margin:0, padding:'clamp(10px, 3vw, 36px)', background:'#080f1d', overflowY:'auto' }}>
+      {content}
+    </dialog>, document.body
   );
 }
