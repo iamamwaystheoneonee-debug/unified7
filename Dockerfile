@@ -20,7 +20,9 @@ ENV PORT=10000
 RUN apt-get update && apt-get install -y --no-install-recommends \
     dumb-init \
     ca-certificates \
+    postgresql-client \
     && test -x /usr/bin/dumb-init \
+    && command -v psql \
     && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
