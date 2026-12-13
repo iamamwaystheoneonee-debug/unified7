@@ -2,12 +2,91 @@ name: Isolated ledger recovery tests
 on:
   push:
     branches: [recovery/ledger-preflight-84fe22da]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  recovery-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test production image with isolated storage and network
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=unified7-recovery:ci
+          volume=$(docker volume create)
+          app="recovery-$RANDOM-$$"
+          tmp=$(mktemp -d)
+          trap 'docker rm -f "$app" >/dev/null 2>&1 || true; docker volume rm "$volume" >/dev/null; rm -rf "$tmp"' EXIT
+          # Use tracked files only. Never share runner settings or a host mount with the image.
+          git archive HEAD | docker build --tag "$image" -
+          flags=(--network none -e RENDER=true -e SOVEREIGN_DB_FILE_PATH=/data/database.json
+                 -e SOVEREIGN_DISABLE_SCHEDULERS=true -e DISABLE_DEFAULT_OWNER_BOOTSTRAP=true
+                 -e JWT_SECRET=isolated-ci-only-secret-not-valid-outside-fixture
+                 -e SOVEREIGN_ENCRYPTION_KEY=isolated-ci-only-key-not-valid-outside-fixture)
+          reject_start() {
+            local reason="$1"
+            shift
+            docker run -d --name "$app" "${flags[@]}" "$@" "$image" >/dev/null
+            test "$(timeout 40 docker wait "$app")" = 1
+            docker logs "$app" >"$tmp/exit" 2>&1
+            grep -Fq "Error: $reason" "$tmp/exit"
+            docker rm "$app" >/dev/null
+          }
+          reject_start RENDER_LEDGER_PERSISTENT_STORAGE_REQUIRED
+          flags+=(-v "$volume:/data")
+          reject_start RENDER_LEDGER_VERIFIED_RESTORE_REQUIRED
+          docker run --rm "${flags[@]}" --entrypoint node "$image" -e '
+            const fs = require("node:fs"), c = require("node:crypto")
+            if (fs.readdirSync("/data").length !== 0) process.exit(1)
+            const salt = c.randomBytes(64), iv = c.randomBytes(16)
+            const key = c.scryptSync(process.env.SOVEREIGN_ENCRYPTION_KEY, salt, 32)
+            const enc = c.createCipheriv("aes-256-gcm", key, iv)
+            const data = {users:[{id:"fixture",email:"fixture@example.invalid"}],
+              wallets:[{id:"wallet",userId:"fixture",assetSymbol:"USD",balance:0}],
+              transactions:[],auditLogs:[],yieldDestinations:[]}
+            const body = Buffer.concat([enc.update(JSON.stringify(data)),enc.final()])
+            fs.writeFileSync("/data/database.json",Buffer.concat([salt,iv,enc.getAuthTag(),body]).toString("base64"),{flag:"wx",mode:0o600})
+          '
+          reject_start RENDER_LEDGER_AUTHENTICATED_DECRYPTION_REQUIRED -e SOVEREIGN_DB_ENCRYPTION_KEY=wrong-isolated-fixture-key-for-negative-test
+          docker run -d --name "$app" "${flags[@]}" "$image" >/dev/null
+          check_api() {
+            for attempt in $(seq 1 30); do
+              if docker exec "$app" node --input-type=module -e '
+                const get = path => fetch("http://127.0.0.1:10000/api/"+path,{signal:AbortSignal.timeout(3000)})
+                const h = await get("healthz"), body = await h.json()
+                if (!h.ok || body.status !== "alive" || body.service !== "unified7") process.exit(1)
+                const r = await get("runtime-readiness"), ready = await r.json()
+                if (!r.ok || ready.status !== "standby" || ready.isReady !== false) process.exit(1)
+                if ((await get("v1/wallets")).status !== 401) process.exit(1)
+              ' >/dev/null 2>&1; then return 0; fi
+              test "$(docker inspect -f '{{.State.Running}}' "$app")" = true
+              sleep 2
+            done
+            return 1
+          }
+          check_api
+          docker restart "$app" >/dev/null
+          check_api
+          echo "Isolated Docker recovery checks passed"
   recovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16.2
+        env:
+          POSTGRES_DB: unified7_portable_test
+          POSTGRES_PASSWORD: portable-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -15,17 +94,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: python3 -m py_compile scripts/december-evidence.py
+      - run: python3 scripts/test-account2.py
       - run: npm ci --include=dev --ignore-scripts
+      - run: npm run lint
       - run: npm run build
       - name: Run fixture tests without production configuration
-        env:
-          NODE_ENV: test
-          DISABLE_DEFAULT_OWNER_BOOTSTRAP: 'true'
         run: |
-          npm run test:ledger-encryption-security
-          npm run test:bootstrap-security
-          npm run test:ledger-core-invariants
+          node --import tsx scripts/test-recovery-staging.ts
           npm run test:backup-ledger
-          npm run test:auth-security
-          npm run test:evm-signer-authorization
+          npm run test:asset-observations
+          npm test
+      - name: Verify isolated restore and cold starts
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGDATABASE: unified7_portable_test
+          PGUSER: postgres
+          PGPASSWORD: portable-test-only
+        run: |
+          npm run portable:test-postgres
+          export PGDATABASE=unified7_portable_test_recovery
+          createdb "$PGDATABASE"
+          psql -X -v ON_ERROR_STOP=1 -f ops/portable/sql/001-ledger.sql
+          node --import tsx scripts/test-recovery-staging.ts --postgres
