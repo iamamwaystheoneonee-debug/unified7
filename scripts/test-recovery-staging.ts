@@ -63,6 +63,11 @@ try {
   });
   const args = [file, sha, '--december-2026', approved];
   run(check, args, key);
+  const probe = 'check-existing-ledger-key';
+  run(probe, [file, approved], key);
+  run(probe, [join(out, 'candidate.archive.json'), approved], key);
+  run(probe, [file, approved], wrongKey, 'HISTORICAL_AUTHENTICATION_FAILED');
+  run(probe, [file, wrongDigest], key, 'HISTORICAL_PLAINTEXT_DIGEST_MISMATCH');
   run('check-recovery-roundtrip', [file, approved], key);
   run('check-recovery-roundtrip', [file, approved], wrongKey, 'STOP: encrypted round-trip');
   if (process.argv.includes('--postgres')) {
