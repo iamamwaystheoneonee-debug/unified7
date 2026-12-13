@@ -1,3 +1,5 @@
+import { chooseAssistantVoice, boundaryWord } from '../lib/avery-voice';
+import { AveryModel } from './AveryModel';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -70,17 +72,7 @@ const STARTER_PROMPTS = [
   'How does MFA protect my UNIFIED7 account?'
 ];
 
-export function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
-  const femaleEnglish = voices.filter(voice => /^en\b/i.test(voice.lang)
-    && /\b(female|samantha|ava|serena|zira|jenny|aria|libby|sonia|susan|moira|karen|hazel)\b/i.test(voice.name));
-  return voices.find((voice) => voice.name === preferredName)
-    ?? femaleEnglish.find(voice => /\b(natural|neural|premium|enhanced)\b/i.test(voice.name))
-    ?? femaleEnglish[0]
-    ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name))
-    ?? voices.find((voice) => /^en\b/i.test(voice.lang))
-    ?? voices.find((voice) => voice.default)
-    ?? voices[0];
-}
+export { chooseAssistantVoice } from '../lib/avery-voice';
 
 export function isActiveGrant(grant: TrustGrant, now: number): boolean {
   return grant.state === 'ACTIVE' && typeof grant.expiresAt === 'string' && Date.parse(grant.expiresAt) > now;
@@ -331,9 +323,7 @@ export default function CopilotHub({
     };
     utterance.onboundary = event => {
       if (speech.current !== utterance || event.name === 'sentence') return;
-      const word = /^en\b/i.test(utterance.lang)
-        ? utterance.text.slice(event.charIndex).match(/^[a-z]+\b/i)?.[0] : '';
-      setSpokenWord(word ?? '');
+      setSpokenWord(boundaryWord(utterance, event));
       setSpeechPulse(pulse => pulse + 1);
     };
     utterance.onend = () => {
@@ -545,7 +535,9 @@ export default function CopilotHub({
       <section className="u7-assistant-hero" style={compact ? {gridTemplateColumns: "1fr", padding: 16, gap: 8} : undefined}>
         <div className="u7-assistant-hero__glow" aria-hidden="true" />
         <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
-          <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord} />
+          <AveryModel mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord}>
+            <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord} />
+          </AveryModel>
         </div>
         <div className="u7-assistant-hero__content">
           <div className="u7-assistant-kicker"><Sparkles size={14} /> UNIFIED7 INTELLIGENCE</div>

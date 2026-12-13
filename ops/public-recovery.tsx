@@ -1,3 +1,4 @@
+import { chooseAssistantVoice, boundaryWord } from '../src/lib/avery-voice';
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {AssistantAvatar} from '../src/components/AssistantAvatar';
@@ -10,24 +11,28 @@ const topics = [
 function Guide(){
   const [topic,select]=useState(0);
   const [speaking,set]=useState(false);
+  const [word,setWord]=useState('');
   const [pulse,tick]=useState(0);
   const [error,fail]=useState(false);
   const active=React.useRef<SpeechSynthesisUtterance|null>(null);
   const voice='speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-  function stop(){active.current=null;if(voice)window.speechSynthesis.cancel();set(false)}
+  function stop(){const pending=active.current;active.current=null;setWord('');if(voice&&pending)window.speechSynthesis.cancel();set(false)}
   function read(){
     stop();
     if(speaking)return;
     fail(false);
     const u=new SpeechSynthesisUtterance(topics[topic][1]);
+    const selected=chooseAssistantVoice(window.speechSynthesis.getVoices(),'');
+    if(selected)u.voice=selected;
+    u.lang=selected?.lang??'en-US';
     active.current=u;
-    u.onboundary=()=>{if(active.current===u)tick(x=>x+1)};
-    u.onend=()=>{if(active.current===u)set(false)};
-    u.onerror=()=>{if(active.current===u){fail(true);set(false)}};
+    u.onboundary=e=>{if(active.current===u){setWord(boundaryWord(u,e));tick(x=>x+1)}};
+    u.onend=()=>{if(active.current===u){active.current=null;set(false)}};
+    u.onerror=()=>{if(active.current===u){active.current=null;fail(true);set(false)}};
     set(true); window.speechSynthesis.speak(u);
   }
   React.useEffect(()=>{window.addEventListener('pagehide',stop);return ()=>window.removeEventListener('pagehide',stop)},[]);
-  return <><AssistantAvatar mode={speaking?'speaking':'idle'} speechPulse={pulse}/>
+  return <><AssistantAvatar mode={speaking?'speaking':'idle'} speechPulse={pulse} spokenWord={word}/>
     <h2>Avery <small>Recovery guide</small></h2>
     <p aria-live="polite">{topics[topic][1]}</p>
     <div className="actions">{topics.map(([q],i)=><button key={q} aria-pressed={i===topic} onClick={()=>{stop();select(i)}}>{q}</button>)}

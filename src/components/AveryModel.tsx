@@ -1,62 +1,45 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AssistantAvatarMode } from './AssistantAvatar';
+import { wordMotion } from '../lib/avery-mouth.mjs';
 
-type Props = { mode: AssistantAvatarMode; speechPulse: number; fallback: React.ReactNode };
-/** Native model-viewer integration. No external model or script requests. */
-export function AveryModel({ mode, speechPulse, fallback }: Props) {
+declare const __AVERY_RIG__: boolean;
+
+type Props = { mode: AssistantAvatarMode; speechPulse: number; spokenWord: string; children: React.ReactNode };
+
+export function AveryModel({ mode, speechPulse, spokenWord, children }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [full, setFull] = useState(false);
+  const pose = useRef({ mode, full, motion: wordMotion(''), start: 0 });
+  useEffect(() => {
+    pose.current = { mode, full, motion: wordMotion(spokenWord), start: performance.now() };
+  }, [mode, speechPulse, spokenWord, full]);
   useEffect(() => {
     const container = host.current;
-    if (!container || !window.customElements?.get('model-viewer')) return;
-    const model = document.createElement('model-viewer');
-    model.setAttribute('loading', 'eager');
-    model.setAttribute('src', '/models/avery.glb');
-    model.setAttribute('alt', 'Avery 3D digital assistant');
-    model.setAttribute('camera-controls', '');
-    model.setAttribute('interaction-prompt', 'none');
-    model.setAttribute('shadow-intensity', '0.7');
-    model.setAttribute('camera-orbit', '0deg 80deg auto');
-    model.style.width = '100%';
-    model.style.height = '100%';
-    const load = () => setReady(true);
-    const error = () => setFailed(true);
-    model.addEventListener('load', load);
-    model.addEventListener('error', error);
-    container.appendChild(model);
-    return () => {
-      model.removeEventListener('load', load);
-      model.removeEventListener('error', error);
-      model.remove();
-    };
-  }, []);
-  useEffect(() => {
-    const model = host.current?.querySelector('model-viewer') as (HTMLElement & {
-      availableAnimations: string[];
-      animationName: string;
-      play(): void;
-      pause(): void;
-    }) | null;
-    if (!model || !ready || failed) return;
-    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    const update = () => {
-      const clip = mode[0].toUpperCase() + mode.slice(1);
-      const clips = model.availableAnimations ?? [];
-      const selected = clips.includes(clip) ? clip : clips.includes('Idle') ? 'Idle' : null;
-      if (media?.matches || !selected) {
-        model.pause();
-        return;
-      }
-      model.animationName = selected;
-      model.play();
-    };
-    update();
-    media?.addEventListener?.('change', update);
-    return () => media?.removeEventListener?.('change', update);
-  }, [mode, ready, failed]);
-  return <div style={{position:'relative',width:'100%'}} data-speech-pulse={speechPulse}>
-    <div ref={host} style={{height: ready && !failed ? 360 : 0, overflow:'hidden'}} aria-hidden={!ready || failed}/>
-    {(!ready || failed) && fallback}
+    if (!container || !show) return;
+    const abort = new AbortController();
+    let dispose: (() => void) | undefined;
+    import('../lib/avery-scene.mjs').then(async ({ mountAvery }) => {
+      if (abort.signal.aborted) return;
+      const cleanup = await mountAvery(container, pose, abort.signal);
+      if (abort.signal.aborted) cleanup();
+      else { dispose = cleanup; setReady(true); }
+    }).catch(() => {
+      if (!abort.signal.aborted) { setFailed(true); setShow(false); }
+    });
+    return () => { abort.abort(); dispose?.(); };
+  }, [show]);
+  if (typeof __AVERY_RIG__ === 'undefined' || !__AVERY_RIG__) return <>{children}</>;
+  return <div style={{ width: '100%' }}>
+    {show && <div ref={host} role="img" aria-label={'Avery 3D, ' + mode}
+      style={{ height: 380, display: ready ? 'block' : 'none' }} />}
+    {!ready && children}
+    <button type="button" onClick={() => { setReady(false); setFailed(false); setShow(!show); }}>
+      {show ? ready ? 'Use portrait' : 'Cancel loading' : 'Load 3D avatar (35 MB)'}
+    </button>
+    {ready && <button type="button" onClick={() => setFull(!full)}>{full ? 'Close up' : 'Full body'}</button>}
+    {failed && <p role="status">3D unavailable. Using the portrait.</p>}
   </div>;
 }

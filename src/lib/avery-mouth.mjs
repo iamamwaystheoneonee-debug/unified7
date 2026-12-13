@@ -20,5 +20,5 @@ export function wordMotion(word) {
     return { transform: 'scale(' + pose + ')', opacity: 0.86, offset };
   });
   frames.push({ ...closed, offset: 1 });
-  return { frames, duration: Math.min(650, Math.max(110, span * 88)) };
+  return { frames, visemes, duration: Math.min(650, Math.max(110, span * 88)) };
 }

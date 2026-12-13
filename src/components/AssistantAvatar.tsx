@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import { wordMotion } from '../lib/avery-mouth.mjs';
-import { AveryModel } from './AveryModel';
 
 export type AssistantAvatarMode = 'idle' | 'listening' | 'thinking' | 'speaking';
 
@@ -36,7 +35,7 @@ export function AssistantAvatar({ mode, speechPulse, spokenWord }: AssistantAvat
         ? 'Speaking'
         : 'Ready';
 
-  return <AveryModel mode={mode} speechPulse={speechPulse} fallback={(
+  return (
     <div
       className={`u7-assistant-avatar u7-assistant-avatar--${mode}`}
       role="img"
@@ -61,5 +60,5 @@ export function AssistantAvatar({ mode, speechPulse, spokenWord }: AssistantAvat
       </div>
       <span className="u7-assistant-avatar__status" aria-hidden="true" />
     </div>
-  )}/>;
+  );
 }

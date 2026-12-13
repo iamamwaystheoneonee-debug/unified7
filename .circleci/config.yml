@@ -107,6 +107,9 @@ jobs:
             npm run test:backup-ledger
             npm run test:ledger-core-invariants
       - run:
+          name: Verify optional CC0 avatar and include it in the test build
+          command: npm run avery:install
+      - run:
           name: Production client and server build
           command: npm run build
       - run:
