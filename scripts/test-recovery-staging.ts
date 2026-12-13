@@ -57,6 +57,10 @@ try {
   const encrypted = readFileSync(file);
   assert.ok(encrypted.length > 0 && !encrypted.equals(original));
   const sha = digest(encrypted);
+  const archive = readFileSync(join(out, 'candidate.archive.json'), 'utf8');
+  assert.deepEqual(JSON.parse(archive), {
+    format: 'unified7-encrypted-ledger-v1', sha256: sha, ciphertext: encrypted.toString('utf8')
+  });
   const args = [file, sha, '--december-2026', approved];
   run(check, args, key);
   run(check, args, wrongKey, 'AUTHENTICATED_DECRYPTION_FAILED');
@@ -64,6 +68,7 @@ try {
   run(check, [file, sha, '--december-2026', wrongDigest], key, 'DECRYPTED_SOURCE_MISMATCH');
   run(stage, [source, approved, out], key, stopped);
   assert.ok(readFileSync(file).equals(encrypted), 'existing ciphertext changed');
+  assert.ok(readFileSync(join(out, 'candidate.archive.json'), 'utf8') === archive, 'existing archive changed');
   assert.ok(readFileSync(source).equals(original), 'original source changed');
   console.log('Synthetic staging, authenticated validation, digest rejection and no-overwrite tests passed.');
 } finally {
