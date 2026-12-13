@@ -14,12 +14,13 @@ function markPersistenceUnhealthy(): void {
 }
 
 export function ledgerSql(sql: string): string {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
     input: sql,
     encoding: 'utf8',
     timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
+    env: { ...process.env, ...(databaseUrl ? { PGDATABASE: databaseUrl } : {}), PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
