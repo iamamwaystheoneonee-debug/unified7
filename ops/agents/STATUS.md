@@ -541,3 +541,23 @@ Baseline: main `625c2e1d35a1fdc9d16a51c195bebb45a17d99a0` (fresh bearer session 
 
 ### Preservation and rollback
 Documentation only; revert this commit on the governance branch to roll back. No merge, deploy, infrastructure purchase, financial state or credential changes, signing or money movement. No independent application tests executed in this review; CI runner allocation remains a blocker.
+
+
+## Lead Integrator reconciliation — 2026-12-13 18:21 UTC
+
+This supersedes historical status claims above, without erasing audit history. Repository: iamamwaystheoneonee-debug/unified7; main c70541021d5c6ea5e7f0b448e4723239e00a8386. Development branch is 17 ahead / 0 behind 804916da. Open PR search returned #226 and #228.
+
+### Integrations & Infrastructure
+- Render service srv-dandh86gekts738k9tpg binds the transferred repository, Docker ./Dockerfile, main, Free, one instance, auto-deploy off, no configured health check. Live deploy dep-dcfaqknf3r2c7389eqt0 is 7ad2105c3899ff400de3a7653f01ec3391c672a1, finished 14:37:22 UTC; behind main. Main render.yaml still declares Starter and /api/healthz; do not apply it blindly. No dedicated background workers returned. Durable storage/queue, recovery, monitoring and provider-native webhook replay/idempotency remain unverified. No 24/7 claim.
+- Runtime log query 17:20–18:21 UTC returned two entries, neither matching asset-sync/worker/health/restart signals. No authenticated refresh or worker health established. Wallet owns fresh block-tagged observations, price timestamps, deduplication and incomplete coverage; Core owns owner authorization, durable ledger recovery and fail-closed settlement. No competing edits.
+
+### Application & Quality
+- Nine push workflows completed successfully at main (Docker 49126397515; security 49126397480; build 49126397488; automated validation 49126397561; runner 49126397559; Node 49126397545; production hardening 49126397513; withdrawal 49126397509; Jekyll 49126397493). No independent execution or authenticated browser E2E in this review.
+- #228 explicitly includes three commits from #226; review #228 as combined candidate, not two independent merges. CI, licensed model/voice acceptance, Android/desktop performance and authenticated wallet coverage remain gates. Offline regression workers are not production workers.
+
+### AutoSort / File Organizer
+- Archive recovered; SHA-256 8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4. #138 is closed and not merged; do not treat closure as integration. Exact main fetch of server/autosort-upload-security.ts returned 404; package.json has no autosort match. GoogleDriveFolderHub.tsx still displays Google Drive OAuth Active / Live Production Linked, uses /api/drive/folder and /api/drive/sync and falls back to 14.2 MB. Backend/runtime connectivity not established. Reconcile omitted implementation from #138 against main before porting; no archive bootstrap/DB/financial modules.
+- Acceptance: separate encrypted organizer metadata/blobs; quarantine, canonical base64/size/MIME/signature validation, owner isolation, private previews, provenance/versioning, explicit owner approval for import/destruction, real read-only Drive authorization and selected-file ingestion, synthetic API and restart recovery tests. Do not assert provider connectivity until verified.
+
+### Rollback and limitations
+Documentation-only branch; revert this commit or close its draft PR. No application tests independently run; no production setting, deployment, merge, credentials, ledger, keys or money movement changed. Provider and authenticated E2E audits remain incomplete.
