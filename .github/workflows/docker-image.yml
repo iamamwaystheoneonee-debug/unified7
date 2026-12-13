@@ -35,14 +35,39 @@ jobs:
             -p 127.0.0.1:10000:10000 \
             -e PORT=10000 \
             -e NODE_ENV=production \
+            -e UNIFIED7_PUBLIC_RECOVERY=true \
             -e JWT_SECRET="$(openssl rand -hex 32)" \
             -e SOVEREIGN_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
             "unified7-ci:${GITHUB_SHA}"
 
           for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:10000/api/healthz; then
+            if curl -fsS http://127.0.0.1:10000/api/healthz | node -e '
+              let body = "";
+              process.stdin.setEncoding("utf8");
+              process.stdin.on("data", chunk => body += chunk);
+              process.stdin.on("end", () => {
+                const health = JSON.parse(body);
+                if (health.status !== "alive" || health.service !== "unified7" ||
+                    health.mode !== "recovery" || health.financialReady !== false) {
+                  process.exit(1);
+                }
+                console.log("Public recovery mode is healthy and remains financially locked.");
+              });
+            '; then
               sleep 15
-              curl -fsS http://127.0.0.1:10000/api/healthz
+              curl -fsS http://127.0.0.1:10000/api/healthz | node -e '
+                let body = "";
+                process.stdin.setEncoding("utf8");
+                process.stdin.on("data", chunk => body += chunk);
+                process.stdin.on("end", () => {
+                  const health = JSON.parse(body);
+                  if (health.status !== "alive" || health.service !== "unified7" ||
+                      health.mode !== "recovery" || health.financialReady !== false) {
+                    process.exit(1);
+                  }
+                  console.log("Recovery health remained stable.");
+                });
+              '
               exit 0
             fi
 

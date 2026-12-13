@@ -1,0 +1,94 @@
+import { pathToFileURL } from 'node:url';
+
+const requiredCircleContexts = [
+  'ci/circleci: validate',
+  'ci/circleci: recovery-docker',
+  'ci/circleci: portable-postgres',
+  'ci/circleci: portable-terraform'
+];
+
+async function fetchJson(url, headers = {}, fetchImpl = fetch) {
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      headers,
+      signal: AbortSignal.timeout(12_000)
+    });
+  } catch (error) {
+    throw new Error(`Request failed for ${url}: ${error.message}`, { cause: error });
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new Error(`Non-JSON response from ${url} (HTTP ${response.status})`, { cause: error });
+  }
+  return { status: response.status, payload };
+}
+
+export async function checkCircleStatus(owner, repository, commit, token, fetchImpl = fetch) {
+  const url = `https://api.github.com/repos/${owner}/${repository}/commits/${commit}/status`;
+  const { status, payload } = await fetchJson(url, {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': '2022-11-28'
+  }, fetchImpl);
+  if (status !== 200) {
+    throw new Error(`GitHub commit status API returned HTTP ${status}`);
+  }
+
+  const contexts = new Map((payload.statuses || []).map(({ context, state }) => [context, state]));
+  const failed = requiredCircleContexts.filter(context => contexts.get(context) !== 'success');
+  if (failed.length > 0) {
+    const details = requiredCircleContexts
+      .map(context => `${context}=${contexts.get(context) || 'missing'}`)
+      .join(', ');
+    throw new Error(`CircleCI gates are incomplete or failing: ${details}`);
+  }
+  console.log(`PASS CircleCI: all four required jobs succeeded for ${commit.slice(0, 12)}`);
+}
+
+export async function checkService(label, baseUrl, fetchImpl = fetch) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const health = await fetchJson(`${base}/api/healthz`, {}, fetchImpl);
+  if (health.status !== 200 || health.payload.status !== 'alive' || health.payload.service !== 'unified7') {
+    throw new Error(`${label} liveness failed (HTTP ${health.status})`);
+  }
+
+  const readiness = await fetchJson(`${base}/api/runtime-readiness`, {}, fetchImpl);
+  if (readiness.status !== 200) {
+    throw new Error(`${label} readiness returned HTTP ${readiness.status}`);
+  }
+  if (readiness.payload.isReady !== true) {
+    const missing = readiness.payload.missingConfig || [];
+    throw new Error(`${label} is alive but not ready: ${missing.join(', ') || 'readiness is not true'}`);
+  }
+
+  const database = await fetchJson(`${base}/api/health`, {}, fetchImpl);
+  if (database.status !== 200 || database.payload.status !== 'ok') {
+    throw new Error(`${label} database health failed (HTTP ${database.status})`);
+  }
+  console.log(`PASS ${label}: liveness, application readiness, and database health`);
+}
+
+async function main() {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  const repository = process.env.GITHUB_REPOSITORY?.trim();
+  const commit = process.env.GITHUB_SHA?.trim();
+  if (!token || !repository?.includes('/') || !commit) {
+    throw new Error('GITHUB_TOKEN, GITHUB_REPOSITORY, and GITHUB_SHA are required');
+  }
+
+  const [owner, name] = repository.split('/', 2);
+  await checkCircleStatus(owner, name, commit, token);
+  await checkService('sovereigns.ca', process.env.SOVEREIGNS_URL || 'https://www.sovereigns.ca');
+  await checkService('Render origin', process.env.RENDER_URL || 'https://unified7-wszf.onrender.com');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => {
+    console.error(`FAIL ${error.message}`);
+    process.exitCode = 1;
+  });
+}

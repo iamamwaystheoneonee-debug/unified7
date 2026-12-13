@@ -1,0 +1,34 @@
+name: Production Service Watchdog
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: read
+
+concurrency:
+  group: production-service-watchdog
+  cancel-in-progress: true
+
+jobs:
+  verify-production:
+    name: Verify CircleCI, Render, and sovereigns.ca
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test watchdog checks
+        run: node --test scripts/test-production-dependencies.mjs
+      - name: Check production dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          SOVEREIGNS_URL: https://www.sovereigns.ca
+          RENDER_URL: https://unified7-wszf.onrender.com
+        run: node scripts/check-production-dependencies.mjs
