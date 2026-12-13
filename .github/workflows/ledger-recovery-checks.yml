@@ -1,0 +1,31 @@
+name: Isolated ledger recovery tests
+on:
+  push:
+    branches: [recovery/ledger-preflight-84fe22da]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: python3 -m py_compile scripts/december-evidence.py
+      - run: npm ci --include=dev --ignore-scripts
+      - run: npm run build
+      - name: Run fixture tests without production configuration
+        env:
+          NODE_ENV: test
+          DISABLE_DEFAULT_OWNER_BOOTSTRAP: 'true'
+        run: |
+          npm run test:ledger-encryption-security
+          npm run test:bootstrap-security
+          npm run test:ledger-core-invariants
+          npm run test:backup-ledger
+          npm run test:auth-security
+          npm run test:evm-signer-authorization
