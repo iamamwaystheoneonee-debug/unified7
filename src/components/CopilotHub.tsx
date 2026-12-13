@@ -251,6 +251,7 @@ export default function CopilotHub({
 
   useEffect(() => {
     if (!workspaceVisible) { endVoice(); stopReply(); }
+    else if (layout === 'floating') { setLayout('integrated'); onFloatChange?.(false); }
   }, [workspaceVisible]);
 
   useEffect(() => {
@@ -376,6 +377,9 @@ export default function CopilotHub({
       const data = await response.json();
       if (gate.signal.aborted) return;
       if (!response.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
+        if (data?.error === 'AVERY_MEMORY_UNAVAILABLE') {
+          throw new Error('Saved history is unavailable. Turn off memory to continue without saving.');
+        }
         throw new Error(data?.error === 'MFA_REQUIRED'
           ? 'MFA verification is required to use the protected AI service.'
           : data?.error === 'UNAUTHORIZED_ACCESS'
@@ -388,6 +392,9 @@ export default function CopilotHub({
         role: 'assistant',
         content: data.reply.trim()
       };
+      if (remember && data.memorySaved !== true) {
+        showToast('Avery replied, but this turn was not saved. Reload saved history before continuing.', 'info');
+      }
       setMessages((current) => [...current, assistantEntry]);
       if ((useVoice.current || inConversation.current) && !document.hidden) speakMessage(assistantEntry.id, assistantEntry.content);
     } catch (error) {
@@ -579,9 +586,9 @@ export default function CopilotHub({
                 setVoiceEnabled(true);
                 setVoiceStatus('Spoken replies enabled for new responses.');
               }}
-              aria-pressed={voiceEnabled}
+              aria-pressed={continuous || voiceEnabled}
             >
-              {voiceEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
+              {continuous || voiceEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
               {continuous || voiceEnabled ? 'Voice replies on' : 'Enable voice replies'}
             </button>
             {activeSpeechId && (
@@ -664,7 +671,7 @@ export default function CopilotHub({
           {transcript && <p className="u7-assistant-transcript" aria-live="polite">Heard: “{transcript}”</p>}
           <div className="u7-assistant-prompts" aria-label="Suggested questions">
             {STARTER_PROMPTS.map((prompt) => (
-              <button key={prompt} type="button" onClick={() => void sendMessage(prompt)} disabled={loading}>
+              <button key={prompt} type="button" onClick={() => void sendMessage(prompt)} disabled={loading || memoryBusy}>
                 {prompt}
               </button>
             ))}
@@ -734,7 +741,7 @@ export default function CopilotHub({
                 ['Open trading', 'open trading'],
                 ['Trust Mesh permissions', 'open security permissions']
               ].map(([label, command]) => (
-                <button key={command} type="button" onClick={() => void sendMessage(command)}>
+                <button key={command} type="button" disabled={loading || memoryBusy} onClick={() => void sendMessage(command)}>
                   {label}<ChevronRight size={14} />
                 </button>
               ))}
