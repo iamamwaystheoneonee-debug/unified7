@@ -26,6 +26,7 @@ COPY package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
+COPY --from=builder /app/start.cjs ./start.cjs
 
 EXPOSE 10000
 
@@ -36,4 +37,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/sbin/dumb-init", "--"]
 
-CMD ["node", "dist/server.cjs"]
+CMD ["node", "start.cjs"]
