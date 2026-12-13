@@ -299,6 +299,7 @@ export default function App() {
 
   // UI state
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [averyFloating, setAveryFloating] = useState(false);
   const [selectedAssetSymbol, setSelectedAssetSymbol] = useState<string>('BTC');
   const [detailCoin, setDetailCoin] = useState<Coin | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -3508,10 +3509,13 @@ export default function App() {
         )}
 
         {/* --- Tab: Copilot AI Agent & GitHub Full In-App Control --- */}
-        {currentTab === 'copilot' && (
+        {(currentTab === 'copilot' || averyFloating) && (
           <div className="max-w-7xl mx-auto">
             <ErrorBoundary name="CopilotHubTab">
               <CopilotHub
+                key={userEmail}
+                workspaceVisible={currentTab === 'copilot'}
+                onFloatChange={setAveryFloating}
                 coins={coins}
                 holdings={holdings}
                 usdBalance={liveCashBalance}
