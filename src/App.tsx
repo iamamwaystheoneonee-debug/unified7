@@ -1,3 +1,4 @@
+import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ethers } from 'ethers';
 import {
@@ -241,6 +242,7 @@ export default function App() {
     return [];
   });
 
+  const snapshotVersion = useRef(0);
   const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
 
   const [holdings, setHoldings] = useState<Holding[]>(() => {
@@ -1112,6 +1114,7 @@ export default function App() {
 
   const syncUnifiedAssetSnapshot = async () => {
     if (!isAuthenticated || !hasSessionToken()) return;
+    const version = ++snapshotVersion.current;
     try {
       const res = await fetch(buildApiUrl('/api/assets/unified'), {
         headers: buildAuthHeaders(),
@@ -1122,12 +1125,15 @@ export default function App() {
         void confirmAuthExpired();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) throw Error('Snapshot unavailable');
       const data = await res.json();
       if (data?.success && Array.isArray(data.observations)) {
-        setUnifiedAssetSnapshot(data);
-      }
+        if (version === snapshotVersion.current) setUnifiedAssetSnapshot(data);
+      } else throw Error('Invalid snapshot');
     } catch {
+      if (version === snapshotVersion.current) {
+        setUnifiedAssetSnapshot((previous: any) => previous ? { ...previous, refreshFailed: true } : null);
+      }
       // Preserve the last successful snapshot during transient network/provider outages.
     }
   };
@@ -1328,6 +1334,8 @@ export default function App() {
 
   // Unified cross-network asset snapshot is refreshed independently of the active tab.
   useEffect(() => {
+    snapshotVersion.current++;
+    setUnifiedAssetSnapshot(null);
     if (!isAuthenticated) return;
     void syncUnifiedAssetSnapshot();
     const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
@@ -2740,6 +2748,7 @@ export default function App() {
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
               
+              {isAuthenticated && <UnifiedAssetInventoryPanel key={userEmail} snapshot={unifiedAssetSnapshot} />}
               {/* Balanced Portfolio Summary Hero Grid */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                 {/* Primary Net Worth & Daily Change Card - Spans 12 cols for modern consumer aesthetic */}

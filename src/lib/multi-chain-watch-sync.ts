@@ -145,6 +145,26 @@ export function loadTokenConfig(): EvmWatchToken[] {
   return [...tokens.values()];
 }
 
+export async function indexedTokenPages(read: (key?: string) => Promise<any>) {
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let key: string | undefined;
+  // Bound each scan and keep rows already received if a provider stops responding.
+  for (let page = 0; page < 20; page++) {
+    let data;
+    try { data = await read(key); } catch { break; }
+    if (!Array.isArray(data?.tokenBalances)) break;
+    const room = 2000 - rows.length;
+    rows.push(...data.tokenBalances.slice(0, room));
+    if (data.tokenBalances.length > room) break;
+    if (data.pageKey == null || data.pageKey === '') return { rows, complete: true };
+    if (typeof data.pageKey !== 'string' || seen.has(data.pageKey) || rows.length >= 2000) break;
+    key = data.pageKey;
+    seen.add(data.pageKey);
+  }
+  return { rows, complete: false };
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   limit: number,
@@ -273,8 +293,13 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       // pinned block using standard ERC-20 methods.
       for (const target of chainTargets) {
         try {
-          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
-          const rows: unknown[] = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
+          const { rows, complete } = await indexedTokenPages(key =>
+            provider!.send('alchemy_getTokenBalances', key
+              ? [target.address, 'erc20', { pageKey: key }] : [target.address, 'erc20']));
+          if (!complete) errors.push({
+            addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE',
+            message: 'Indexed discovery incomplete. Only returned and configured contracts were checked.'
+          });
           const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
             if (!row || typeof row !== 'object' || !('contractAddress' in row) || !('tokenBalance' in row)) return null;
             const contractAddress = String(row.contractAddress || '');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { indexedTokenPages, buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -78,3 +78,16 @@ assert.deepEqual(
   'No authenticated user wallet records must never fall back to global imported addresses',
 );
 console.log('PASS: EVM watchlist maps U6 chain records and isolates authenticated user wallet records without asserting ownership.');
+
+const pages = await indexedTokenPages(async key => key === undefined
+  ? { tokenBalances: ['first'], pageKey: 'more' }
+  : { tokenBalances: [key] });
+assert.deepEqual(pages, { rows: ['first', 'more'], complete: true });
+const repeated = await indexedTokenPages(async () => ({ tokenBalances: [], pageKey: 'loop' }));
+assert.equal(repeated.complete, false);
+const interrupted = await indexedTokenPages(async key => {
+  if (key) throw Error('offline');
+  return { tokenBalances: ['saved'], pageKey: 'next' };
+});
+assert.deepEqual(interrupted, { rows: ['saved'], complete: false });
+assert.equal((await indexedTokenPages(async () => ({}))).complete, false);

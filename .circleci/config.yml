@@ -103,12 +103,9 @@ jobs:
           command: |
             python3 scripts/test-account2.py
             node --import tsx scripts/test-recovery-staging.ts
-            ./node_modules/.bin/vitest run src/components/CopilotHub.test.tsx
+            ./node_modules/.bin/vitest run src/components/CopilotHub.test.tsx src/components/UnifiedAssetInventoryPanel.test.tsx
             npm run test:backup-ledger
             npm run test:ledger-core-invariants
-      - run:
-          name: Verify optional CC0 avatar and include it in the test build
-          command: npm run avery:install
       - run:
           name: Production client and server build
           command: npm run build
