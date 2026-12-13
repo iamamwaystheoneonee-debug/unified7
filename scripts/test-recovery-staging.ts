@@ -40,7 +40,7 @@ try {
   const file = join(out, 'candidate.enc');
   const original = Buffer.from(JSON.stringify({
     owner: { id: 'fixture-user' },
-    users: [{ id: 'fixture-user', passwordHash: 'fixture-hash', salt: 'fixture-salt', twoFactorEnabled: false }],
+    users: [{ id: 'fixture-user', email: 'recovery@example.invalid', passwordHash: 'fixture-hash', salt: 'fixture-salt', twoFactorEnabled: false }],
     wallets: [{ id: 'fixture-wallet', userId: 'fixture-user', balance: 0 }],
     accounts: Array.from({ length: 3 }, (_, i) => ({ id: 'account-' + i, available_minor: '0', reserved_minor: '0', settled_minor: '0' })),
     assets: Array.from({ length: 3389 }, (_, i) => ({ id: 'asset-' + i })),
@@ -63,6 +63,8 @@ try {
   });
   const args = [file, sha, '--december-2026', approved];
   run(check, args, key);
+  run('check-recovery-roundtrip', [file, approved], key);
+  run('check-recovery-roundtrip', [file, approved], wrongKey, 'STOP: encrypted round-trip');
   if (process.argv.includes('--postgres')) {
     // An isolated CI database created exclusively for this invocation.
     assert.equal(process.env.PGHOST, '127.0.0.1');
