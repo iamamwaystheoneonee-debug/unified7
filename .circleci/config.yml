@@ -107,6 +107,9 @@ jobs:
           name: Production client and server build
           command: npm run build
       - run:
+          name: Isolated recovery HTTP and protected-route checks
+          command: node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfile=dist/recovery.js && cp ops/recovery.cjs ops/recovery.css dist/ && node ops/test-public-recovery.mjs
+      - run:
           name: Withdrawal redirect smoke test
           environment:
             NODE_ENV: production
