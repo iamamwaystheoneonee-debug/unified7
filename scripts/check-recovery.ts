@@ -21,10 +21,17 @@ function check() {
   const plain = EncryptedStorage.decrypt(bytes.toString('utf8'), key);
   if (plain === null) return 'AUTHENTICATED_DECRYPTION_FAILED';
   const data = JSON.parse(plain);
+  const december = process.argv[4] === '--december-2026';
+  if (december) {
+    for (const [name, count] of Object.entries({users: 1, wallets: 1, accounts: 3, assets: 3389, transactions: 0, auditLogs: 0})) {
+      if (!Array.isArray(data?.[name]) || data[name].length !== count) return 'DECEMBER_PROFILE_MISMATCH';
+    }
+    if (!data.owner || typeof data.owner !== 'object') return 'OWNER_REQUIRED';
+  }
   const users = new Set<string>();
   for (const name of ['users', 'wallets', 'transactions']) {
     const rows = data?.[name];
-    if (!Array.isArray(rows) || !rows.length) return 'MISSING_OR_EMPTY_COLLECTION';
+    if (!Array.isArray(rows) || (!rows.length && !(december && name === 'transactions'))) return 'MISSING_OR_EMPTY_COLLECTION';
     const ids = name === 'users' ? users : new Set<string>();
     for (const row of rows) {
       if (typeof row?.id !== 'string' || !row.id.trim() || ids.has(row.id)) return 'INVALID_OR_DUPLICATE_ID';
