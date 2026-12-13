@@ -51,6 +51,7 @@ def main(root):
             return t.extractfile(matches[0]).read()
         archived = read('src/db/database.json')
         print('Archive Dec02 byte match:',archived==raw,'logical match:',same(parse(archived),a))
+        require(same(parse(archived),a))
         snapshot = parse(read('unified7-live-snapshot.json'))
         for key in ('accounts','owner','wallets','assets','transactions'):
             if isinstance(snapshot,dict) and key in snapshot:
@@ -59,12 +60,15 @@ def main(root):
             print('No top-level snapshot accounts for direct comparison.')
         vault = read('sovereigns_interbank_vault.db')
     require(vault.startswith(b'SQLite format 3'+bytes([0])))
+    if not hasattr(sqlite3.Connection,'deserialize'):
+        sys.exit('STOP: Python 3.11+ with SQLite deserialize required.')
     with sqlite3.connect(':memory:') as db:
         db.deserialize(vault)
         db.execute('PRAGMA trusted_schema=OFF')
         db.execute('PRAGMA query_only=ON')
         require(db.execute('PRAGMA integrity_check').fetchall()==[('ok',)])
         print('SQLite integrity OK. Foreign key violations:',len(db.execute('PRAGMA foreign_key_check').fetchall()))
+        require(not db.execute('PRAGMA foreign_key_check').fetchone())
         for idx,(name,sql) in enumerate(db.execute("SELECT name,sql FROM sqlite_schema WHERE type='table' ORDER BY name")):
             if not sql or 'VIRTUAL' in sql.upper() or name.startswith('sqlite_'): continue
             table = '"' + name.replace('"','""') + '"'
@@ -77,7 +81,7 @@ def main(root):
                     for i,x in enumerate(a['accounts']):
                         rows = db.execute('SELECT available_minor,reserved_minor,settled_minor FROM '+table+' WHERE "'+ident+'"=? LIMIT 2',(str(x[ident]),)).fetchall()
                         if len(rows)==1 and fields <= x.keys():
-                            print('Vault candidate',i,'matches Dec02/Dec07:',*[all(str(v)==str(d['accounts'][i][k]) for k,v in zip(('available_minor','reserved_minor','settled_minor'),rows[0])) for d in (a,b)])
+                            print('ID-only lead, verify provider and currency separately',i,'matches Dec02/Dec07:',*[all(str(v)==str(d['accounts'][i][k]) for k,v in zip(('available_minor','reserved_minor','settled_minor'),rows[0])) for d in (a,b)])
     print('Evidence only. No authority selected.')
 
 try:
