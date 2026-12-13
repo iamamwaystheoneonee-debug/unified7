@@ -536,7 +536,7 @@ export default function CopilotHub({
         <div className="u7-assistant-hero__glow" aria-hidden="true" />
         <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
           <AveryModel mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord}>
-            <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord} />
+            <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
           </AveryModel>
         </div>
         <div className="u7-assistant-hero__content">
