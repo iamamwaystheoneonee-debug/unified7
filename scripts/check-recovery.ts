@@ -1,4 +1,6 @@
 // Run offline with tsx scripts/check-recovery.ts FILE TRUSTED_SHA256
+// For December, append --december-2026 APPROVED_PLAINTEXT_SHA256
+// Run independently with the target environment's existing key.
 // Never import the live ledger singleton, start services or write ledger data.
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -20,13 +22,24 @@ function check() {
   if (key.length < 32) return 'ORIGINAL_KEY_REQUIRED';
   const plain = EncryptedStorage.decrypt(bytes.toString('utf8'), key);
   if (plain === null) return 'AUTHENTICATED_DECRYPTION_FAILED';
-  const data = JSON.parse(plain);
   const december = process.argv[4] === '--december-2026';
+  if (process.argv.length !== (december ? 6 : 4)) return 'INVALID_ARGUMENTS';
+  if (december) {
+    const approved = process.argv[5];
+    if (!/^[a-f0-9]{64}$/i.test(approved)) return 'APPROVED_PLAINTEXT_DIGEST_REQUIRED';
+    if (createHash('sha256').update(plain, 'utf8').digest('hex') !== approved.toLowerCase()) {
+      return 'DECRYPTED_SOURCE_MISMATCH';
+    }
+  }
+  const data = JSON.parse(plain);
   if (december) {
     for (const [name, count] of Object.entries({users: 1, wallets: 1, accounts: 3, assets: 3389, transactions: 0, auditLogs: 0})) {
       if (!Array.isArray(data?.[name]) || data[name].length !== count) return 'DECEMBER_PROFILE_MISMATCH';
     }
     if (!data.owner || typeof data.owner !== 'object') return 'OWNER_REQUIRED';
+    if (!Array.isArray(data.yieldDestinations)) return 'INVALID_YIELD_DESTINATIONS';
+    const user = data.users[0];
+    if (!user?.passwordHash || !user.salt || (user.twoFactorEnabled && !user.twoFactorSecret)) return 'CREDENTIALS_INCOMPLETE';
   }
   const users = new Set<string>();
   for (const name of ['users', 'wallets', 'transactions']) {
