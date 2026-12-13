@@ -26,6 +26,7 @@ jobs:
       - run:
           name: Offline AES-GCM staging and recovery tests
           command: |
+            python3 scripts/test-account2.py
             node --import tsx scripts/test-recovery-staging.ts
             npm run test:backup-ledger
             npm run test:ledger-core-invariants
