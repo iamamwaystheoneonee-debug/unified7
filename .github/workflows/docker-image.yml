@@ -24,3 +24,40 @@ jobs:
           path: docker-build.log
           if-no-files-found: error
           retention-days: 14
+
+      - name: Test container startup
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker run -d \
+            --name unified7-smoke \
+            -p 127.0.0.1:10000:10000 \
+            -e PORT=10000 \
+            -e NODE_ENV=production \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e SOVEREIGN_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            "unified7-ci:${GITHUB_SHA}"
+
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:10000/api/healthz; then
+              sleep 15
+              curl -fsS http://127.0.0.1:10000/api/healthz
+              exit 0
+            fi
+
+            if [ "$(docker inspect -f '{{.State.Running}}' unified7-smoke)" != "true" ]; then
+              exit 1
+            fi
+
+            sleep 2
+          done
+
+          exit 1
+
+      - name: Collect runtime diagnostics
+        if: always()
+        run: |
+          docker logs unified7-smoke 2>&1 | tee docker-runtime.log || true
+          docker inspect -f '{{json .State}}' unified7-smoke || true
+          docker rm -f unified7-smoke || true
