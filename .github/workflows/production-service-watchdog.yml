@@ -17,7 +17,7 @@ jobs:
   verify-production:
     name: Verify CircleCI, Render, and sovereigns.ca
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +29,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
+          CIRCLE_STATUS_WAIT_MS: "180000"
           SOVEREIGNS_URL: https://www.sovereigns.ca
           RENDER_URL: https://unified7-wszf.onrender.com
         run: node scripts/check-production-dependencies.mjs
