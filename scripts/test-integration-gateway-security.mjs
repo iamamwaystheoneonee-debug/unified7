@@ -24,8 +24,8 @@ assert.match(gateway, /paginationComplete: !hasMore/, 'Coinbase must disclose wh
 assert.match(coinbaseClient, /generateCoinbaseJWT\(creds\.apiKeyId, creds\.privateKeyPem, path, method, host\)/, "Coinbase JWT must sign the endpoint path without query parameters");
 assert.match(coinbaseClient, /const url = `https:\/\/\$\{host\}\$\{path\}\$\{query\}`/, "Coinbase query parameters must be appended only to the HTTP URL");
 assert.match(gateway, /COINBASE_PAGINATION_SCHEMA_UNAVAILABLE/, 'Coinbase must fail closed on malformed or repeated pagination cursors');
-assert.match(gateway, /externalAccountsVerified:\\s*true/, 'successful Coinbase account response must be explicitly marked');
-assert.match(gateway, /moneyMovementEnabled:\\s*false/, 'Coinbase adapter must not enable money movement');
+assert.match(gateway, /externalAccountsVerified:\s*true/, 'successful Coinbase account response must be explicitly marked');
+assert.match(gateway, /moneyMovementEnabled:\s*false/, 'Coinbase adapter must not enable money movement');
 assert.match(gateway, /if \(!req\.user\?\.id\)/, "gateway must reject unauthenticated requests");
 assert.match(gateway, /integrationGatewayRouter\.get\('\/api\/integrations\/registry'/, "registry must be read-only GET");
 assert.match(gateway, /adapterId:\s*'wise-readonly-balances'/, "Wise read-only adapter must be listed");

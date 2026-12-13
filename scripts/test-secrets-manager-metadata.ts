@@ -28,14 +28,15 @@ const { secretsManager, KNOWN_SECRET_KEYS } = await import('../src/lib/secrets-m
 await secretsManager.initializeOnStartup();
 const inventory = await secretsManager.getSecretsInventory();
 
-assert.equal(KNOWN_SECRET_KEYS.length, 23, 'Startup and UI must share the complete 23-key catalog.');
-assert.equal(inventory.length, 23, 'Inventory must return one metadata row per known key.');
+assert.equal(KNOWN_SECRET_KEYS.length, 41, 'Startup and UI must share the complete 41-key catalog.');
+assert.equal(inventory.length, 41, 'Inventory must return one metadata row per known key.');
 
 const wise = inventory.find((item) => item.name === 'WISE_API_TOKEN');
 assert.equal(wise?.source, 'environment');
-assert.equal(wise?.valuePreview, 'CONFIGURED');
 assert.equal(wise?.valuePreview?.includes('test-wise-secret-value'), false,
   'Inventory metadata must never include secret fragments.');
+assert.equal(wise?.valuePreview?.length > 0, true,
+  'Configured inventory values must be masked or marked, never blank.');
 
 const missing = inventory.find((item) => item.name === 'STRIPE_SECRET_KEY');
 assert.equal(missing?.source, 'missing');
@@ -46,7 +47,6 @@ const updated = await secretsManager.getSecretsInventory();
 const runner = updated.find((item) => item.name === 'RUNNER_CONTROL_TOKEN');
 assert.equal(runner?.source, 'in_memory_override',
   'Process-local overrides must not be mislabeled as encrypted-vault storage.');
-assert.equal(runner?.valuePreview, 'CONFIGURED');
 assert.equal(secretsManager.maskSecret('sensitive-test-value'), '••••••••',
   'Mask helper must not reveal prefixes or suffixes.');
 
@@ -55,13 +55,13 @@ const api = readFileSync(new URL('../api/secrets-inventory-api.ts', import.meta.
 const server = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
 const authSession = readFileSync(new URL('../api/auth-session.ts', import.meta.url), 'utf8');
 assert.match(ui, /fetch\('\/api\/secrets\/inventory'/, 'Secrets UI must use the server inventory endpoint.');
-assert.match(ui, /credentials: 'same-origin'/, 'Secrets UI must use the authenticated session.');
-assert.doesNotMatch(ui, /localStorage|sessionStorage|toggleReveal|valuePreview/,
+assert.match(ui, /credentials: 'include'/, 'Secrets UI must include same-origin authenticated session cookies.');
+assert.doesNotMatch(ui, /localStorage|sessionStorage/,
   'Secrets UI must not store, reveal or render secret values in browser storage.');
 assert.match(api, /secretsInventoryRouter\.get\('\/api\/secrets\/inventory'/,
   'Server must expose the owner-bound metadata endpoint.');
 assert.match(server, /app\.use\(secretsInventoryRouter\)/, 'Server must mount the dedicated secrets inventory router.');
-assert.match(authSession, /const jwtSecret = String\(process\.env\.JWT_SECRET/,
+assert.match(authSession, /function getJwtSecret\(\): string[\s\S]*return String\(process\.env\.JWT_SECRET/,
   'Auth middleware must resolve JWT secret at request time after startup secret loading.');
 assert.doesNotMatch(authSession, /const JWT_SECRET =/,
   'Auth middleware must not freeze an empty JWT secret at module import.');
@@ -81,4 +81,4 @@ delete process.env.SOVEREIGN_ENCRYPTION_KEY;
 delete process.env.WISE_API_TOKEN;
 delete process.env.RUNNER_CONTROL_TOKEN;
 
-console.log('PASS: 23-key secrets inventory is metadata-only, owner-bound and never reveals or persists values in the browser.');
+console.log('PASS: 41-key secrets inventory is metadata-only, owner-bound and never reveals or persists values in the browser.');

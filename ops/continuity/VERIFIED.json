@@ -33,6 +33,60 @@
       "status": "historical_report",
       "commit": "b8e1334a",
       "scope": "local lint/build/full tests and HTTP health passed; not live avatar acceptance"
+    },
+    {
+      "id": "pr215-docker-local-validation-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "Docker image built successfully; isolated startup fail-closed verified for missing production ledger",
+      "commit": "local-pr-215-review",
+      "blocker": "Production ledger database and restored backup evidence remain unavailable"
+    },
+    {
+      "id": "recovery-email-delivery-2026-12-12",
+      "status": "unknown_external_access",
+      "date": "2026-12-12",
+      "scope": "Local MailerSend, SMTP, and Twilio environment variables absent; GitHub secret-list access denied; production provider configuration could not be inspected",
+      "evidence": "Direct local environment-name check and GitHub API HTTP 403; no message sent"
+    },
+    {
+      "id": "email-signin-mfa-local-validation-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "npm run lint, npm run build, npm test passed; auth integration delivered a code through local SMTP, issued MFA session, rejected code replay; empty-404 diagnostic verified",
+      "commit": "7bcbd356"
+    },
+    {
+      "id": "brevo-smtp-starttls-local-configuration-2026-12-12",
+      "status": "directly_observed",
+      "date": "2026-12-12",
+      "scope": "Mapped SMTP_FROM, SMTP_FROM_NAME, and SMTP_REQUIRE_TLS across server and serverless mail paths; npm run lint and npm run build passed",
+      "commit": "working-tree",
+      "blocker": "Live Brevo delivery and production secret access remain unavailable"
+    },
+    {
+      "id": "email-mfa-pr219-2026-12-12",
+      "status": "pr_open_checks_not_clean",
+      "date": "2026-12-12",
+      "scope": "Branch fix/email-signin-mfa pushed and PR #219 opened",
+      "commit": "62ef0df2",
+      "blocker": "Early CI failures include missing repository npm scripts and an unrelated Coinbase gateway policy assertion; no merge or deployment"
+    },
+    {
+      "id": "pr219-local-ci-repair-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Added missing workflow npm aliases; mounted integration and secrets routers; removed browser-held credential state; fixed Coinbase query typing and transaction ledger preservation. npm lint/build and targeted gateway, secrets, repository hub and ledger tests passed locally.",
+      "commit": "working-tree",
+      "blocker": "GitHub Actions rerun, live production delivery, ledger restore and deployment remain unverified"
+    },
+    {
+      "id": "auth-api-fake-smtp-repair-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Configured the auth API integration fake SMTP transport with SMTP_REQUIRE_TLS=false and verified npm run lint, npm run build, and npm run test:auth-api-security pass locally",
+      "commit": "working-tree",
+      "blocker": "GitHub Actions rerun and production email delivery remain pending"
     }
   ]
 }

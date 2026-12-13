@@ -59,6 +59,16 @@ export const AuthLoginSchema: ValidationSchema = {
     type: 'string',
     required: false,
     pattern: /^\d{6}$/
+  },
+  emailMfaChallengeId: {
+    type: 'string',
+    required: false,
+    pattern: /^[a-f0-9]{64}$/i
+  },
+  emailMfaCode: {
+    type: 'string',
+    required: false,
+    pattern: /^\d{6}$/
   }
 };
 

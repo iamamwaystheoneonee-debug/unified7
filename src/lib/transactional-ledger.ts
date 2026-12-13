@@ -88,18 +88,22 @@ export class TransactionalLedgerEngine {
 
       if (fileBuffer && fileBuffer.length > 0) {
         // Fail closed: never silently replace a financial ledger with an empty DB.
-        const candidateDb = new SQL.Database(fileBuffer);
-        const integrity = candidateDb.exec('PRAGMA integrity_check;');
-        const integrityResult = integrity?.[0]?.values?.[0]?.[0];
-        if (integrityResult !== 'ok') {
-          candidateDb.close();
-          throw new Error(`[TransactionalLedgerEngine] SQLITE_INTEGRITY_CHECK_FAILED: ${String(integrityResult ?? 'no result')}. Existing ledger preserved at ${dbPath}; recovery required.`);
+        try {
+          const candidateDb = new SQL.Database(fileBuffer);
+          const integrity = candidateDb.exec('PRAGMA integrity_check;');
+          const integrityResult = integrity?.[0]?.values?.[0]?.[0];
+          if (integrityResult !== 'ok') {
+            candidateDb.close();
+            throw new Error(`[TransactionalLedgerEngine] SQLITE_INTEGRITY_CHECK_FAILED: ${String(integrityResult ?? 'no result')}. Existing ledger preserved at ${dbPath}; recovery required.`);
+          }
+          initSchema(candidateDb);
+          this.db = candidateDb;
+        } catch (error: any) {
+          throw new Error(`[TransactionalLedgerEngine] TRANSACTIONAL_LEDGER_INVALID_FILE_PRESERVED: Existing ledger at ${dbPath} was not modified. Recovery required. ${String(error?.message || error)}`);
         }
-        initSchema(candidateDb);
-        this.db = candidateDb;
       } else if (fs.existsSync(dbPath)) {
         // A zero-byte existing file is not a new database; do not overwrite it.
-        throw new Error(`[TransactionalLedgerEngine] EXISTING_LEDGER_EMPTY: ${dbPath}; recovery required.`);
+        throw new Error(`[TransactionalLedgerEngine] TRANSACTIONAL_LEDGER_EMPTY_FILE_PRESERVED: Existing empty ledger at ${dbPath} was not modified. Recovery required.`);
       } else {
         // Only create a new ledger when no prior ledger file exists.
         this.db = new SQL.Database();

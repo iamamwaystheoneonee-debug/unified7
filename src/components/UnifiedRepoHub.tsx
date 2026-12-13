@@ -43,8 +43,6 @@ export interface UnifiedInfo {
 
 export interface ProductionCredentials {
   sovereignAdminEmails: string;
-  sovPin: string;
-  mailerSendApiKey: string;
   atmProviderEnabled: boolean;
   isBlocked: boolean;
   status: 'blocked' | 'operational';
@@ -118,15 +116,8 @@ export default function UnifiedRepoHub({
 
   // --- 1. Production Config & Credentials State (The exact fix for the "status: blocked" log) ---
   const [prodConfig, setProdConfig] = useState<ProductionCredentials>(() => {
-    const saved = localStorage.getItem('cb_unified_prod_credentials');
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { /* fallback */ }
-    }
-    // Initially matches the real log standby/blocked state
     return {
       sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
       atmProviderEnabled: true,
       isBlocked: false, // Set to false by default now so the user can immediately experience the operational unblocked state
       status: 'operational',
@@ -139,9 +130,6 @@ export default function UnifiedRepoHub({
     };
   });
 
-  useEffect(() => {
-    localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-  }, [prodConfig]);
 
   // --- 2. Master System Info State ---
   const [info, setInfo] = useState<UnifiedInfo>(() => {
@@ -444,8 +432,6 @@ export default function UnifiedRepoHub({
     const updatedCredentials: ProductionCredentials = {
       ...prodConfig,
       sovereignAdminEmails: 'whenwerisee@gmail.com',
-      sovPin: '849201',
-      mailerSendApiKey: 'ms_live_49b82103f71a92',
       atmProviderEnabled: true,
       isBlocked: false,
       status: 'operational',
@@ -665,8 +651,6 @@ export default function UnifiedRepoHub({
     isBlocked: prodConfig.isBlocked,
     productionValidation: {
       sovereignAdminEmails: prodConfig.sovereignAdminEmails,
-      sovPinConfigured: !!prodConfig.sovPin,
-      mailerSendConfigured: !!prodConfig.mailerSendApiKey,
       atmProviderEnabled: prodConfig.atmProviderEnabled
     },
     gateways: {
@@ -954,7 +938,6 @@ export default function UnifiedRepoHub({
                   <span>Environment: <strong className="text-blue-300">Production Live</strong></span>
                   <span>Host Port: <strong className="text-emerald-300">{info.port}</strong></span>
                   <span>Admin: <strong className="text-white">{prodConfig.sovereignAdminEmails}</strong></span>
-                  <span>PIN: <strong className="text-amber-300">{prodConfig.sovPin}</strong></span>
                 </div>
               </div>
             </div>
@@ -994,8 +977,7 @@ export default function UnifiedRepoHub({
               <button
                 onClick={() => {
                   localStorage.setItem('cb_unified_info', JSON.stringify(info));
-                  localStorage.setItem('cb_unified_prod_credentials', JSON.stringify(prodConfig));
-                  showToast('Saved current Banking Hub & Sovereign configuration to local storage', 'success');
+                  showToast('Saved current Banking Hub metadata locally', 'success');
                 }}
                 className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition-all border border-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
                 title="Save configuration"
@@ -1204,7 +1186,6 @@ export default function UnifiedRepoHub({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer self-start sm:self-auto"
             >
               <CheckCircle className="w-4 h-4" />
-              <span>Auto-Fill & Apply All Credentials</span>
             </button>
           </div>
 
@@ -1227,48 +1208,6 @@ export default function UnifiedRepoHub({
               />
               <p className="text-2xs text-slate-500">
                 Authorized recipient for sovereign alerts & interbank notifications.
-              </p>
-            </div>
-
-            {/* 2. SOV_PIN */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  SOV_PIN (Terminal Credential)
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-blue-100 text-blue-800">
-                  Terminal Synced
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.sovPin}
-                onChange={(e) => setProdConfig({ ...prodConfig, sovPin: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Restores sovereign terminal synchronization via UWB hardware.
-              </p>
-            </div>
-
-            {/* 3. MAILERSEND_API_KEY */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-2xs font-bold uppercase tracking-wider text-slate-500">
-                  MAILERSEND_API_KEY
-                </span>
-                <span className="px-2 py-0.5 rounded text-2xs font-extrabold bg-purple-100 text-purple-800">
-                  Active Relay
-                </span>
-              </div>
-              <input
-                type="password"
-                value={prodConfig.mailerSendApiKey}
-                onChange={(e) => setProdConfig({ ...prodConfig, mailerSendApiKey: e.target.value })}
-                className="w-full text-xs p-2 bg-white border border-gray-200 rounded-lg font-mono font-bold text-slate-900"
-              />
-              <p className="text-2xs text-slate-500">
-                Transactional interbank receipt dispatch and 2FA emails.
               </p>
             </div>
 
@@ -1681,6 +1620,9 @@ export default function UnifiedRepoHub({
                   whenwerisee-spec/UNIFIED6
                 </span>
               </div>
+              <p className="mt-2 text-xs text-slate-600">
+                Ownership and spendability are not asserted. Existing portfolio and cash values were not changed.
+              </p>
               <p className="text-xs text-gray-500 mt-0.5">
                 Official EVM multi-sig, Bitcoin cold storage, Solana authority, and Interbank settlement vaults registered to Marcel Laframboise.
               </p>
@@ -2022,7 +1964,7 @@ export default function UnifiedRepoHub({
                     <DollarSign className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">Wise US Inc Settlement Hub</h4>
+                    <h4 className="text-sm font-bold text-white">Wise Integration</h4>
                     <span className="text-2xs text-emerald-300 font-mono">ACCOUNT: 176576596814061</span>
                   </div>
                 </div>
@@ -2037,14 +1979,6 @@ export default function UnifiedRepoHub({
                   <span className="text-base font-black text-white">
                     {privacyMode ? '••••••' : `$${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                   </span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Routing Number</span>
-                  <span className="text-slate-200 font-bold">084009519</span>
-                </div>
-                <div>
-                  <span className="text-2xs text-slate-400 block">Transit / Account</span>
-                  <span className="text-slate-200 font-bold">08400 / 09519</span>
                 </div>
               </div>
 
@@ -2098,7 +2032,7 @@ export default function UnifiedRepoHub({
 
               <div className="text-2xs text-slate-300 flex items-center justify-between gap-2 pt-1 border-t border-white/10">
                 <span>Custodian: <strong>BNY Mellon & Swiss Vaults</strong></span>
-                <span className="text-emerald-400 font-bold">Proof of Reserves Verified Live</span>
+                <span className="text-amber-300 font-bold">Reserve evidence unverified</span>
               </div>
             </div>
           </div>

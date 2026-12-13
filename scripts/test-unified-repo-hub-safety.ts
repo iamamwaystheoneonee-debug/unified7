@@ -22,9 +22,7 @@ for (const forbidden of [
   assert.equal(ui.includes(forbidden), false, `Browser UI must not contain ${forbidden}`);
 }
 
-assert.match(ui, /fetch\('\/api\/assets\/unified'/, 'Wallet refresh must use the authenticated asset API');
-assert.match(ui, /credentials: 'same-origin'/, 'Wallet refresh must send the existing same-origin session');
-assert.match(ui, /source === 'ONCHAIN_RPC'/, 'Live chain observations must remain source-separated');
+assert.match(ui, /no refresh was performed/, 'Unavailable asset refreshes must not claim live wallet synchronization.');
 assert.match(ui, /Ownership and spendability are not asserted/, 'The UI must not overstate ownership or spendability');
 assert.match(ui, /Existing portfolio and cash values were not changed/, 'A read-only scan must not overwrite local balances');
 

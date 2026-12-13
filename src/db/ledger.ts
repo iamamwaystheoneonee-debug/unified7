@@ -17,6 +17,13 @@ export interface DBUser {
   pendingTwoFactorSecret?: string;
   pendingTwoFactorExpiresAt?: number;
   twoFactorLastCounter?: number;
+  loginEmailMfaChallenge?: {
+    id: string;
+    codeHash: string;
+    createdAt: number;
+    expiresAt: number;
+    attempts: number;
+  };
   mfaFailureCount?: number;
   mfaFailureWindowStartedAt?: number;
   mfaLockedUntil?: number;
@@ -565,6 +572,21 @@ class RelationalLedgerDatabase {
       pendingTwoFactorSecret: String(user?.pendingTwoFactorSecret || ''),
       pendingTwoFactorExpiresAt: Number(user?.pendingTwoFactorExpiresAt || 0),
       twoFactorLastCounter: Number.isSafeInteger(Number(user?.twoFactorLastCounter)) ? Number(user.twoFactorLastCounter) : -1,
+      loginEmailMfaChallenge:
+        user?.loginEmailMfaChallenge &&
+        typeof user.loginEmailMfaChallenge.id === 'string' &&
+        /^[a-f0-9]{64}$/i.test(String(user.loginEmailMfaChallenge.codeHash || '')) &&
+        Number.isSafeInteger(user.loginEmailMfaChallenge.createdAt) &&
+        Number.isSafeInteger(user.loginEmailMfaChallenge.expiresAt) &&
+        Number.isSafeInteger(user.loginEmailMfaChallenge.attempts)
+          ? {
+              id: String(user.loginEmailMfaChallenge.id),
+              codeHash: String(user.loginEmailMfaChallenge.codeHash),
+              createdAt: Number(user.loginEmailMfaChallenge.createdAt),
+              expiresAt: Number(user.loginEmailMfaChallenge.expiresAt),
+              attempts: Number(user.loginEmailMfaChallenge.attempts)
+            }
+          : undefined,
       mfaFailureCount: Number.isSafeInteger(Number(user?.mfaFailureCount)) ? Number(user.mfaFailureCount) : 0,
       mfaFailureWindowStartedAt: Number(user?.mfaFailureWindowStartedAt || 0),
       mfaLockedUntil: Number(user?.mfaLockedUntil || 0),
@@ -973,6 +995,82 @@ class RelationalLedgerDatabase {
     // Deep clone state
     this.transactionSnapshot = JSON.parse(JSON.stringify(this.state));
     console.log('[LEDGER DATABASE] Transaction started. Snapshot created.');
+  }
+
+  public getLoginEmailMfaChallenge(userId: string): DBUser['loginEmailMfaChallenge'] | null {
+    this.reloadFromDiskIfNeeded();
+    const targetState = this.transactionSnapshot || this.state;
+    const challenge = targetState.users.find(user => user.id === userId)?.loginEmailMfaChallenge;
+    return challenge ? { ...challenge } : null;
+  }
+
+  public setLoginEmailMfaChallenge(
+    userId: string,
+    challenge: NonNullable<DBUser['loginEmailMfaChallenge']>
+  ): void {
+    this.reloadFromDiskIfNeeded();
+    if (!/^[a-f0-9]{64}$/i.test(challenge.id) || !/^[a-f0-9]{64}$/i.test(challenge.codeHash) ||
+        !Number.isSafeInteger(challenge.createdAt) || !Number.isSafeInteger(challenge.expiresAt) ||
+        !Number.isSafeInteger(challenge.attempts) || challenge.attempts < 0 || challenge.attempts > 5) {
+      throw new Error('INVALID_LOGIN_EMAIL_MFA_CHALLENGE');
+    }
+    const targetState = this.transactionSnapshot || this.state;
+    const userIndex = targetState.users.findIndex(user => user.id === userId);
+    if (userIndex < 0) throw new Error('USER_NOT_FOUND');
+    targetState.users[userIndex] = { ...targetState.users[userIndex], loginEmailMfaChallenge: { ...challenge } };
+    if (!this.transactionSnapshot) this.save();
+  }
+
+  public consumeLoginEmailMfaChallenge(
+    userId: string,
+    challengeId: string,
+    codeHash: string,
+    now: number
+  ): 'verified' | 'invalid' | 'expired' | 'locked' {
+    this.reloadFromDiskIfNeeded();
+    const targetState = this.transactionSnapshot || this.state;
+    const userIndex = targetState.users.findIndex(user => user.id === userId);
+    if (userIndex < 0) return 'invalid';
+
+    const challenge = targetState.users[userIndex].loginEmailMfaChallenge;
+    if (!challenge || challenge.id !== challengeId) return 'invalid';
+    if (challenge.expiresAt <= now) {
+      targetState.users[userIndex] = { ...targetState.users[userIndex], loginEmailMfaChallenge: undefined };
+      if (!this.transactionSnapshot) this.save();
+      return 'expired';
+    }
+    if (challenge.attempts >= 5) {
+      targetState.users[userIndex] = { ...targetState.users[userIndex], loginEmailMfaChallenge: undefined };
+      if (!this.transactionSnapshot) this.save();
+      return 'locked';
+    }
+
+    const expected = Buffer.from(challenge.codeHash, 'hex');
+    const actual = Buffer.from(codeHash, 'hex');
+    if (expected.length !== 32 || actual.length !== 32 || !crypto.timingSafeEqual(expected, actual)) {
+      const attempts = challenge.attempts + 1;
+      targetState.users[userIndex] = {
+        ...targetState.users[userIndex],
+        loginEmailMfaChallenge: attempts >= 5 ? undefined : { ...challenge, attempts }
+      };
+      if (!this.transactionSnapshot) this.save();
+      return attempts >= 5 ? 'locked' : 'invalid';
+    }
+
+    targetState.users[userIndex] = { ...targetState.users[userIndex], loginEmailMfaChallenge: undefined };
+    if (!this.transactionSnapshot) this.save();
+    return 'verified';
+  }
+
+  public clearLoginEmailMfaChallenge(userId: string, challengeId?: string): void {
+    this.reloadFromDiskIfNeeded();
+    const targetState = this.transactionSnapshot || this.state;
+    const userIndex = targetState.users.findIndex(user => user.id === userId);
+    if (userIndex < 0) return;
+    const challenge = targetState.users[userIndex].loginEmailMfaChallenge;
+    if (!challenge || (challengeId && challenge.id !== challengeId)) return;
+    targetState.users[userIndex] = { ...targetState.users[userIndex], loginEmailMfaChallenge: undefined };
+    if (!this.transactionSnapshot) this.save();
   }
 
   public commit() {
