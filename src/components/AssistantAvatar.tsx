@@ -1,4 +1,5 @@
 import React from 'react';
+import { AveryModel } from './AveryModel';
 
 export type AssistantAvatarMode = 'idle' | 'listening' | 'thinking' | 'speaking';
 
@@ -16,7 +17,7 @@ export function AssistantAvatar({ mode, speechPulse }: AssistantAvatarProps) {
         ? 'Speaking'
         : 'Ready';
 
-  return (
+  return <AveryModel mode={mode} speechPulse={speechPulse} fallback={(
     <div
       className={`u7-assistant-avatar u7-assistant-avatar--${mode}`}
       role="img"
@@ -40,5 +41,5 @@ export function AssistantAvatar({ mode, speechPulse }: AssistantAvatarProps) {
       </div>
       <span className="u7-assistant-avatar__status" aria-hidden="true" />
     </div>
-  );
+  )}/>;
 }
