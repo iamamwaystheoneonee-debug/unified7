@@ -1,13 +1,16 @@
 import React from 'react';
+import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 
 export type AssistantAvatarMode = 'idle' | 'listening' | 'thinking' | 'speaking';
 
 interface AssistantAvatarProps {
   mode: AssistantAvatarMode;
-  speechPulse: number;
+  speechPulse?: number;
 }
 
-export function AssistantAvatar({ mode, speechPulse }: AssistantAvatarProps) {
+export function AssistantAvatar({ mode }: AssistantAvatarProps) {
+  const avatarState: AvatarState = mode === 'speaking' ? 'talking' : mode;
+
   const label = mode === 'listening'
     ? 'Listening'
     : mode === 'thinking'
@@ -18,27 +21,11 @@ export function AssistantAvatar({ mode, speechPulse }: AssistantAvatarProps) {
 
   return (
     <div
-      className={`u7-assistant-avatar u7-assistant-avatar--${mode}`}
+      className={`u7-assistant-avatar u7-assistant-avatar--${mode} relative flex items-center justify-center`}
       role="img"
       aria-label={`Avery AI assistant: ${label.toLowerCase()}`}
     >
-      <span className="u7-assistant-avatar__aura" />
-      <div className="u7-assistant-avatar__photo-frame" aria-hidden="true">
-        <img
-          src="/avery-avatar.png"
-          alt=""
-          className="u7-assistant-avatar__photo"
-          fetchPriority="high"
-        />
-        <span className="u7-assistant-avatar__blink u7-assistant-avatar__blink--left" />
-        <span className="u7-assistant-avatar__blink u7-assistant-avatar__blink--right" />
-        <span
-          key={mode === 'speaking' ? speechPulse : 'rest'}
-          className="u7-assistant-avatar__mouth"
-        />
-        <span className="u7-assistant-avatar__portrait-glow" />
-      </div>
-      <span className="u7-assistant-avatar__status" aria-hidden="true" />
+      <AveryHumanAvatar state={avatarState} size="md" />
     </div>
   );
 }
