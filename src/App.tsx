@@ -243,7 +243,7 @@ export default function App() {
   });
 
   const snapshotVersion = useRef(0);
-  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
+
 
   const [holdings, setHoldings] = useState<Holding[]>(() => {
     try {
@@ -579,6 +579,13 @@ export default function App() {
   const [userEmail, setUserEmail] = useState<string>(() => {
     return localStorage.getItem('cb_auth_email') || '';
   });
+  // Never render a previous account's snapshot while session effects are resetting.
+  const scope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
+  const [inventory, setInventory] = useState<{ scope: typeof scope; data: any } | null>(null);
+  const unifiedAssetSnapshot = isAuthenticated && inventory?.scope === scope ? inventory.data : null;
+  const setUnifiedAssetSnapshot = useCallback((data: any) => {
+    setInventory(data ? { scope, data } : null);
+  }, [scope]);
   const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
     return localStorage.getItem('cb_auth_name') || 'User';
@@ -1132,7 +1139,8 @@ export default function App() {
       } else throw Error('Invalid snapshot');
     } catch {
       if (version === snapshotVersion.current) {
-        setUnifiedAssetSnapshot((previous: any) => previous ? { ...previous, refreshFailed: true } : null);
+        setInventory(previous => previous?.scope === scope
+          ? { scope, data: { ...previous.data, refreshFailed: true } } : previous);
       }
       // Preserve the last successful snapshot during transient network/provider outages.
     }
@@ -2503,10 +2511,7 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
-    if (assetSnapshot?.success && Array.isArray(assetSnapshot.observations)) {
-      setUnifiedAssetSnapshot(assetSnapshot);
-    }
+  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, _assetSnapshot?: any) => {
     // Keep the existing local portfolio/ledger values intact. A single selected
     // chain view must not overwrite aggregate holdings for other networks.
     setMarshallConfig(prev => ({
@@ -3448,7 +3453,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto space-y-6">
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
-              <BlockchainWalletComponent
+              <BlockchainWalletComponent key={userEmail}
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}

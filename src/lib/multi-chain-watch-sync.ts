@@ -287,7 +287,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
       const blockNumber = block.number;
       const observedAt = new Date().toISOString();
-      const discoveredTokens: EvmWatchToken[] = [];
+      const discoveredTokens = new Map<string, EvmWatchToken[]>();
       // Alchemy's indexed method discovers ERC-20 holdings that are not present
       // in the static token allowlist. Balance reads below are re-queried at the
       // pinned block using standard ERC-20 methods.
@@ -313,18 +313,12 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               return { chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() };
             }
           });
-          discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
+          discoveredTokens.set(target.address.toLowerCase(), metadataTokens.filter((token): token is EvmWatchToken => token !== null));
         } catch {
           errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
         }
       }
-      const tokensForChain = [
-        ...tokens.filter((item) => item.chainId === chainId),
-        ...discoveredTokens
-      ].filter((token, index, all) =>
-        all.findIndex((candidate) => candidate.address.toLowerCase() === token.address.toLowerCase()) === index
-      );
-
+      const configured = tokens.filter(item => item.chainId === chainId);
       for (const target of chainTargets) {
         try {
           const raw = await provider.getBalance(target.address, blockNumber);
@@ -340,9 +334,15 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
-      const tokenTargets = tokensForChain.flatMap((token) =>
-        chainTargets.map((target) => ({ token, target }))
-      );
+      const tokenTargets = chainTargets.flatMap(target => {
+        const discovered = discoveredTokens.get(target.address.toLowerCase()) ?? [];
+        const byContract = new Map<string, EvmWatchToken>();
+        for (const token of [...configured, ...discovered]) {
+          const key = token.address.toLowerCase();
+          if (!byContract.has(key)) byContract.set(key, token);
+        }
+        return Array.from(byContract.values(), token => ({ token, target }));
+      });
       await mapWithConcurrency(tokenTargets, 8, async ({ token, target }) => {
         try {
           const contract = new Contract(token.address, ERC20_ABI, provider);

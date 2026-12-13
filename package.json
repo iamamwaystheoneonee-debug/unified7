@@ -106,7 +106,8 @@
     "assets:sync": "tsx scripts/sync-unified-assets.ts",
     "test:asset-observations": "npm run test:bitcoin-utxo-audit && npm run test:multi-chain-watch-sync && npm run test:unified-asset-registry && tsx scripts/test-solana-wallet-scan.ts && tsx scripts/test-unified-asset-snapshot-store.ts",
     "test:rpc-fallback": "tsx scripts/test-rpc-fallback.ts",
-    "avery:install": "node ops/avery/install-open-source.mjs"
+    "avery:install": "node ops/avery/install-open-source.mjs",
+    "build:avery": "npm run avery:install && npm run build"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",

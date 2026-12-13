@@ -32,6 +32,7 @@ export async function mountAvery(host, pose, signal) {
         controls.push({ node, index, name });
     }
   });
+  const shapes = new Set(controls.map(control => control.name));
   const rest = head?.rotation.clone();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let renderer, timer;
@@ -76,7 +77,11 @@ export async function mountAvery(host, pose, signal) {
       if (name.startsWith('mouthsmile') && mode === 'idle') goal = 0.22;
       if (name === 'browinnerup' && (mode === 'thinking' || mode === 'listening')) goal = 0.35;
       if (speaking && sound && name === 'viseme' + sound) goal = 0.88;
-      if (speaking && !motion && name === 'jawopen') goal = 0.15 + Math.sin(t * 24) * 0.1;
+      if (speaking && name === 'jawopen') {
+        if (!motion) goal = 0.15 + Math.sin(t * 24) * 0.1;
+        else if (sound && sound !== 'pp' && !shapes.has('viseme' + sound))
+          goal = sound === 'aa' ? 0.5 : 0.22;
+      }
       const weights = node.morphTargetInfluences;
       weights[index] += (goal - weights[index]) * (moving ? 0.61 : 1);
     }
