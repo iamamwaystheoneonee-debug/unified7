@@ -63,6 +63,22 @@
       "scope": "Mapped SMTP_FROM, SMTP_FROM_NAME, and SMTP_REQUIRE_TLS across server and serverless mail paths; npm run lint and npm run build passed",
       "commit": "working-tree",
       "blocker": "Live Brevo delivery and production secret access remain unavailable"
+    },
+    {
+      "id": "email-mfa-pr219-2026-12-12",
+      "status": "pr_open_checks_not_clean",
+      "date": "2026-12-12",
+      "scope": "Branch fix/email-signin-mfa pushed and PR #219 opened",
+      "commit": "62ef0df2",
+      "blocker": "Early CI failures include missing repository npm scripts and an unrelated Coinbase gateway policy assertion; no merge or deployment"
+    },
+    {
+      "id": "pr219-local-ci-repair-2026-12-13",
+      "status": "directly_observed",
+      "date": "2026-12-13",
+      "scope": "Added missing workflow npm aliases; mounted integration and secrets routers; removed browser-held credential state; fixed Coinbase query typing and transaction ledger preservation. npm lint/build and targeted gateway, secrets, repository hub and ledger tests passed locally.",
+      "commit": "working-tree",
+      "blocker": "GitHub Actions rerun, live production delivery, ledger restore and deployment remain unverified"
     }
   ]
 }

@@ -72,6 +72,8 @@ import { initializeLogger, getLogger, logSecurityEvent, logTransactionEvent, log
 import { resolveTokenInfo } from './src/lib/token-network-gas.js';
 import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
+import { integrationGatewayRouter } from './api/integration-gateway.js';
+import { secretsInventoryRouter } from './api/secrets-inventory-api.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
@@ -1897,6 +1899,8 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
+app.use(integrationGatewayRouter);
+app.use(secretsInventoryRouter);
 // Mount only the dedicated authenticated, read-only asset inventory route.
 app.use('/api/assets', requireAuth);
 app.use(unifiedAssetsRouter);
