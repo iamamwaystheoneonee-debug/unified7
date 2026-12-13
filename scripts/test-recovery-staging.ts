@@ -63,6 +63,33 @@ try {
   });
   const args = [file, sha, '--december-2026', approved];
   run(check, args, key);
+  if (process.argv.includes('--postgres')) {
+    // An isolated CI database created exclusively for this invocation.
+    assert.equal(process.env.PGHOST, '127.0.0.1');
+    assert.equal(process.env.PGDATABASE, 'unified7_portable_test_recovery');
+    const env = {
+      PATH: process.env.PATH, HOME: temp, PGHOST: '127.0.0.1', PGPORT: '5432',
+      PGUSER: 'postgres', PGPASSWORD: 'portable-test-only', PGDATABASE: 'unified7_portable_test_recovery',
+      SOVEREIGN_DB_ENCRYPTION_KEY: key, SOVEREIGN_LEDGER_BACKEND: 'postgres',
+      NODE_ENV: 'production', RENDER: 'true', DISABLE_DEFAULT_OWNER_BOOTSTRAP: 'true'
+    };
+    function child(argv: string[], expected: number) {
+      const result = spawnSync(process.execPath, argv, { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+      assert.equal(result.status, expected, 'unexpected isolated database child status');
+    }
+    const startup = ['--import', 'tsx', '--input-type=module', '-e',
+      "import {db} from './src/db/ledger.ts'; if (db.getState().wallets[0]?.id !== 'fixture-wallet') process.exit(2)"];
+    child(startup, 1);
+    const restore = ['dist/ledger-tool.cjs', 'restore', join(out, 'candidate.archive.json')];
+    child(restore, 0);
+    child(startup, 0);
+    child(restore, 1);
+    child(startup, 0);
+    const backup = join(temp, 'readback.json');
+    child(['dist/ledger-tool.cjs', 'backup', backup], 0);
+    assert.ok(JSON.parse(readFileSync(backup, 'utf8')).ciphertext === encrypted.toString('utf8'));
+    console.log('PostgreSQL restore, two application starts, overwrite rejection and ciphertext readback passed.');
+  }
   run(check, args, wrongKey, 'AUTHENTICATED_DECRYPTION_FAILED');
   run(check, [file, wrongDigest, '--december-2026', approved], key, 'DIGEST_MISMATCH');
   run(check, [file, sha, '--december-2026', wrongDigest], key, 'DECRYPTED_SOURCE_MISMATCH');
