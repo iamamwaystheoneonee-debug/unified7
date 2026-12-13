@@ -1,3 +1,5 @@
+import { chooseAssistantVoice, boundaryWord } from '../lib/avery-voice';
+import { AveryModel } from './AveryModel';
 import { createPortal } from 'react-dom';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -70,13 +72,7 @@ const STARTER_PROMPTS = [
   'How does MFA protect my UNIFIED7 account?'
 ];
 
-function chooseAssistantVoice(voices: SpeechSynthesisVoice[], preferredName: string): SpeechSynthesisVoice | undefined {
-  return voices.find((voice) => voice.name === preferredName)
-    ?? voices.find((voice) => /female|samantha|ava\b|serena|zira|jenny|aria|libby|sonia/i.test(voice.name))
-    ?? voices.find((voice) => /^en\b/i.test(voice.lang))
-    ?? voices.find((voice) => voice.default)
-    ?? voices[0];
-}
+export { chooseAssistantVoice } from '../lib/avery-voice';
 
 export function isActiveGrant(grant: TrustGrant, now: number): boolean {
   return grant.state === 'ACTIVE' && typeof grant.expiresAt === 'string' && Date.parse(grant.expiresAt) > now;
@@ -105,6 +101,7 @@ export default function CopilotHub({
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState('');
   const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
+  const [spokenWord, setSpokenWord] = useState('');
   const [speechPulse, setSpeechPulse] = useState(0);
   const [trustStatus, setTrustStatus] = useState<'loading' | 'ready' | 'mfa-required' | 'unavailable'>('loading');
   const [activeCapabilities, setActiveCapabilities] = useState<string[]>([]);
@@ -214,6 +211,7 @@ export default function CopilotHub({
     const current = speech.current;
     speech.current = null;
     if (current) window.speechSynthesis.cancel();
+    setSpokenWord('');
     setActiveSpeechId(null);
     setVoiceStatus('Speech playback stopped.');
   };
@@ -244,8 +242,10 @@ export default function CopilotHub({
       const mic = recognitionRef.current;
       recognitionRef.current = null;
       mic?.abort();
+      const pendingSpeech = speech.current;
       speech.current = null;
       inConversation.current = false;
+      if (pendingSpeech) window.speechSynthesis.cancel();
     };
   }, []);
 
@@ -321,12 +321,15 @@ export default function CopilotHub({
     utterance.onstart = () => {
       if (speech.current === utterance) setVoiceStatus('Speaking with ' + (voice?.name ?? 'the device voice') + '.');
     };
-    utterance.onboundary = () => {
-      if (speech.current === utterance) setSpeechPulse(pulse => pulse + 1);
+    utterance.onboundary = event => {
+      if (speech.current !== utterance || event.name === 'sentence') return;
+      setSpokenWord(boundaryWord(utterance, event));
+      setSpeechPulse(pulse => pulse + 1);
     };
     utterance.onend = () => {
       if (speech.current !== utterance) return;
       speech.current = null;
+      setSpokenWord('');
       setActiveSpeechId(null);
       setVoiceStatus('Playback finished.');
     };
@@ -532,7 +535,9 @@ export default function CopilotHub({
       <section className="u7-assistant-hero" style={compact ? {gridTemplateColumns: "1fr", padding: 16, gap: 8} : undefined}>
         <div className="u7-assistant-hero__glow" aria-hidden="true" />
         <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
-          <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
+          <AveryModel mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord}>
+            <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord} />
+          </AveryModel>
         </div>
         <div className="u7-assistant-hero__content">
           <div className="u7-assistant-kicker"><Sparkles size={14} /> UNIFIED7 INTELLIGENCE</div>

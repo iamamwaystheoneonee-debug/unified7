@@ -93,6 +93,9 @@ jobs:
           name: TypeScript validation
           command: npm run lint
       - run:
+          name: Parallel offline RPC and service watchdog regression workers
+          command: node --import tsx --test --test-concurrency=2 scripts/test-rpc-fallback.ts scripts/test-production-dependencies.mjs
+      - run:
           name: Asset observation regression tests
           command: npm run test:asset-observations
       - run:
@@ -100,7 +103,7 @@ jobs:
           command: |
             python3 scripts/test-account2.py
             node --import tsx scripts/test-recovery-staging.ts
-            ./node_modules/.bin/vitest run src/components/CopilotHub.test.tsx
+            ./node_modules/.bin/vitest run src/components/CopilotHub.test.tsx src/components/UnifiedAssetInventoryPanel.test.tsx
             npm run test:backup-ledger
             npm run test:ledger-core-invariants
       - run:

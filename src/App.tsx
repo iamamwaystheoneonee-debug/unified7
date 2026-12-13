@@ -1,3 +1,4 @@
+import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ethers } from 'ethers';
 import {
@@ -241,7 +242,8 @@ export default function App() {
     return [];
   });
 
-  const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
+  const snapshotVersion = useRef(0);
+
 
   const [holdings, setHoldings] = useState<Holding[]>(() => {
     try {
@@ -577,6 +579,13 @@ export default function App() {
   const [userEmail, setUserEmail] = useState<string>(() => {
     return localStorage.getItem('cb_auth_email') || '';
   });
+  // Never render a previous account's snapshot while session effects are resetting.
+  const scope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
+  const [inventory, setInventory] = useState<{ scope: typeof scope; data: any } | null>(null);
+  const unifiedAssetSnapshot = isAuthenticated && inventory?.scope === scope ? inventory.data : null;
+  const setUnifiedAssetSnapshot = useCallback((data: any) => {
+    setInventory(data ? { scope, data } : null);
+  }, [scope]);
   const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
     return localStorage.getItem('cb_auth_name') || 'User';
@@ -1112,6 +1121,7 @@ export default function App() {
 
   const syncUnifiedAssetSnapshot = async () => {
     if (!isAuthenticated || !hasSessionToken()) return;
+    const version = ++snapshotVersion.current;
     try {
       const res = await fetch(buildApiUrl('/api/assets/unified'), {
         headers: buildAuthHeaders(),
@@ -1122,12 +1132,16 @@ export default function App() {
         void confirmAuthExpired();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) throw Error('Snapshot unavailable');
       const data = await res.json();
       if (data?.success && Array.isArray(data.observations)) {
-        setUnifiedAssetSnapshot(data);
-      }
+        if (version === snapshotVersion.current) setUnifiedAssetSnapshot(data);
+      } else throw Error('Invalid snapshot');
     } catch {
+      if (version === snapshotVersion.current) {
+        setInventory(previous => previous?.scope === scope
+          ? { scope, data: { ...previous.data, refreshFailed: true } } : previous);
+      }
       // Preserve the last successful snapshot during transient network/provider outages.
     }
   };
@@ -1328,6 +1342,8 @@ export default function App() {
 
   // Unified cross-network asset snapshot is refreshed independently of the active tab.
   useEffect(() => {
+    snapshotVersion.current++;
+    setUnifiedAssetSnapshot(null);
     if (!isAuthenticated) return;
     void syncUnifiedAssetSnapshot();
     const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
@@ -2495,10 +2511,7 @@ export default function App() {
     return true;
   };
 
-  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
-    if (assetSnapshot?.success && Array.isArray(assetSnapshot.observations)) {
-      setUnifiedAssetSnapshot(assetSnapshot);
-    }
+  const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, _assetSnapshot?: any) => {
     // Keep the existing local portfolio/ledger values intact. A single selected
     // chain view must not overwrite aggregate holdings for other networks.
     setMarshallConfig(prev => ({
@@ -2740,6 +2753,7 @@ export default function App() {
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
               
+              {isAuthenticated && <UnifiedAssetInventoryPanel key={userEmail} snapshot={unifiedAssetSnapshot} />}
               {/* Balanced Portfolio Summary Hero Grid */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                 {/* Primary Net Worth & Daily Change Card - Spans 12 cols for modern consumer aesthetic */}
@@ -3439,7 +3453,7 @@ export default function App() {
           <div className="max-w-7xl mx-auto space-y-6">
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
-              <BlockchainWalletComponent
+              <BlockchainWalletComponent key={userEmail}
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}

@@ -1,0 +1,26 @@
+name: Avery model validation
+on:
+  pull_request:
+    paths:
+      - 'ops/avery/**'
+      - 'src/components/AveryModel.tsx'
+      - 'src/lib/avery-*.mjs'
+      - '.github/workflows/avery-model.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check pinned avatar, embedded resources, rig and mouth controls
+        run: node ops/avery/install-open-source.mjs
+      - name: Install locked build dependencies
+        run: npm ci --ignore-scripts
+      - name: Render close-up and full-body views in Chrome
+        run: node ops/avery/test-render.mjs
+      - name: Verify the application bundle includes the model
+        run: npm run build && cmp public/models/avery.glb dist/models/avery.glb
