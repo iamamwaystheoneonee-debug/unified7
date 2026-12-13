@@ -187,6 +187,7 @@ export interface LedgerIntegrityReport {
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const usePostgresLedger = process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
+const renderProduction = process.env.NODE_ENV === 'production' && process.env.RENDER === 'true';
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 // Do not point the active ledger at an unmounted /data directory: on Render Free
@@ -220,10 +221,23 @@ function preserveLegacyLedgerOnPersistentMount() {
     source: defaultDbFilePath, destination: DB_FILE_PATH, bytes: legacyBytes.length
   });
 }
-if (configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
+// A directory in the Docker layer is not evidence of a mounted disk.
+if (renderProduction && !usePostgresLedger) {
+  const mounted = fs.readFileSync('/proc/self/mountinfo', 'utf8')
+    .split('\n').some(line => line.split(' ')[4] === '/data');
+  if (!mounted || DB_FILE_PATH !== '/data/database.json' ||
+      (process.env.SOVEREIGN_LEDGER_PATH && process.env.SOVEREIGN_LEDGER_PATH !== DB_FILE_PATH)) {
+    throw new Error('RENDER_LEDGER_PERSISTENT_STORAGE_REQUIRED');
+  }
+  if (!fs.existsSync(DB_FILE_PATH) || !fs.lstatSync(DB_FILE_PATH).isFile() ||
+      fs.realpathSync(DB_FILE_PATH) !== DB_FILE_PATH) {
+    throw new Error('RENDER_LEDGER_VERIFIED_RESTORE_REQUIRED');
+  }
+}
+if (!usePostgresLedger && configuredPath && configuredPath.startsWith('/data/') && !persistentMountAvailable) {
   console.error('[LEDGER DATABASE] Persistent mount unavailable. Falling back to legacy project-path ledger; data persistence is NOT guaranteed.');
 }
-preserveLegacyLedgerOnPersistentMount();
+if (!renderProduction) preserveLegacyLedgerOnPersistentMount();
 
 class RelationalLedgerDatabase {
   private state: DatabaseState;
@@ -294,6 +308,9 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (renderProduction && this.hasBootstrapEnvConfigured()) {
+      throw new Error('RENDER_LEDGER_BOOTSTRAP_CONFIGURATION_FORBIDDEN');
+    }
     if (this.postgres) {
       const state = JSON.parse(this.postgres.read());
       if (!['users', 'wallets', 'transactions', 'auditLogs', 'yieldDestinations'].every(name => Array.isArray(state?.[name]))) {
@@ -313,8 +330,10 @@ class RelationalLedgerDatabase {
       this.state = this.normalizeState(JSON.parse(fileContent));
       this.lastPersistedState = this.cloneState(this.state);
       this.enforceBootstrapEnvGuard();
-      this.maybeBootstrapAdminUser();
-      this.maybeBootstrapUserMlaframboise();
+      if (!renderProduction) {
+        this.maybeBootstrapAdminUser();
+        this.maybeBootstrapUserMlaframboise();
+      }
       this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
       this.lastPersistedState = this.cloneState(this.state);
       return;
@@ -352,6 +371,7 @@ class RelationalLedgerDatabase {
       }
     }
 
+    if (renderProduction) throw new Error('RENDER_LEDGER_AUTHENTICATED_DECRYPTION_REQUIRED');
     try {
       const parsed = JSON.parse(content);
       if (parsed && typeof parsed === 'object') {
@@ -663,6 +683,12 @@ class RelationalLedgerDatabase {
   }
 
   private normalizeState(parsed: any): DatabaseState {
+    if (renderProduction && (!Array.isArray(parsed?.users) || !parsed.users.length ||
+        !Array.isArray(parsed.wallets) || !parsed.wallets.length ||
+        !Array.isArray(parsed.transactions) || !Array.isArray(parsed.auditLogs) ||
+        !Array.isArray(parsed.yieldDestinations))) {
+      throw new Error('RENDER_LEDGER_INVALID_OR_EMPTY_STATE');
+    }
     const users = Array.isArray(parsed?.users) ? parsed.users.map((user: any) => this.normalizeUser(user)) : [];
     const wallets = Array.isArray(parsed?.wallets) ? parsed.wallets.map((wallet: any) => this.normalizeWallet(wallet)) : [];
     const transactions = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
