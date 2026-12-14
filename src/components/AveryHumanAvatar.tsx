@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { VisemeType } from '../lib/avery-voice-engine';
+import { VisemeType, speakWithAvery } from '../lib/avery-voice-engine';
+import { averyAudioEffects } from '../lib/avery-audio-effects';
 
 export type AvatarState = 'idle' | 'listening' | 'thinking' | 'talking';
 
@@ -16,6 +17,7 @@ export default function AveryHumanAvatar({
 }: AveryHumanAvatarProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [targetMouse, setTargetMouse] = useState({ x: 0, y: 0 });
   const activeVisemeRef = useRef<VisemeType>('rest');
 
   // Listen to live viseme boundary events from avery-voice-engine
@@ -30,10 +32,11 @@ export default function AveryHumanAvatar({
     return () => window.removeEventListener('avery-viseme-event', handleViseme);
   }, []);
 
+  // Smooth mouse tracking interpolation
   useEffect(() => {
     if (!interactive) return;
     const handleMouseMove = (e: MouseEvent) => {
-      setMousePos({
+      setTargetMouse({
         x: (e.clientX / window.innerWidth - 0.5) * 2,
         y: (e.clientY / window.innerHeight - 0.5) * 2
       });
@@ -53,6 +56,10 @@ export default function AveryHumanAvatar({
     let blinkTimer = 0;
     let isBlinking = false;
 
+    // Smooth Damped Mouse Position
+    let currentX = 0;
+    let currentY = 0;
+
     // Saccadic eye movement timers
     let saccadeTimer = 0;
     let saccadeOffsetX = 0;
@@ -67,37 +74,42 @@ export default function AveryHumanAvatar({
       frame++;
       ctx.clearRect(0, 0, width, height);
 
+      // Smooth Easing on Mouse Follow
+      currentX += (targetMouse.x - currentX) * 0.08;
+      currentY += (targetMouse.y - currentY) * 0.08;
+
       // Conversational Motion: Head Nodding & Micro Gestures
       const breath = Math.sin(frame * 0.04) * 2.5;
       const headTilt = Math.sin(frame * 0.02) * 0.04;
-      const headNod = state === 'talking' ? Math.sin(frame * 0.15) * 3 : 0;
+      const headNod = state === 'talking' ? Math.sin(frame * 0.15) * 3.5 : 0;
+      const hairSway = Math.sin(frame * 0.03) * 1.5;
       const thinkingTilt = state === 'thinking' ? Math.sin(frame * 0.08) * 0.08 : 0;
 
       // Saccade Micro-Eye Movements
       saccadeTimer++;
-      if (saccadeTimer > 120) {
+      if (saccadeTimer > 110) {
         saccadeOffsetX = (Math.random() - 0.5) * 1.8;
         saccadeOffsetY = (Math.random() - 0.5) * 1.2;
-        if (saccadeTimer > 135) {
+        if (saccadeTimer > 125) {
           saccadeTimer = 0;
         }
       }
 
-      // Blinking Logic
+      // Natural Blinking Curve
       blinkTimer++;
       if (blinkTimer > 210) {
         isBlinking = true;
-        if (blinkTimer > 222) {
+        if (blinkTimer > 224) {
           isBlinking = false;
           blinkTimer = 0;
         }
       }
 
       ctx.save();
-      ctx.translate(centerX + mousePos.x * 4, centerY + breath + headNod + mousePos.y * 3);
-      ctx.rotate(headTilt + thinkingTilt + mousePos.x * 0.03);
+      ctx.translate(centerX + currentX * 4, centerY + breath + headNod + currentY * 3);
+      ctx.rotate(headTilt + thinkingTilt + currentX * 0.03);
 
-      // --- 1. Realistic Background Glow ---
+      // --- 1. Background Ambient Glow Ring ---
       const glowGrad = ctx.createRadialGradient(0, 0, 35, 0, 0, 115);
       if (state === 'listening') {
         glowGrad.addColorStop(0, 'rgba(244, 63, 94, 0.45)');
@@ -109,7 +121,7 @@ export default function AveryHumanAvatar({
         glowGrad.addColorStop(0, 'rgba(59, 130, 246, 0.4)');
         glowGrad.addColorStop(1, 'rgba(59, 130, 246, 0)');
       } else {
-        glowGrad.addColorStop(0, 'rgba(99, 102, 241, 0.2)');
+        glowGrad.addColorStop(0, 'rgba(99, 102, 241, 0.22)');
         glowGrad.addColorStop(1, 'rgba(99, 102, 241, 0)');
       }
       ctx.fillStyle = glowGrad;
@@ -117,17 +129,17 @@ export default function AveryHumanAvatar({
       ctx.arc(0, 0, 115, 0, Math.PI * 2);
       ctx.fill();
 
-      // --- Audio Equalizer Wave Ring ---
+      // --- 2. Audio Equalizer Wave Ring ---
       if (state === 'talking' || state === 'listening') {
         const bars = 20;
         const ringRadius = 100;
-        ctx.strokeStyle = state === 'talking' ? 'rgba(99, 102, 241, 0.8)' : 'rgba(244, 63, 94, 0.8)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = state === 'talking' ? 'rgba(99, 102, 241, 0.85)' : 'rgba(244, 63, 94, 0.85)';
+        ctx.lineWidth = 2.6;
         ctx.lineCap = 'round';
 
         for (let b = 0; b < bars; b++) {
           const angle = (b / bars) * Math.PI * 2;
-          const waveAmp = Math.abs(Math.sin(frame * 0.25 + b * 0.6)) * (state === 'talking' ? 12 : 7);
+          const waveAmp = Math.abs(Math.sin(frame * 0.25 + b * 0.6)) * (state === 'talking' ? 13 : 8);
           const x1 = Math.cos(angle) * ringRadius;
           const y1 = Math.sin(angle) * ringRadius;
           const x2 = Math.cos(angle) * (ringRadius + waveAmp);
@@ -140,17 +152,25 @@ export default function AveryHumanAvatar({
         }
       }
 
-      // --- 2. Hair Back ---
+      // --- 3. Hair Back & Volumetric Shading ---
       ctx.fillStyle = '#1e1b4b'; // Deep dark violet hair
       ctx.beginPath();
-      ctx.ellipse(0, -8, 70, 78, 0, 0, Math.PI * 2);
+      ctx.ellipse(hairSway, -8, 71, 80, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // --- 3. Face Contour & Shading ---
+      // --- 4. Ears ---
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.ellipse(-50, 4, 7, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(50, 4, 7, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // --- 5. Face Contour & Subsurface Skin Gradient ---
       const skinGrad = ctx.createLinearGradient(0, -65, 0, 65);
-      skinGrad.addColorStop(0, '#fde68a'); // Warm Porcelain Skin
-      skinGrad.addColorStop(0.7, '#fcd34d');
-      skinGrad.addColorStop(1, '#f59e0b');
+      skinGrad.addColorStop(0, '#fffbeb'); // Bright natural forehead light
+      skinGrad.addColorStop(0.4, '#fde68a'); // Warm Realistic Skin
+      skinGrad.addColorStop(0.85, '#fcd34d');
+      skinGrad.addColorStop(1, '#f59e0b'); // Jaw shadow
 
       ctx.fillStyle = skinGrad;
       ctx.beginPath();
@@ -158,16 +178,16 @@ export default function AveryHumanAvatar({
       ctx.fill();
 
       // Cheek Blush
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.24)';
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.26)';
       ctx.beginPath();
-      ctx.ellipse(-27, 15, 13, 8, 0, 0, Math.PI * 2);
-      ctx.ellipse(27, 15, 13, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(-27, 16, 13, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(27, 16, 13, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // --- 4. Eyebrows (Expressive Conversational Motion) ---
-      const browY = -20 + (state === 'thinking' ? -4 : state === 'listening' ? -2 : state === 'talking' ? Math.sin(frame * 0.1) * 1.5 : 0);
+      // --- 6. Eyebrows (Expressive Conversational Motion) ---
+      const browY = -20 + (state === 'thinking' ? -4 : state === 'listening' ? -2 : state === 'talking' ? Math.sin(frame * 0.1) * 1.6 : 0);
       ctx.strokeStyle = '#312e81';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
 
       // Left Brow
@@ -182,31 +202,31 @@ export default function AveryHumanAvatar({
       ctx.quadraticCurveTo(21, browY - 5, 33, browY + 2);
       ctx.stroke();
 
-      // --- 5. Eyes & Micro-Saccade Tracking ---
+      // --- 7. Eyes & Micro-Saccade Iris Shading ---
       const eyeY = -4;
       const eyeSpacing = 23;
 
       // Left Eye
       ctx.save();
       ctx.translate(-eyeSpacing, eyeY);
-      drawConversationalEye(ctx, isBlinking, state, frame, mousePos, saccadeOffsetX, saccadeOffsetY);
+      drawConversationalEye(ctx, isBlinking, state, frame, { x: currentX, y: currentY }, saccadeOffsetX, saccadeOffsetY);
       ctx.restore();
 
       // Right Eye
       ctx.save();
       ctx.translate(eyeSpacing, eyeY);
-      drawConversationalEye(ctx, isBlinking, state, frame, mousePos, saccadeOffsetX, saccadeOffsetY);
+      drawConversationalEye(ctx, isBlinking, state, frame, { x: currentX, y: currentY }, saccadeOffsetX, saccadeOffsetY);
       ctx.restore();
 
-      // --- 6. Nose ---
+      // --- 8. Nose & Highlight ---
       ctx.strokeStyle = '#d97706';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
+      ctx.moveTo(0, -2);
       ctx.quadraticCurveTo(4, 14, -2, 16);
       ctx.stroke();
 
-      // --- 7. Phoneme Viseme Mouth Morphing ---
+      // --- 9. Phoneme Viseme Mouth Morphing ---
       const mouthY = 29;
       ctx.save();
       ctx.translate(0, mouthY);
@@ -233,15 +253,23 @@ export default function AveryHumanAvatar({
       }
       ctx.restore();
 
-      // --- 8. Front Hair / Bangs ---
+      // --- 10. Hair Bangs & Swaying Highlights ---
       ctx.fillStyle = '#1e1b4b';
       ctx.beginPath();
-      ctx.moveTo(-52, -36);
+      ctx.moveTo(-52 + hairSway, -36);
       ctx.quadraticCurveTo(-16, -62, 0, -32);
-      ctx.quadraticCurveTo(16, -62, 52, -36);
+      ctx.quadraticCurveTo(16, -62, 52 + hairSway, -36);
       ctx.quadraticCurveTo(36, -72, -36, -72);
       ctx.closePath();
       ctx.fill();
+
+      // Hair Highlight Strand
+      ctx.strokeStyle = 'rgba(129, 140, 248, 0.4)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-28 + hairSway, -55);
+      ctx.quadraticCurveTo(-10, -42, 5, -34);
+      ctx.stroke();
 
       ctx.restore();
 
@@ -251,7 +279,15 @@ export default function AveryHumanAvatar({
     render();
 
     return () => cancelAnimationFrame(animationFrameId);
-  }, [state, mousePos]);
+  }, [state, targetMouse]);
+
+  const handleAvatarClick = () => {
+    if (!interactive) return;
+    averyAudioEffects.playResponseChime();
+    speakWithAvery('Hi! I am Avery. I am right here listening.', {
+      persona: 'warm'
+    });
+  };
 
   const sizeClasses = {
     sm: 'w-16 h-16',
@@ -261,12 +297,16 @@ export default function AveryHumanAvatar({
   }[size];
 
   return (
-    <div className={`relative flex items-center justify-center ${sizeClasses}`}>
+    <div
+      onClick={handleAvatarClick}
+      className={`relative flex items-center justify-center ${sizeClasses}`}
+      title="Click to interact with Avery"
+    >
       <canvas
         ref={canvasRef}
         width={240}
         height={240}
-        className="w-full h-full drop-shadow-2xl select-none cursor-pointer"
+        className="w-full h-full drop-shadow-2xl select-none cursor-pointer transition-transform hover:scale-105 active:scale-95"
       />
       {state === 'listening' && (
         <span className="absolute bottom-1 bg-rose-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-lg animate-pulse">
@@ -301,13 +341,13 @@ function drawConversationalEye(
     return;
   }
 
-  // Sclera
+  // Sclera (White)
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.ellipse(0, 0, 9.5, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Pupil/Iris Tracking Offset with Micro-Saccades
+  // Pupil/Iris Tracking Offset with Damped Mouse & Micro-Saccades
   let irisOffsetX = mousePos.x * 2.2 + saccadeX;
   let irisOffsetY = mousePos.y * 1.5 + saccadeY;
 
@@ -318,8 +358,13 @@ function drawConversationalEye(
     irisOffsetY += 0.8;
   }
 
-  // Iris (Sapphire Blue)
-  ctx.fillStyle = '#2563eb';
+  // Iris (Multi-Layer Sapphire Radial Gradient)
+  const irisGrad = ctx.createRadialGradient(irisOffsetX, irisOffsetY, 1, irisOffsetX, irisOffsetY, 5);
+  irisGrad.addColorStop(0, '#60a5fa'); // Light blue center highlight
+  irisGrad.addColorStop(0.5, '#2563eb'); // Royal sapphire
+  irisGrad.addColorStop(1, '#1e40af'); // Deep blue edge
+
+  ctx.fillStyle = irisGrad;
   ctx.beginPath();
   ctx.arc(irisOffsetX, irisOffsetY, 4.8, 0, Math.PI * 2);
   ctx.fill();
@@ -330,16 +375,16 @@ function drawConversationalEye(
   ctx.arc(irisOffsetX, irisOffsetY, 2.4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Specular Reflection Light Highlights
+  // Dual Specular Light Highlights
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(irisOffsetX - 1.6, irisOffsetY - 1.6, 1.3, 0, Math.PI * 2);
-  ctx.arc(irisOffsetX + 1.2, irisOffsetY + 1.2, 0.7, 0, Math.PI * 2);
+  ctx.arc(irisOffsetX - 1.6, irisOffsetY - 1.6, 1.4, 0, Math.PI * 2);
+  ctx.arc(irisOffsetX + 1.2, irisOffsetY + 1.2, 0.8, 0, Math.PI * 2);
   ctx.fill();
 
   // Eyelash Contour
   ctx.strokeStyle = '#1e1b4b';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.1;
   ctx.beginPath();
   ctx.moveTo(-11, -2);
   ctx.quadraticCurveTo(0, -9, 11, -2);
