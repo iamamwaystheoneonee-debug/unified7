@@ -1,10 +1,12 @@
 /**
  * Avery AI - Realistic Talking Human Female Voice & Intelligence Engine
  * High-fidelity neural voice selection, speech synthesis, voice persona presets,
- * proactive portfolio risk insights, and persistent conversation memory.
+ * word boundary viseme synchronization, proactive portfolio risk insights, and persistent conversation memory.
  */
 
 export type AveryPersona = 'warm' | 'professional' | 'energetic';
+
+export type VisemeType = 'rest' | 'a' | 'e' | 'i' | 'o' | 'u' | 'mbp' | 'fv' | 'sz';
 
 export interface AveryVoiceOptions {
   rate?: number;
@@ -37,6 +39,22 @@ const NEURAL_FEMALE_VOICES = [
 ];
 
 /**
+ * Maps a spoken word or character to an ARKit/phoneme viseme shape.
+ */
+export function charToViseme(char: string): VisemeType {
+  const c = char.toLowerCase();
+  if (/[aáàâä]/.test(c)) return 'a';
+  if (/[eéèêë]/.test(c)) return 'e';
+  if (/[iíìîï]/.test(c)) return 'i';
+  if (/[oóòôö]/.test(c)) return 'o';
+  if (/[uúùûü]/.test(c)) return 'u';
+  if (/[mbp]/.test(c)) return 'mbp';
+  if (/[fv]/.test(c)) return 'fv';
+  if (/[szcjqx]/.test(c)) return 'sz';
+  return 'rest';
+}
+
+/**
  * Selects the highest quality natural female voice available on the device/browser.
  */
 export function selectBestFemaleVoice(voices: SpeechSynthesisVoice[], preferredVoiceName?: string): SpeechSynthesisVoice | null {
@@ -67,7 +85,7 @@ export function selectBestFemaleVoice(voices: SpeechSynthesisVoice[], preferredV
 }
 
 /**
- * Speaks text using Avery's realistic human female voice with persona tuning.
+ * Speaks text using Avery's realistic human female voice with persona tuning & viseme boundary events.
  */
 export function speakWithAvery(
   text: string,
@@ -115,9 +133,39 @@ export function speakWithAvery(
   utterance.rate = rate;
   utterance.volume = options.volume ?? 1.0;
 
-  if (options.onStart) utterance.onstart = options.onStart;
-  if (options.onEnd) utterance.onend = options.onEnd;
-  if (options.onError) utterance.onerror = options.onError;
+  // Real-Time Viseme Word Boundary Synchronizer
+  utterance.onboundary = (event) => {
+    if (event.name === 'word' || event.charIndex !== undefined) {
+      const spokenChar = cleanText[event.charIndex] || 'e';
+      const viseme = charToViseme(spokenChar);
+      window.dispatchEvent(new CustomEvent('avery-viseme-event', {
+        detail: { viseme, char: spokenChar, wordIndex: event.charIndex }
+      }));
+    }
+  };
+
+  if (options.onStart) {
+    utterance.onstart = () => {
+      window.dispatchEvent(new CustomEvent('avery-speech-state', { detail: { speaking: true } }));
+      options.onStart?.();
+    };
+  } else {
+    utterance.onstart = () => {
+      window.dispatchEvent(new CustomEvent('avery-speech-state', { detail: { speaking: true } }));
+    };
+  }
+
+  const handleEnd = () => {
+    window.dispatchEvent(new CustomEvent('avery-speech-state', { detail: { speaking: false } }));
+    window.dispatchEvent(new CustomEvent('avery-viseme-event', { detail: { viseme: 'rest' } }));
+    options.onEnd?.();
+  };
+
+  utterance.onend = handleEnd;
+  utterance.onerror = (e) => {
+    handleEnd();
+    options.onError?.(e);
+  };
 
   synthesis.speak(utterance);
   return utterance;
@@ -129,6 +177,8 @@ export function speakWithAvery(
 export function stopAverySpeech(): void {
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
+    window.dispatchEvent(new CustomEvent('avery-speech-state', { detail: { speaking: false } }));
+    window.dispatchEvent(new CustomEvent('avery-viseme-event', { detail: { viseme: 'rest' } }));
   }
 }
 

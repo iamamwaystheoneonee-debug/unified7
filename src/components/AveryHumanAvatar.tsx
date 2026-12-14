@@ -1,11 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { VisemeType } from '../lib/avery-voice-engine';
 
 export type AvatarState = 'idle' | 'listening' | 'thinking' | 'talking';
-
-export interface VisemeFrame {
-  viseme: 'rest' | 'a' | 'e' | 'i' | 'o' | 'u' | 'mbp' | 'fv' | 'th' | 'sz';
-  intensity: number;
-}
 
 interface AveryHumanAvatarProps {
   state: AvatarState;
@@ -20,6 +16,19 @@ export default function AveryHumanAvatar({
 }: AveryHumanAvatarProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const activeVisemeRef = useRef<VisemeType>('rest');
+
+  // Listen to live viseme boundary events from avery-voice-engine
+  useEffect(() => {
+    const handleViseme = (e: Event) => {
+      const custom = e as CustomEvent<{ viseme: VisemeType }>;
+      if (custom.detail?.viseme) {
+        activeVisemeRef.current = custom.detail.viseme;
+      }
+    };
+    window.addEventListener('avery-viseme-event', handleViseme);
+    return () => window.removeEventListener('avery-viseme-event', handleViseme);
+  }, []);
 
   useEffect(() => {
     if (!interactive) return;
@@ -44,6 +53,11 @@ export default function AveryHumanAvatar({
     let blinkTimer = 0;
     let isBlinking = false;
 
+    // Saccadic eye movement timers
+    let saccadeTimer = 0;
+    let saccadeOffsetX = 0;
+    let saccadeOffsetY = 0;
+
     const width = canvas.width;
     const height = canvas.height;
     const centerX = width / 2;
@@ -53,28 +67,34 @@ export default function AveryHumanAvatar({
       frame++;
       ctx.clearRect(0, 0, width, height);
 
-      // Micro-gestures & breathing
+      // Conversational Motion: Head Nodding & Micro Gestures
       const breath = Math.sin(frame * 0.04) * 2.5;
       const headTilt = Math.sin(frame * 0.02) * 0.04;
+      const headNod = state === 'talking' ? Math.sin(frame * 0.15) * 3 : 0;
       const thinkingTilt = state === 'thinking' ? Math.sin(frame * 0.08) * 0.08 : 0;
 
-      // Realistic Talking Mouth Dynamics (Viseme Cycling)
-      const talkingWave = Math.sin(frame * 0.4);
-      const mouthOpenness = state === 'talking' ? (Math.abs(talkingWave) * 16 + 2) : 0;
-      const mouthWidthMod = state === 'talking' ? Math.cos(frame * 0.2) * 4 : 0;
+      // Saccade Micro-Eye Movements
+      saccadeTimer++;
+      if (saccadeTimer > 120) {
+        saccadeOffsetX = (Math.random() - 0.5) * 1.8;
+        saccadeOffsetY = (Math.random() - 0.5) * 1.2;
+        if (saccadeTimer > 135) {
+          saccadeTimer = 0;
+        }
+      }
 
-      // Eye Blinking logic
+      // Blinking Logic
       blinkTimer++;
-      if (blinkTimer > 200) {
+      if (blinkTimer > 210) {
         isBlinking = true;
-        if (blinkTimer > 212) {
+        if (blinkTimer > 222) {
           isBlinking = false;
           blinkTimer = 0;
         }
       }
 
       ctx.save();
-      ctx.translate(centerX + mousePos.x * 4, centerY + breath + mousePos.y * 3);
+      ctx.translate(centerX + mousePos.x * 4, centerY + breath + headNod + mousePos.y * 3);
       ctx.rotate(headTilt + thinkingTilt + mousePos.x * 0.03);
 
       // --- 1. Realistic Background Glow ---
@@ -105,7 +125,7 @@ export default function AveryHumanAvatar({
 
       // --- 3. Face Contour & Shading ---
       const skinGrad = ctx.createLinearGradient(0, -65, 0, 65);
-      skinGrad.addColorStop(0, '#fde68a'); // Warm Realistic Porcelain Skin
+      skinGrad.addColorStop(0, '#fde68a'); // Warm Porcelain Skin
       skinGrad.addColorStop(0.7, '#fcd34d');
       skinGrad.addColorStop(1, '#f59e0b');
 
@@ -115,14 +135,14 @@ export default function AveryHumanAvatar({
       ctx.fill();
 
       // Cheek Blush
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.24)';
       ctx.beginPath();
       ctx.ellipse(-27, 15, 13, 8, 0, 0, Math.PI * 2);
       ctx.ellipse(27, 15, 13, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // --- 4. Eyebrows (Expressive) ---
-      const browY = -20 + (state === 'thinking' ? -4 : state === 'listening' ? -2 : 0);
+      // --- 4. Eyebrows (Expressive Conversational Motion) ---
+      const browY = -20 + (state === 'thinking' ? -4 : state === 'listening' ? -2 : state === 'talking' ? Math.sin(frame * 0.1) * 1.5 : 0);
       ctx.strokeStyle = '#312e81';
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
@@ -139,20 +159,20 @@ export default function AveryHumanAvatar({
       ctx.quadraticCurveTo(21, browY - 5, 33, browY + 2);
       ctx.stroke();
 
-      // --- 5. Eyes & Interactive Pupil Tracking ---
+      // --- 5. Eyes & Micro-Saccade Tracking ---
       const eyeY = -4;
       const eyeSpacing = 23;
 
       // Left Eye
       ctx.save();
       ctx.translate(-eyeSpacing, eyeY);
-      drawInteractiveEye(ctx, isBlinking, state, frame, mousePos);
+      drawConversationalEye(ctx, isBlinking, state, frame, mousePos, saccadeOffsetX, saccadeOffsetY);
       ctx.restore();
 
       // Right Eye
       ctx.save();
       ctx.translate(eyeSpacing, eyeY);
-      drawInteractiveEye(ctx, isBlinking, state, frame, mousePos);
+      drawConversationalEye(ctx, isBlinking, state, frame, mousePos, saccadeOffsetX, saccadeOffsetY);
       ctx.restore();
 
       // --- 6. Nose ---
@@ -163,35 +183,14 @@ export default function AveryHumanAvatar({
       ctx.quadraticCurveTo(4, 14, -2, 16);
       ctx.stroke();
 
-      // --- 7. Realistic Lip-Synced Mouth ---
+      // --- 7. Phoneme Viseme Mouth Morphing ---
       const mouthY = 29;
       ctx.save();
       ctx.translate(0, mouthY);
 
       if (state === 'talking') {
-        // Outer Lips
-        ctx.fillStyle = '#be123c';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 14 + mouthWidthMod, 4 + mouthOpenness, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Inner Teeth / Tongue detail
-        if (mouthOpenness > 6) {
-          ctx.fillStyle = '#ffffff'; // Top Teeth
-          ctx.fillRect(-8, -mouthOpenness + 2, 16, 3);
-          ctx.fillStyle = '#f43f5e'; // Tongue
-          ctx.beginPath();
-          ctx.ellipse(0, mouthOpenness - 3, 6, 3, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Upper Lip Contour
-        ctx.strokeStyle = '#881337';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(-15 - mouthWidthMod, 0);
-        ctx.quadraticCurveTo(0, -5, 15 + mouthWidthMod, 0);
-        ctx.stroke();
+        const viseme = activeVisemeRef.current;
+        drawVisemeMouth(ctx, viseme, frame);
       } else if (state === 'listening') {
         // Attentive smile
         ctx.strokeStyle = '#9f1239';
@@ -260,12 +259,14 @@ export default function AveryHumanAvatar({
   );
 }
 
-function drawInteractiveEye(
+function drawConversationalEye(
   ctx: CanvasRenderingContext2D,
   isBlinking: boolean,
   state: AvatarState,
   frame: number,
-  mousePos: { x: number; y: number }
+  mousePos: { x: number; y: number },
+  saccadeX: number,
+  saccadeY: number
 ) {
   if (isBlinking) {
     ctx.strokeStyle = '#312e81';
@@ -277,21 +278,21 @@ function drawInteractiveEye(
     return;
   }
 
-  // Sclera (White)
+  // Sclera
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.ellipse(0, 0, 9.5, 6.5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Pupil/Iris Tracking Offset
-  let irisOffsetX = mousePos.x * 2.2;
-  let irisOffsetY = mousePos.y * 1.5;
+  // Pupil/Iris Tracking Offset with Micro-Saccades
+  let irisOffsetX = mousePos.x * 2.2 + saccadeX;
+  let irisOffsetY = mousePos.y * 1.5 + saccadeY;
 
   if (state === 'thinking') {
     irisOffsetX = Math.sin(frame * 0.08) * 3.5;
     irisOffsetY = -2.2;
   } else if (state === 'listening') {
-    irisOffsetY += 1;
+    irisOffsetY += 0.8;
   }
 
   // Iris (Sapphire Blue)
@@ -300,7 +301,7 @@ function drawInteractiveEye(
   ctx.arc(irisOffsetX, irisOffsetY, 4.8, 0, Math.PI * 2);
   ctx.fill();
 
-  // Pupil (Deep slate)
+  // Pupil
   ctx.fillStyle = '#0f172a';
   ctx.beginPath();
   ctx.arc(irisOffsetX, irisOffsetY, 2.4, 0, Math.PI * 2);
@@ -320,4 +321,73 @@ function drawInteractiveEye(
   ctx.moveTo(-11, -2);
   ctx.quadraticCurveTo(0, -9, 11, -2);
   ctx.stroke();
+}
+
+function drawVisemeMouth(ctx: CanvasRenderingContext2D, viseme: VisemeType, frame: number) {
+  const osc = Math.abs(Math.sin(frame * 0.3)) * 6;
+
+  ctx.fillStyle = '#be123c';
+  ctx.strokeStyle = '#881337';
+  ctx.lineWidth = 2;
+
+  switch (viseme) {
+    case 'a':
+      // Open Wide 'Ah'
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 12, 10 + osc, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-7, -8, 14, 3);
+      break;
+
+    case 'e':
+      // Wide Smile 'Eh'
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 16, 5 + osc, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-9, -3, 18, 2);
+      break;
+
+    case 'o':
+    case 'u':
+      // Rounded 'Oh / Oo'
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7 + osc * 0.4, 9 + osc, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+
+    case 'mbp':
+      // Closed Lips 'M/B/P'
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.quadraticCurveTo(0, -2, 12, 0);
+      ctx.stroke();
+      break;
+
+    case 'fv':
+      // 'F/V' Lower Lip Contact
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 11, 4 + osc * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-6, -2, 12, 2.5);
+      ctx.stroke();
+      break;
+
+    default:
+      // General Speech Modulation
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 13, 6 + osc, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (osc > 3) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-7, -4, 14, 2);
+      }
+      break;
+  }
 }
