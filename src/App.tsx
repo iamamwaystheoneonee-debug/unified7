@@ -62,6 +62,8 @@ const CategoriesDirectory = lazy(() => import('./components/CategoriesDirectory'
 const DocumentsView = lazy(() => import('./components/DocumentsView'));
 import QuickActionBar from './components/QuickActionBar';
 import VoiceCommandModal from './components/VoiceCommandModal';
+import AveryFloatingWidget from './components/AveryFloatingWidget';
+import AiChatAssistant from './components/AiChatAssistant';
 import LiveMarketTickerBar from './components/LiveMarketTickerBar';
 import { INITIAL_DEAL_CONFIG } from './data/dealData';
 import { db, isFirestoreAvailable } from './lib/firebase';
@@ -380,6 +382,7 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
+  const [isAiAssistantOpen, setIsAiAssistantOpen] = useState(false);
   const [sendReceiveAction, setSendReceiveAction] = useState<'send' | 'receive'>('send');
   const [sendReceivePrefill, setSendReceivePrefill] = useState<{
     recipient?: string;
@@ -4673,6 +4676,19 @@ export default function App() {
         isOpen={isVoiceModalOpen}
         onClose={() => setIsVoiceModalOpen(false)}
         onNavigateToTab={setCurrentTab}
+        showToast={showToast}
+      />
+
+      {/* Avery Floating Interactive Human Face Avatar Widget */}
+      <AveryFloatingWidget
+        onOpenAssistant={() => setIsAiAssistantOpen(true)}
+        onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
+      />
+
+      {/* Avery Intelligence Chat Drawer */}
+      <AiChatAssistant
+        isOpen={isAiAssistantOpen}
+        onClose={() => setIsAiAssistantOpen(false)}
         showToast={showToast}
       />
       {showInstallBanner && (
