@@ -4,7 +4,8 @@ import {createRoot} from 'react-dom/client';
 import {AssistantAvatar} from '../src/components/AssistantAvatar';
 
 const topics = [
-  ['What’s available?', 'I’m Avery. I can explain this service update. I can’t access your account, check balances or perform transactions during recovery.'],
+  ['What’s available?', 'I can explain what’s available during recovery. Choose a question below to get started.'],
+  ['Can I use voice?', 'On supported devices, select Listen to hear my answer. This public page cannot hear you or verify your identity.'],
   ['What should I do?', 'Wait for account access to reopen. If you were waiting for a transfer, keep your receipt and avoid submitting it again.'],
   ['When will access return?', 'We’ll reopen account access after verification. There’s no confirmed time yet. Refresh this page for the latest status.']
 ];
@@ -33,7 +34,7 @@ function Guide(){
   }
   React.useEffect(()=>{window.addEventListener('pagehide',stop);return ()=>window.removeEventListener('pagehide',stop)},[]);
   return <><AssistantAvatar mode={speaking?'speaking':'idle'} speechPulse={pulse} spokenWord={word}/>
-    <h2>Avery <small>Recovery guide</small></h2>
+    <h1>Hi, I’m Avery.</h1>
     <p aria-live="polite">{topics[topic][1]}</p>
     <div className="actions">{topics.map(([q],i)=><button key={q} aria-pressed={i===topic} onClick={()=>{stop();select(i)}}>{q}</button>)}
     {voice&&<button onClick={read}>{speaking?'Stop voice':'Listen'}</button>}</div>

@@ -15,7 +15,16 @@ try {
    assert.equal(r.headers.get('x-unified7-mode'),'recovery');
    return r;
  }
- assert.match(await (await check('/',200)).text(),/Account access is paused/);
+ const html = await (await check('/',200)).text();
+ assert.match(html,/Account access is paused/);
+ assert.ok(html.includes('<title>Avery · UNIFIED7</title>'));
+ assert.ok(html.includes('id="avery"'));
+ assert.ok(html.includes('href="/favicon.ico"'));
+ const icon = await check('/favicon.ico',200);
+ assert.equal(icon.headers.get('content-type'),'image/png');
+ assert.deepEqual(await icon.arrayBuffer(),await (await check('/avery-avatar.png',200)).arrayBuffer());
+ await check('/favicon.ico?v=1',200,'HEAD');
+ await check('/favicon.ico',503,'POST');
  assert.equal((await (await check('/api/healthz',200)).json()).financialReady,false);
  for(const asset of ['/recovery.js','/recovery.css','/avery-avatar.png','/sw.js']) assert.ok((await (await check(asset,200)).arrayBuffer()).byteLength>100);
  for(const route of ['/api/runtime-readiness','/api/readyz','/api/v1/wallets','/api/v1/profile','/api/v1/transactions','/api/v1/trust/grants','/api/v1/ai/memory','/database.json','/server.cjs','/.env','/assets/app.js']){
