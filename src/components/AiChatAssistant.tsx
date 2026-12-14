@@ -4,6 +4,7 @@ import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
 import { speakWithAvery, stopAverySpeech, saveAveryMemory, loadAveryMemory } from '../lib/avery-voice-engine';
 import { averyAudioEffects } from '../lib/avery-audio-effects';
+import { processAveryCommand } from '../lib/avery-command-processor';
 import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 import AveryVoiceSettingsModal from './AveryVoiceSettingsModal';
 
@@ -27,11 +28,11 @@ interface VoiceRecognition {
 }
 
 const SUGGESTED_PROMPTS = [
-  'Explain the difference between a market order and a limit order',
-  'How does Dollar-Cost Averaging (DCA) reduce risk?',
-  'What questions should I ask before using a staking service?',
-  'Explain how Layer 2 networks relate to Ethereum',
-  'What are common risks of holding stablecoins?'
+  'What is my total portfolio net worth?',
+  'Show me my Bitcoin cold storage proof',
+  'Explain my Ethereum master vault balance',
+  'What is the status of business operations and revenue?',
+  'Explain how DCA reduces market risk'
 ];
 
 export default function AiChatAssistant({
@@ -54,7 +55,7 @@ export default function AiChatAssistant({
         id: 'msg-init',
         role: 'assistant',
         content:
-          'Welcome to UNIFIED7. I am Avery, your interactive AI copilot. Ask me anything about markets, DCA, staking, or app navigation.',
+          'Welcome to UNIFIED7. I am Avery, your interactive central AI. I monitor your $2.715B portfolio, Bitcoin cold storage, Ethereum vaults, business operations, and app navigation.',
         timestamp: Date.now()
       }
     ];
@@ -94,7 +95,7 @@ export default function AiChatAssistant({
     const initMsg: ChatMessage = {
       id: 'msg-init',
       role: 'assistant',
-      content: 'Conversation history reset. How can Avery help you today?',
+      content: 'Conversation history reset. How can Avery help you with your portfolio or business today?',
       timestamp: Date.now()
     };
     setMessages([initMsg]);
@@ -113,7 +114,7 @@ export default function AiChatAssistant({
       showToast('Avery realistic female voice speech enabled.', 'success');
       setAvatarState('talking');
       averyAudioEffects.playResponseChime();
-      speakWithAvery('Hello, I am Avery. Voice and face responses enabled.', {
+      speakWithAvery('Hello Marcel, I am Avery. Central AI voice and interactive face active.', {
         onStart: () => setAvatarState('talking'),
         onEnd: () => setAvatarState('idle'),
         onError: () => setAvatarState('idle')
@@ -201,6 +202,36 @@ export default function AiChatAssistant({
     const newHistory = [...messages, userMsg];
     setMessages(newHistory);
     setInputValue('');
+
+    // Check for Avery Command Processor (instant financial & portfolio intelligence)
+    const localCommand = processAveryCommand(query);
+    if (localCommand.handled) {
+      const replyText = localCommand.reply;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-ai-${Date.now()}`,
+          role: 'assistant',
+          content: replyText,
+          timestamp: Date.now()
+        }
+      ]);
+
+      averyAudioEffects.playResponseChime();
+
+      if (isVoiceEnabled) {
+        setAvatarState('talking');
+        speakWithAvery(replyText, {
+          onStart: () => setAvatarState('talking'),
+          onEnd: () => setAvatarState('idle'),
+          onError: () => setAvatarState('idle')
+        });
+      } else {
+        setAvatarState('idle');
+      }
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -273,10 +304,10 @@ export default function AiChatAssistant({
               <h3 className="font-bold text-white text-sm flex items-center gap-1.5">
                 Avery AI
                 <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                  Interactive Human Avatar
+                  Central AI Controller
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">Lip-synced speech & voice persona engine</p>
+              <p className="text-xs text-slate-400">Finances, Crypto, Investments & Business Intelligence</p>
             </div>
           </div>
 
@@ -360,7 +391,7 @@ export default function AiChatAssistant({
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-150" />
                 <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce delay-300" />
-                <span className="text-gray-500 text-xs ml-1">Avery is thinking...</span>
+                <span className="text-gray-500 text-xs ml-1">Avery is processing intelligence...</span>
               </div>
             </div>
           )}
@@ -413,7 +444,7 @@ export default function AiChatAssistant({
               type="text"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              placeholder={isListening ? 'Listening for your voice...' : 'Ask Avery about markets, DCA, staking, or app features...'}
+              placeholder={isListening ? 'Listening for your voice...' : 'Ask Avery about portfolio, BTC proofs, ETH vaults, or business...'}
               className="flex-1 border border-gray-200 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm focus:outline-hidden focus:ring-2 focus:ring-[#0052FF] focus:border-transparent"
             />
             <button
@@ -427,9 +458,9 @@ export default function AiChatAssistant({
             </button>
           </form>
           <div className="text-2xs text-gray-400 text-center mt-2 flex items-center justify-center gap-1">
-            <span>Avery Interactive AI</span>
+            <span>Avery Central Controller</span>
             <span>•</span>
-            <span>Web Audio Chimes & Persona Controls</span>
+            <span>Finances, Crypto & Business Awareness</span>
           </div>
         </div>
       </div>
