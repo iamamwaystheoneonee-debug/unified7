@@ -8,6 +8,13 @@ export type AveryPersona = 'warm' | 'professional' | 'energetic';
 
 export type VisemeType = 'rest' | 'a' | 'e' | 'i' | 'o' | 'u' | 'mbp' | 'fv' | 'sz';
 
+export interface AveryVoiceSettings {
+  persona: AveryPersona;
+  rate: number;
+  pitch: number;
+  preferredVoiceName: string;
+}
+
 export interface AveryVoiceOptions {
   rate?: number;
   pitch?: number;
@@ -96,6 +103,8 @@ export function speakWithAvery(
     return null;
   }
 
+  const savedSettings = loadAveryVoiceSettings();
+
   const synthesis = window.speechSynthesis;
   synthesis.cancel(); // Stop any currently playing audio
 
@@ -109,7 +118,10 @@ export function speakWithAvery(
 
   const utterance = new SpeechSynthesisUtterance(cleanText.slice(0, 2000));
   const availableVoices = synthesis.getVoices();
-  const voice = selectBestFemaleVoice(availableVoices, options.preferredVoiceName);
+  const voice = selectBestFemaleVoice(
+    availableVoices,
+    options.preferredVoiceName || savedSettings.preferredVoiceName
+  );
 
   if (voice) {
     utterance.voice = voice;
@@ -117,9 +129,9 @@ export function speakWithAvery(
   }
 
   // Persona Vocal Tuning
-  const persona = options.persona ?? 'warm';
-  let pitch = options.pitch ?? 1.05;
-  let rate = options.rate ?? 0.98;
+  const persona = options.persona ?? savedSettings.persona ?? 'warm';
+  let pitch = options.pitch ?? savedSettings.pitch ?? 1.05;
+  let rate = options.rate ?? savedSettings.rate ?? 0.98;
 
   if (persona === 'professional') {
     pitch = 1.0;
@@ -216,4 +228,35 @@ export function loadAveryMemory(): Array<{ id: string; role: string; content: st
     console.warn('[AVERY MEMORY] Failed to load conversation memory:', e);
   }
   return null;
+}
+
+/**
+ * Voice Settings Storage
+ */
+export function saveAveryVoiceSettings(settings: AveryVoiceSettings): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('u7_avery_voice_settings', JSON.stringify(settings));
+    }
+  } catch (e) {
+    console.warn('[AVERY VOICE] Failed to save settings:', e);
+  }
+}
+
+export function loadAveryVoiceSettings(): AveryVoiceSettings {
+  const defaults: AveryVoiceSettings = {
+    persona: 'warm',
+    rate: 0.98,
+    pitch: 1.05,
+    preferredVoiceName: ''
+  };
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('u7_avery_voice_settings');
+      if (raw) return { ...defaults, ...JSON.parse(raw) };
+    }
+  } catch (e) {
+    console.warn('[AVERY VOICE] Failed to load settings:', e);
+  }
+  return defaults;
 }
