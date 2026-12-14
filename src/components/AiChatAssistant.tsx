@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff, Trash2 } from 'lucide-react';
+import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff, Trash2, Settings } from 'lucide-react';
 import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
 import { speakWithAvery, stopAverySpeech, saveAveryMemory, loadAveryMemory } from '../lib/avery-voice-engine';
 import { averyAudioEffects } from '../lib/avery-audio-effects';
 import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
+import AveryVoiceSettingsModal from './AveryVoiceSettingsModal';
 
 interface AiChatAssistantProps {
   isOpen: boolean;
@@ -64,6 +65,7 @@ export default function AiChatAssistant({
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [isListening, setIsListening] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
@@ -271,14 +273,23 @@ export default function AiChatAssistant({
               <h3 className="font-bold text-white text-sm flex items-center gap-1.5">
                 Avery AI
                 <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                  3D Human Avatar & Audio Chimes
+                  Interactive Human Avatar
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">Lip-synced speech, face reactions & Web Audio chimes</p>
+              <p className="text-xs text-slate-400">Lip-synced speech & voice persona engine</p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              title="Avery Voice Settings"
+              className="p-2 text-slate-400 hover:text-indigo-300 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={clearMemory}
@@ -418,10 +429,17 @@ export default function AiChatAssistant({
           <div className="text-2xs text-gray-400 text-center mt-2 flex items-center justify-center gap-1">
             <span>Avery Interactive AI</span>
             <span>•</span>
-            <span>Web Audio Feedback Chimes</span>
+            <span>Web Audio Chimes & Persona Controls</span>
           </div>
         </div>
       </div>
+
+      {/* Voice Settings Modal */}
+      <AveryVoiceSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        showToast={showToast}
+      />
     </div>
   );
 }
