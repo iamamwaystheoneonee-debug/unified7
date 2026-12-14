@@ -1,6 +1,8 @@
 'use strict';
 // This entrypoint must not load the private application in public recovery mode.
-if (process.env.UNIFIED7_PUBLIC_RECOVERY === 'true') {
+// Keep the sovereigns.ca public service isolated until a reviewed ledger reopening.
+const publicAvery = process.env.RENDER_SERVICE_ID === 'srv-dandh86gekts738k9tpg';
+if (publicAvery || process.env.UNIFIED7_PUBLIC_RECOVERY === 'true') {
   const http = require('node:http');
   const fs = require('node:fs');
   const path = require('node:path');

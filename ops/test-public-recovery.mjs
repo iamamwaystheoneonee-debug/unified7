@@ -2,7 +2,11 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const child=spawn(process.execPath,['dist/recovery.cjs'],{env:{NODE_ENV:'production',RENDER:'true',PORT:'0',UNIFIED7_PUBLIC_RECOVERY:'true'},stdio:['ignore','pipe','inherit']});
+for (const mode of [
+ {UNIFIED7_PUBLIC_RECOVERY:'true'},
+ {RENDER_SERVICE_ID:'srv-dandh86gekts738k9tpg',UNIFIED7_PUBLIC_RECOVERY:'false'}
+]) {
+const child=spawn(process.execPath,['dist/recovery.cjs'],{env:{NODE_ENV:'production',RENDER:'true',PORT:'0',...mode},stdio:['ignore','pipe','inherit']});
 const timeout=setTimeout(()=>child.kill(),15000);
 try {
  const [chunk]=await Promise.race([once(child.stdout,'data'),once(child,'exit').then(()=>{throw Error('early exit')})]);
@@ -34,3 +38,4 @@ try {
  assert.equal(fs.existsSync('dist/database.json'),false);
  console.log('Public recovery mode passed HTTP isolation checks');
 }finally{clearTimeout(timeout);child.kill();}
+}
