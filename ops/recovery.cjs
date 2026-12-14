@@ -7,7 +7,7 @@ if (process.env.UNIFIED7_PUBLIC_RECOVERY === 'true') {
   const port = Number(process.env.PORT || 10000);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#061120">
-<title>UNIFIED7 · Service recovery</title><link rel="stylesheet" href="/recovery.css"><script defer src="/recovery.js"></script></head>
+<title>UNIFIED7 · Service recovery</title><link rel="icon" type="image/png" href="/favicon.ico"><link rel="stylesheet" href="/recovery.css"><script defer src="/recovery.js"></script></head>
 <body><header><strong>UNIFIED<span>7</span></strong><b>Recovery mode</b></header>
 <main><section><small>Service update</small><h1>Account access is paused.</h1>
 <p>We’re verifying the ledger before reopening UNIFIED7. Sign-in, balances, transfers and private records are locked.</p>
@@ -24,6 +24,7 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await 
     ['/avery-avatar.png',['image/png',asset('../public/avery-avatar.png')]],
     ['/sw.js',['text/javascript; charset=utf-8',worker]]
   ]);
+  files.set('/favicon.ico', files.get('/avery-avatar.png'));
   const live = JSON.stringify({status:'alive',service:'unified7',mode:'recovery',financialReady:false});
   const locked = JSON.stringify({mode:'recovery',isReady:false,financialReady:false,error:'LEDGER_RECOVERY_LOCKED'});
   const server = http.createServer((req,res)=>{
