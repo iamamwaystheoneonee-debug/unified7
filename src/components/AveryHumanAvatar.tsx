@@ -117,6 +117,29 @@ export default function AveryHumanAvatar({
       ctx.arc(0, 0, 115, 0, Math.PI * 2);
       ctx.fill();
 
+      // --- Audio Equalizer Wave Ring ---
+      if (state === 'talking' || state === 'listening') {
+        const bars = 20;
+        const ringRadius = 100;
+        ctx.strokeStyle = state === 'talking' ? 'rgba(99, 102, 241, 0.8)' : 'rgba(244, 63, 94, 0.8)';
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+
+        for (let b = 0; b < bars; b++) {
+          const angle = (b / bars) * Math.PI * 2;
+          const waveAmp = Math.abs(Math.sin(frame * 0.25 + b * 0.6)) * (state === 'talking' ? 12 : 7);
+          const x1 = Math.cos(angle) * ringRadius;
+          const y1 = Math.sin(angle) * ringRadius;
+          const x2 = Math.cos(angle) * (ringRadius + waveAmp);
+          const y2 = Math.sin(angle) * (ringRadius + waveAmp);
+
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+      }
+
       // --- 2. Hair Back ---
       ctx.fillStyle = '#1e1b4b'; // Deep dark violet hair
       ctx.beginPath();
