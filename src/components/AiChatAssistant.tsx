@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff } from 'lucide-react';
+import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff, Trash2 } from 'lucide-react';
 import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
-import { speakWithAvery, stopAverySpeech } from '../lib/avery-voice-engine';
+import { speakWithAvery, stopAverySpeech, saveAveryMemory, loadAveryMemory } from '../lib/avery-voice-engine';
 import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 
 interface AiChatAssistantProps {
@@ -37,15 +37,26 @@ export default function AiChatAssistant({
   onClose,
   showToast
 }: AiChatAssistantProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: 'msg-init',
-      role: 'assistant',
-      content:
-        'Welcome to UNIFIED7. I am Avery, your interactive AI assistant. Ask me anything about markets, DCA, staking, or app navigation.',
-      timestamp: Date.now()
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    const saved = loadAveryMemory();
+    if (saved && saved.length > 0) {
+      return saved.map((m, idx) => ({
+        id: m.id || `msg-mem-${idx}`,
+        role: m.role as 'user' | 'assistant',
+        content: m.content,
+        timestamp: Date.now()
+      }));
     }
-  ]);
+    return [
+      {
+        id: 'msg-init',
+        role: 'assistant',
+        content:
+          'Welcome to UNIFIED7. I am Avery, your interactive AI copilot. Ask me anything about markets, DCA, staking, or app navigation.',
+        timestamp: Date.now()
+      }
+    ];
+  });
 
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
@@ -61,6 +72,7 @@ export default function AiChatAssistant({
   };
 
   useEffect(() => {
+    saveAveryMemory(messages.map(m => ({ id: m.id, role: m.role, content: m.content })));
     if (isOpen) {
       scrollToBottom();
     } else {
@@ -74,6 +86,18 @@ export default function AiChatAssistant({
       recognitionRef.current?.abort();
     };
   }, [messages, isOpen]);
+
+  const clearMemory = () => {
+    const initMsg: ChatMessage = {
+      id: 'msg-init',
+      role: 'assistant',
+      content: 'Conversation history reset. How can Avery help you today?',
+      timestamp: Date.now()
+    };
+    setMessages([initMsg]);
+    saveAveryMemory([{ id: initMsg.id, role: initMsg.role, content: initMsg.content }]);
+    showToast('Avery chat history reset.', 'info');
+  };
 
   const toggleVoiceMode = () => {
     if (isVoiceEnabled) {
@@ -242,14 +266,23 @@ export default function AiChatAssistant({
               <h3 className="font-bold text-white text-sm flex items-center gap-1.5">
                 Avery AI
                 <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                  Interactive Human Avatar
+                  3D Human Avatar & Memory
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">Lip-synced speech & real-time visual reactions</p>
+              <p className="text-xs text-slate-400">Lip-synced speech, face reactions & persistent context</p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={clearMemory}
+              title="Reset conversation history"
+              className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg cursor-pointer transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={toggleVoiceMode}
@@ -378,9 +411,9 @@ export default function AiChatAssistant({
             </button>
           </form>
           <div className="text-2xs text-gray-400 text-center mt-2 flex items-center justify-center gap-1">
-            <span>Avery Interactive Face AI</span>
+            <span>Avery Interactive AI</span>
             <span>•</span>
-            <span>60fps Lip-sync & Natural Female Speech</span>
+            <span>Persistent Memory & Voice Telemetry</span>
           </div>
         </div>
       </div>
