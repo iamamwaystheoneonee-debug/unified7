@@ -3,6 +3,7 @@ import { Bot, Send, X, User, Volume2, VolumeX, Mic, MicOff, Trash2 } from 'lucid
 import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
 import { speakWithAvery, stopAverySpeech, saveAveryMemory, loadAveryMemory } from '../lib/avery-voice-engine';
+import { averyAudioEffects } from '../lib/avery-audio-effects';
 import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 
 interface AiChatAssistantProps {
@@ -109,6 +110,7 @@ export default function AiChatAssistant({
       setIsVoiceEnabled(true);
       showToast('Avery realistic female voice speech enabled.', 'success');
       setAvatarState('talking');
+      averyAudioEffects.playResponseChime();
       speakWithAvery('Hello, I am Avery. Voice and face responses enabled.', {
         onStart: () => setAvatarState('talking'),
         onEnd: () => setAvatarState('idle'),
@@ -136,6 +138,7 @@ export default function AiChatAssistant({
     }
 
     stopAverySpeech();
+    averyAudioEffects.playListeningChime();
     const recognition = new RecognitionApi();
     recognitionRef.current = recognition;
     recognition.lang = 'en-US';
@@ -225,6 +228,8 @@ export default function AiChatAssistant({
         }
       ]);
 
+      averyAudioEffects.playResponseChime();
+
       if (isVoiceEnabled) {
         setAvatarState('talking');
         speakWithAvery(replyText, {
@@ -266,10 +271,10 @@ export default function AiChatAssistant({
               <h3 className="font-bold text-white text-sm flex items-center gap-1.5">
                 Avery AI
                 <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                  3D Human Avatar & Memory
+                  3D Human Avatar & Audio Chimes
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">Lip-synced speech, face reactions & persistent context</p>
+              <p className="text-xs text-slate-400">Lip-synced speech, face reactions & Web Audio chimes</p>
             </div>
           </div>
 
@@ -413,7 +418,7 @@ export default function AiChatAssistant({
           <div className="text-2xs text-gray-400 text-center mt-2 flex items-center justify-center gap-1">
             <span>Avery Interactive AI</span>
             <span>•</span>
-            <span>Persistent Memory & Voice Telemetry</span>
+            <span>Web Audio Feedback Chimes</span>
           </div>
         </div>
       </div>
