@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Settings, X, Volume2, Sparkles, Check } from 'lucide-react';
+import { Settings, X, Volume2, Check } from 'lucide-react';
 import {
   AveryPersona,
   AveryVoiceSettings,
   loadAveryVoiceSettings,
   saveAveryVoiceSettings,
-  selectBestFemaleVoice,
   speakWithAvery,
   stopAverySpeech
 } from '../lib/avery-voice-engine';
+import { averyAudioEffects } from '../lib/avery-audio-effects';
 
 interface AveryVoiceSettingsModalProps {
   isOpen: boolean;
@@ -41,6 +41,7 @@ export default function AveryVoiceSettingsModal({
     const updated = { ...settings, persona };
     setSettings(updated);
     saveAveryVoiceSettings(updated);
+    averyAudioEffects.playResponseChime();
     showToast(`Avery persona changed to ${persona}.`, 'success');
   };
 
@@ -54,11 +55,13 @@ export default function AveryVoiceSettingsModal({
     const updated = { ...settings, preferredVoiceName: voiceName };
     setSettings(updated);
     saveAveryVoiceSettings(updated);
+    averyAudioEffects.playResponseChime();
     showToast('Avery voice preference updated.', 'info');
   };
 
   const testVoiceSample = () => {
     stopAverySpeech();
+    averyAudioEffects.playResponseChime();
     speakWithAvery('Hello, I am Avery. Here is a sample of my voice playback.', {
       persona: settings.persona,
       rate: settings.rate,
