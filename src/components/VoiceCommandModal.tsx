@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Sparkles, X, ShieldCheck } from 'lucide-react';
 import { resolveVoiceNavigation } from '../lib/voice-navigation';
+import AveryHumanAvatar from './AveryHumanAvatar';
 
 interface VoiceCommandModalProps {
   isOpen: boolean;
@@ -102,8 +103,8 @@ export default function VoiceCommandModal({ isOpen, onClose, onNavigateToTab, sh
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-white">Voice navigation</h3>
-              <p className="text-xs text-slate-400">Browser speech recognition · navigation only</p>
+              <h3 className="text-base font-extrabold text-white">Avery Voice Navigation</h3>
+              <p className="text-xs text-slate-400">Interactive Human Face AI & Voice Navigation</p>
             </div>
           </div>
           <button
@@ -115,28 +116,24 @@ export default function VoiceCommandModal({ isOpen, onClose, onNavigateToTab, sh
           </button>
         </div>
 
-        {/* Listening / Microphone Pulse Visual */}
-        <div className="py-8 text-center space-y-4">
+        {/* Interactive Avatar & Listening Visual */}
+        <div className="py-4 text-center space-y-4 flex flex-col items-center justify-center">
+          <AveryHumanAvatar state={isListening ? 'listening' : 'idle'} size="lg" />
+
           <div className="relative inline-block">
             <button
               type="button"
               onClick={() => isListening ? recognitionRef.current?.stop() : startListening()}
               disabled={isListening}
               aria-label={isListening ? 'Listening for a navigation command' : 'Start voice navigation'}
-              className={`w-20 h-20 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-xl ${
+              className={`w-16 h-16 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-xl ${
                 isListening
                   ? 'bg-rose-600 text-white animate-pulse shadow-rose-600/50'
                   : 'bg-gradient-to-r from-indigo-600 to-blue-600 hover:scale-105 text-white shadow-indigo-600/40'
               }`}
             >
-              {isListening ? <Mic className="h-8 w-8 animate-bounce" /> : <MicOff className="h-8 w-8" />}
+              {isListening ? <Mic className="h-7 w-7 animate-bounce" /> : <MicOff className="h-7 w-7" />}
             </button>
-            {isListening && (
-              <span className="absolute -top-1 -right-1 flex h-4 w-4">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-4 w-4 bg-rose-500"></span>
-              </span>
-            )}
           </div>
 
           <p className="text-xs font-bold text-slate-300 max-w-sm mx-auto leading-relaxed">
