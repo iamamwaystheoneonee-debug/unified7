@@ -1,5 +1,9 @@
 name: Avery scheduled workers
 on:
+  pull_request:
+    paths:
+      - 'ops/avery/**'
+      - '.github/workflows/avery-scheduled-workers.yml'
   workflow_dispatch:
   schedule:
     - cron: '17 * * * *'
@@ -20,7 +24,7 @@ jobs:
       - run: node --test ops/avery/enterprise-worker.test.mjs ops/avery/retry-transient.test.mjs
   worker:
     needs: validate
-    if: vars.AVERY_WORKERS_ENABLED == 'true'
+    if: github.event_name != 'pull_request' && vars.AVERY_WORKERS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
