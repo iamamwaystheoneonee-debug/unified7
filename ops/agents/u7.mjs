@@ -130,7 +130,8 @@ u7 assets | wallets | circle | history
 u7 local assets | wallets | circle
 u7 watch ADDRESS | import FILE | resume HASH
 u7 tx NETWORK HASH [--watch]
-u7 send   Interactive Ethereum transfer with signer confirmation
+u7 send   Ethereum transfer via configured signer or wallet browser
+u7 wallet   Open the wallet browser form
 Buy, sell, exchange and off-ramp execution are unavailable in this CLI.`;
 
 function wallet(args) {
@@ -145,7 +146,8 @@ async function main() {
   if (!args.length) {
     if (['help','--help','-h'].includes(action)) { console.log(usage); return 0; }
     if (action === 'doctor') return wallet(['--status']);
-    if (action === 'send') return wallet([]);
+    if (action === 'send') return wallet(process.env.U7_SIGNER_RPC ? [] : ['--wallet']);
+    if (action === 'wallet') return wallet(['--wallet']);
     if (['assets','wallets','circle','history'].includes(action)) return wallet(['--' + action]);
   }
   if (args.length === 1 && args[0]) {

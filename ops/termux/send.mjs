@@ -224,6 +224,10 @@ async function monitor(p,row) {
   }
 }
 async function run() {
+  if (process.argv.length===3 && process.argv[2]==='--wallet') {
+    await import('./wallet.mjs')
+    return
+  }
   const rl=createInterface({input:process.stdin,output:process.stdout})
   const ask=async q=>(await rl.question(q+' ')).trim()
   async function menu(title,items) {
@@ -286,7 +290,9 @@ async function run() {
     const rows=await inventory(p,from,native,tokens)
     check(id===1,'Avalanche requires Trust Mesh authorization')
     const {symbol,d,contract,balance}=rows[await menu('Asset',rows.map(r=>r.symbol))]
-    const saved=env.U7_RECIPIENTS_FILE?JSON.parse(readFileSync(env.U7_RECIPIENTS_FILE,'utf8')).map(address):[]
+    let saved=[]
+    try { saved=JSON.parse(readFileSync(env.U7_RECIPIENTS_FILE||dir+'/recipients.json','utf8')).map(address) }
+    catch(e) { if(env.U7_RECIPIENTS_FILE||e.code!=='ENOENT') throw e }
     const index=await menu('Recipient',[...saved,'Enter address'])
     const to=saved[index]??address(await ask('Destination'))
     check(to!==from && !tokens.some(t=>address(t[2])===to),'Self or token contract destination rejected')

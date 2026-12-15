@@ -25,3 +25,7 @@ Run `u7-send --local --assets` or `u7-send --local --circle` with U7_LOCAL_SESSI
 Run `u7-send --local --wallets` with U7_LOCAL_INTEGRATION_KEY_FILE for the local registry. The hosted equivalent is `u7-send --wallets` with U7_INTEGRATION_KEY_FILE. Each expects an integration bearer key scoped to wallets:read for that server. Use private files in Termux home with mode 600. The registry response lists ledger amounts and registered Ethereum, Bitcoin and Solana addresses. Trust Mesh connection proofs do not authorize blockchain signing. Local mode cannot sign or submit.
 
 Run `u7-send --watch PUBLIC_EVM_ADDRESS` for a read-only Ethereum and Avalanche pending balance lookup. This shares the public address with the configured RPC providers. Coverage is limited to the configured native currencies and token contracts. No session or signer is used.
+
+## Wallet browser
+
+Use `u7 wallet` or `u7-send --wallet` for an Ethereum form served on this device for 30 minutes. With no configured signer, `u7 send` opens this form too. Open the private link inside a wallet browser supporting window.ethereum. Keep Termux and the page running. The wallet handles approval and pays ETH gas. No server account or voice login signs a transaction. Keep the hash in wallet history and check it with `u7 tx ethereum HASH` if interrupted. Never retry solely because the page closed. Wallet browser transfers are recorded by the wallet separately from CLI history.
