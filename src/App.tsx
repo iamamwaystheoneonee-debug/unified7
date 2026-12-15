@@ -192,6 +192,88 @@ const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRES
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
+function StripeSyncBadge({ lastStripeSyncTime, isFetchingStripeBalance }: {
+  lastStripeSyncTime: Date | null;
+  isFetchingStripeBalance: boolean;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!lastStripeSyncTime) return;
+    let timer: number | undefined;
+    const tick = () => setNow(Date.now());
+    const onVisibilityChange = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = window.setInterval(tick, 1000);
+    };
+    onVisibilityChange();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.clearInterval(timer);
+    };
+  }, [lastStripeSyncTime]);
+
+  const stripeSecondsAgo = lastStripeSyncTime
+    ? Math.max(0, Math.floor((now - lastStripeSyncTime.getTime()) / 1000))
+    : null;
+  const stripeSyncProgress = ((stripeSecondsAgo ?? 0) % 10) * 10;
+  return (
+    <div
+      id="stripe-last-synced-badge"
+      className="flex items-center space-x-2.5 bg-slate-50 border border-slate-200/80 px-3.5 py-2 rounded-xl text-xs shadow-2xs"
+      title={lastStripeSyncTime ? `Authoritative balance timestamp: ${lastStripeSyncTime.toLocaleTimeString()} (Auto-polling every 10s)` : 'No balance fetch performed yet'}
+    >
+      {/* SVG Progress Ring */}
+      <div className="relative flex items-center justify-center w-5 h-5">
+        <svg className="w-5 h-5 -rotate-90" viewBox="0 0 24 24">
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            fill="transparent"
+            stroke="#e2e8f0"
+            strokeWidth="2.5"
+          />
+          <circle
+            cx="12"
+            cy="12"
+            r="9"
+            fill="transparent"
+            stroke={isFetchingStripeBalance ? '#635BFF' : '#10b981'}
+            strokeWidth="2.5"
+            strokeDasharray={56.5}
+            strokeDashoffset={isFetchingStripeBalance ? 0 : 56.5 - (56.5 * stripeSyncProgress) / 100}
+            strokeLinecap="round"
+            className={isFetchingStripeBalance ? 'animate-spin origin-center' : 'transition-all duration-500 ease-linear'}
+          />
+        </svg>
+        <span className={`absolute w-1.5 h-1.5 rounded-full ${isFetchingStripeBalance ? 'bg-[#635BFF]' : 'bg-emerald-500'}`}></span>
+      </div>
+
+
+      <div className="flex flex-col">
+        <div className="flex items-center space-x-1.5">
+          <span className="text-gray-500 font-medium text-[11px]">Last Synced:</span>
+          <span className="font-bold text-gray-900 font-mono text-[11px]">
+            {stripeSecondsAgo !== null
+              ? `${stripeSecondsAgo}s ago`
+              : 'Sync pending'}
+          </span>
+        </div>
+
+
+        <span className="text-[9px] text-gray-400 font-mono">
+          {isFetchingStripeBalance ? 'Refreshing live data...' : '10s auto-refresh interval'}
+        </span>
+      </div>
+
+
+    </div>
+  );
+}
+
 export default function App() {
   const hasLoggedPriceFetchError = useRef(false);
   const hasLoggedBalanceSyncError = useRef(false);
@@ -459,7 +541,6 @@ export default function App() {
       return null;
     }
   });
-  const [stripeSecondsAgo, setStripeSecondsAgo] = useState<number | null>(null);
   const [stripeMinThreshold, setStripeMinThreshold] = useState<number>(() => {
     const saved = localStorage.getItem('stripe_min_threshold');
     return saved ? Number(saved) : 100;
@@ -469,7 +550,6 @@ export default function App() {
     return saved !== null ? saved === 'true' : true;
   });
   const [stripeThresholdAlertDismissed, setStripeThresholdAlertDismissed] = useState<boolean>(false);
-  const [stripeSyncProgress, setStripeSyncProgress] = useState<number>(0);
   const [isProcessingStripePayout, setIsProcessingStripePayout] = useState(false);
   const [stripePayoutAmount, setStripePayoutAmount] = useState('');
   const [stripePayoutError, setStripePayoutError] = useState<string | null>(null);
@@ -1363,20 +1443,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, [realCoinbaseMode, isAuthenticated]);
 
-  // Track seconds since last Stripe balance fetch and animate sync progress ring
-  useEffect(() => {
-    if (!lastStripeSyncTime) return;
-    const updateSecondsAgo = () => {
-      const elapsed = Math.max(0, Math.floor((Date.now() - lastStripeSyncTime.getTime()) / 1000));
-      setStripeSecondsAgo(elapsed);
-      // Progress across 10s polling window (0% to 100%)
-      const progress = Math.min(100, Math.round(((elapsed % 10) / 10) * 100));
-      setStripeSyncProgress(progress);
-    };
-    updateSecondsAgo();
-    const timer = setInterval(updateSecondsAgo, 500);
-    return () => clearInterval(timer);
-  }, [lastStripeSyncTime]);
 
   const fetchStripeBalance = async (force = false) => {
     if (!isAuthenticated || !hasSessionToken() || (!isStripeConfigured && !force)) return;
@@ -3984,57 +4050,7 @@ export default function App() {
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 {/* Visual Last Synced Timestamp & Progress Ring */}
-                <div
-                  id="stripe-last-synced-badge"
-                  className="flex items-center space-x-2.5 bg-slate-50 border border-slate-200/80 px-3.5 py-2 rounded-xl text-xs shadow-2xs"
-                  title={lastStripeSyncTime ? `Authoritative balance timestamp: ${lastStripeSyncTime.toLocaleTimeString()} (Auto-polling every 10s)` : 'No balance fetch performed yet'}
-                >
-                  {/* SVG Progress Ring */}
-                  <div className="relative flex items-center justify-center w-5 h-5">
-                    <svg className="w-5 h-5 -rotate-90" viewBox="0 0 24 24">
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="9"
-                        fill="transparent"
-                        stroke="#e2e8f0"
-                        strokeWidth="2.5"
-                      />
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="9"
-                        fill="transparent"
-                        stroke={isFetchingStripeBalance ? '#635BFF' : '#10b981'}
-                        strokeWidth="2.5"
-                        strokeDasharray={56.5}
-                        strokeDashoffset={isFetchingStripeBalance ? 0 : 56.5 - (56.5 * stripeSyncProgress) / 100}
-                        strokeLinecap="round"
-                        className={isFetchingStripeBalance ? 'animate-spin origin-center' : 'transition-all duration-500 ease-linear'}
-                      />
-                    </svg>
-                    <span className={`absolute w-1.5 h-1.5 rounded-full ${isFetchingStripeBalance ? 'bg-[#635BFF]' : 'bg-emerald-500'}`}></span>
-                  </div>
-
-                  
-                  <div className="flex flex-col">
-                    <div className="flex items-center space-x-1.5">
-                      <span className="text-gray-500 font-medium text-[11px]">Last Synced:</span>
-                      <span className="font-bold text-gray-900 font-mono text-[11px]">
-                        {stripeSecondsAgo !== null
-                          ? `${stripeSecondsAgo}s ago`
-                          : 'Sync pending'}
-                      </span>
-                    </div>
-
-                  
-                    <span className="text-[9px] text-gray-400 font-mono">
-                      {isFetchingStripeBalance ? 'Refreshing live data...' : '10s auto-refresh interval'}
-                    </span>
-                  </div>
-
-                  
-                </div>
+                <StripeSyncBadge lastStripeSyncTime={lastStripeSyncTime} isFetchingStripeBalance={isFetchingStripeBalance} />
                 <button
                   id="stripe-sync-balance-btn"
                   onClick={() => fetchStripeBalance(true)}
