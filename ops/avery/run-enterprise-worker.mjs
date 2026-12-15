@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {operationalHandlers} from './operational-handlers.mjs';
 import {retryTransient} from './retry-transient.mjs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,6 +14,7 @@ let stopping=false;
 process.on('SIGTERM',()=>{stopping=true});
 process.on('SIGINT',()=>{stopping=true});
 const handlers = {
+  ...operationalHandlers(),
   infrastructure: async()=> {
     const response=await retryTransient(async()=>{const res=await fetch('https://unified-ai-integration-hub.onrender.com/',{signal:AbortSignal.timeout(15000),redirect:'error'});if([429,502,503,504].includes(res.status)){await res.body?.cancel();throw Object.assign(new Error('Temporary upstream failure'),{status:res.status});}return res;});
     return {kind:'http-observation',status:response.status,healthy:response.ok,observedAt:new Date().toISOString()};
