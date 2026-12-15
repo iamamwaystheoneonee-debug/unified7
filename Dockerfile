@@ -14,12 +14,14 @@ RUN node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfil
 RUN npm prune --omit=dev --ignore-scripts
 
 # Production runtime stage
-FROM node:22 AS avery-studio
+FROM node:22 AS avery-source
 WORKDIR /studio
 COPY ops/avery-studio/package*.json ./
 RUN npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
 COPY ops/avery-studio/ ./
+FROM avery-source AS avery-studio
 RUN npm run build && mv dist studio && node test.cjs --built
+FROM avery-source AS avery-nested
 RUN ./node_modules/.bin/vite build . --base=/avery/ && grep -q '/avery/assets/' dist/index.html
 
 FROM node:22-slim
@@ -40,12 +42,13 @@ COPY package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./runtime
 COPY --from=builder /app/web ./dist
-COPY --from=avery-studio /studio/dist ./dist/avery
-COPY --from=avery-studio /studio/dist/src/assets ./dist/src/assets
+COPY --from=avery-nested /studio/dist ./dist/avery
+COPY --from=avery-nested /studio/dist/src/assets ./dist/src/assets
 COPY --from=builder /app/public ./public
 COPY --from=avery-studio /studio/studio ./avery/studio
 COPY --from=avery-studio /studio/server.cjs ./avery/server.cjs
 
+RUN test -s dist/index.html && test -s dist/avery/index.html && test ! -e dist/server.cjs && node --check runtime/server.cjs
 EXPOSE 10000
 
 # Health check
@@ -55,4 +58,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-CMD ["sh", "-c", "if [ \"$UNIFIED7_RUNTIME\" = finance ]; then exec node runtime/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node runtime/recovery.cjs; fi"]
+CMD ["sh", "-c", "if [ \"$UNIFIED7_PUBLIC_RECOVERY\" = true ]; then exec node runtime/recovery.cjs; elif [ \"$UNIFIED7_RUNTIME\" = finance ]; then exec node runtime/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node runtime/recovery.cjs; fi"]
