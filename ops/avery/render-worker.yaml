@@ -1,0 +1,25 @@
+services:
+  - type: worker
+    name: avery-autonomous-worker
+    runtime: node
+    plan: starter
+    region: oregon
+    autoDeploy: false
+    buildCommand: npm ci --ignore-scripts
+    startCommand: node ops/avery/run-enterprise-worker.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: AVERY_WORKER_DATABASE_URL
+        fromDatabase:
+          name: avery-worker-state
+          property: connectionString
+databases:
+  - name: avery-worker-state
+    databaseName: avery_worker
+    user: avery_worker
+    region: oregon
+    plan: basic-256mb
+    ipAllowList: []
