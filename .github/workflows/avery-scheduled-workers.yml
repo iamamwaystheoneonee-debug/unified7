@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test ops/avery/enterprise-worker.test.mjs
+      - run: node --test ops/avery/enterprise-worker.test.mjs ops/avery/retry-transient.test.mjs
   worker:
     needs: validate
     if: vars.AVERY_WORKERS_ENABLED == 'true'
