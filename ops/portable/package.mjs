@@ -23,4 +23,6 @@ const result = spawnSync('git', ['archive', '--format=zip', '--prefix=unified7-p
   cwd: root, encoding: 'utf8', timeout: 120_000,
 });
 if (result.error || result.status !== 0) throw new Error('PORTABLE_ARCHIVE_CREATION_FAILED');
+const listing = spawnSync('git', ['archive','--format=tar','HEAD',...paths], {cwd:root,stdio:['ignore','ignore','pipe'],timeout:120000});
+if (listing.error || listing.status !== 0) throw new Error('PORTABLE_SOURCE_VALIDATION_FAILED');
 console.log(`Portable source archive created at ${relative}`);
