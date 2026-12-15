@@ -62,6 +62,7 @@ import { AveryVoiceDuplex } from './lib/avery-voice-duplex';
 
 type NavTab = 'stage' | 'capabilities' | 'architecture' | 'readiness';
 
+const inFinanceApp = import.meta.env.BASE_URL === '/avery/';
 const LOCAL_MEMORY_KEY = 'unified7_avery_encrypted_mirror_v1';
 const LOCAL_FACTS_KEY = 'unified7_avery_facts_mirror_v1';
 const LOCAL_SKILLS_KEY = 'unified7_avery_skills_mirror_v1';
@@ -217,6 +218,7 @@ export default function App() {
   }, []);
 
   const loadMemory = useCallback(async (sid: string) => {
+    if (inFinanceApp) return; // Never restore the shared Studio mirror into a signed-in session.
     try {
       const res = await fetch(`/api/avery/memory?sessionId=${encodeURIComponent(sid)}`);
       if (res.ok) {
@@ -238,7 +240,7 @@ export default function App() {
           if (data.snapshot.knowledge) {
             setKnowledge(data.snapshot.knowledge as KnowledgeMemoryClient);
           }
-          localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(turns));
+          if (!inFinanceApp) localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(turns));
           localStorage.setItem(LOCAL_FACTS_KEY, JSON.stringify(facts));
           localStorage.setItem(LOCAL_SKILLS_KEY, JSON.stringify(skills));
           return;
@@ -724,7 +726,7 @@ export default function App() {
       };
       setMemoryTurns((prev) => {
         const next = [...prev, userTurn].slice(-60);
-        localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
+        if (!inFinanceApp) localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
         return next;
       });
 
@@ -732,11 +734,11 @@ export default function App() {
       let replySource: MemoryTurnClient['source'] = 'gemini';
 
       try {
-        const res = await fetch('/api/avery/chat', {
+        const res = await fetch(inFinanceApp ? '/api/v1/ai/chat' : '/api/avery/chat', {
           method: 'POST',
-          credentials: 'include',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: JSON.stringify(inFinanceApp ? { message: userTurn.text, remember: false } : {
             sessionId,
             message: userTurn.text,
             imageBase64: frameDataUrl || undefined,
@@ -744,7 +746,14 @@ export default function App() {
             contextSummary: `Platform=${hardware.platform}, RenderTier=${hardware.tier}, Framing=${framing}, Agents=${unified7?.agents.length || 7}`,
           }),
         });
-        const data = await res.json();
+        if (inFinanceApp && (res.status === 401 || res.status === 403)) {
+          throw new Error('Sign in to UNIFIED7 and complete MFA to use Avery chat.');
+        }
+        const payload = await res.json();
+        // Authenticated text replies cannot issue app commands or transaction tickets.
+        const data = inFinanceApp
+          ? { ok: payload.success === true && typeof payload.reply === 'string', reply: payload.reply }
+          : payload;
         if (res.ok && data.ok && data.reply) {
           replyText = data.reply;
           if (data.encryptionMode) setEncryptionMode(data.encryptionMode);
@@ -799,7 +808,7 @@ export default function App() {
       } catch (err) {
         replySource = 'local-fallback';
         const fallbackIntent = parseClientExecutionRequest(userTurn.text);
-        if (fallbackIntent) {
+        if (!inFinanceApp && fallbackIntent) {
           try {
             const intentRes = await fetch('/api/avery/intents/propose', {
               method: 'POST',
@@ -830,7 +839,7 @@ export default function App() {
             // ignore offline staging failure
           }
         }
-        replyText = buildLocalOfflineReply(
+        replyText = inFinanceApp ? 'Avery chat is unavailable. No action was taken.' : buildLocalOfflineReply(
           userTurn.text,
           hardware,
           unified7?.agents.length || 7,
@@ -848,7 +857,7 @@ export default function App() {
       };
       setMemoryTurns((prev) => {
         const next = [...prev, averyTurn].slice(-60);
-        localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
+        if (!inFinanceApp) localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
         return next;
       });
 
@@ -1021,7 +1030,7 @@ export default function App() {
               if (uText) appended.push({ id: `lu-${Date.now()}`, role: 'user', text: uText, source: 'gemini', timestamp: now });
               if (aText) appended.push({ id: `la-${Date.now() + 1}`, role: 'avery', text: aText, source: 'gemini', timestamp: now });
               const next = [...prev, ...appended].slice(-60);
-              localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
+              if (!inFinanceApp) localStorage.setItem(LOCAL_MEMORY_KEY, JSON.stringify(next));
               return next;
             });
           }
