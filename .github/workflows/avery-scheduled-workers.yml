@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test ops/avery/enterprise-worker.test.mjs ops/avery/retry-transient.test.mjs ops/avery/postgres-worker-store.test.mjs
+      - run: node --test ops/avery/enterprise-worker.test.mjs ops/avery/retry-transient.test.mjs ops/avery/postgres-worker-store.test.mjs ops/avery/operational-handlers.test.mjs
   postgres-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
