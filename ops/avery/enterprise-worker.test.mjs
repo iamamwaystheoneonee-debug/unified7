@@ -22,3 +22,21 @@ test('handler failure is recorded and later roles continue',async()=>{
  assert.deepEqual(await runDueAgents({registry,store,handlers}),[{id:'first',status:'failed'},{id:'second',status:'completed'}]);
  assert.deepEqual(calls,['fail:first','complete:second']);
 });
+
+test('parallel execution respects concurrency and excludes unavailable leases',async()=>{
+ const roles=Array.from({length:6},(_,i)=>({id:'role-'+i,mode:'observe-and-propose',intervalSeconds:3600}));
+ let active=0,peak=0;
+ const completed=[];
+ const handlers=Object.fromEntries(roles.map(role=>[role.id,async()=>{
+ active++;peak=Math.max(peak,active);
+ await new Promise(resolve=>setTimeout(resolve,15));
+ active--;return {ok:true};
+ }]));
+ const store={claimDue:async(id)=>id==='role-5'?null:{id},complete:async(lease)=>{completed.push(lease.id)},fail:async()=>{throw new Error('unexpected failure')}};
+ const results=await runDueAgents({registry:{roles},store,handlers,concurrency:3});
+ assert.equal(peak,3);
+ assert.equal(results.length,5);
+ assert.equal(new Set(completed).size,5);
+ assert.ok(!completed.includes('role-5'));
+ await assert.rejects(runDueAgents({registry:{roles},store,handlers,concurrency:6}),/Invalid worker concurrency/);
+});
