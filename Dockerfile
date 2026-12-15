@@ -8,6 +8,8 @@ RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm 
 
 COPY . .
 RUN npm run build
+# Preserve only frontend artifacts for Express static hosting.
+RUN node -e "require('node:fs').cpSync('dist','web',{recursive:true,filter:p=>!p.endsWith('.cjs')&&!p.endsWith('.map')})" && test -s web/index.html && test -s dist/server.cjs
 RUN node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfile=dist/recovery.js && cp ops/recovery.cjs ops/recovery.css dist/ && node ops/test-public-recovery.mjs
 RUN npm prune --omit=dev --ignore-scripts
 
@@ -18,6 +20,7 @@ COPY ops/avery-studio/package*.json ./
 RUN npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
 COPY ops/avery-studio/ ./
 RUN npm run build && mv dist studio && node test.cjs --built
+RUN npm run build -- --base=/avery/ && grep -q '/avery/assets/' dist/index.html
 
 FROM node:22-slim
 WORKDIR /app
@@ -35,7 +38,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/dist ./runtime
+COPY --from=builder /app/web ./dist
+COPY --from=avery-studio /studio/dist ./dist/avery
+COPY --from=avery-studio /studio/dist/src/assets ./dist/src/assets
 COPY --from=builder /app/public ./public
 COPY --from=avery-studio /studio/studio ./avery/studio
 COPY --from=avery-studio /studio/server.cjs ./avery/server.cjs
@@ -49,4 +55,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-CMD ["sh", "-c", "if [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node dist/recovery.cjs; fi"]
+CMD ["sh", "-c", "if [ \"$UNIFIED7_RUNTIME\" = finance ]; then exec node runtime/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node runtime/recovery.cjs; fi"]
