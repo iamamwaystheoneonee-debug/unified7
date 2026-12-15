@@ -10,7 +10,19 @@ export function operationalHandlers({request=fetch}={}){
    return data.workflow_runs;
   });
  }
+ async function issues(label){
+  const response=await retryTransient(async()=>{
+   const res=await request('https://api.github.com/repos/'+repository+'/issues?state=open&per_page=30&labels='+encodeURIComponent(label),{headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(10000),redirect:'error'});
+   if(!res.ok){await res.body?.cancel();throw Object.assign(new Error('Issue observation unavailable'),{status:res.status});}
+   return res.json();
+  });
+  if(!Array.isArray(response))throw new Error('Invalid issue response');
+  return {kind:'labeled-issue-observation',label,observedAt:new Date().toISOString(),sampleLimit:30,issues:response.filter(i=>!i.pull_request).map(i=>({number:i.number,updatedAt:i.updated_at}))};
+ }
  return {
+  security:()=>issues('security'),
+  privacy:()=>issues('privacy'),
+  'customer-operations':()=>issues('bug'),
   devops:async()=>{const runs=await workflows();return {kind:'workflow-observation',observedAt:new Date().toISOString(),runs:runs.map(r=>({id:r.id,name:r.name,status:r.status,conclusion:r.conclusion}))};},
   'quality-assurance':async()=>{const runs=await workflows();const completed=runs.filter(r=>r.status==='completed');return {kind:'ci-quality-observation',observedAt:new Date().toISOString(),sampleSize:runs.length,completed:completed.length,failed:completed.filter(r=>r.conclusion==='failure').length,successful:completed.filter(r=>r.conclusion==='success').length};}
  };
