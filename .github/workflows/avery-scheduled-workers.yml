@@ -9,7 +9,17 @@ concurrency:
   group: avery-scheduled-workers
   cancel-in-progress: false
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test ops/avery/enterprise-worker.test.mjs
   worker:
+    needs: validate
     if: vars.AVERY_WORKERS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
