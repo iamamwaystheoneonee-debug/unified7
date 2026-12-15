@@ -22,8 +22,30 @@ jobs:
         with:
           node-version: '22'
       - run: node --test ops/avery/enterprise-worker.test.mjs ops/avery/retry-transient.test.mjs ops/avery/postgres-worker-store.test.mjs
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: avery_worker
+          POSTGRES_USER: avery_worker
+          POSTGRES_PASSWORD: ci-only-test-password
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U avery_worker -d avery_worker" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node --test ops/avery/postgres-worker-live.test.mjs
+        env:
+          AVERY_TEST_DATABASE_URL: postgresql://avery_worker:ci-only-test-password@localhost:5432/avery_worker
   worker:
-    needs: validate
+    needs: [validate, postgres-integration]
     if: github.event_name != 'pull_request' && vars.AVERY_WORKERS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
