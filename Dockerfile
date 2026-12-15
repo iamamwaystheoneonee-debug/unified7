@@ -20,7 +20,7 @@ COPY ops/avery-studio/package*.json ./
 RUN npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
 COPY ops/avery-studio/ ./
 RUN npm run build && mv dist studio && node test.cjs --built
-RUN npm run build -- --base=/avery/ && grep -q '/avery/assets/' dist/index.html
+RUN ./node_modules/.bin/vite build . --base=/avery/ && grep -q '/avery/assets/' dist/index.html
 
 FROM node:22-slim
 WORKDIR /app
