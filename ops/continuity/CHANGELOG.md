@@ -47,3 +47,5 @@
 - 2026-12-15 Local 061b6615 isolates Stripe badge ticks and pauses them while hidden. Rebuilt stale dist/server.cjs before rerunning auth API tests. Local /usr/local/bin/npm invokes the installed Termux CLI through Linux Node. No deployment.
 
 - 2026-12-15 Termux launcher 6c6c4201 installed with previous binary retained. Six tests and synthetic inventory read passed. Hosted studio, local runtime unavailable, session and signer unset in this environment. No transaction or deploy.
+
+- 2026-12-15 Termux wallet browser installed. 18 focused tests passed with simulated wallet and device loopback HTTP smoke test. No live wallet approval, gas sponsorship or broadcast verified.
