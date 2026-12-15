@@ -37,3 +37,9 @@
 - 17:08 UTC Codex. Dashboard inventory and bounded indexed ERC-20 pagination. Four in-memory paging regressions passed. Provider availability stays distinct from wallet observations. No live owner snapshot, spending, signing or ledger changes.
 - 17:10 UTC Codex. At 218da1c, GitHub Actions job 151157920871 verified pinned model hash cd2ebbe1fe8bcbf3d5b2dfbf1262a7f76814e68f, embedded assets, rig and 66 morph targets. Added a headless Chrome check for rendering and cleanup. Prior CircleCI validation failure at a5c3ab6 had no accessible step log. Keep production on hold.
 - 17:13 UTC Codex. 218da1c passed 17 GitHub workflows and 4 CircleCI jobs. Chrome job 151158632365 at 34737813 rendered close-up and full body (51538 and 18875 nontransparent pixels), verified cleanup and bundle model bytes. Added an explicit build:avery target, scoped displayed data by account, limited indexed contract checks to the corresponding target and added a jaw fallback. Production, real speech quality and authenticated balances remain unverified.
+
+- 2026-12-15 Local checkout based on 73143cd81eac1a19e2857908925a39ca233fd966. Added ops/termux Ethereum signer RPC launcher, transaction history and finality monitor, account-scoped PostgreSQL receipt observations and an Avery voice control. No chain submission, production migration or deployment. Legacy execution gates remain in place.
+
+- 2026-12-15 Installed the separate Termux u7-send launcher with read-only status, unified inventory, Circle and local JSON views. Existing u7 retained. No account data imported or funds moved.
+
+- 2026-12-15 Added separate loopback inventory and Circle reads, scoped wallet registry reads and a public EVM watch command. Installed alongside u7. Local read mode cannot enter the signing path.

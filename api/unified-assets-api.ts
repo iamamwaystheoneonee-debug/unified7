@@ -1,3 +1,4 @@
+import { mountEthReceipts } from './eth-receipts.js';
 import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
@@ -15,6 +16,7 @@ import { fetchKrakenReadOnlyBalances, krakenPrivateReadRequest, type KrakenProvi
 import { fetchCircleProductionWalletBalances, type CircleProviderBalance } from '../src/lib/circle-wallet-readonly.js';
 
 export const unifiedAssetsRouter = express.Router();
+mountEthReceipts(unifiedAssetsRouter);
 
 function requireAuthenticatedUser(req: any, res: any, next: any) {
   const userId = req.user?.id;

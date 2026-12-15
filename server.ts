@@ -1901,8 +1901,9 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 app.use(integrationGatewayRouter);
 app.use(secretsInventoryRouter);
-// Mount only the dedicated authenticated, read-only asset inventory route.
+// Authenticate inventory and receipt observations before routing.
 app.use('/api/assets', requireAuth);
+app.use('/api/assets/eth-receipts', strictLimiter);
 app.use(unifiedAssetsRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);

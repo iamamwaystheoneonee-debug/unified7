@@ -17,3 +17,9 @@
 - 2026-12-13: Render credential import to environment group `evg-dcf02gl6e07s73b32la0` blocked. GitHub secret/variable inspection returned HTTP 403, no Render API key or integration-hub owner credential is available in environment or local config, and `unified-ai-integration-hub` health timed out. Blueprint auto-deploy was disabled for recovery. No credential values were read or changed.
 - 2026-12-13: Direct Render endpoint `https://unified6-10v1.onrender.com/api/health` is healthy with HTTP 200. `sovereigns.ca` resolves to Cloudflare addresses but `/api/health` times out, indicating a custom-domain, Cloudflare route/origin, or upstream-edge issue rather than unresolved DNS. Cloudflare account access was unavailable.
 - 2026-12-13: Render restart contract repaired locally. `/api/healthz` is now the liveness probe in `render.yaml` and the Dockerfile; listener startup no longer silently changes ports on `EADDRINUSE` and fatal startup exceptions exit non-zero. Direct Render and sovereigns.ca probes timed out again after 20 seconds, and live redeploy plus restored `/data` ledger evidence remain unavailable.
+
+- 2026-12-15 Termux device and existing signer RPC configuration were unavailable here. Verify the signer's authorization policy and compatibility before live use. PostgreSQL receipt migration, hosted account sync, Avery speech and production deployments are unverified. Avalanche send remains gated. Bitcoin and Tron signing are not connected to this launcher.
+
+- 2026-12-15 Termux Node now accessible. Hosted health reported studio and financialReady false. Session and local signer unset in this shell. Actual registry count, Circle production access and Avery principal authorization remain unconfirmed.
+
+- 2026-12-15 Hosted financial routes returned 404 in studio mode. Local Termux runtime standby, authenticated reads require a local session or matching integration key. No production execution or registry import confirmed.

@@ -1,6 +1,9 @@
 {
   "schema": 1,
   "entries": [
+    {"id":"termux-local-reads","date":"2026-12-15","base_commit":"73143cd81eac1a19e2857908925a39ca233fd966","status":"local_only","scope":"9 launcher tests passed, installed Termux status and local credential rejection verified. No authenticated provider or transfer test."},
+    {"id":"termux-inventory-local","date":"2026-12-15","base_commit":"73143cd81eac1a19e2857908925a39ca233fd966","status":"local_only","scope":"Termux Node 24.17.0 seven tests including synthetic 3800 rows. npm test and lint passed before final CLI inventory additions. No live account verification."},
+    {"id": "termux-launcher-local", "date": "2026-12-15", "base_commit": "73143cd81eac1a19e2857908925a39ca233fd966", "status": "local_only", "scope": "Linux temporary prefix installation, missing-signer stop, three offline tests, TypeScript lint, server bundling, read-only Ethereum mainnet chain ID, finalized block and USDC/DAI/USDT metadata. No live transfer or hosted sync."},
     {
       "id": "pr208",
       "status": "verified_merged",
