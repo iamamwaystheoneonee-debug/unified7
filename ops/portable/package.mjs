@@ -15,7 +15,7 @@ const paths = [
   'vite.config.ts', 'index.html', 'firebase-applet-config.json', 'src', 'server', 'public',
   'config/BankRegistry.json', 'ops/portable',
   'ops/avery/enterprise-agents.json', 'ops/avery/enterprise-worker.mjs',
-  'ops/avery/operational-handlers.mjs', 'ops/avery/retry-transient.mjs', 'ops/avery/postgres-worker-store.mjs', 'ops/avery/run-enterprise-worker.mjs',
+  'ops/avery/supervise-worker.mjs', 'ops/avery/operational-handlers.mjs', 'ops/avery/retry-transient.mjs', 'ops/avery/postgres-worker-store.mjs', 'ops/avery/run-enterprise-worker.mjs',
   'ops/avery/run-scheduled-worker.mjs', 'ops/avery/enterprise-worker.test.mjs',
   'ops/windows',
 ];
