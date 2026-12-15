@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 export async function createWorkerStore(pool) {
+  const identity = await pool.query('SELECT current_database() AS db, current_user AS role');
+  if (identity.rows[0]?.db !== 'avery_worker' || identity.rows[0]?.role !== 'avery_worker') throw new Error('Dedicated Avery database and role required');
   await pool.query(`CREATE TABLE IF NOT EXISTS avery_role_leases (
     role_id text PRIMARY KEY, token uuid, lease_until timestamptz,
     next_due timestamptz NOT NULL DEFAULT now(),
