@@ -14,6 +14,10 @@ const paths = [
   'README.md', 'package.json', 'package-lock.json', 'server.ts', 'start.cjs', 'tsconfig.json',
   'vite.config.ts', 'index.html', 'firebase-applet-config.json', 'src', 'server', 'public',
   'config/BankRegistry.json', 'ops/portable',
+  'ops/avery/enterprise-agents.json', 'ops/avery/enterprise-worker.mjs',
+  'ops/avery/postgres-worker-store.mjs', 'ops/avery/run-enterprise-worker.mjs',
+  'ops/avery/run-scheduled-worker.mjs', 'ops/avery/enterprise-worker.test.mjs',
+  'ops/windows',
 ];
 const result = spawnSync('git', ['archive', '--format=zip', '--prefix=unified7-portable/', '--output', output, 'HEAD', ...paths], {
   cwd: root, encoding: 'utf8', timeout: 120_000,
