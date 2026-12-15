@@ -43,3 +43,5 @@
 - 2026-12-15 Installed the separate Termux u7-send launcher with read-only status, unified inventory, Circle and local JSON views. Existing u7 retained. No account data imported or funds moved.
 
 - 2026-12-15 Added separate loopback inventory and Circle reads, scoped wallet registry reads and a public EVM watch command. Installed alongside u7. Local read mode cannot enter the signing path.
+
+- 2026-12-15 Local 061b6615 isolates Stripe badge ticks and pauses them while hidden. Rebuilt stale dist/server.cjs before rerunning auth API tests. Local /usr/local/bin/npm invokes the installed Termux CLI through Linux Node. No deployment.

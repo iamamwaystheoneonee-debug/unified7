@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "entries": [
+    {"id": "termux-badge-performance", "date": "2026-12-15", "base_commit": "061b6615330b1d08255bff9729e23afa11b1846a", "status": "local_only", "scope": "Dirty working tree, Node 22.22.1 with Termux npm CLI. TypeScript, badge timer smoke check, nine agent and worker tests passed. npm test stages passed in segments after server rebuild, remaining scripts run directly with one Vitest worker. No browser benchmark or live provider verification."},
     {"id":"termux-local-reads","date":"2026-12-15","base_commit":"73143cd81eac1a19e2857908925a39ca233fd966","status":"local_only","scope":"9 launcher tests passed, installed Termux status and local credential rejection verified. No authenticated provider or transfer test."},
     {"id":"termux-inventory-local","date":"2026-12-15","base_commit":"73143cd81eac1a19e2857908925a39ca233fd966","status":"local_only","scope":"Termux Node 24.17.0 seven tests including synthetic 3800 rows. npm test and lint passed before final CLI inventory additions. No live account verification."},
     {"id": "termux-launcher-local", "date": "2026-12-15", "base_commit": "73143cd81eac1a19e2857908925a39ca233fd966", "status": "local_only", "scope": "Linux temporary prefix installation, missing-signer stop, three offline tests, TypeScript lint, server bundling, read-only Ethereum mainnet chain ID, finalized block and USDC/DAI/USDT metadata. No live transfer or hosted sync."},
