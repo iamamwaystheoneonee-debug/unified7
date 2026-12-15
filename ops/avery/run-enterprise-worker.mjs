@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {retryTransient} from './retry-transient.mjs';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runDueAgents } from './enterprise-worker.mjs';
@@ -13,11 +14,11 @@ process.on('SIGTERM',()=>{stopping=true});
 process.on('SIGINT',()=>{stopping=true});
 const handlers = {
   infrastructure: async()=> {
-    const response=await fetch('https://unified-ai-integration-hub.onrender.com/',{signal:AbortSignal.timeout(15000),redirect:'error'});
+    const response=await retryTransient(async()=>{const res=await fetch('https://unified-ai-integration-hub.onrender.com/',{signal:AbortSignal.timeout(15000),redirect:'error'});if([429,502,503,504].includes(res.status)){await res.body?.cancel();throw Object.assign(new Error('Temporary upstream failure'),{status:res.status});}return res;});
     return {kind:'http-observation',status:response.status,healthy:response.ok,observedAt:new Date().toISOString()};
   },
   recovery: async()=> {
-    await pool.query('SELECT 1');
+    await retryTransient(()=>pool.query('SELECT 1'));
     return {kind:'worker-database-connectivity',observedAt:new Date().toISOString()};
   }
 };
