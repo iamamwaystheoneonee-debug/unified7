@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
+import { classifyPostgresFailure } from '../src/db/postgres-ledger.js';
 
 const repoRoot = process.cwd();
 const encryptionKey = 'unified7-ledger-encryption-regression-key-2026';
@@ -20,6 +21,24 @@ const originalEnv = {
   OWNER_OPEN_ID: process.env.OWNER_OPEN_ID,
   DISABLE_DEFAULT_OWNER_BOOTSTRAP: process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP
 };
+
+function testPostgresFailureClassificationIsSanitized(): void {
+  const cases = [
+    ['ENOENT', '', 'POSTGRES_LEDGER_CLIENT_UNAVAILABLE'],
+    ['ENOTFOUND', '', 'POSTGRES_LEDGER_DNS_FAILED'],
+    [undefined, 'could not translate host name "neon.example.invalid"', 'POSTGRES_LEDGER_DNS_FAILED'],
+    [undefined, 'password authentication failed for user "private-user"', 'POSTGRES_LEDGER_AUTH_FAILED'],
+    [undefined, 'connection refused at private-host:5432', 'POSTGRES_LEDGER_CONNECTIVITY_FAILED'],
+    [undefined, 'relation "unified7_ledger" does not exist', 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE'],
+    [undefined, 'unrecognized failure containing a private URL', 'POSTGRES_LEDGER_QUERY_FAILED']
+  ] as const;
+  for (const [code, stderr, expected] of cases) {
+    const actual = classifyPostgresFailure(code, stderr);
+    assert.equal(actual, expected);
+    assert.match(actual, /^POSTGRES_LEDGER_[A-Z_]+$/);
+    assert.doesNotMatch(actual, /private|example|user|password|host/i);
+  }
+}
 
 function ledgerState(details: string) {
   return {
@@ -138,6 +157,7 @@ async function testEncryptedReloadUsesAuthenticatedRead(): Promise<void> {
 async function main(): Promise<void> {
   console.log('Running ledger encryption security tests...');
   try {
+    testPostgresFailureClassificationIsSanitized();
     await withWorkspace(async ledgerPath => {
       process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
       const sections = { owner: { id: 'test-user' }, accounts: [{ available_minor: '123' }], assets: [{ symbol: 'USD' }] };

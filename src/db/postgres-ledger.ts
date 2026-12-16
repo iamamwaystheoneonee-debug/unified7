@@ -13,6 +13,30 @@ function markPersistenceUnhealthy(): void {
   persistenceHealthy = false;
 }
 
+/** Map low-level psql failures to fixed, non-sensitive operational categories. */
+export function classifyPostgresFailure(spawnErrorCode: string | undefined, stderr: string): string {
+  if (spawnErrorCode === 'ENOENT') return 'POSTGRES_LEDGER_CLIENT_UNAVAILABLE';
+  if (spawnErrorCode === 'ENOTFOUND' || spawnErrorCode === 'EAI_AGAIN') return 'POSTGRES_LEDGER_DNS_FAILED';
+  if (spawnErrorCode === 'ECONNREFUSED' || spawnErrorCode === 'ETIMEDOUT' ||
+      spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+  const message = stderr.toLowerCase();
+  if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
+    return 'POSTGRES_LEDGER_AUTH_FAILED';
+  }
+  if (/could not translate host name|name or service not known|temporary failure in name resolution|no address associated/.test(message)) {
+    return 'POSTGRES_LEDGER_DNS_FAILED';
+  }
+  if (/connection refused|connection timed out|timeout expired|network is unreachable|no route to host|could not connect to server/.test(message)) {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+  if (/relation .+ does not exist|schema .+ does not exist|column .+ does not exist|permission denied for (relation|table|schema)/.test(message)) {
+    return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
+  }
+  return 'POSTGRES_LEDGER_QUERY_FAILED';
+}
+
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
@@ -24,7 +48,10 @@ export function ledgerSql(sql: string): string {
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
-    throw new Error('POSTGRES_LEDGER_QUERY_FAILED');
+    const code = result.error && 'code' in result.error && typeof result.error.code === 'string'
+      ? result.error.code
+      : undefined;
+    throw new Error(classifyPostgresFailure(code, String(result.stderr || '')));
   }
   return result.stdout.trim();
 }
