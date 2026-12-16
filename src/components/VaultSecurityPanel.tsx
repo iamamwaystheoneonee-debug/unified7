@@ -1,3 +1,4 @@
+import ConsolidationReview from './ConsolidationReview';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Shield, 
@@ -1324,6 +1325,7 @@ export const VaultSecurityPanel: React.FC = () => {
       </div>
 
       {/* Keystore Backup & Recovery Modal */}
+      <ConsolidationReview refresh={refreshVaults} />
       <KeystoreBackupModal
         isOpen={showBackupModal}
         onClose={() => setShowBackupModal(false)}
