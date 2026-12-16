@@ -21,8 +21,6 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
       spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
     return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
   }
-  // psql's sqlstate verbosity exposes standardized five-character error codes
-  // without logging hostnames, SQL text, usernames, or provider messages.
   const sqlState = /\bERROR:\s*([0-9A-Z]{5})(?::|\b)/i.exec(stderr)?.[1]?.toUpperCase();
   if (sqlState) {
     if (sqlState.startsWith('28')) return 'POSTGRES_LEDGER_AUTH_FAILED';
@@ -33,22 +31,31 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
     if (sqlState === '57014') return 'POSTGRES_LEDGER_QUERY_TIMEOUT';
     return `POSTGRES_LEDGER_SQLSTATE_${sqlState}`;
   }
-  if (exitCode === 2) return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
-  if (exitCode === 1) return 'POSTGRES_LEDGER_PSQL_CLIENT_FAILED';
-  if (exitCode === 3) return 'POSTGRES_LEDGER_SQL_EXECUTION_FAILED';
+
+  // Prefer sanitized stderr categories over psql's coarse exit code (2 also covers
+  // server authentication failures). Never return or log stderr itself.
   const message = stderr.toLowerCase();
-  if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
+  if (/password authentication failed|no password supplied|authentication failed|sasl authentication failed|role .+ does not exist/.test(message)) {
     return 'POSTGRES_LEDGER_AUTH_FAILED';
+  }
+  if (/ssl error|tls error|certificate verify failed|certificate has expired|no pg_hba.conf entry.*ssl|server does not support ssl/.test(message)) {
+    return 'POSTGRES_LEDGER_TLS_FAILED';
+  }
+  if (/invalid connection option|invalid uri|malformed connection string|could not parse connection string/.test(message)) {
+    return 'POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID';
   }
   if (/could not translate host name|name or service not known|temporary failure in name resolution|no address associated/.test(message)) {
     return 'POSTGRES_LEDGER_DNS_FAILED';
   }
-  if (/connection refused|connection timed out|timeout expired|network is unreachable|no route to host|could not connect to server/.test(message)) {
+  if (/connection refused|connection timed out|timeout expired|network is unreachable|no route to host|could not connect to server|server closed the connection/.test(message)) {
     return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
   }
   if (/relation .+ does not exist|schema .+ does not exist|column .+ does not exist|permission denied for (relation|table|schema)/.test(message)) {
     return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
   }
+  if (exitCode === 2) return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  if (exitCode === 1) return 'POSTGRES_LEDGER_PSQL_CLIENT_FAILED';
+  if (exitCode === 3) return 'POSTGRES_LEDGER_SQL_EXECUTION_FAILED';
   return 'POSTGRES_LEDGER_QUERY_FAILED';
 }
 
