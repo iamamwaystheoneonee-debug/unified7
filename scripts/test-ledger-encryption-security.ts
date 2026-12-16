@@ -34,6 +34,9 @@ function testPostgresFailureClassificationIsSanitized(): void {
     [undefined, 'ERROR:  55P03: lock not available for private relation', 'POSTGRES_LEDGER_SQLSTATE_55P03'],
     [undefined, 'unrecognized failure containing a private URL', 'POSTGRES_LEDGER_QUERY_FAILED']
   ] as const;
+  assert.equal(classifyPostgresFailure(undefined, 'private connection details withheld', 2), 'POSTGRES_LEDGER_CONNECTIVITY_FAILED');
+  assert.equal(classifyPostgresFailure(undefined, 'private client details withheld', 1), 'POSTGRES_LEDGER_PSQL_CLIENT_FAILED');
+  assert.equal(classifyPostgresFailure(undefined, 'private SQL details withheld', 3), 'POSTGRES_LEDGER_SQL_EXECUTION_FAILED');
   for (const [code, stderr, expected] of cases) {
     const actual = classifyPostgresFailure(code, stderr);
     assert.equal(actual, expected);
