@@ -81,7 +81,7 @@ export function postgresConnectionEnvironment(
   };
   // URI query components use RFC 3986 percent-decoding; '+' is a literal plus, not a space.
   const parameters = new Map<string, string>();
-  for (const component of parsed.search.replace(/^\\?/, '').split('&')) {
+  for (const component of parsed.search.replace(/^\?/, '').split('&')) {
     if (!component) continue;
     const separator = component.indexOf('=');
     const key = decode(separator < 0 ? component : component.slice(0, separator));
@@ -93,9 +93,8 @@ export function postgresConnectionEnvironment(
   if (host) env.PGHOST = host;
   const port = parsed.port || parameters.get('port') || baseEnvironment.PGPORT || '5432';
   env.PGPORT = port;
-  const databaseParameter = parameters.get('dbname');
   const databasePath = parsed.pathname.replace(/^\//, '');
-  if (databaseParameter !== null) env.PGDATABASE = databaseParameter;
+  if (parameters.has('dbname')) env.PGDATABASE = parameters.get('dbname') || '';
   else if (databasePath) env.PGDATABASE = decode(databasePath);
   else if (parsed.username) env.PGDATABASE = decode(parsed.username);
   if (parsed.username) env.PGUSER = decode(parsed.username);
