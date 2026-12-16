@@ -1,4 +1,4 @@
-// Read the existing encrypted snapshot only. Never import the bootstrapping ledger singleton here.
+// Read the existing encrypted snapshot only. Never import the bootstrapping ledger singleton.
 import { PostgresLedger } from '../src/db/postgres-ledger.js';
 
 export function verifyExistingAccount(env, read) {
@@ -25,8 +25,12 @@ export function verifyExistingAccount(env, read) {
 export function checkRuntime() {
   try {
     verifyExistingAccount(process.env, () => new PostgresLedger().read());
-  } catch {
-    console.error('Account startup blocked. Check private identity binding, bootstrap settings and encrypted ledger readback.');
+  } catch (error) {
+    // Only emit fixed reason codes; never leak database errors, URLs, account fields, or credentials.
+    const reason = error instanceof Error && /^[A-Z][A-Z0-9_]{0,79}$/.test(error.message)
+      ? error.message
+      : 'UNCLASSIFIED';
+    console.error(`Account startup blocked (reason=${reason}). Check private identity binding, bootstrap settings and encrypted ledger readback.`);
     process.exitCode = 1;
   }
 }
