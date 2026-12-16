@@ -4709,6 +4709,8 @@ export default function App() {
 
       {/* Avery Intelligence Chat Drawer */}
       <AiChatAssistant
+        key={isAuthenticated ? userEmail : ''}
+        account={isAuthenticated ? userEmail : ''}
         onReview={(destination) => {
           if (destination === 'send') {
             setSendReceiveAction('send');
