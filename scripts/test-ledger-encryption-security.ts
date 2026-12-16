@@ -50,9 +50,9 @@ function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
   const url = 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8';
   const env = postgresPsqlEnvironment(url, {
     DATABASE_URL: url,
-    PGDATABASE: 'stale-database',
-    PGHOST: 'stale-host',
-    PGUSER: 'stale-user'
+    PGDATABASE: 'partial-database-override',
+    PGHOST: 'partial-host-override',
+    PGUSER: 'partial-user-override'
   });
   assert.equal(env.PGHOST, 'neon.example.invalid');
   assert.equal(env.PGPORT, '5444');
@@ -68,6 +68,30 @@ function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
   const ipv6 = postgresConnectionEnvironment('postgresql://user:pw@[2001:db8::1]:5432/db?sslmode=verify-full', {});
   assert.equal(ipv6.PGHOST, '2001:db8::1');
   assert.equal(ipv6.PGSSLMODE, 'verify-full');
+}
+
+function testCompleteExplicitLibpqBindingsOverrideStaleDatabaseUrl(): void {
+  const staleUrl = 'postgresql://stale-user:stale-password@stale-host.invalid:5432/stale-db?sslmode=require';
+  const env = postgresPsqlEnvironment(staleUrl, {
+    DATABASE_URL: staleUrl,
+    PGHOST: 'verified-host.neon.tech',
+    PGPORT: '5432',
+    PGDATABASE: 'verified_db',
+    PGUSER: 'verified_role',
+    PGPASSWORD: 'verified-password',
+    PGSSLMODE: 'verify-full',
+    PGSSLROOTCERT: '/etc/ssl/certs/ca-certificates.crt',
+    PGCHANNELBINDING: 'require'
+  });
+  assert.equal(env.PGHOST, 'verified-host.neon.tech');
+  assert.equal(env.PGPORT, '5432');
+  assert.equal(env.PGDATABASE, 'verified_db');
+  assert.equal(env.PGUSER, 'verified_role');
+  assert.equal(env.PGPASSWORD, 'verified-password');
+  assert.equal(env.PGSSLMODE, 'verify-full');
+  assert.equal(env.PGSSLROOTCERT, '/etc/ssl/certs/ca-certificates.crt');
+  assert.equal(env.PGCHANNELBINDING, 'require');
+  assert.equal(env.DATABASE_URL, undefined);
 }
 
 function testPostgresFailureClassificationIsSanitized(): void {
@@ -217,6 +241,7 @@ async function main(): Promise<void> {
   try {
     testPostgresConnectionEnvironmentParsesProductionUris();
     testPostgresPsqlEnvironmentMatchesProductionPath();
+    testCompleteExplicitLibpqBindingsOverrideStaleDatabaseUrl();
     testPostgresFailureClassificationIsSanitized();
     await withWorkspace(async ledgerPath => {
       process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
