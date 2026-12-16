@@ -21,6 +21,18 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
       spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
     return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
   }
+  // psql's sqlstate verbosity exposes standardized five-character error codes
+  // without logging hostnames, SQL text, usernames, or provider messages.
+  const sqlState = /\bERROR:\s*([0-9A-Z]{5})(?::|\b)/i.exec(stderr)?.[1]?.toUpperCase();
+  if (sqlState) {
+    if (sqlState.startsWith('28')) return 'POSTGRES_LEDGER_AUTH_FAILED';
+    if (sqlState.startsWith('08') || sqlState === '57P03') return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+    if (sqlState === '3D000') return 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE';
+    if (['3F000', '42P01', '42703', '42501'].includes(sqlState)) return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
+    if (sqlState === '42601') return 'POSTGRES_LEDGER_QUERY_INVALID';
+    if (sqlState === '57014') return 'POSTGRES_LEDGER_QUERY_TIMEOUT';
+    return `POSTGRES_LEDGER_SQLSTATE_${sqlState}`;
+  }
   const message = stderr.toLowerCase();
   if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
     return 'POSTGRES_LEDGER_AUTH_FAILED';
@@ -39,7 +51,7 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
 
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
-  const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
+  const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate'], {
     input: sql,
     encoding: 'utf8',
     timeout: 15_000,

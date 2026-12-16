@@ -30,12 +30,14 @@ function testPostgresFailureClassificationIsSanitized(): void {
     [undefined, 'password authentication failed for user "private-user"', 'POSTGRES_LEDGER_AUTH_FAILED'],
     [undefined, 'connection refused at private-host:5432', 'POSTGRES_LEDGER_CONNECTIVITY_FAILED'],
     [undefined, 'relation "unified7_ledger" does not exist', 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE'],
+    [undefined, 'ERROR:  3D000: database "private-db" does not exist', 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE'],
+    [undefined, 'ERROR:  55P03: lock not available for private relation', 'POSTGRES_LEDGER_SQLSTATE_55P03'],
     [undefined, 'unrecognized failure containing a private URL', 'POSTGRES_LEDGER_QUERY_FAILED']
   ] as const;
   for (const [code, stderr, expected] of cases) {
     const actual = classifyPostgresFailure(code, stderr);
     assert.equal(actual, expected);
-    assert.match(actual, /^POSTGRES_LEDGER_[A-Z_]+$/);
+    assert.match(actual, /^POSTGRES_LEDGER_[A-Z0-9_]+$/);
     assert.doesNotMatch(actual, /private|example|user|password|host/i);
   }
 }
