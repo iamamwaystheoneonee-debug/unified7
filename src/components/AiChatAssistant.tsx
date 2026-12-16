@@ -4,11 +4,12 @@ import { ChatMessage } from '../types';
 import { buildApiUrl } from '../lib/api-client';
 import { speakWithAvery, stopAverySpeech, saveAveryMemory, loadAveryMemory } from '../lib/avery-voice-engine';
 import { averyAudioEffects } from '../lib/avery-audio-effects';
-import { processAveryCommand } from '../lib/avery-command-processor';
+import { processAveryCommand, type AveryDestination } from '../lib/avery-command-processor';
 import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 import AveryVoiceSettingsModal from './AveryVoiceSettingsModal';
 
 interface AiChatAssistantProps {
+  onReview: (destination: AveryDestination) => void;
   isOpen: boolean;
   onClose: () => void;
   showToast: (msg: string, type: 'success' | 'info' | 'error') => void;
@@ -28,6 +29,7 @@ interface VoiceRecognition {
 }
 
 const SUGGESTED_PROMPTS = [
+  'Review ownership and legal records',
   'What is my total portfolio net worth?',
   'Show me my Bitcoin cold storage proof',
   'Explain my Ethereum master vault balance',
@@ -37,6 +39,7 @@ const SUGGESTED_PROMPTS = [
 
 export default function AiChatAssistant({
   isOpen,
+  onReview,
   onClose,
   showToast
 }: AiChatAssistantProps) {
@@ -62,6 +65,7 @@ export default function AiChatAssistant({
   });
 
   const [inputValue, setInputValue] = useState('');
+  const [review, setReview] = useState<AveryDestination>();
   const [loading, setLoading] = useState(false);
   const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
@@ -98,6 +102,7 @@ export default function AiChatAssistant({
       content: 'Conversation history reset. How can Avery help you with your portfolio or business today?',
       timestamp: Date.now()
     };
+    setReview(undefined);
     setMessages([initMsg]);
     saveAveryMemory([{ id: initMsg.id, role: initMsg.role, content: initMsg.content }]);
     showToast('Avery chat history reset.', 'info');
@@ -192,10 +197,12 @@ export default function AiChatAssistant({
     stopAverySpeech();
     setAvatarState('thinking');
 
+    const localCommand = processAveryCommand(query);
+    setReview(localCommand.actionTab);
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       role: 'user',
-      content: query,
+      content: localCommand.actionTab === 'send' ? 'Transfer review requested' : query,
       timestamp: Date.now()
     };
 
@@ -203,8 +210,7 @@ export default function AiChatAssistant({
     setMessages(newHistory);
     setInputValue('');
 
-    // Check for Avery Command Processor (instant financial & portfolio intelligence)
-    const localCommand = processAveryCommand(query);
+
     if (localCommand.handled) {
       const replyText = localCommand.reply;
       setMessages((prev) => [
@@ -241,7 +247,7 @@ export default function AiChatAssistant({
         credentials: 'include',
         body: JSON.stringify({
           message: query,
-          history: newHistory.map((m) => ({ role: m.role, content: m.content }))
+          history: []
         })
       });
 
@@ -420,6 +426,12 @@ export default function AiChatAssistant({
 
         {/* Input box */}
         <div className="p-4 border-t border-gray-100 bg-white">
+          {review && (
+            <button type="button" className="mb-2 rounded-lg bg-indigo-700 px-4 py-2 text-sm text-white"
+              onClick={() => { stopAverySpeech(); setReview(undefined); onClose(); onReview(review); }}>
+              {{profile:'Open profile and legal records',wallet:'Review wallet',dashboard:'Review dashboard',send:'Open transfer form'}[review]}
+            </button>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
