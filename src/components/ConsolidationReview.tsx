@@ -4,7 +4,7 @@ import ConsolidationReceiver from './ConsolidationReceiver';
 import { listVaultMetadata } from '../lib/vault-storage';
 import { planConsolidation, type ConsolidationPlan } from '../lib/consolidation-plan';
 
-export default function ConsolidationReview({ refresh }: { refresh: () => Promise<void> }) {
+export default function ConsolidationReview({ refresh, verified }: { refresh: () => Promise<void>; verified: string[] }) {
   const [destination, setDestination] = useState('');
   const [plans, setPlans] = useState<ConsolidationPlan[]>([]);
   const [issues, setIssues] = useState<string[]>([]);
@@ -22,7 +22,7 @@ export default function ConsolidationReview({ refresh }: { refresh: () => Promis
       if (!injected) throw new Error('NO_PROVIDER');
       const provider = new ethers.BrowserProvider(injected);
       const network = await provider.getNetwork();
-      const sources = new Set<string>();
+      const sources = new Set<string>(verified.map(address => ethers.getAddress(address)));
       for (const record of await listVaultMetadata()) {
         if (record.address && ethers.isAddress(record.address)) sources.add(ethers.getAddress(record.address));
       }
@@ -62,9 +62,10 @@ export default function ConsolidationReview({ refresh }: { refresh: () => Promis
       <button type="button" disabled={busy} className="my-3 rounded bg-indigo-700 p-2 text-white" onClick={scan}>
         {busy ? 'Reading balances…' : 'Check local addresses on the selected network'}
       </button>
-      <p>Each scan shares public addresses with the selected RPC provider. Estimates are snapshots. Signer authority and custody remain unverified for every source.</p>
+      <p>Each scan shares public addresses with the selected RPC provider. Estimates are snapshots. Address proof is separate from delegation and transfer approval.</p>
       {issues.map(note => <p className="text-amber-300" key={note}>{note}</p>)}
       {plans.map(plan => <article key={plan.source} className="my-3 border-t border-slate-600 pt-3">
+        <p>{verified.includes(plan.source) ? "Existing signature matches this source" : "No matching proof in this session"}</p>
         <p>{plan.source} · Chain {String(plan.chainId)} · Block {plan.block}</p>
         <p>{ethers.formatEther(plan.ethBalance)} ETH · {ethers.formatUnits(plan.usdcBalance,6)} native USDC</p>
         <p>Token {plan.usdcContract}</p>
