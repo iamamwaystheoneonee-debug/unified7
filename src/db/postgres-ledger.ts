@@ -80,7 +80,7 @@ export function postgresConnectionEnvironment(
     catch { throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID'); }
   };
   const env: NodeJS.ProcessEnv = { ...baseEnvironment };
-  const host = parsed.hostname.replace(/^\\[|\\]$/g, '') || parsed.searchParams.get('host') || '';
+  const host = parsed.hostname.replace(/^\[|\]$/g, '') || parsed.searchParams.get('host') || '';
   if (host) env.PGHOST = host;
   const port = parsed.port || parsed.searchParams.get('port') || baseEnvironment.PGPORT || '5432';
   env.PGPORT = port;
@@ -118,10 +118,20 @@ export function postgresConnectionEnvironment(
   return env;
 }
 
+/** Build the exact environment shared by ledger and account-preflight psql calls. */
+export function postgresPsqlEnvironment(
+  databaseUrl: string,
+  baseEnvironment: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const env = postgresConnectionEnvironment(databaseUrl, baseEnvironment);
+  delete env.DATABASE_URL;
+  return env;
+}
+
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const connectionEnvironment = databaseUrl
-    ? postgresConnectionEnvironment(databaseUrl, process.env)
+    ? postgresPsqlEnvironment(databaseUrl, process.env)
     : { ...process.env };
   delete connectionEnvironment.DATABASE_URL;
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate'], {
