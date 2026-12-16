@@ -39,6 +39,8 @@ function testPostgresConnectionEnvironmentParsesProductionUris(): void {
   assert.notEqual(env.PGDATABASE, 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8');
   const encodedDatabase = postgresConnectionEnvironment('postgresql://ledger-user:pw@neon.example.invalid/neo%6Edb', {});
   assert.equal(encodedDatabase.PGDATABASE, 'neondb');
+  const queryDatabase = postgresConnectionEnvironment('postgresql://u:p@neon.example.invalid/path?dbname=ledger%252Farchive', {});
+  assert.equal(queryDatabase.PGDATABASE, 'ledger%2Farchive', 'query parameters are decoded once by URLSearchParams');
 }
 
 function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
