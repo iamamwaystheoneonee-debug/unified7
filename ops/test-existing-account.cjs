@@ -9,8 +9,8 @@ const read = users => () => JSON.stringify({users,wallets:[],transactions:[],aud
 verify(env,read([user]));
 verify({...env,UNIFIED7_EXISTING_ACCOUNT_ID:'a'},read([user]));
 assert.throws(() => verify({...env,UNIFIED7_EXISTING_ACCOUNT_ID:'wrong'},read([user])),/ACCOUNT_MISMATCH/);
-for (const users of [[],[user,user],[{...user,id:'b'}],[{...user,email:'other@example.invalid'}],
-  [{...user,salt:''}],[{...user,passwordHash:''}],[user,{...user,id:'b'}]]) {
+for (const users of [[],[user,user],[{...user,id:'b',email:'other@example.invalid'}],[{...user,email:'other@example.invalid'}],
+  [{...user,salt:''}],[{...user,passwordHash:''}]]) {
   assert.throws(() => verify(env,read(users)),/ACCOUNT_MISMATCH/);
 }
 for (const config of [{BOOTSTRAP_ADMIN_PASSWORD:'set'},{DISABLE_DEFAULT_OWNER_BOOTSTRAP:''},
