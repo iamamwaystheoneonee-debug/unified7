@@ -33,8 +33,10 @@ fi
 cd "$TARGET"
 npm ci --ignore-scripts
 npm run lint
+npx vite build
+node -e 'require("esbuild").build({entryPoints:["server.ts"],bundle:true,platform:"node",format:"cjs",packages:"external",sourcemap:true,outfile:"dist/server.cjs"}).catch(e=>{console.error(e);process.exit(1)})'
+node --check dist/server.cjs
 npm test
-npm run build
 
 echo "Review installation passed at $TARGET"
 echo "The existing checkout, server, database, vault and production deployment were not changed."
