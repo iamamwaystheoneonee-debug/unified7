@@ -9,6 +9,7 @@ import AveryHumanAvatar, { AvatarState } from './AveryHumanAvatar';
 import AveryVoiceSettingsModal from './AveryVoiceSettingsModal';
 
 interface AiChatAssistantProps {
+  account: string;
   onReview: (destination: AveryDestination) => void;
   isOpen: boolean;
   onClose: () => void;
@@ -39,12 +40,13 @@ const SUGGESTED_PROMPTS = [
 
 export default function AiChatAssistant({
   isOpen,
+  account,
   onReview,
   onClose,
   showToast
 }: AiChatAssistantProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    const saved = loadAveryMemory();
+    const saved = loadAveryMemory(account);
     if (saved && saved.length > 0) {
       return saved.map((m, idx) => ({
         id: m.id || `msg-mem-${idx}`,
@@ -58,7 +60,7 @@ export default function AiChatAssistant({
         id: 'msg-init',
         role: 'assistant',
         content:
-          'Welcome to UNIFIED7. I am Avery, your interactive central AI. I monitor your $2.715B portfolio, Bitcoin cold storage, Ethereum vaults, business operations, and app navigation.',
+          'Welcome to UNIFIED7. I am Avery. I can help you find wallet records, review account settings and open a transfer form. Voice input alone cannot authorize a payment.',
         timestamp: Date.now()
       }
     ];
@@ -75,25 +77,32 @@ export default function AiChatAssistant({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const recognitionRef = useRef<VoiceRecognition | null>(null);
 
+  const activeChat = useRef<AbortController | null>(null);
+
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
-    saveAveryMemory(messages.map(m => ({ id: m.id, role: m.role, content: m.content })));
+    saveAveryMemory(messages.map(m => ({ id: m.id, role: m.role, content: m.content })), account);
     if (isOpen) {
       scrollToBottom();
-    } else {
-      stopAverySpeech();
-      recognitionRef.current?.abort();
+    }
+  }, [messages, isOpen, account]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setLoading(false);
       setAvatarState('idle');
       setIsListening(false);
     }
     return () => {
+      activeChat.current?.abort();
+      activeChat.current = null;
       stopAverySpeech();
       recognitionRef.current?.abort();
     };
-  }, [messages, isOpen]);
+  }, [isOpen]);
 
   const clearMemory = () => {
     const initMsg: ChatMessage = {
@@ -104,7 +113,7 @@ export default function AiChatAssistant({
     };
     setReview(undefined);
     setMessages([initMsg]);
-    saveAveryMemory([{ id: initMsg.id, role: initMsg.role, content: initMsg.content }]);
+    saveAveryMemory([{ id: initMsg.id, role: initMsg.role, content: initMsg.content }], account);
     showToast('Avery chat history reset.', 'info');
   };
 
@@ -179,7 +188,7 @@ export default function AiChatAssistant({
 
     recognition.onend = () => {
       setIsListening(false);
-      if (avatarState === 'listening') setAvatarState('idle');
+      setAvatarState(state => state === 'listening' ? 'idle' : state);
     };
 
     try {
@@ -239,11 +248,25 @@ export default function AiChatAssistant({
     }
 
     setLoading(true);
-
+    const request = new AbortController();
+    activeChat.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 45000);
+    let failure = 'Avery could not answer. Check your connection and try again.';
     try {
-      const res = await fetch(buildApiUrl('/api/v1/ai/chat'), {
+      const url = new URL(buildApiUrl('/api/v1/ai/chat'), window.location.href);
+      const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' });
+      // Never send the session bearer to a custom API origin.
+      if (url.origin === window.location.origin && url.origin !== 'null') {
+        try {
+          const token = sessionStorage.getItem('cb_auth_jwt_token');
+          if (token) headers.set('Authorization', 'Bearer ' + token);
+        } catch { /* Cookie authentication remains available. */ }
+      }
+      const res = await fetch(url.href, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
+        signal: request.signal,
+        redirect: 'error',
         credentials: 'include',
         body: JSON.stringify({
           message: query,
@@ -251,7 +274,13 @@ export default function AiChatAssistant({
         })
       });
 
+      if (res.status === 401) failure = 'Sign in again to chat with Avery.';
+      if (res.status === 403) failure = 'Your current session does not have access to Avery chat.';
       const data = await res.json();
+      if (activeChat.current !== request) return;
+      if (request.signal.aborted) throw new Error('CHAT_TIMEOUT');
+      if (data?.error === 'MFA_REQUIRED') failure = 'Complete multifactor verification to chat with Avery.';
+      if (data?.error === 'AI_NOT_CONFIGURED') failure = 'Avery chat is not configured on this server.';
       if (!res.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
         throw new Error('UNIFIED7 Intelligence is not available right now.');
       }
@@ -280,20 +309,16 @@ export default function AiChatAssistant({
         setAvatarState('idle');
       }
     } catch {
-      showToast('UNIFIED7 Intelligence is unavailable. No AI response was generated.', 'error');
-      const errText = 'UNIFIED7 Intelligence could not answer this message. Please try again later.';
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg-err-${Date.now()}`,
-          role: 'assistant',
-          content: errText,
-          timestamp: Date.now()
-        }
-      ]);
+      if (activeChat.current !== request) return;
+      setInputValue(current => current || query);
       setAvatarState('idle');
+      showToast(request.signal.aborted ? 'Avery timed out. Your message is ready to retry.' : failure, 'error');
     } finally {
-      setLoading(false);
+      window.clearTimeout(timeout);
+      if (activeChat.current === request) {
+        activeChat.current = null;
+        setLoading(false);
+      }
     }
   };
 
