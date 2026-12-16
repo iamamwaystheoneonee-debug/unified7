@@ -42,6 +42,8 @@ function testPostgresConnectionEnvironmentParsesProductionUris(): void {
   const queryDatabase = postgresConnectionEnvironment('postgresql://u@neon.example.invalid/path?dbname=ledger%252Farchive&password=query+password', {});
   assert.equal(queryDatabase.PGDATABASE, 'ledger%2Farchive', 'query parameters are percent-decoded exactly once');
   assert.equal(queryDatabase.PGPASSWORD, 'query+password', 'a literal plus in an RFC 3986 query value remains a plus');
+  const defaults = postgresConnectionEnvironment('postgresql://u:p@neon.example.invalid/db', {});
+  assert.equal(Object.hasOwn(defaults, 'PGSSLMODE'), false, 'absent URI options do not become the string "undefined"');
 }
 
 function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
