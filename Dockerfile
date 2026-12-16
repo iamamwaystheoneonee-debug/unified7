@@ -8,6 +8,7 @@ RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm 
 
 COPY . .
 RUN npm run build
+RUN node_modules/.bin/esbuild ops/verify-existing-account.cjs.js --bundle --platform=node --format=cjs --outfile=dist/account-check.cjs && node ops/test-existing-account.cjs
 RUN node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfile=dist/recovery.js && cp ops/recovery.cjs ops/recovery.css dist/ && node ops/test-public-recovery.mjs
 RUN npm prune --omit=dev --ignore-scripts
 
@@ -49,4 +50,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-CMD ["sh", "-c", "if [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node dist/recovery.cjs; fi"]
+CMD ["sh","-c","if [ \"$UNIFIED7_RUNTIME\" = account ]; then node -e 'require(\"./dist/account-check.cjs\").checkRuntime()' && exec node dist/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node dist/recovery.cjs; fi"]
