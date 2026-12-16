@@ -79,20 +79,29 @@ export function postgresConnectionEnvironment(
     try { return decodeURIComponent(value); }
     catch { throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID'); }
   };
+  // URI query components use RFC 3986 percent-decoding; '+' is a literal plus, not a space.
+  const parameters = new Map<string, string>();
+  for (const component of parsed.search.replace(/^\\?/, '').split('&')) {
+    if (!component) continue;
+    const separator = component.indexOf('=');
+    const key = decode(separator < 0 ? component : component.slice(0, separator));
+    const value = decode(separator < 0 ? '' : component.slice(separator + 1));
+    parameters.set(key, value);
+  }
   const env: NodeJS.ProcessEnv = { ...baseEnvironment };
-  const host = parsed.hostname.replace(/^\[|\]$/g, '') || parsed.searchParams.get('host') || '';
+  const host = parsed.hostname.replace(/^\[|\]$/g, '') || parameters.get('host') || '';
   if (host) env.PGHOST = host;
-  const port = parsed.port || parsed.searchParams.get('port') || baseEnvironment.PGPORT || '5432';
+  const port = parsed.port || parameters.get('port') || baseEnvironment.PGPORT || '5432';
   env.PGPORT = port;
-  const databaseParameter = parsed.searchParams.get('dbname');
+  const databaseParameter = parameters.get('dbname');
   const databasePath = parsed.pathname.replace(/^\//, '');
   if (databaseParameter !== null) env.PGDATABASE = databaseParameter;
   else if (databasePath) env.PGDATABASE = decode(databasePath);
   else if (parsed.username) env.PGDATABASE = decode(parsed.username);
   if (parsed.username) env.PGUSER = decode(parsed.username);
-  else if (parsed.searchParams.has('user')) env.PGUSER = parsed.searchParams.get('user') || '';
+  else if (parameters.has('user')) env.PGUSER = parameters.get('user') || '';
   if (parsed.password) env.PGPASSWORD = decode(parsed.password);
-  else if (parsed.searchParams.has('password')) env.PGPASSWORD = parsed.searchParams.get('password') || '';
+  else if (parameters.has('password')) env.PGPASSWORD = parameters.get('password') || '';
 
   const parameterEnvironment: Record<string, string> = {
     sslmode: 'PGSSLMODE',
@@ -111,12 +120,12 @@ export function postgresConnectionEnvironment(
     options: 'PGOPTIONS',
   };
   for (const [parameter, environmentName] of Object.entries(parameterEnvironment)) {
-    const value = parsed.searchParams.get(parameter);
+    const value = parameters.get(parameter);
     if (value !== null) env[environmentName] = value;
   }
   const databaseOptions = env.PGOPTIONS;
   env.PGOPTIONS = [databaseOptions, '-c statement_timeout=10000'].filter(Boolean).join(' ');
-  env.PGCONNECT_TIMEOUT = parsed.searchParams.get('connect_timeout') || env.PGCONNECT_TIMEOUT || '5';
+  env.PGCONNECT_TIMEOUT = parameters.get('connect_timeout') || env.PGCONNECT_TIMEOUT || '5';
   return env;
 }
 
