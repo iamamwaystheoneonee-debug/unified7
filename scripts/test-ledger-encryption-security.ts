@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
-import { classifyPostgresFailure, postgresConnectionEnvironment } from '../src/db/postgres-ledger.js';
+import { classifyPostgresFailure, postgresConnectionEnvironment, postgresPsqlEnvironment } from '../src/db/postgres-ledger.js';
 
 const repoRoot = process.cwd();
 const encryptionKey = 'unified7-ledger-encryption-regression-key-2026';
@@ -37,6 +37,30 @@ function testPostgresConnectionEnvironmentParsesProductionUris(): void {
   assert.equal(env.PGAPPNAME, 'unified7');
   assert.equal(env.PGCONNECT_TIMEOUT, '8');
   assert.notEqual(env.PGDATABASE, 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8');
+}
+
+function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
+  const url = 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8';
+  const env = postgresPsqlEnvironment(url, {
+    DATABASE_URL: url,
+    PGDATABASE: 'stale-database',
+    PGHOST: 'stale-host',
+    PGUSER: 'stale-user'
+  });
+  assert.equal(env.PGHOST, 'neon.example.invalid');
+  assert.equal(env.PGPORT, '5444');
+  assert.equal(env.PGDATABASE, 'neondb');
+  assert.equal(env.PGUSER, 'ledger-user');
+  assert.equal(env.PGPASSWORD, 'p@ss:word');
+  assert.equal(env.PGSSLMODE, 'require');
+  assert.equal(env.PGCHANNELBINDING, 'require');
+  assert.equal(env.PGCONNECT_TIMEOUT, '8');
+  assert.equal(env.DATABASE_URL, undefined, 'psql receives parsed components, never the URI in PGDATABASE or its environment');
+  assert.notEqual(env.PGDATABASE, url);
+
+  const ipv6 = postgresConnectionEnvironment('postgresql://user:pw@[2001:db8::1]:5432/db?sslmode=verify-full', {});
+  assert.equal(ipv6.PGHOST, '2001:db8::1');
+  assert.equal(ipv6.PGSSLMODE, 'verify-full');
 }
 
 function testPostgresFailureClassificationIsSanitized(): void {
@@ -185,7 +209,8 @@ async function main(): Promise<void> {
   console.log('Running ledger encryption security tests...');
   try {
     testPostgresConnectionEnvironmentParsesProductionUris();
-  testPostgresFailureClassificationIsSanitized();
+    testPostgresPsqlEnvironmentMatchesProductionPath();
+    testPostgresFailureClassificationIsSanitized();
     await withWorkspace(async ledgerPath => {
       process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
       const sections = { owner: { id: 'test-user' }, accounts: [{ available_minor: '123' }], assets: [{ symbol: 'USD' }] };
