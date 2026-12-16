@@ -40,6 +40,8 @@ function testPostgresFailureClassificationIsSanitized(): void {
   assert.equal(classifyPostgresFailure(undefined, 'password authentication failed for user "private-user"', 2), 'POSTGRES_LEDGER_AUTH_FAILED');
   assert.equal(classifyPostgresFailure(undefined, 'psql: error: SSL error: certificate verify failed for private-host', 2), 'POSTGRES_LEDGER_TLS_FAILED');
   assert.equal(classifyPostgresFailure(undefined, 'invalid URI query parameter in private connection string', 2), 'POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID');
+  assert.equal(classifyPostgresFailure(undefined, 'FATAL: role "private-role" does not exist', 2), 'POSTGRES_LEDGER_ROLE_UNKNOWN');
+  assert.equal(classifyPostgresFailure(undefined, 'FATAL: database "private-db" does not exist', 2), 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE');
   for (const [code, stderr, expected] of cases) {
     const actual = classifyPostgresFailure(code, stderr);
     assert.equal(actual, expected);
