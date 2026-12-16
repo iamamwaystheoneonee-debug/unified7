@@ -1,6 +1,6 @@
 // Read the existing encrypted snapshot only. Never import the bootstrapping ledger singleton.
 import { spawnSync } from 'node:child_process';
-import { classifyPostgresFailure, PostgresLedger } from '../src/db/postgres-ledger.js';
+import { classifyPostgresFailure, PostgresLedger, postgresConnectionEnvironment } from '../src/db/postgres-ledger.js';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 export function verifyExistingAccount(env, read) {
@@ -30,11 +30,15 @@ function stage(name, result) {
 
 function runPsql(env, sql) {
   const databaseUrl = env.DATABASE_URL?.trim();
+  const connectionEnvironment = postgresConnectionEnvironment(databaseUrl, env);
+  delete connectionEnvironment.DATABASE_URL;
+  connectionEnvironment.PGCONNECT_TIMEOUT = '5';
+  connectionEnvironment.PGOPTIONS = [connectionEnvironment.PGOPTIONS, '-c statement_timeout=8000'].filter(Boolean).join(' ');
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate', '-c', sql], {
     encoding: 'utf8',
     timeout: 10000,
     maxBuffer: 2 * 1024 * 1024,
-    env: { ...env, PGDATABASE: databaseUrl, PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=8000' },
+    env: connectionEnvironment,
   });
   // Capture the direct child exit status before any classification or caller error path.
   const exitCode = result.status;
