@@ -118,31 +118,6 @@ export function revokePostgresSession(sid: string, expiresAtSeconds: number): bo
 
 function sqlText(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
-}
-
-const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export type TrustGrant = {
-  id: string;
-  subjectId: string;
-  provider: string;
-  providerConnectionId: string;
-  capabilities: TrustOperation[];
-  expiresAtSeconds: number;
-  actor: string;
-};
-
-}
-
-const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export type TrustGrant = {
-  id: string;
-  subjectId: string;
-  provider: string;
-  providerConnectionId: string;
-  capabilities: TrustOperation[];
-  expiresAtSeconds: number;
-  actor: string;
-};
 
 export type TrustGrantSummary = {
   id: string;
