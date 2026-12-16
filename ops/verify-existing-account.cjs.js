@@ -1,6 +1,6 @@
 // Read the existing encrypted snapshot only. Never import the bootstrapping ledger singleton.
 import { spawnSync } from 'node:child_process';
-import { classifyPostgresFailure, PostgresLedger, postgresConnectionEnvironment } from '../src/db/postgres-ledger.js';
+import { classifyPostgresFailure, PostgresLedger, postgresPsqlEnvironment } from '../src/db/postgres-ledger.js';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 export function verifyExistingAccount(env, read) {
@@ -30,8 +30,7 @@ function stage(name, result) {
 
 function runPsql(env, sql) {
   const databaseUrl = env.DATABASE_URL?.trim();
-  const connectionEnvironment = postgresConnectionEnvironment(databaseUrl, env);
-  delete connectionEnvironment.DATABASE_URL;
+  const connectionEnvironment = postgresPsqlEnvironment(databaseUrl, env);
   connectionEnvironment.PGCONNECT_TIMEOUT = '5';
   connectionEnvironment.PGOPTIONS = [connectionEnvironment.PGOPTIONS, '-c statement_timeout=8000'].filter(Boolean).join(' ');
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate', '-c', sql], {
