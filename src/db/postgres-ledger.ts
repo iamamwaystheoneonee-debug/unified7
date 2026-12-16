@@ -84,9 +84,9 @@ export function postgresConnectionEnvironment(
   if (host) env.PGHOST = host;
   const port = parsed.port || parsed.searchParams.get('port') || baseEnvironment.PGPORT || '5432';
   env.PGPORT = port;
-  const database = parsed.pathname.replace(/^\\//, '');
+  const database = parsed.searchParams.get('dbname') ?? parsed.pathname.replace(/^\//, '');
   if (database) env.PGDATABASE = decode(database);
-  else if (!env.PGDATABASE && parsed.username) env.PGDATABASE = decode(parsed.username);
+  else if (parsed.username) env.PGDATABASE = decode(parsed.username);
   if (parsed.username) env.PGUSER = decode(parsed.username);
   else if (parsed.searchParams.has('user')) env.PGUSER = parsed.searchParams.get('user') || '';
   if (parsed.password) env.PGPASSWORD = decode(parsed.password);
