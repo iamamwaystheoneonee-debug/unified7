@@ -119,8 +119,7 @@ export function postgresConnectionEnvironment(
     options: 'PGOPTIONS',
   };
   for (const [parameter, environmentName] of Object.entries(parameterEnvironment)) {
-    const value = parameters.get(parameter);
-    if (value !== null) env[environmentName] = value;
+    if (parameters.has(parameter)) env[environmentName] = parameters.get(parameter) || '';
   }
   const databaseOptions = env.PGOPTIONS;
   env.PGOPTIONS = [databaseOptions, '-c statement_timeout=10000'].filter(Boolean).join(' ');
