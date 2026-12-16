@@ -1,3 +1,4 @@
+import ConsolidationReview from './ConsolidationReview';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Shield, 
@@ -289,7 +290,7 @@ export const VaultSecurityPanel: React.FC = () => {
       const proof = await verifySignerAndAddressSync(activeSigner, selectedVault?.address || PRIMARY_WEB3_AUTHORITY_ADDRESS);
       setSyncProof(proof);
       if (proof.isValid) {
-        setSuccessMessage(`Signer Verified: Key for ${proof.signerAddress} is 100% synchronized with your account authority.`);
+        setSuccessMessage(`Signer Verified: Signature recovered ${proof.signerAddress} for this challenge.`);
       } else {
         setError(`Signer Mismatch: Active signer is ${proof.signerAddress}, but target authority is ${proof.expectedAddress}.`);
       }
@@ -1324,6 +1325,10 @@ export const VaultSecurityPanel: React.FC = () => {
       </div>
 
       {/* Keystore Backup & Recovery Modal */}
+      <ConsolidationReview refresh={refreshVaults} verified={[
+        ...(syncProof?.isValid && syncProof.recoveredSigner === syncProof.expectedAddress ? [syncProof.recoveredSigner] : []),
+        ...(vaultProofSignature ? [VAULT_PROOF_SIGNER] : [])
+      ]} />
       <KeystoreBackupModal
         isOpen={showBackupModal}
         onClose={() => setShowBackupModal(false)}
