@@ -21,7 +21,6 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
       spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
     return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
   }
-
   const message = stderr.toLowerCase();
   if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
     return 'POSTGRES_LEDGER_AUTH_FAILED';
@@ -87,12 +86,14 @@ export class PostgresLedger {
     if (this.failed || !this.revision) throw new Error('POSTGRES_LEDGER_RESTART_REQUIRED');
     const ciphertext = EncryptedStorage.encrypt(plaintext, this.key);
     try {
+      // Revision is read from PostgreSQL and validated as digits. Ciphertext is base64.
       const next = ledgerSql(`UPDATE unified7_ledger SET revision = revision + 1,
         ciphertext = '${ciphertext}', updated_at = now()
         WHERE singleton AND revision = ${this.revision} RETURNING revision;`);
       if (!/^[1-9]\d*$/.test(next)) throw new Error('POSTGRES_LEDGER_CONCURRENT_WRITER');
       this.revision = next;
     } catch (error) {
+      // A lost acknowledgement may follow a successful commit. Fence further writes.
       this.failed = true;
       markPersistenceUnhealthy();
       throw error;
@@ -118,6 +119,18 @@ export function revokePostgresSession(sid: string, expiresAtSeconds: number): bo
 
 function sqlText(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
+}
+
+const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export type TrustGrant = {
+  id: string;
+  subjectId: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: TrustOperation[];
+  expiresAtSeconds: number;
+  actor: string;
+};
 
 export type TrustGrantSummary = {
   id: string;
