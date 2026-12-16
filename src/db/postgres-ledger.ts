@@ -35,7 +35,12 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
   // Prefer sanitized stderr categories over psql's coarse exit code (2 also covers
   // server authentication failures). Never return or log stderr itself.
   const message = stderr.toLowerCase();
-  if (/password authentication failed|no password supplied|authentication failed|sasl authentication failed|role .+ does not exist/.test(message)) {
+  if (/role .+ does not exist/.test(message)) return 'POSTGRES_LEDGER_ROLE_UNKNOWN';
+  if (/database .+ does not exist/.test(message)) return 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE';
+  if (/no pg_hba.conf entry|not permitted to connect|connection authorization failed/.test(message)) {
+    return 'POSTGRES_LEDGER_AUTH_POLICY_DENIED';
+  }
+  if (/password authentication failed|no password supplied|authentication failed|sasl authentication failed/.test(message)) {
     return 'POSTGRES_LEDGER_AUTH_FAILED';
   }
   if (/ssl error|tls error|certificate verify failed|certificate has expired|no pg_hba.conf entry.*ssl|server does not support ssl/.test(message)) {
