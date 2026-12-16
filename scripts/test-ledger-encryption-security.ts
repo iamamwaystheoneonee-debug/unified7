@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
-import { classifyPostgresFailure } from '../src/db/postgres-ledger.js';
+import { classifyPostgresFailure, postgresConnectionEnvironment } from '../src/db/postgres-ledger.js';
 
 const repoRoot = process.cwd();
 const encryptionKey = 'unified7-ledger-encryption-regression-key-2026';
@@ -21,6 +21,23 @@ const originalEnv = {
   OWNER_OPEN_ID: process.env.OWNER_OPEN_ID,
   DISABLE_DEFAULT_OWNER_BOOTSTRAP: process.env.DISABLE_DEFAULT_OWNER_BOOTSTRAP
 };
+
+function testPostgresConnectionEnvironmentParsesProductionUris(): void {
+  const env = postgresConnectionEnvironment(
+    'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8',
+    {}
+  );
+  assert.equal(env.PGHOST, 'neon.example.invalid');
+  assert.equal(env.PGPORT, '5444');
+  assert.equal(env.PGDATABASE, 'neondb');
+  assert.equal(env.PGUSER, 'ledger-user');
+  assert.equal(env.PGPASSWORD, 'p@ss:word');
+  assert.equal(env.PGSSLMODE, 'require');
+  assert.equal(env.PGCHANNELBINDING, 'require');
+  assert.equal(env.PGAPPNAME, 'unified7');
+  assert.equal(env.PGCONNECT_TIMEOUT, '8');
+  assert.notEqual(env.PGDATABASE, 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8');
+}
 
 function testPostgresFailureClassificationIsSanitized(): void {
   const cases = [
@@ -167,7 +184,8 @@ async function testEncryptedReloadUsesAuthenticatedRead(): Promise<void> {
 async function main(): Promise<void> {
   console.log('Running ledger encryption security tests...');
   try {
-    testPostgresFailureClassificationIsSanitized();
+    testPostgresConnectionEnvironmentParsesProductionUris();
+  testPostgresFailureClassificationIsSanitized();
     await withWorkspace(async ledgerPath => {
       process.env.SOVEREIGN_ENCRYPTION_KEY = encryptionKey;
       const sections = { owner: { id: 'test-user' }, accounts: [{ available_minor: '123' }], assets: [{ symbol: 'USD' }] };
