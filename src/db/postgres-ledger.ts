@@ -13,6 +13,31 @@ function markPersistenceUnhealthy(): void {
   persistenceHealthy = false;
 }
 
+/** Map low-level psql failures to fixed, non-sensitive operational categories. */
+export function classifyPostgresFailure(spawnErrorCode: string | undefined, stderr: string): string {
+  if (spawnErrorCode === 'ENOENT') return 'POSTGRES_LEDGER_CLIENT_UNAVAILABLE';
+  if (spawnErrorCode === 'ENOTFOUND' || spawnErrorCode === 'EAI_AGAIN') return 'POSTGRES_LEDGER_DNS_FAILED';
+  if (spawnErrorCode === 'ECONNREFUSED' || spawnErrorCode === 'ETIMEDOUT' ||
+      spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+
+  const message = stderr.toLowerCase();
+  if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
+    return 'POSTGRES_LEDGER_AUTH_FAILED';
+  }
+  if (/could not translate host name|name or service not known|temporary failure in name resolution|no address associated/.test(message)) {
+    return 'POSTGRES_LEDGER_DNS_FAILED';
+  }
+  if (/connection refused|connection timed out|timeout expired|network is unreachable|no route to host|could not connect to server/.test(message)) {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+  if (/relation .+ does not exist|schema .+ does not exist|column .+ does not exist|permission denied for (relation|table|schema)/.test(message)) {
+    return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
+  }
+  return 'POSTGRES_LEDGER_QUERY_FAILED';
+}
+
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
@@ -24,7 +49,10 @@ export function ledgerSql(sql: string): string {
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
-    throw new Error('POSTGRES_LEDGER_QUERY_FAILED');
+    const code = result.error && 'code' in result.error && typeof result.error.code === 'string'
+      ? result.error.code
+      : undefined;
+    throw new Error(classifyPostgresFailure(code, String(result.stderr || '')));
   }
   return result.stdout.trim();
 }
@@ -59,14 +87,12 @@ export class PostgresLedger {
     if (this.failed || !this.revision) throw new Error('POSTGRES_LEDGER_RESTART_REQUIRED');
     const ciphertext = EncryptedStorage.encrypt(plaintext, this.key);
     try {
-      // Revision is read from PostgreSQL and validated as digits. Ciphertext is base64.
       const next = ledgerSql(`UPDATE unified7_ledger SET revision = revision + 1,
         ciphertext = '${ciphertext}', updated_at = now()
         WHERE singleton AND revision = ${this.revision} RETURNING revision;`);
       if (!/^[1-9]\d*$/.test(next)) throw new Error('POSTGRES_LEDGER_CONCURRENT_WRITER');
       this.revision = next;
     } catch (error) {
-      // A lost acknowledgement may follow a successful commit. Fence further writes.
       this.failed = true;
       markPersistenceUnhealthy();
       throw error;
@@ -92,6 +118,19 @@ export function revokePostgresSession(sid: string, expiresAtSeconds: number): bo
 
 function sqlText(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
+}
+
+const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export type TrustGrant = {
+  id: string;
+  subjectId: string;
+  provider: string;
+  providerConnectionId: string;
+  capabilities: TrustOperation[];
+  expiresAtSeconds: number;
+  actor: string;
+};
+
 }
 
 const TRUST_NONCE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
