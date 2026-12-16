@@ -22,7 +22,7 @@ export function verifyExistingAccount(env, read) {
   }
 }
 
-if (require.main === module) {
+export function checkRuntime() {
   try {
     verifyExistingAccount(process.env, () => new PostgresLedger().read());
   } catch {
