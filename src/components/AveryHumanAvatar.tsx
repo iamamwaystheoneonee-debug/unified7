@@ -302,11 +302,18 @@ export default function AveryHumanAvatar({
       className={`relative flex items-center justify-center ${sizeClasses}`}
       title="Click to interact with Avery"
     >
+      <img
+        src="/avery-avatar.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 h-full w-full rounded-full object-cover"
+      />
       <canvas
         ref={canvasRef}
         width={240}
         height={240}
-        className="w-full h-full drop-shadow-2xl select-none cursor-pointer transition-transform hover:scale-105 active:scale-95"
+        className="relative z-10 h-full w-full drop-shadow-2xl select-none cursor-pointer transition-transform hover:scale-105 active:scale-95"
       />
       {state === 'listening' && (
         <span className="absolute bottom-1 bg-rose-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow-lg animate-pulse">
