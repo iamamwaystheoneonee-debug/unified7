@@ -23,7 +23,7 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
   }
   // psql's sqlstate verbosity exposes standardized five-character error codes
   // without logging hostnames, SQL text, usernames, or provider messages.
-  const sqlState = /\\bERROR:\\s*([0-9A-Z]{5})(?::|\\b)/i.exec(stderr)?.[1]?.toUpperCase();
+  const sqlState = /\bERROR:\s*([0-9A-Z]{5})(?::|\b)/i.exec(stderr)?.[1]?.toUpperCase();
   if (sqlState) {
     if (sqlState.startsWith('28')) return 'POSTGRES_LEDGER_AUTH_FAILED';
     if (sqlState.startsWith('08') || sqlState === '57P03') return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
