@@ -64,14 +64,72 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
   return 'POSTGRES_LEDGER_QUERY_FAILED';
 }
 
+export function postgresConnectionEnvironment(
+  databaseUrl: string,
+  baseEnvironment: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error();
+  } catch {
+    throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID');
+  }
+  const decode = (value: string): string => {
+    try { return decodeURIComponent(value); }
+    catch { throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID'); }
+  };
+  const env: NodeJS.ProcessEnv = { ...baseEnvironment };
+  const host = parsed.hostname.replace(/^\\[|\\]$/g, '') || parsed.searchParams.get('host') || '';
+  if (host) env.PGHOST = host;
+  const port = parsed.port || parsed.searchParams.get('port') || baseEnvironment.PGPORT || '5432';
+  env.PGPORT = port;
+  const database = parsed.pathname.replace(/^\\//, '');
+  if (database) env.PGDATABASE = decode(database);
+  else if (!env.PGDATABASE && parsed.username) env.PGDATABASE = decode(parsed.username);
+  if (parsed.username) env.PGUSER = decode(parsed.username);
+  else if (parsed.searchParams.has('user')) env.PGUSER = parsed.searchParams.get('user') || '';
+  if (parsed.password) env.PGPASSWORD = decode(parsed.password);
+  else if (parsed.searchParams.has('password')) env.PGPASSWORD = parsed.searchParams.get('password') || '';
+
+  const parameterEnvironment: Record<string, string> = {
+    sslmode: 'PGSSLMODE',
+    sslrootcert: 'PGSSLROOTCERT',
+    sslcert: 'PGSSLCERT',
+    sslkey: 'PGSSLKEY',
+    sslcrl: 'PGSSLCRL',
+    sslcrldir: 'PGSSLCRLDIR',
+    application_name: 'PGAPPNAME',
+    connect_timeout: 'PGCONNECT_TIMEOUT',
+    target_session_attrs: 'PGTARGETSESSIONATTRS',
+    channel_binding: 'PGCHANNELBINDING',
+    gssencmode: 'PGGSSENCMODE',
+    krbsrvname: 'PGKRBSRVNAME',
+    service: 'PGSERVICE',
+    options: 'PGOPTIONS',
+  };
+  for (const [parameter, environmentName] of Object.entries(parameterEnvironment)) {
+    const value = parsed.searchParams.get(parameter);
+    if (value !== null) env[environmentName] = value;
+  }
+  const databaseOptions = env.PGOPTIONS;
+  env.PGOPTIONS = [databaseOptions, '-c statement_timeout=10000'].filter(Boolean).join(' ');
+  env.PGCONNECT_TIMEOUT = parsed.searchParams.get('connect_timeout') || env.PGCONNECT_TIMEOUT || '5';
+  return env;
+}
+
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
+  const connectionEnvironment = databaseUrl
+    ? postgresConnectionEnvironment(databaseUrl, process.env)
+    : { ...process.env };
+  delete connectionEnvironment.DATABASE_URL;
   const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate'], {
     input: sql,
     encoding: 'utf8',
     timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...(databaseUrl ? { PGDATABASE: databaseUrl } : {}), PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
+    env: connectionEnvironment,
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
