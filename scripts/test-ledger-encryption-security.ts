@@ -37,6 +37,8 @@ function testPostgresConnectionEnvironmentParsesProductionUris(): void {
   assert.equal(env.PGAPPNAME, 'unified7');
   assert.equal(env.PGCONNECT_TIMEOUT, '8');
   assert.notEqual(env.PGDATABASE, 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8');
+  const encodedDatabase = postgresConnectionEnvironment('postgresql://ledger-user:pw@neon.example.invalid/neo%6Edb', {});
+  assert.equal(encodedDatabase.PGDATABASE, 'neondb');
 }
 
 function testPostgresPsqlEnvironmentMatchesProductionPath(): void {
