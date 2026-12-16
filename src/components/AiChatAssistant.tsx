@@ -69,7 +69,7 @@ export default function AiChatAssistant({
   const [inputValue, setInputValue] = useState('');
   const [review, setReview] = useState<AveryDestination>();
   const [loading, setLoading] = useState(false);
-  const [isVoiceEnabled, setIsVoiceEnabled] = useState(true);
+  const [isVoiceEnabled, setIsVoiceEnabled] = useState(() => typeof window !== 'undefined' && typeof window.speechSynthesis?.speak === 'function' && typeof SpeechSynthesisUtterance !== 'undefined');
   const [avatarState, setAvatarState] = useState<AvatarState>('idle');
   const [isListening, setIsListening] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -124,11 +124,16 @@ export default function AiChatAssistant({
       setIsVoiceEnabled(false);
       showToast('Avery female voice speech disabled.', 'info');
     } else {
+      if (typeof window.speechSynthesis?.speak !== 'function' || typeof SpeechSynthesisUtterance === 'undefined') {
+        setAvatarState('idle');
+        showToast('Voice playback is unavailable in this browser. Text chat is still available.', 'info');
+        return;
+      }
       setIsVoiceEnabled(true);
       showToast('Avery realistic female voice speech enabled.', 'success');
       setAvatarState('talking');
       averyAudioEffects.playResponseChime();
-      speakWithAvery('Hello Marcel, I am Avery. Central AI voice and interactive face active.', {
+      speakWithAvery('Hello, I am Avery. Voice replies are on.', {
         onStart: () => setAvatarState('talking'),
         onEnd: () => setAvatarState('idle'),
         onError: () => setAvatarState('idle')
