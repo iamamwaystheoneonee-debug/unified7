@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Clear stale Docker Hub credentials
+        shell: bash
+        run: docker logout docker.io || true
+
       - name: Build the Docker image
         id: docker-build
         shell: bash
