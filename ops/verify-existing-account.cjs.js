@@ -1,6 +1,6 @@
 // Read the existing encrypted snapshot only. Never import the bootstrapping ledger singleton.
 import { spawnSync } from 'node:child_process';
-import { PostgresLedger } from '../src/db/postgres-ledger.js';
+import { classifyPostgresFailure, PostgresLedger } from '../src/db/postgres-ledger.js';
 import { EncryptedStorage } from '../src/lib/encrypted-db.js';
 
 export function verifyExistingAccount(env, read) {
@@ -152,7 +152,7 @@ function diagnosePostgres(env) {
     stage('EXACT_LEDGER_READ', exactRead.reason);
     return exactRead.reason;
   }
-  const match = /^([1-9]\\d*):([A-Za-z0-9+/=]+)$/.exec(exactRead.output);
+  const match = /^([1-9]\d*):([A-Za-z0-9+/=]+)$/.exec(exactRead.output);
   if (!match) {
     stage('EXACT_LEDGER_READ', 'POSTGRES_LEDGER_RESTORE_REQUIRED');
     return 'POSTGRES_LEDGER_RESTORE_REQUIRED';
