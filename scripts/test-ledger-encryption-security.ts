@@ -39,7 +39,7 @@ function testPostgresConnectionEnvironmentParsesProductionUris(): void {
   assert.notEqual(env.PGDATABASE, 'postgresql://ledger-user:p%40ss%3Aword@neon.example.invalid:5444/neondb?sslmode=require&channel_binding=require&application_name=unified7&connect_timeout=8');
   const encodedDatabase = postgresConnectionEnvironment('postgresql://ledger-user:pw@neon.example.invalid/neo%6Edb', {});
   assert.equal(encodedDatabase.PGDATABASE, 'neondb');
-  const queryDatabase = postgresConnectionEnvironment('postgresql://u:p@neon.example.invalid/path?dbname=ledger%252Farchive&password=query+password', {});
+  const queryDatabase = postgresConnectionEnvironment('postgresql://u@neon.example.invalid/path?dbname=ledger%252Farchive&password=query+password', {});
   assert.equal(queryDatabase.PGDATABASE, 'ledger%2Farchive', 'query parameters are percent-decoded exactly once');
   assert.equal(queryDatabase.PGPASSWORD, 'query+password', 'a literal plus in an RFC 3986 query value remains a plus');
 }
