@@ -14,7 +14,7 @@ function markPersistenceUnhealthy(): void {
 }
 
 /** Map low-level psql failures to fixed, non-sensitive operational categories. */
-export function classifyPostgresFailure(spawnErrorCode: string | undefined, stderr: string): string {
+export function classifyPostgresFailure(spawnErrorCode: string | undefined, stderr: string, exitCode?: number | null): string {
   if (spawnErrorCode === 'ENOENT') return 'POSTGRES_LEDGER_CLIENT_UNAVAILABLE';
   if (spawnErrorCode === 'ENOTFOUND' || spawnErrorCode === 'EAI_AGAIN') return 'POSTGRES_LEDGER_DNS_FAILED';
   if (spawnErrorCode === 'ECONNREFUSED' || spawnErrorCode === 'ETIMEDOUT' ||
@@ -33,6 +33,9 @@ export function classifyPostgresFailure(spawnErrorCode: string | undefined, stde
     if (sqlState === '57014') return 'POSTGRES_LEDGER_QUERY_TIMEOUT';
     return `POSTGRES_LEDGER_SQLSTATE_${sqlState}`;
   }
+  if (exitCode === 2) return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  if (exitCode === 1) return 'POSTGRES_LEDGER_PSQL_CLIENT_FAILED';
+  if (exitCode === 3) return 'POSTGRES_LEDGER_SQL_EXECUTION_FAILED';
   const message = stderr.toLowerCase();
   if (/password authentication failed|no password supplied|authentication failed|role .+ does not exist/.test(message)) {
     return 'POSTGRES_LEDGER_AUTH_FAILED';
@@ -63,7 +66,7 @@ export function ledgerSql(sql: string): string {
     const code = result.error && 'code' in result.error && typeof result.error.code === 'string'
       ? result.error.code
       : undefined;
-    throw new Error(classifyPostgresFailure(code, String(result.stderr || '')));
+    throw new Error(classifyPostgresFailure(code, String(result.stderr || ''), result.status));
   }
   return result.stdout.trim();
 }
