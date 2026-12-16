@@ -3398,6 +3398,28 @@ export default function App() {
         {/* --- Tab: User Profile Hub (KYC, Security, Google Drive, Account Settings) --- */}
         {(currentTab === 'profile' || currentTab === 'onboarding') && (
           <div className="max-w-6xl mx-auto">
+            {currentTab === 'profile' && (
+              <section aria-labelledby="ownership-title" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 text-slate-900">
+                <h2 id="ownership-title" className="text-lg font-bold">Ownership and legal records</h2>
+                <p className="my-2 text-sm">Review the original charters, declarations and deeds in your signed-in Google Drive. Each link searches by filename so you can compare versions without making private documents public.</p>
+                <ul className="my-4 grid gap-3 sm:grid-cols-2">
+                  {[
+                    ['Master charter and consolidated deeds','SOVEREIGN_MASTER_CHARTER'],
+                    ['Principal manifesto','SOVEREIGN_PRINCIPAL_MANIFESTO'],
+                    ['Genesis authority deed','GENESIS_AUTHORITY_DEED'],
+                    ['Technology ownership deed','SOVEREIGN_TECHNOLOGY_DEED'],
+                    ['Patent charter and IP claims','SOVEREIGN_PATENT_CHARTER'],
+                    ['Interac hub deed','INTERAC_SOVEREIGN_HUB_DEED'],
+                    ['Manulife rail deed','MANULIFE_SOVEREIGN_RAIL_DEED'],
+                    ['Production certification','SOVEREIGN_PRODUCTION_CERTIFICATION']
+                  ].map(([label, file]) => (
+                    <li key={file}><a className="text-sm font-semibold text-indigo-700 underline" target="_blank" rel="noopener noreferrer"
+                      href={'https://drive.google.com/drive/u/0/search?q=' + encodeURIComponent(file + '.pdf')}>{label}</a></li>
+                  ))}
+                </ul>
+                <p className="text-xs text-slate-600">These records describe claims and agreements. Confirm title, patent grants, provider authority and available funds with the issuing parties. Opening a record grants no permissions to Avery and cannot authorize a payment.</p>
+              </section>
+            )}
             <ErrorBoundary name="UserProfileHubTab">
               <UserProfileHub
                 userEmail={userEmail}
@@ -4687,6 +4709,16 @@ export default function App() {
 
       {/* Avery Intelligence Chat Drawer */}
       <AiChatAssistant
+        key={isAuthenticated ? userEmail : ''}
+        account={isAuthenticated ? userEmail : ''}
+        onReview={(destination) => {
+          if (destination === 'send') {
+            setSendReceiveAction('send');
+            setIsSendReceiveOpen(true);
+            return;
+          }
+          setCurrentTab(destination);
+        }}
         isOpen={isAiAssistantOpen}
         onClose={() => setIsAiAssistantOpen(false)}
         showToast={showToast}
