@@ -12,9 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Clear stale Docker Hub credentials
+      - name: Use isolated anonymous Docker credentials
         shell: bash
-        run: docker logout docker.io || true
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-public"
+          mkdir -p "$DOCKER_CONFIG"
+          printf '{}' > "$DOCKER_CONFIG/config.json"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
 
       - name: Build the Docker image
         id: docker-build
