@@ -16,6 +16,16 @@ jobs:
         id: docker-build
         shell: bash
         run: docker build . --file Dockerfile --tag "unified7-ci:${GITHUB_SHA}" 2>&1 | tee docker-build.log
+      - name: Show Docker build failure details
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f docker-build.log ]]; then
+            tail -n 160 docker-build.log
+          else
+            echo "docker-build.log was not created"
+          fi
+
       - name: Upload Docker build log
         if: always()
         uses: actions/upload-artifact@v7
