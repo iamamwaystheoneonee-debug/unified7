@@ -1,3 +1,21 @@
+## Lead Integrator checkpoint — 2026-12-17 20:44 UTC
+
+### Integrations & Infrastructure
+- Repository transfer verified: repository ID 1377505072 in `iamamwaystheoneonee-debug/unified7`; `integration/local-development` is 21 ahead/0 behind `804916da`. Main `fde5d89f33caed79449f3c110fe0f145ca5f8468`, nine GitHub Actions push workflows successful and all four returned CircleCI statuses successful. Main config parity is not complete: Render is Docker/free, one web instance tracking new repository/main, autoDeploy yes, no configured health-check path or disk returned; repository `render.yaml` describes a different starter/node service. No live settings changed.
+- Render deploy `dep-dci3ic59fdbs738sv8c0` completed 19:35:36 UTC on current main, status live; supersedes the 10:35 failed record in the preceding checkpoint. Four web services, zero dedicated workers returned. Live deploy record alone is not authenticated financial or always-on proof.
+- Avery graceful shutdown: [draft PR #255](https://github.com/iamamwaystheoneonee-debug/unified7/pull/255), head `2c181b08539cfea8d3619de0e09d32f78eea8858`. Stops new role leases after SIGTERM/SIGINT, drains existing bounded observe-and-propose leases, aborts idle polling and supervisor restart waits. Four files under ops/avery, no conflicting open PR files. Red/green test-first evidence: original lease tests exposed 3 failures; idle delay helper absent in baseline. Targeted worker/retry/store/operational-handler/awareness Node tests: 20 passed, 0 failed; both entrypoint syntax checks passed. Full checkout blocked by TLS certificate trust error; full npm and live PostgreSQL suites not run locally. PR CI/review pending. Rollback: close draft or revert its four commits. No production infrastructure provisioned.
+- Provider callback source `api/settlementCallback.ts` remains fail-closed HTTP 503 with no ledger mutation. Native verification, durable inbox, retry/reconciliation acceptance remain pending.
+- Trust Mesh awareness PR #231 is merged; do not duplicate its changes. Open scopes before #255 creation: #237 Dockerfile/studio startup, #242 production probes, #254 status board. Wallet owns asset sync and Core owns ledger/auth/recovery; no edit to their code. Dedicated worker database/role, restart/recovery proof, bounded handler deadlines, observable liveness/alerts and owner-approved budget/deploy remain gates; hourly tasks are not verified 24/7 runtime.
+
+### Application & Quality / AutoSort
+- Main `server.ts` lines 15124–15204 now contains mounted Drive handlers. GET extracts incoming Authorization bearer (UI supplies the app session JWT) or header and forwards it to Google's files API; if unsuccessful, responds success with two synthetic files and fresh timestamp. POST responds success without performing sync. **Material privacy/truthfulness defect**: do not consider these endpoints evidence of Google OAuth, backup, production linkage or sync; do not exercise them using owner credentials. App component still initializes linked status and shows Wise verified/active and fabricated size. Next scoped review should fail closed, prevent app bearer forwarding, require owner-bound Trust Mesh/Google consent, remove dummy metadata, and test failure, owner isolation and no outbound request of app JWT.
+- AutoSort PR #138 is closed unmerged, not an active competing proposal. Recovered archive identity remains as previously recorded (SHA-256 8c47f3d23c384a03d960bb55089dc64c96a44cebdea4d605e52e01312bb15cc4, standalone snapshot). Reuse only capability map; preserve quarantine, strict server limits, privacy, provenance, approval, durable storage and separate ledger. Coordinate changes to shared server/auth contracts with Core before integration; no archive file overlay.
+- Authenticated browser journeys, live wallet sync, fresh mainnet price coverage, and digital twin runtime still unverified this run. Do not equate CI or a Render live status with actual funds or profits.
+
+No main merge, production deploy/settings change, resource creation, spending, ledger/wallet/key/credential/KYC/profile/audit change or financial execution. This status-only commit extends #254, preserves prior chronology, and can be reverted independently.
+
+---
+
 ## Lead Integrator checkpoint — 2026-12-17 18:23 UTC
 
 ### Integrations & Infrastructure
