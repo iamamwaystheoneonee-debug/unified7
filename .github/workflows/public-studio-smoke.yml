@@ -1,0 +1,90 @@
+name: Public Studio smoke test
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/public-studio-smoke.yml'
+permissions: {}
+jobs:
+  public-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check the deployed Studio without credentials
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          async function get(path, type) {
+            const response = await fetch('https://sovereigns.ca' + path, {
+              redirect: 'error', signal: AbortSignal.timeout(20000),
+              headers: {'Cache-Control': 'no-cache'}
+            });
+            assert.equal(response.status, 200);
+            assert.match(response.headers.get('content-type') || '', type);
+            const body = await response.text();
+            assert.ok(body.trim());
+            return {body, headers: response.headers};
+          }
+          const health = JSON.parse((await get('/api/healthz', /^application\/json/i)).body);
+          assert.equal(health.service, 'unified7');
+          assert.equal(health.status, 'alive');
+          assert.equal(health.mode, 'studio');
+          assert.equal(health.financialReady, false);
+          console.log('Studio live, financial readiness disabled');
+          const home = await get('/', /^text\/html/i);
+          assert.match(home.headers.get('content-security-policy') || '', /script-src 'self'/);
+          assert.match(home.headers.get('permissions-policy') || '', /microphone=\(self\)/);
+          for (const [extension, type] of [['js', /javascript/i], ['css', /^text\/css/i]]) {
+            const path = Array.from(home.body.matchAll(/(?:src|href)="(\/assets\/[\w.-]+)"/g),
+              match => match[1]).find(value => value.endsWith('.' + extension));
+            assert.ok(path, 'Missing ' + extension + ' reference');
+            await get(path, type);
+            console.log(extension + ' asset served');
+          }
+          NODE
+      - name: Exercise public navigation in an anonymous browser
+        run: |
+          chromedriver --port=9515 > "$RUNNER_TEMP/driver.log" 2>&1 &
+          driver=$!
+          trap 'kill "$driver" || true' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:9515/status >/dev/null
+          python3 - <<'PY'
+          import json, time, urllib.request
+
+          def post(route, data):
+              request = urllib.request.Request('http://127.0.0.1:9515/session' + route,
+                  json.dumps(data).encode(), {'Content-Type': 'application/json'})
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  return json.load(response)['value']
+
+          session = post('', {'capabilities': {'alwaysMatch': {
+              'browserName': 'chrome', 'goog:chromeOptions': {
+                  'args': ['--headless=new', '--window-size=1440,960', '--use-fake-ui-for-media-stream=deny']
+              }
+          }}})
+          base = '/' + session['sessionId']
+          def evaluate(script, *args):
+              return post(base + '/execute/sync', {'script': script, 'args': args})
+
+          def wait(script, label):
+              for _ in range(60):
+                  if evaluate(script, label):
+                      return
+                  time.sleep(0.25)
+              raise RuntimeError('Navigation failed for ' + label)
+
+          post(base + '/url', {'url': 'https://sovereigns.ca/'})
+          nav = """
+              if (location.origin !== 'https://sovereigns.ca') return false;
+              const button = [...document.querySelectorAll('nav button')]
+                  .find(el => el.innerText.trim() === arguments[0]);
+              if (!button || !button.offsetWidth || button.disabled) return false;
+          """
+          for label in ['Capabilities', 'Architecture', 'Readiness', 'Stage']:
+              wait(nav + 'window.previousText = document.body.innerText; button.click(); return true;', label)
+              wait(nav + """
+                  return getComputedStyle(button).borderBottomWidth !== '0px' &&
+                      document.body.innerText !== window.previousText;
+              """, label)
+              print(label, 'opened')
+          PY

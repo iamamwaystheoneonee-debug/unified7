@@ -65,6 +65,12 @@ function createStudio(root = path.join(__dirname, 'studio')) {
       return send(405,json,'{"ok":false,"error":"READ_ONLY"}');
     }
     if (route === '/healthz' || route === '/api/healthz') return send(200,json,health);
+    // Studio serves static assets only. Its liveness cannot attest provider access.
+    if (route === '/api/health') {
+      return send(200, json, JSON.stringify({
+        ok: true, mode: 'studio', geminiConfigured: false, financialReady: false
+      }));
+    }
     if (route === '/favicon.ico') return send(200,'image/svg+xml',icon);
     const resource = files.get(route);
     if (!resource) return send(404,json,'{"ok":false,"error":"UNAVAILABLE_IN_STUDIO"}');
