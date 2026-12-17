@@ -135,6 +135,14 @@
       "status": "verified",
       "scope": "GitHub push runs 9/9 successful and CircleCI 4/4 successful. Excludes feature branch and production.",
       "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/49126397513"
+    },
+    {
+      "id": "studio-public-browser-256",
+      "date": "2026-12-17",
+      "commit": "f95a9c811348a02280562d5d0a2abe50b7443677",
+      "status": "verified",
+      "scope": "Anonymous Chrome navigation on sovereigns.ca through Capabilities, Architecture, Readiness and Stage. Public health reported Studio with financial readiness disabled. Commit identifies the probe only. No account or provider verification.",
+      "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/50168387888"
     }
   ]
 }
