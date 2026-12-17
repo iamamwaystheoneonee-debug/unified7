@@ -42,3 +42,49 @@ jobs:
             console.log(extension + ' asset served');
           }
           NODE
+      - name: Exercise public navigation in an anonymous browser
+        run: |
+          chromedriver --port=9515 > "$RUNNER_TEMP/driver.log" 2>&1 &
+          driver=$!
+          trap 'kill "$driver" || true' EXIT
+          curl --retry 5 --retry-connrefused -fsS http://127.0.0.1:9515/status >/dev/null
+          python3 - <<'PY'
+          import json, time, urllib.request
+
+          def post(route, data):
+              request = urllib.request.Request('http://127.0.0.1:9515/session' + route,
+                  json.dumps(data).encode(), {'Content-Type': 'application/json'})
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  return json.load(response)['value']
+
+          session = post('', {'capabilities': {'alwaysMatch': {
+              'browserName': 'chrome', 'goog:chromeOptions': {
+                  'args': ['--headless=new', '--window-size=1440,960', '--use-fake-ui-for-media-stream=deny']
+              }
+          }}})
+          base = '/' + session['sessionId']
+          def evaluate(script, *args):
+              return post(base + '/execute/sync', {'script': script, 'args': args})
+
+          def wait(script, label):
+              for _ in range(60):
+                  if evaluate(script, label):
+                      return
+                  time.sleep(0.25)
+              raise RuntimeError('Navigation failed for ' + label)
+
+          post(base + '/url', {'url': 'https://sovereigns.ca/'})
+          nav = """
+              if (location.origin !== 'https://sovereigns.ca') return false;
+              const button = [...document.querySelectorAll('nav button')]
+                  .find(el => el.innerText.trim() === arguments[0]);
+              if (!button || !button.offsetWidth || button.disabled) return false;
+          """
+          for label in ['Capabilities', 'Architecture', 'Readiness', 'Stage']:
+              wait(nav + 'window.previousText = document.body.innerText; button.click(); return true;', label)
+              wait(nav + """
+                  return getComputedStyle(button).borderBottomWidth !== '0px' &&
+                      document.body.innerText !== window.previousText;
+              """, label)
+              print(label, 'opened')
+          PY
