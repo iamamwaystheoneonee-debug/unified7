@@ -40,3 +40,43 @@ test('parallel execution respects concurrency and excludes unavailable leases',a
  assert.ok(!completed.includes('role-5'));
  await assert.rejects(runDueAgents({registry:{roles},store,handlers,concurrency:6}),/Invalid worker concurrency/);
 });
+
+test('shutdown requested before a cycle does not claim any roles',async()=>{
+ const controller=new AbortController();
+ controller.abort();
+ const registry={roles:[{id:'first',mode:'observe-and-propose',intervalSeconds:60}]};
+ const claims=[];
+ const store={claimDue:async id=>{claims.push(id);return {id};},complete:async()=>{},fail:async()=>{}};
+ const results=await runDueAgents({registry,store,handlers:{first:async()=>({ok:true})},signal:controller.signal});
+ assert.deepEqual(results,[]);
+ assert.deepEqual(claims,[]);
+});
+
+test('shutdown drains already-claimed work without claiming later roles',async()=>{
+ const controller=new AbortController();
+ const registry={roles:['first','second'].map(id=>({id,mode:'observe-and-propose',intervalSeconds:60}))};
+ const calls=[];
+ const store={claimDue:async id=>{calls.push('claim:'+id);return {id};},complete:async l=>calls.push('complete:'+l.id),fail:async()=>assert.fail('unexpected failure')};
+ const handlers={first:async()=>{controller.abort();return {ok:true};},second:async()=>({ok:true})};
+ assert.deepEqual(await runDueAgents({registry,store,handlers,concurrency:1,signal:controller.signal}),[{id:'first',status:'completed'}]);
+ assert.deepEqual(calls,['claim:first','complete:first']);
+});
+
+test('shutdown during an in-flight claim drains that lease and stops subsequent claims',async()=>{
+ const controller=new AbortController();
+ const registry={roles:['first','second'].map(id=>({id,mode:'observe-and-propose',intervalSeconds:60}))};
+ const calls=[];
+ const store={claimDue:async id=>{calls.push('claim:'+id);controller.abort();return {id};},complete:async l=>calls.push('complete:'+l.id),fail:async()=>assert.fail('unexpected failure')};
+ const handlers={first:async()=>({ok:true}),second:async()=>({ok:true})};
+ assert.deepEqual(await runDueAgents({registry,store,handlers,concurrency:1,signal:controller.signal}),[{id:'first',status:'completed'}]);
+ assert.deepEqual(calls,['claim:first','complete:first']);
+});
+
+test('shutdown cancels an idle worker delay rather than waiting for the next poll',{timeout:1000},async()=>{
+ const {waitForWorkerDelay}=await import('./enterprise-worker.mjs');
+ const controller=new AbortController();
+ const pending=waitForWorkerDelay(30000,controller.signal);
+ controller.abort();
+ await pending;
+ await waitForWorkerDelay(30000,controller.signal);
+});
