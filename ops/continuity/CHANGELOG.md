@@ -41,3 +41,7 @@
 ## 2026-12-16
 - 2026-12-16 UTC, lead integration. #239 fcbb888a and #240 c4a898d0 merged. GitHub Actions passed for PR heads 8e6f70a9 and 93525194. Existing account login and private ledger restoration remain untested. Public roots served Studio. #241 at 5cf00edc passed 16 GitHub workflows, CircleCI validate failed.
 - #243 at 4da04bba reuses in-session signer verification by recovered address. Public observations and local proof do not extend delegation. No new receiving address, account registration, grant activation, signing, broadcast, or settlement observed. Preserve all previous records. Verify private runtime and grant scope before execution.
+
+## 2026-12-17
+- Render reported fde5d89 live. PR #256 at 1af0e1930f9a915970f959a2b0eeaea25be17cea verified the public sovereigns.ca Studio health response, financialReady false, HTML, browser policy headers and linked JS/CSS in https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/50165809894. The probe does not attest the origin commit or account readiness.
+- Read-only Neon inspection found no ledger row in the production branch default database. No import or activation performed. Original December artifacts and independent approval digests remain unverified.
