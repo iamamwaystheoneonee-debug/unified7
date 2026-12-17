@@ -1,3 +1,16 @@
+## Lead Integrator checkpoint — 2026-12-17 18:23 UTC
+
+### Integrations & Infrastructure
+- Main `fde5d89f33caed79449f3c110fe0f145ca5f8468`: nine returned push workflows successful; four CircleCI contexts successful (validate, portable-postgres, portable-terraform, recovery-docker). Integration branch is 21 ahead / 0 behind `804916da`.
+- Render latest returned deployment `dep-dchrlmrl550s73ehkaeg` failed at 10:35 UTC on older `d58c9551`; four web services, zero dedicated workers. No verified persistent runtime. Provider-native authentication, replay/lease recovery and reconciliation remain acceptance gates, not newly tested.
+
+### Application & Quality
+- Open PR search returned: https://github.com/iamamwaystheoneonee-debug/unified7/pull/242, https://github.com/iamamwaystheoneonee-debug/unified7/pull/237 . Authenticated UI/API and browser regression evidence not obtained. AutoSort archive recovery remains recorded below; secure quarantine, owner isolation, durable storage and audit recovery remain required.
+- Wallet owns asset sync and Core owns ledger/schema recovery; no overlapping source changes. Avery persistent runtime and digital twin remain unverified.
+- Documentation-only proposal; historical entries below retained. No independent executable tests run. Rollback: revert this status-only commit. No production or financial changes authorized or made.
+
+---
+
 ## Lead Integrator status — 2026-12-06 15:18 UTC
 
 Fresh run evidence. No production or financial state was changed.
