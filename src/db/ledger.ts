@@ -1166,6 +1166,14 @@ class RelationalLedgerDatabase {
         .map(u => ({ id: u.id }));
     }
 
+    // Password recovery binds the token to both the original account and its email.
+    if (formattedSql === 'SELECT * FROM users WHERE id = ? AND LOWER(email) = ?') {
+      const [id, email] = params;
+      if (typeof id !== 'string' || !id || typeof email !== 'string' || !email) return [];
+      const targetState = this.transactionSnapshot || this.state;
+      return targetState.users.filter(u => u.id === id && u.email.toLowerCase() === email);
+    }
+
     // 1.2 SELECT * FROM users WHERE email = ? / LOWER(email) = ?
     if (formattedSql.startsWith('SELECT * FROM users WHERE') && formattedSql.toLowerCase().includes('email')) {
       const [email] = params;
