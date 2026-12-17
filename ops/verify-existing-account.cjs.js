@@ -90,8 +90,15 @@ function diagnosePostgres(env) {
   }
   stage('DATABASE_URL_FORMAT', 'PASS');
 
-  const host = parsed.hostname;
-  const port = parsed.port || '5432';
+  const hasCompleteExplicitLibpqCredentials = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD']
+    .every(name => Boolean(env[name]?.trim()));
+  const connectionEnvironment = postgresPsqlEnvironment(databaseUrl, env);
+  stage('POSTGRES_CONFIG_SOURCE', hasCompleteExplicitLibpqCredentials ? 'EXPLICIT_LIBPQ' : 'DATABASE_URL');
+
+  // Probe the same effective endpoint that runPsql will use. A stale direct URL
+  // must not cause diagnostics to probe a different host from the validated PG* binding.
+  const host = connectionEnvironment.PGHOST || parsed.hostname;
+  const port = connectionEnvironment.PGPORT || parsed.port || '5432';
   if (!networkProbe(DNS_PROBE, [host])) {
     stage('DNS_RESOLUTION', 'POSTGRES_LEDGER_DNS_FAILED');
     return 'POSTGRES_LEDGER_DNS_FAILED';

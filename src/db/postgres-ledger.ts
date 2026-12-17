@@ -89,6 +89,21 @@ export function postgresConnectionEnvironment(
     parameters.set(key, value);
   }
   const env: NodeJS.ProcessEnv = { ...baseEnvironment };
+  const hasCompleteExplicitLibpqCredentials = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD']
+    .every(name => Boolean(baseEnvironment[name]?.trim()));
+
+  // Render may expose a previously validated Neon connection as discrete PG* secrets
+  // through a linked environment group while retaining an older direct DATABASE_URL.
+  // When the complete credential tuple exists, preserve it as the authoritative source;
+  // parsing the URI here would silently overwrite the validated host, role and password.
+  if (hasCompleteExplicitLibpqCredentials) {
+    env.PGPORT = baseEnvironment.PGPORT?.trim() || '5432';
+    env.PGSSLMODE = baseEnvironment.PGSSLMODE?.trim() || 'verify-full';
+    env.PGCONNECT_TIMEOUT = baseEnvironment.PGCONNECT_TIMEOUT?.trim() || '5';
+    env.PGOPTIONS = [baseEnvironment.PGOPTIONS, '-c statement_timeout=10000'].filter(Boolean).join(' ');
+    return env;
+  }
+
   const host = parsed.hostname.replace(/^\[|\]$/g, '') || parameters.get('host') || '';
   if (host) env.PGHOST = host;
   const port = parsed.port || parameters.get('port') || baseEnvironment.PGPORT || '5432';
