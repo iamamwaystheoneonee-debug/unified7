@@ -60,6 +60,12 @@ async function check() {
       assert.equal(health.mode,'studio');
       assert.equal(health.financialReady,false);
     }
+    const status = JSON.parse((await request('/api/health',200)).body);
+    assert.deepEqual(status, {
+      ok: true, mode: 'studio', geminiConfigured: false, financialReady: false
+    });
+    assert.equal((await request('/api/health',200,'HEAD')).body,'');
+    await request('/api/health',405,'POST');
     for (const route of ['/api/avery/memory','/api/v1/wallets','/server.cjs','/private.js','/assets/.hidden.js','/assets/demo.js.map','/assets/../index.html','/assets/%2e%2e/index.html']) await request(route,404);
     for (const method of ['POST','PUT','DELETE','PATCH']) await request('/api/avery/deploy/render',405,method);
     console.log('Avery studio HTTP and isolation checks passed');
