@@ -47,3 +47,4 @@
 
 ## 2026-12-18
 - 9f41e4e1275892202ac096f642effd9ca0f60ccb installed on Termux and verified on GitHub main. Added ETH support, saved recipient handling, Circle configuration aliases and an encrypted export route in Studio. Render dep-dcic1l8u01pc73cc9fq0 live. Local tests passed on retry. Production financial recovery hold preserved.
+- 2026-12-18 93cbfc7b. Installed the prior u7-send loopback signer adapter with EIP-191 and exact signed transaction checks. Existing PIN vault format retained for reads. No browser, production or server changes. Android integration and full tests passed.

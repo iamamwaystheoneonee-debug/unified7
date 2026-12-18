@@ -151,6 +151,14 @@
       "status": "directly_observed",
       "scope": "Android ARM64 Node 24.17.0. Installed modules compared, nine standalone tests passed, hardware-backed isolated PIN enrollment and reopen passed. Mainnet block 26655054 balance reads. Studio HTTP isolation and export tests passed. Repository lint, build and npm test passed during integration after startup timeout retry. No owner proof, live Circle check or transfer.",
       "evidence": "Render dep-dcic1l8u01pc73cc9fq0 live on srv-dandh86gekts738k9tpg. Both sovereigns.ca and unified7-wszf.onrender.com served exact committed /u7 and /u7.js bytes, financialReady false. Workflow dispatch HTTP 422 disabled, no CI claim."
+    },
+    {
+      "id": "u7-local-signer-20261218",
+      "date": "2026-12-18",
+      "commit": "93cbfc7ba049e15df6e3ad56b4a69756953534ba",
+      "status": "directly_observed",
+      "scope": "Termux Android ARM64. Installed modules compared. Eleven standalone tests, npm run lint, npm test passed. Isolated loopback EIP-191 signer, hardware-backed PIN enrollment and history reopen after removing environment binding passed. No live transaction.",
+      "evidence": "December 7 historical signing report inspected. Successful reported EIP-191 signer, expected and recovered addresses match local registration. Prior u7-send uses U7_SIGNER_RPC. Historical proof retained separately from current endpoint availability."
     }
   ]
 }
