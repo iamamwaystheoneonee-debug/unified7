@@ -68,3 +68,51 @@ test('ETH transfers reserve gas and parse exact wei without USDC rounding',()=>{
   assert.throws(()=>checkGas(20999n,fees,52501n,0n))
   assert.throws(()=>checkGas(21000n,{...fees,maxPriorityFeePerGas:3n},52501n,1n))
 })
+
+import {localBinding,localSigner} from './local-signer.mjs'
+import {getBytes} from 'ethers'
+
+test('legacy signer stays local and session restrictions cannot silently disappear',()=>{
+  for (const url of ['https://example.org','http://127.0.0.1.example.org','file:///tmp/private','http://user@127.0.0.1'])
+    assert.throws(()=>localBinding({U7_SIGNER_RPC:url}))
+  assert.throws(()=>localBinding({U7_SIGNER_RPC:'http://127.0.0.1',U7_SESSION_FILE:'session'}))
+})
+
+test('existing signer challenge, chain, account recheck and raw transaction verification',async t=>{
+  const binding = localBinding({U7_SIGNER_RPC:'http://127.0.0.1:8545/'})
+  let active = from
+  let chain = '0x1'
+  let requested = 0
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,binding.url)
+    assert.equal(options.redirect,'error')
+    const {id,method,params} = JSON.parse(options.body)
+    let result
+    switch(method) {
+      case 'eth_accounts': result = [active]; break
+      case 'eth_chainId': result = chain; break
+      case 'personal_sign':
+        assert.equal(params[1],from)
+        result = await signer.signMessage(getBytes(params[0]))
+        break
+      case 'eth_signTransaction': {
+        requested++
+        const {gas,from:sender,...tx} = params[0]
+        assert.equal(sender,from)
+        result = {raw:await signer.signTransaction({...tx,gasLimit:gas,type:2})}
+        break
+      }
+      default: assert.fail('Unexpected signer method')
+    }
+    return Response.json({jsonrpc:'2.0',id,result})
+  })
+  const local = await localSigner(binding,from)
+  const tx = {chainId:1,type:2,nonce:0,to,data:'0x',gasLimit:21000n,value:1n,maxFeePerGas:2n,maxPriorityFeePerGas:1n}
+  assert.ok(verifySigned(await local.signTransaction(tx),tx,from))
+  active = to
+  await assert.rejects(local.signTransaction(tx),/Account unavailable/)
+  active = from
+  chain = '0xa'
+  await assert.rejects(local.signTransaction(tx),/Wrong network/)
+  assert.equal(requested,1)
+})

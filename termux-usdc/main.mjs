@@ -5,6 +5,7 @@ import {homedir} from 'node:os'
 import {setTimeout as wait} from 'node:timers/promises'
 import {JsonRpcProvider,formatEther,formatUnits,getAddress,ZeroAddress} from 'ethers'
 import {ETHEREUM_USDC} from './native-usdc-receipt.ts'
+import {localBinding,localSigner} from './local-signer.mjs'
 import {circleBalances} from './circle.mjs'
 import {registered,recipients,intent,snapshot,quote,status} from './wallet.mjs'
 import {deviceBinding,deviceSecret,authorize,seal,unlock,openExport,reserveAttempt,verifySigned} from './security.mjs'
@@ -83,7 +84,7 @@ function registration() {
 
 const reset = {count:0,until:0}
 let stage = 'Cannot verify registration from recovery records.'
-async function setup(from) {
+async function browserSource(from) {
   stage = 'Matching encrypted browser vault export required. No PIN enrolled.'
   const dirs = [home+'/.unified7/usdc',home+'/storage/downloads','/sdcard/Download']
   const candidates = []
@@ -100,15 +101,34 @@ async function setup(from) {
       } catch { /* Ignore unrelated files. The selected vault must pass authentication. */ }
     }
   }
-  if (!candidates.length) console.log('Open https://sovereigns.ca/u7 in the original wallet browser to export an encrypted backup. Never enter a key or seed.')
+  if (!candidates.length) console.log('U7_SIGNER_RPC is unset. No matching encrypted file in Termux storage or Downloads. Open https://sovereigns.ca/u7 in the original wallet browser to export an encrypted backup. Never enter a key or seed.')
   const file = candidates.length === 1 ? candidates[0].path : ask('Encrypted vault export file path (u7-vault.json)')
   const bundle = read(file)
   const record = bundle.record ?? bundle
   stage = 'Vault address or passphrase mismatch. Setup incomplete.'
   if (getAddress(record.metadata.address) !== from) throw Error()
   const secrets = await openExport(record,ask('Browser vault passphrase (once)',true),from)
-  stage = 'Signer does not match registered address. Setup incomplete.'
-  const signer = await authorize(secrets,from)
+  return {source:{secrets},contacts:recipients(bundle.recipients || [])}
+}
+
+async function connect(source,from) {
+  if (source.local) {
+    stage = process.env.U7_SESSION_FILE
+      ? 'Legacy session requires hosted inventory verification. Local-only mode cannot forward its credential.'
+      : 'Local signer unavailable or denied eth_accounts, mainnet eth_chainId or the EIP-191 personal_sign challenge.'
+    return localSigner(source.local,from)
+  }
+  stage = 'Browser signer authorization failed.'
+  return authorize(source.secrets,from)
+}
+
+async function setup(from) {
+  stage = process.env.U7_SESSION_FILE ? 'Hosted session scope cannot be checked in local-only mode.' :
+    'U7_SIGNER_RPC must be an HTTP(S) signer on 127.0.0.1.'
+  const {source,contacts} = process.env.U7_SIGNER_RPC
+    ? {source:{local:localBinding(process.env)},contacts:[]}
+    : await browserSource(from)
+  const signer = await connect(source,from)
   console.log('Signer verified',signer.address)
   stage = 'Choose matching PINs with 8–32 digits.'
   const pin = ask('Create PIN (8–32 digits)',true)
@@ -116,10 +136,12 @@ async function setup(from) {
   stage = 'Android Keystore binding failed. Check Termux:API. Setup incomplete.'
   const {binding,device,hardware} = deviceBinding()
   console.log('Keystore reports hardware protection:',hardware)
-  const box = await seal(pin,secrets,from,device)
-  await authorize(await unlock(pin,box,from,deviceSecret(binding)),from)
+  const box = await seal(pin,source,from,device)
+  const restored = await unlock(pin,box,from,deviceSecret(binding))
+  if (json(restored) !== json(source)) throw Error()
+  stage = 'Cannot persist enrollment.'
   save('attempts.json',reset)
-  save('wallet.json',{from,binding,box,contacts:recipients(bundle.recipients || [])})
+  save('wallet.json',{version:2,from,binding,box,contacts})
   console.log('Setup complete. Android Keystore bound.')
 }
 
@@ -132,10 +154,11 @@ async function login(wallet) {
   const device = deviceSecret(wallet.binding)
   save('attempts.json',reserveAttempt(state,Date.now()))
   stage = 'Unlock failed. Five failed attempts lock access for 15 minutes.'
-  const secrets = await unlock(pin,wallet.box,wallet.from,device)
-  const signer = await authorize(secrets,wallet.from)
+  const payload = await unlock(pin,wallet.box,wallet.from,device)
+  const source = wallet.version === 2 ? payload : {secrets:payload}
+  const secrets = source.secrets ?? {}
   save('attempts.json',reset)
-  return {signer,secrets}
+  return {signer:await connect(source,wallet.from),secrets}
 }
 
 const provider = new JsonRpcProvider('https://ethereum-rpc.publicnode.com',1,{batchMaxCount:1,cacheTimeout:-1})
@@ -243,6 +266,7 @@ async function main() {
       await provider.getTransactionCount(from,'pending') !== tx.nonce || Date.now()>expires) throw Error()
   stage = 'Signing or local audit failed. Nothing broadcast.'
   const raw = await signer.signTransaction(tx)
+  if (Date.now()>expires) throw Error()
   const hash = verifySigned(raw,tx,from)
   const row = {...transfer,hash}
   audit({...row,state:'approved',tx})
