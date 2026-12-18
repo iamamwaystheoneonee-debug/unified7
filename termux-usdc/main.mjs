@@ -3,9 +3,9 @@ import {openSync,closeSync,readSync,readFileSync,writeFileSync,existsSync,rename
 import {execFileSync} from 'node:child_process'
 import {homedir} from 'node:os'
 import {setTimeout as wait} from 'node:timers/promises'
-import {JsonRpcProvider,formatEther,formatUnits,getAddress} from 'ethers'
+import {JsonRpcProvider,formatEther,formatUnits,getAddress,ZeroAddress} from 'ethers'
 import {ETHEREUM_USDC} from './native-usdc-receipt.ts'
-import {fetchCircleProductionWalletBalances} from './circle-wallet-readonly.ts'
+import {circleBalances} from './circle.mjs'
 import {registered,recipients,intent,snapshot,quote,status} from './wallet.mjs'
 import {deviceBinding,deviceSecret,authorize,seal,unlock,openExport,reserveAttempt,verifySigned} from './security.mjs'
 
@@ -84,9 +84,24 @@ function registration() {
 const reset = {count:0,until:0}
 let stage = 'Cannot verify registration from recovery records.'
 async function setup(from) {
-  const path = home+'/storage/downloads/u7-vault.json'
   stage = 'Matching encrypted browser vault export required. No PIN enrolled.'
-  const file = existsSync(path) ? path : ask('Encrypted vault export path (u7-vault.json)')
+  const dirs = [home+'/.unified7/usdc',home+'/storage/downloads','/sdcard/Download']
+  const candidates = []
+  for (const dir of dirs) {
+    let names
+    try { names = readdirSync(dir) } catch { continue }
+    for (const name of names.filter(n=>/^(u7-vault( \(\d+\))?|keystore-[a-z0-9-]+)\.json$/i.test(n))) {
+      try {
+        const bundle = read(dir+'/'+name)
+        const record = bundle.record ?? bundle
+        if (getAddress(record.metadata.address) === from && record.vaultVersion === 1 &&
+            !candidates.some(c=>c.key === record.ciphertextHex))
+          candidates.push({path:dir+'/'+name,key:record.ciphertextHex})
+      } catch { /* Ignore unrelated files. The selected vault must pass authentication. */ }
+    }
+  }
+  if (!candidates.length) console.log('Open https://sovereigns.ca/u7 in the original wallet browser to export an encrypted backup. Never enter a key or seed.')
+  const file = candidates.length === 1 ? candidates[0].path : ask('Encrypted vault export file path (u7-vault.json)')
   const bundle = read(file)
   const record = bundle.record ?? bundle
   stage = 'Vault address or passphrase mismatch. Setup incomplete.'
@@ -157,7 +172,7 @@ async function monitor(row) {
 
 async function main() {
   const mode = process.argv[2]
-  if (mode === 'help') return console.log('u7 • local Ethereum USDC wallet')
+  if (mode === 'help') return console.log('u7 • Ethereum mainnet USDC and ETH wallet')
   const wallet = existsSync('wallet.json') ? read('wallet.json') : null
   const from = wallet ? getAddress(wallet.from) : registration()
   console.log('UNIFIED7 • registered Ethereum address',from)
@@ -165,39 +180,61 @@ async function main() {
     console.log('Read only. Registration does not prove control.')
     return balances(from)
   }
-  if (!wallet) return setup(from)
+  if (!wallet) {
+    await setup(from)
+    return balances(from)
+  }
   if (mode === 'setup') return console.log('Already enrolled.')
   const {signer,secrets} = await login(wallet)
   if (mode === 'circle') {
-    stage = 'Circle read unavailable. Requires circleApiKey and circleWalletId in encrypted vault.'
-    const fields = secrets.customFields
-    const list = await fetchCircleProductionWalletBalances({apiKey:fields.circleApiKey,walletId:fields.circleWalletId})
+    stage = 'Circle read failed. Check encrypted credentials and provider access.'
+    const list = await circleBalances(secrets)
     console.table(list.map(({currency,available,profileType})=>({currency,available,profileType})))
     return
   }
   stage = 'Cannot read local history.'
   const rows = existsSync('history.jsonl') ? readFileSync('history.jsonl','utf8').trim().split('\n').map(JSON.parse) : []
-  if (mode === 'history') return console.log(json(rows))
+  if (mode === 'history') {
+    const transfers = new Map(rows.map(row=>[row.hash,row]))
+    if (!transfers.size) console.log('No transactions recorded.')
+    for (const row of transfers.values()) {
+      const asset = row.asset ?? 'USDC'
+      if (!['ETH','USDC'].includes(asset) || !/^0x[a-fA-F0-9]{64}$/.test(row.hash)) throw Error()
+      console.log(new Date(row.time).toISOString(),formatUnits(row.units,asset === 'ETH'?18:6),
+        asset,'→',getAddress(row.to),json(row.state),'• confirmations',Number(row.confirmations ?? 0))
+      console.log('https://etherscan.io/tx/'+row.hash)
+    }
+    return
+  }
   const latest = rows.at(-1)
   if (latest && !['finalized','reverted'].includes(latest.state)) {
     if (latest.from !== from) throw Error()
-    return monitor({from,to:latest.to,units:latest.units,hash:latest.hash})
+    return monitor({from,to:latest.to,units:latest.units,asset:latest.asset ?? 'USDC',hash:latest.hash})
   }
   await balances(from)
-  const contacts = [...wallet.contacts]
-  const path = process.env.U7_RECIPIENTS_FILE || home+'/.u7-send/recipients.json'
+  stage = 'Invalid asset. Choose USDC or ETH.'
+  const choice = ask('Asset [1] USDC  [2] ETH').trim().toUpperCase()
+  const asset = choice === '1' ? 'USDC' : choice === '2' ? 'ETH' : choice
+  if (!['USDC','ETH'].includes(asset)) throw Error()
   stage = 'Invalid saved recipient list.'
-  if (existsSync(path)) for (const address of read(path))
-    contacts.push({address:getAddress(address),label:'Saved U7 recipient'})
+  const path = process.env.U7_RECIPIENTS_FILE || home+'/.u7-send/recipients.json'
+  const saved = existsSync(path) ? read(path) : []
+  if (!Array.isArray(saved) || !Array.isArray(wallet.contacts)) throw Error()
+  const entries = [...wallet.contacts,...saved.map(address=>({address,label:'Saved U7 recipient'}))]
+  const contacts = recipients(entries.map(c=>({...c,coinSymbol:asset})))
+    .filter(c=>![from,ETHEREUM_USDC,ZeroAddress].includes(c.address))
   contacts.forEach((c,i)=>console.log(i+1,c.label,c.address))
-  stage = 'Invalid recipient or amount. Use a positive USDC amount with up to six decimals.'
+  stage = 'Invalid Ethereum recipient.'
   const input = ask('Recipient address or list number').trim()
   const to = /^\d+$/.test(input) ? contacts[Number(input)-1]?.address : input
-  const transfer = intent(from,to,ask('USDC amount').trim())
+  intent(from,to,'1',asset)
+  const decimals = asset === 'ETH' ? 18 : 6
+  stage = 'Enter a positive '+asset+' amount with up to '+decimals+' decimal places.'
+  const transfer = intent(from,to,ask(asset+' amount').trim(),asset)
   stage = 'Cannot quote transfer. Check token balance, ETH for gas and recipient.'
   const tx = await quote(provider,transfer)
   const expires = Date.now()+60000
-  console.log('Ethereum mainnet •',formatUnits(transfer.units,6),'USDC →',transfer.to,
+  console.log('Ethereum mainnet • from',from,'\nSend',formatUnits(transfer.units,decimals),asset,'→',transfer.to,
     '\nMaximum gas charge',formatEther(tx.gasLimit*tx.maxFeePerGas),'ETH')
   stage = 'Approval expired or cancelled. Nothing broadcast.'
   if (!approve() || Date.now()>expires)

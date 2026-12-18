@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Wallet,parseUnits} from 'ethers'
-import {registered,recipients,intent,snapshot,status} from './wallet.mjs'
+import {registered,recipients,intent,snapshot,status,checkGas} from './wallet.mjs'
 import {encryptSecrets} from './vault-storage.ts'
 import {authorize,seal,unlock,openExport,reserveAttempt,verifySigned} from './security.mjs'
 import {ETHEREUM_USDC} from './native-usdc-receipt.ts'
@@ -54,4 +54,17 @@ test('wrong chain and absent receipts never settle',async()=>{
   const result = await status({getNetwork:async()=>({chainId:1n}),getTransactionReceipt:async()=>null,
     getTransaction:async()=>null},row)
   assert.equal(result.state,'unknown')
+})
+test('ETH transfers reserve gas and parse exact wei without USDC rounding',()=>{
+  const transfer = intent(from,to,'0.000000000000000001','ETH')
+  assert.equal(transfer.units,1n)
+  assert.equal(transfer.asset,'ETH')
+  assert.equal(intent(from,to,'1').asset,'USDC')
+  assert.throws(()=>intent(from,to,'0.0000000000000000001','ETH'))
+  assert.throws(()=>intent(from,to,'1','U7D'))
+  const fees = {maxFeePerGas:2n,maxPriorityFeePerGas:1n}
+  assert.equal(checkGas(21000n,fees,52501n,1n).gasLimit,26250n)
+  assert.throws(()=>checkGas(21000n,fees,52500n,1n))
+  assert.throws(()=>checkGas(20999n,fees,52501n,0n))
+  assert.throws(()=>checkGas(21000n,{...fees,maxPriorityFeePerGas:3n},52501n,1n))
 })

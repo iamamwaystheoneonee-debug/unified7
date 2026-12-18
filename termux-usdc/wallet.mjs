@@ -1,4 +1,4 @@
-import { Contract, getAddress, isHexString, parseUnits, ZeroAddress } from 'ethers'
+import { Contract, MaxUint256, getAddress, isHexString, parseUnits, ZeroAddress } from 'ethers'
 import { ETHEREUM_USDC, verifyNativeUsdcReceipt } from './native-usdc-receipt.ts'
 
 export function registered(db) {
@@ -17,13 +17,15 @@ export function recipients(records) {
     .map(r => ({label:String(r.label).replace(/[^a-zA-Z0-9 ._-]/g,'').slice(0,48), address:getAddress(r.address)}))
 }
 
-export function intent(from, recipient, amount) {
+export function intent(from, recipient, amount, asset='USDC') {
+  if (!['USDC','ETH'].includes(asset)) throw Error('Unsupported asset')
+  const decimals = asset === 'ETH' ? 18 : 6
   const to = getAddress(recipient)
   if (!isHexString(recipient,20) || [ZeroAddress, ETHEREUM_USDC, getAddress(from)].includes(to) ||
-      !/^(0|[1-9]\d{0,70})(\.\d{1,6})?$/.test(amount)) throw Error('Invalid transfer')
-  const units = parseUnits(amount,6)
-  if (units <= 0n) throw Error('Invalid amount')
-  return {from:getAddress(from), to, units}
+      !/^(0|[1-9]\d{0,70})(\.\d{1,18})?$/.test(amount) || (amount.split(".")[1]?.length ?? 0) > decimals) throw Error('Invalid transfer')
+  const units = parseUnits(amount,decimals)
+  if (units <= 0n || units > MaxUint256) throw Error('Invalid amount')
+  return {from:getAddress(from), to, units, asset}
 }
 
 export async function snapshot(provider, from) {
@@ -43,27 +45,55 @@ export async function snapshot(provider, from) {
   return {token, blockTag, eth, usdc, fees}
 }
 
-export async function quote(provider, transfer) {
-  const {from,to,units} = transfer
-  const {token,eth,usdc,fees} = await snapshot(provider,from)
-  if (units > usdc) throw Error('Insufficient USDC')
-  if (!await token.transfer.staticCall(to,units,{from})) throw Error('Transfer rejected')
-  const gasLimit = ((await token.transfer.estimateGas(to,units,{from})) * 125n + 99n) / 100n
+export function checkGas(estimate,fees,eth,value) {
   const {maxFeePerGas,maxPriorityFeePerGas} = fees
-  if (gasLimit*maxFeePerGas > eth) throw Error('Insufficient gas balance')
-  return {chainId:1, type:2, to:ETHEREUM_USDC, value:0n, gasLimit, maxFeePerGas,
-    maxPriorityFeePerGas, data:token.interface.encodeFunctionData('transfer',[to,units]),
+  if (estimate < 21000n || maxFeePerGas <= 0n || maxPriorityFeePerGas < 0n ||
+      maxPriorityFeePerGas > maxFeePerGas) throw Error('Invalid gas estimate')
+  const gasLimit = (estimate*125n + 99n)/100n
+  if (value + gasLimit*maxFeePerGas > eth) throw Error('Insufficient ETH for amount and gas')
+  return {gasLimit,maxFeePerGas,maxPriorityFeePerGas}
+}
+
+export async function quote(provider, transfer) {
+  const {from,to,units,asset='USDC'} = transfer
+  const {token,eth,usdc,fees} = await snapshot(provider,from)
+  let request
+  if (asset === 'ETH') {
+    request = {to,value:units,data:'0x'}
+  } else if (asset === 'USDC') {
+    if (units > usdc) throw Error('Insufficient USDC')
+    if (!await token.transfer.staticCall(to,units,{from})) throw Error('Transfer rejected')
+    request = {to:ETHEREUM_USDC,value:0n,data:token.interface.encodeFunctionData('transfer',[to,units])}
+  } else throw Error('Unsupported asset')
+  const estimate = await provider.estimateGas({from,...request})
+  return {chainId:1,type:2,...request,...checkGas(estimate,fees,eth,request.value),
     nonce:await provider.getTransactionCount(from,'pending')}
 }
 
-export async function status(provider,{hash,from,to,units}) {
+async function verifyEth(provider,receipt,confirmations,hash,from,to,amount) {
+  const [tx,canonical,finalized] = await Promise.all([
+    provider.getTransaction(hash),provider.getBlock(receipt.blockNumber),provider.getBlock('finalized')
+  ])
+  if (amount <= 0n || !tx || tx.chainId !== 1n || tx.hash !== hash ||
+      tx.value !== amount || tx.data !== '0x' || tx.from !== from || tx.to !== to ||
+      receipt.hash !== hash || receipt.status !== 1 || receipt.from !== from || receipt.to !== to ||
+      tx.blockNumber !== receipt.blockNumber || tx.blockHash !== receipt.blockHash ||
+      !canonical?.hash || canonical.hash !== receipt.blockHash || confirmations < 2 ||
+      !finalized || finalized.number < receipt.blockNumber) throw Error('ETH transfer unverified')
+  return receipt
+}
+
+export async function status(provider,{hash,from,to,units,asset='USDC'}) {
+  if (!['ETH','USDC'].includes(asset)) throw Error('Unsupported asset')
   if (!isHexString(hash,32) || (await provider.getNetwork()).chainId !== 1n) throw Error('Invalid lookup')
   const receipt = await provider.getTransactionReceipt(hash)
   if (!receipt) return {state:await provider.getTransaction(hash) ? 'pending' : 'unknown'}
   const confirmations = await receipt.confirmations()
   if (receipt.status === 0) return {state:'reverted',confirmations,receipt}
   try {
-    const verified = await verifyNativeUsdcReceipt(provider,hash,from,to,BigInt(units))
+    const verified = asset === 'ETH'
+      ? await verifyEth(provider,receipt,confirmations,hash,from,to,BigInt(units))
+      : await verifyNativeUsdcReceipt(provider,hash,from,to,BigInt(units))
     return {state:'finalized',confirmations,receipt:verified}
   } catch {
     return {state:'unverified (check finality and transfer details)',confirmations}

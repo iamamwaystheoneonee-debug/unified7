@@ -1,10 +1,21 @@
-import {randomBytes,scryptSync} from 'node:crypto'
+import {createHash,randomBytes,scryptSync} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
 import {getAddress,Transaction,Wallet} from 'ethers'
 import {decryptSecrets,encryptSecrets,createDeterministicSigner,verifyWalletSignerForExecution} from './vault-storage.ts'
 
 function stretch(pin,salt,device) {
-  if (!/^\d{8,32}$/.test(pin)) throw Error('PIN length')
-  return scryptSync(pin+device,salt,32,{N:131072,r:8,p:1,maxmem:192*1024*1024}).toString('hex')
+  if (typeof pin !== 'string' || !/^\d{8,32}$/.test(pin)) throw Error('PIN length')
+  if (typeof device !== 'string' || device.length < 32 || typeof salt !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(salt)) throw Error('Invalid device binding')
+  const input = Buffer.from(pin+device)
+  let key
+  try {
+    key = scryptSync(input,salt,32,{N:131072,r:8,p:1,maxmem:192*1024*1024})
+    return key.toString('hex')
+  } finally {
+    input.fill(0)
+    key?.fill(0)
+  }
 }
 
 export async function seal(pin,secrets,from,device) {
@@ -44,11 +55,12 @@ export function verifySigned(raw,tx,from) {
   return signed.hash
 }
 
-import {execFileSync} from 'node:child_process'
-import {createHash} from 'node:crypto'
-
 function keystore(args,input) {
-  return execFileSync('termux-keystore',args,{input,timeout:20000,stdio:['pipe','pipe','ignore']})
+  const bin = '/data/data/com.termux/files/usr/bin'
+  return execFileSync(bin+'/termux-keystore',args,{
+    input,timeout:20000,stdio:['pipe','pipe','ignore'],
+    env:{...process.env,PATH:bin+':/system/bin',BASH_ENV:'',ENV:''}
+  })
 }
 
 // The Termux API exposes signing, not encryption. Bind the KDF to a
@@ -61,19 +73,25 @@ export function deviceBinding() {
   const first = deviceSecret(binding)
   const entry = JSON.parse(keystore(['list','-d']).toString()).find(key=>key.alias === alias)
   if (!entry) throw Error('Missing key')
-  return {binding,device:first,hardware:entry.inside_secure_hardware ?? 'unknown'}
+  return {binding,device:first,hardware:typeof entry.inside_secure_hardware === 'boolean' ? entry.inside_secure_hardware : 'unknown'}
 }
 
 export function deviceSecret({alias,challenge}) {
-  if (!/^u7-[a-f0-9]{32}$/.test(alias) || !/^[a-f0-9]{64}$/.test(challenge)) throw Error('Invalid binding')
+  if (typeof alias !== 'string' || typeof challenge !== 'string' || !/^u7-[a-f0-9]{32}$/.test(alias) || !/^[a-f0-9]{64}$/.test(challenge)) throw Error('Invalid binding')
   const signature = keystore(['sign',alias,'SHA256withRSA'],'UNIFIED7-PIN-v1/'+challenge)
-  if (signature.length !== 256) throw Error('Keystore unavailable')
-  return createHash('sha256').update(signature).digest('hex')
+  try {
+    if (signature.length !== 256) throw Error('Keystore unavailable')
+    return createHash('sha256').update(signature).digest('hex')
+  } finally {
+    signature.fill(0)
+  }
 }
 
 export function reserveAttempt(state,now) {
-  if (!Number.isSafeInteger(state.count) || state.count < 0 || state.count > 5 ||
-      !Number.isSafeInteger(state.until) || now < state.until) throw Error('Locked')
+  if (!Number.isSafeInteger(now) || now < 0 || now > Number.MAX_SAFE_INTEGER-900000 ||
+      !Number.isSafeInteger(state.count) || state.count < 0 || state.count > 5 ||
+      !Number.isSafeInteger(state.until) || (state.count === 5 ? state.until <= 0 : state.until !== 0) ||
+      now < state.until) throw Error('Locked')
   const count = state.count % 5 + 1
   return {count,until:count === 5 ? now+900000 : 0}
 }
