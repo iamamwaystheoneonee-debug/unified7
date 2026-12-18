@@ -135,6 +135,14 @@
       "status": "verified",
       "scope": "GitHub push runs 9/9 successful and CircleCI 4/4 successful. Excludes feature branch and production.",
       "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/49126397513"
+    },
+    {
+      "id": "termux-usdc-local-20261217",
+      "date": "2026-12-17",
+      "commit": "b05301d92ca0cebe2f60f23cab76fc5c0b438f93",
+      "status": "directly_observed",
+      "scope": "Android ARM64 Node 24.17.0. Standalone install, four offline tests, interactive isolated test signer enrollment with Android Keystore and PIN-only history reopen. Mainnet chain 1, token code, decimals and balance reads. No owner proof or transfer.",
+      "evidence": "Repository lint and npm test passed during implementation with the same web export change. Final CLI tested separately. Isolated terminal approval checks rejected cancellation and queued input."
     }
   ]
 }

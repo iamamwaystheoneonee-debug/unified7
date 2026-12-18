@@ -41,3 +41,6 @@
 ## 2026-12-16
 - 2026-12-16 UTC, lead integration. #239 fcbb888a and #240 c4a898d0 merged. GitHub Actions passed for PR heads 8e6f70a9 and 93525194. Existing account login and private ledger restoration remain untested. Public roots served Studio. #241 at 5cf00edc passed 16 GitHub workflows, CircleCI validate failed.
 - #243 at 4da04bba reuses in-session signer verification by recovered address. Public observations and local proof do not extend delegation. No new receiving address, account registration, grant activation, signing, broadcast, or settlement observed. Preserve all previous records. Verify private runtime and grant scope before execution.
+
+## 2026-12-17
+- b05301d9 added a standalone Termux USDC client and encrypted vault export. Preserved the previous launcher and server execution gates. Android Node passed repository checks after the Linux runner rejected Android esbuild. The installed client read mainnet balances and passed isolated enrollment and PIN reopen. No production web deployment, owner signature, broadcast or settlement verified.
