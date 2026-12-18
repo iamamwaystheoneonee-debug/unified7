@@ -44,3 +44,6 @@
 
 ## 2026-12-17
 - b05301d9 added a standalone Termux USDC client and encrypted vault export. Preserved the previous launcher and server execution gates. Android Node passed repository checks after the Linux runner rejected Android esbuild. The installed client read mainnet balances and passed isolated enrollment and PIN reopen. No production web deployment, owner signature, broadcast or settlement verified.
+
+## 2026-12-18
+- 9f41e4e1275892202ac096f642effd9ca0f60ccb installed on Termux and verified on GitHub main. Added ETH support, saved recipient handling, Circle configuration aliases and an encrypted export route in Studio. Render dep-dcic1l8u01pc73cc9fq0 live. Local tests passed on retry. Production financial recovery hold preserved.

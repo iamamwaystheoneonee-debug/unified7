@@ -143,6 +143,14 @@
       "status": "directly_observed",
       "scope": "Android ARM64 Node 24.17.0. Standalone install, four offline tests, interactive isolated test signer enrollment with Android Keystore and PIN-only history reopen. Mainnet chain 1, token code, decimals and balance reads. No owner proof or transfer.",
       "evidence": "Repository lint and npm test passed during implementation with the same web export change. Final CLI tested separately. Isolated terminal approval checks rejected cancellation and queued input."
+    },
+    {
+      "id": "termux-eth-usdc-studio-20261218",
+      "date": "2026-12-18",
+      "commit": "9f41e4e1275892202ac096f642effd9ca0f60ccb",
+      "status": "directly_observed",
+      "scope": "Android ARM64 Node 24.17.0. Installed modules compared, nine standalone tests passed, hardware-backed isolated PIN enrollment and reopen passed. Mainnet block 26655054 balance reads. Studio HTTP isolation and export tests passed. Repository lint, build and npm test passed during integration after startup timeout retry. No owner proof, live Circle check or transfer.",
+      "evidence": "Render dep-dcic1l8u01pc73cc9fq0 live on srv-dandh86gekts738k9tpg. Both sovereigns.ca and unified7-wszf.onrender.com served exact committed /u7 and /u7.js bytes, financialReady false. Workflow dispatch HTTP 422 disabled, no CI claim."
     }
   ]
 }
