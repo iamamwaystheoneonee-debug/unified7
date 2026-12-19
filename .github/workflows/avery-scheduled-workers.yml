@@ -41,7 +41,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE avery_worker LOGIN PASSWORD 'ci-only-worker-password' NOSUPERUSER NOBYPASSRLS; GRANT CONNECT, CREATE ON DATABASE avery_worker TO avery_worker; GRANT CREATE ON SCHEMA public TO avery_worker;"
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE avery_worker LOGIN PASSWORD 'ci-only-worker-password' NOSUPERUSER NOBYPASSRLS; GRANT CONNECT, CREATE ON DATABASE avery_worker TO avery_worker;"
+        env:
+          PGPASSWORD: ci-only-test-password
+      - run: psql -h localhost -U postgres -d avery_worker -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO avery_worker;"
         env:
           PGPASSWORD: ci-only-test-password
       - run: node --test ops/avery/postgres-worker-live.test.mjs
