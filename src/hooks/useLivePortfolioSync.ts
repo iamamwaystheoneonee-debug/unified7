@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { ethers } from 'ethers';
+import { buildApiUrl } from '../lib/api-client';
 import { usePortfolioStore } from '../store/portfolio-store';
 
 /**
@@ -22,17 +23,22 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
 
   const fetchUnifiedAssetSnapshot = useCallback(async () => {
     try {
-      const response = await fetch('/api/assets/unified', {
+      const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      if (!token) { setAssetSnapshot(null); return; }
+      const response = await fetch(buildApiUrl('/api/assets/unified'), {
         method: 'GET',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' }
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }
       });
       if (!response.ok) {
         setAssetSnapshot(null);
         return;
       }
       const payload = await response.json();
-      setAssetSnapshot(payload?.success ? payload : null);
+      const currentToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      if (currentToken !== token) return;
+      setAssetSnapshot(payload?.success && Array.isArray(payload.observations) ? payload : null);
     } catch (error) {
       console.warn('[UNIFIED-ASSET-SYNC] Authenticated inventory refresh unavailable:', error);
       setAssetSnapshot(null);
@@ -60,7 +66,7 @@ export function useLivePortfolioSync(pollIntervalMs: number = 30000) {
       const balance = await provider.getBalance(selectedAddress);
       syncBalances({
         ETH: {
-          amount: Number(ethers.formatEther(balance)),
+          amount: ethers.formatEther(balance),
           depositAddress: selectedAddress
         }
       });
