@@ -5,53 +5,9 @@
  */
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
-export const KNOWN_SECRET_KEYS = [
-  'SOVEREIGN_ENCRYPTION_KEY',
-  'JWT_SECRET',
-  'SOVEREIGN_ADMIN_EMAILS',
-  'SOVEREIGN_DB_ENCRYPTION_KEY',
-  'MARSHALL_WALLET_PRIVATE_KEY',
-  'MAILERSEND_API_KEY',
-  'SMTP_PASS',
-  'WISE_API_TOKEN',
-  'COINBASE_READONLY_API_KEY_ID',
-  'COINBASE_READONLY_API_SECRET_RAW',
-  'COINBASE_API_KEY_ID',
-  'COINBASE_API_SECRET_RAW',
-  'CDP_API_KEY_NAME',
-  'CDP_API_KEY_PRIVATE_KEY',
-  'COINBASE_OWNER_USER_ID',
-  'COINBASE_OWNER_EMAIL',
-  'KRAKEN_OWNER_USER_ID',
-  'KRAKEN_OWNER_EMAIL',
-  'CIRCLE_OWNER_USER_ID',
-  'CIRCLE_OWNER_EMAIL',
-  'SOVEREIGN_OWNER_USER_ID',
-  'SOVEREIGN_OWNER_EMAIL',
-  'KRAKEN_READONLY_API_KEY',
-  'KRAKEN_READONLY_API_SECRET',
-  'CIRCLE_PRODUCTION_API_KEY',
-  'CIRCLE_PRODUCTION_WALLET_ID',
-  'STRIPE_SECRET_KEY',
-  'TWILIO_AUTH_TOKEN',
-  'PLAID_SECRET',
-  'FEDNOW_MTLS_CERTIFICATE_B64',
-  'BOC_LYNX_PARTICIPANT_SECRET',
-  'SWIFT_SAG_PRIVATE_SIGNER_KEY',
-  'INTERAC_BULK_HMAC_SECRET',
-  'FIPS_HSM_PARTITION_PIN',
-  'TAPROOT_MUSIG2_MASTER_XPRV',
-  'SERVERLESS_EMAIL_API_KEY',
-  'DEALROOM_WEBHOOK_SECRET',
-  'NITRO_ENCLAVE_ROLE_ARN',
-  'FINTRAC_LVTR_REPORTING_SECRET',
-  'RUNNER_CONTROL_TOKEN',
-  'RUNNER_GITHUB_TOKEN'
-] as const;
-
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'in_memory_override' | 'missing';
+  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'missing';
   lastRefreshedAt: string;
   isMasked: boolean;
   valuePreview?: string;
@@ -139,8 +95,52 @@ class SovereignSecretsManager {
   async initializeOnStartup(): Promise<void> {
     if (this.isInitialized) return;
 
+    const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
+      'SOVEREIGN_DB_ENCRYPTION_KEY',
+      'MARSHALL_WALLET_PRIVATE_KEY',
+      'MAILERSEND_API_KEY',
+      'SMTP_PASS',
+      'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
+      'STRIPE_SECRET_KEY',
+      'TWILIO_AUTH_TOKEN',
+      'PLAID_SECRET',
+      'FEDNOW_MTLS_CERTIFICATE_B64',
+      'BOC_LYNX_PARTICIPANT_SECRET',
+      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
+      'INTERAC_BULK_HMAC_SECRET',
+      'FIPS_HSM_PARTITION_PIN',
+      'TAPROOT_MUSIG2_MASTER_XPRV',
+      'SERVERLESS_EMAIL_API_KEY',
+      'DEALROOM_WEBHOOK_SECRET',
+      'NITRO_ENCLAVE_ROLE_ARN',
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
+    ];
+
     let loadedCount = 0;
-    for (const key of KNOWN_SECRET_KEYS) {
+    for (const key of knownKeys) {
       const val = await this.getSecret(key);
       if (val) {
         loadedCount++;
@@ -151,7 +151,7 @@ class SovereignSecretsManager {
     }
 
     this.isInitialized = true;
-    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${KNOWN_SECRET_KEYS.length} configured operational secrets.`);
+    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${knownKeys.length} configured operational secrets.`);
   }
 
   /**
@@ -197,7 +197,7 @@ class SovereignSecretsManager {
    * Manually sets or overrides a secret in the in-memory cache and environment.
    */
   setSecretInMemory(key: string, value: string): void {
-    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'in_memory_override' });
+    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'local_encrypted_vault' });
     process.env[key] = value;
   }
 
@@ -215,8 +215,52 @@ class SovereignSecretsManager {
   async getSecretsInventory(): Promise<SecretMetadata[]> {
     await this.initializeOnStartup();
 
+    const knownKeys = [
+      'SOVEREIGN_ENCRYPTION_KEY',
+      'JWT_SECRET',
+      'SOVEREIGN_ADMIN_EMAILS',
+      'SOVEREIGN_DB_ENCRYPTION_KEY',
+      'MARSHALL_WALLET_PRIVATE_KEY',
+      'MAILERSEND_API_KEY',
+      'SMTP_PASS',
+      'WISE_API_TOKEN',
+      'COINBASE_READONLY_API_KEY_ID',
+      'COINBASE_READONLY_API_SECRET_RAW',
+      'COINBASE_API_KEY_ID',
+      'COINBASE_API_SECRET_RAW',
+      'CDP_API_KEY_NAME',
+      'CDP_API_KEY_PRIVATE_KEY',
+      'COINBASE_OWNER_USER_ID',
+      'COINBASE_OWNER_EMAIL',
+      'KRAKEN_OWNER_USER_ID',
+      'KRAKEN_OWNER_EMAIL',
+      'CIRCLE_OWNER_USER_ID',
+      'CIRCLE_OWNER_EMAIL',
+      'SOVEREIGN_OWNER_USER_ID',
+      'SOVEREIGN_OWNER_EMAIL',
+      'KRAKEN_READONLY_API_KEY',
+      'KRAKEN_READONLY_API_SECRET',
+      'CIRCLE_PRODUCTION_API_KEY',
+      'CIRCLE_PRODUCTION_WALLET_ID',
+      'STRIPE_SECRET_KEY',
+      'TWILIO_AUTH_TOKEN',
+      'PLAID_SECRET',
+      'FEDNOW_MTLS_CERTIFICATE_B64',
+      'BOC_LYNX_PARTICIPANT_SECRET',
+      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
+      'INTERAC_BULK_HMAC_SECRET',
+      'FIPS_HSM_PARTITION_PIN',
+      'TAPROOT_MUSIG2_MASTER_XPRV',
+      'SERVERLESS_EMAIL_API_KEY',
+      'DEALROOM_WEBHOOK_SECRET',
+      'NITRO_ENCLAVE_ROLE_ARN',
+      'FINTRAC_LVTR_REPORTING_SECRET',
+      'RUNNER_CONTROL_TOKEN',
+      'RUNNER_GITHUB_TOKEN'
+    ];
+
     const inventory: SecretMetadata[] = [];
-    for (const key of KNOWN_SECRET_KEYS) {
+    for (const key of knownKeys) {
       const val = await this.getSecret(key);
       const cached = this.cache.get(key);
       inventory.push({

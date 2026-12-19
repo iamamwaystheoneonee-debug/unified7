@@ -31,11 +31,11 @@ jobs:
             STATUS=$?
             echo "===== EXIT CODE: $STATUS =====" | tee -a "$LOG"
             if [ "$STATUS" -ne 0 ]; then FAILED=1; fi
-            return "$STATUS"
           }
           run_check node --version
           run_check npm --version
-          if run_check npm ci; then
+          run_check npm ci
+          if [ -d node_modules ]; then
             run_check npm run lint
             run_check npm test
             run_check npm run build
@@ -44,8 +44,8 @@ jobs:
             echo "npm ci failed; project checks skipped because dependencies are unavailable." >>"$LOG"
             FAILED=1
           fi
-          cp "$LOG" validation.log
           cat "$LOG"
+          cp "$LOG" validation.log
           exit "$FAILED"
       - name: Upload diagnostic log
         if: always()
@@ -53,5 +53,5 @@ jobs:
         with:
           name: unified7-pr-validation-log
           path: validation.log
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7

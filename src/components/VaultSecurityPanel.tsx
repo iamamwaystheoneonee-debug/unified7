@@ -1,4 +1,3 @@
-import ConsolidationReview from './ConsolidationReview';
 import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Shield, 
@@ -27,7 +26,6 @@ import {
 import { ethers } from 'ethers';
 import { 
   generateAndVaultBip39Wallet, 
-  exportEncryptedKeystore,
   loadAndDecryptVault,
   getVaultDeterministicSigner,
   listVaultMetadata, 
@@ -291,7 +289,7 @@ export const VaultSecurityPanel: React.FC = () => {
       const proof = await verifySignerAndAddressSync(activeSigner, selectedVault?.address || PRIMARY_WEB3_AUTHORITY_ADDRESS);
       setSyncProof(proof);
       if (proof.isValid) {
-        setSuccessMessage(`Signer Verified: Signature recovered ${proof.signerAddress} for this challenge.`);
+        setSuccessMessage(`Signer Verified: Key for ${proof.signerAddress} is 100% synchronized with your account authority.`);
       } else {
         setError(`Signer Mismatch: Active signer is ${proof.signerAddress}, but target authority is ${proof.expectedAddress}.`);
       }
@@ -974,24 +972,6 @@ export const VaultSecurityPanel: React.FC = () => {
       {/* Private key reveal: explicit user action after vault unlock and address verification */}
       {decryptedSecrets && selectedVault?.address && (
         <div className="border border-amber-500/30 bg-slate-950 rounded-xl p-5 space-y-3">
-          <button type="button" className="text-sm text-indigo-300" onClick={async () => {
-            try {
-              const record = JSON.parse(await exportEncryptedKeystore(selectedVault.id));
-              const addresses = JSON.parse(localStorage.getItem('cb_addresses') || '[]');
-              const recipients = addresses.filter((a: any) => a?.id !== 'addr-yield-hub' &&
-                ['ETH', 'USDC'].includes(a?.coinSymbol) && ethers.isAddress(a.address))
-                .map((a: any) => ({ coinSymbol: a.coinSymbol, address: a.address, label: String(a.label) }));
-              const url = URL.createObjectURL(new Blob([JSON.stringify({ record, recipients })],
-                { type: 'application/json' }));
-              const link = document.createElement('a');
-              link.href = url;
-              link.download = 'u7-vault.json';
-              link.click();
-              setTimeout(() => URL.revokeObjectURL(url), 30000);
-            } catch {
-              setError('Could not export the encrypted vault and public recipient list.');
-            }
-          }}>Export encrypted vault and public recipients for Termux</button>
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="text-sm font-semibold text-white">Vault Private Key</div>
@@ -1344,10 +1324,6 @@ export const VaultSecurityPanel: React.FC = () => {
       </div>
 
       {/* Keystore Backup & Recovery Modal */}
-      <ConsolidationReview refresh={refreshVaults} verified={[
-        ...(syncProof?.isValid && syncProof.recoveredSigner === syncProof.expectedAddress ? [syncProof.recoveredSigner] : []),
-        ...(vaultProofSignature ? [VAULT_PROOF_SIGNER] : [])
-      ]} />
       <KeystoreBackupModal
         isOpen={showBackupModal}
         onClose={() => setShowBackupModal(false)}

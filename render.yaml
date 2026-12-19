@@ -2,12 +2,9 @@ services:
   - type: web
     name: sovereigns-pay-direct
     env: node
-    branch: main
-    autoDeploy: false
     plan: starter
     buildCommand: ./render-build.sh
     startCommand: npm start
-    healthCheckPath: /api/healthz
     envVars:
       - key: NODE_VERSION
         value: 22

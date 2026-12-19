@@ -149,7 +149,7 @@ export function createLedgerBackup(options: BackupOptions = {}): LedgerBackupRes
   const defaultLedgerPath = fs.existsSync(path.join(process.cwd(), 'src', 'db', 'database.json'))
     ? path.join(process.cwd(), 'src', 'db', 'database.json')
     : path.join(process.cwd(), 'ledger_db.json');
-  const sourcePath = path.resolve(options.ledgerPath || process.env.SOVEREIGN_DB_FILE_PATH?.trim() || process.env.SOVEREIGN_LEDGER_PATH || defaultLedgerPath);
+  const sourcePath = path.resolve(options.ledgerPath || process.env.SOVEREIGN_LEDGER_PATH || defaultLedgerPath);
   const backupDir = path.resolve(options.backupDir || process.env.SOVEREIGN_BACKUP_DIR || path.join(process.cwd(), 'backups'));
 
   if (!fs.existsSync(sourcePath)) throw new Error('LEDGER_SOURCE_NOT_FOUND');
