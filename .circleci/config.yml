@@ -1,6 +1,24 @@
 version: 2.1
 
 jobs:
+  core-docker:
+    docker:
+      - image: cimg/base:stable
+    steps:
+      - checkout
+      - setup_remote_docker
+      - run:
+          name: Build original financial application container
+          command: |
+            set -euo pipefail
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            git archive HEAD | tar -x -C "$tmp"
+            docker build -t unified7-core:ci "$tmp"
+            docker run --rm --network none --entrypoint /usr/bin/dumb-init unified7-core:ci -- node -e 'const fs=require("node:fs"); if (!fs.existsSync("/app/dist/server.cjs")) process.exit(1)'
+            docker run --rm --network none --entrypoint psql unified7-core:ci --version
+            test "$(docker image inspect --format '{{json .Config.Cmd}}' unified7-core:ci)" = '["node","dist/server.cjs"]'
+
   validate:
     docker:
       - image: cimg/node:22
@@ -95,3 +113,4 @@ workflows:
           requires:
             - validate
       - portable-terraform
+      - core-docker
