@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -6,7 +5,6 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    define: { __AVERY_RIG__: JSON.stringify(existsSync(path.resolve(__dirname, 'public/models/avery.glb'))) },
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {

@@ -5,7 +5,6 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
-import BrandMark from './BrandMark';
 
 interface AuthScreenProps {
   onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number; mfaEnabled: boolean; mfaVerified: boolean }) => void;
@@ -42,14 +41,7 @@ export default function AuthScreen({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [useAuthenticator, setUseAuthenticator] = useState(false);
-  const clearVerification = () => {
-    setUseAuthenticator(false);
-    setEmailMfaChallengeId('');
-    setMfaCode('');
-  };
   const [mfaCode, setMfaCode] = useState('');
-  const [emailMfaChallengeId, setEmailMfaChallengeId] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [region, setRegion] = useState<'US' | 'CA'>('US');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -107,11 +99,7 @@ export default function AuthScreen({
         ? (passwordResetToken ? { token: passwordResetToken, password } : { email })
         : isSignUp
           ? { email, password, firstName, lastName, citizenship: region }
-          : emailMfaChallengeId
-            ? { email, password, emailMfaChallengeId, emailMfaCode: mfaCode }
-            : useAuthenticator
-              ? { email, password, mfaCode }
-              : { email, password };
+          : { email, password, mfaCode };
 
       const result = await safeJsonFetch(endpoint, {
         method: 'POST',
@@ -139,21 +127,11 @@ export default function AuthScreen({
         return;
       }
 
-      if (result?.emailMfaRequired && typeof result.challengeId === 'string') {
-        setUseAuthenticator(false);
-        setEmailMfaChallengeId(result.challengeId);
-        setMfaCode('');
-        showToast(result.message || 'A sign-in code was sent to your verified account email.', 'info');
-        return;
-      }
-
       if (result?.token) {
         sessionStorage.setItem('cb_auth_jwt_token', result.token);
         localStorage.setItem('cb_auth_jwt_token', result.token);
         localStorage.setItem('cb_auth_authenticated', 'true');
       }
-      setEmailMfaChallengeId('');
-      setMfaCode('');
 
       const name = result?.user?.name || email.split('@')[0];
       onLoginSuccess({
@@ -167,7 +145,7 @@ export default function AuthScreen({
       });
       showToast(
         result?.user?.mfaEnabled
-          ? result?.user?.mfa ? `Welcome back, ${name}. Sign-in code verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
+          ? result?.user?.mfa ? `Welcome back, ${name}. Authenticator verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
           : `Welcome back, ${name}. Set up an authenticator before financial operations.`,
         result?.user?.mfa ? 'success' : 'info'
       );
@@ -181,16 +159,18 @@ export default function AuthScreen({
   };
 
   return (
-    <div className="u7-auth-shell min-h-screen flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center px-4 py-12 relative overflow-hidden font-sans">
       
       <div className="absolute top-0 left-0 w-full h-1 bg-slate-900 shadow-sm" />
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-400/5 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="u7-auth-card w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
+      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-100 shadow-2xl p-8 z-10 relative">
         
         {/* Header */}
         <div className="flex flex-col items-center text-center space-y-2.5 mb-8">
-          <BrandMark size="large" />
+          <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center shadow-lg">
+            <ShieldCheck className="w-8 h-8 text-amber-500" />
+          </div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">UNIFIED7</h2>
           <p className="text-xs text-slate-500 font-medium">Secure personal finance workspace</p>
         </div>
@@ -226,12 +206,9 @@ export default function AuthScreen({
                 <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type="email"
-                  placeholder="Email" autoComplete="username"
+                  placeholder="Principal Email"
                   value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    clearVerification();
-                  }}
+                  onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-bold focus:border-slate-900"
                 />
               </div>
@@ -240,20 +217,16 @@ export default function AuthScreen({
                 <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Password'}
-                  autoComplete={isSignUp || passwordResetToken ? 'new-password' : 'current-password'}
+                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Security Token'}
                   value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    clearVerification();
-                  }}
+                  onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-10 py-3 rounded-xl text-xs font-mono font-bold"
                 />
                 <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3.5">
                   {showPassword ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
                 </button>
               </div>}
-              {!isSignUp && !isResetPassword && (useAuthenticator || emailMfaChallengeId) && (
+              {!isSignUp && !isResetPassword && (
                 <div className="relative">
                   <ShieldCheck className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                   <input
@@ -261,29 +234,12 @@ export default function AuthScreen({
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    required
-                    pattern="[0-9]{6}"
-                    aria-label={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code'}
-                    placeholder={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code'}
+                    placeholder="Authenticator code (if enabled)"
                     value={mfaCode}
                     onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                     className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-mono font-bold tracking-[0.3em]"
                   />
-                  {emailMfaChallengeId && <p className="mt-2 text-xs">Check your verified email for the six-digit code.</p>}
                 </div>
-              )}
-              {!isSignUp && !isResetPassword && (
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  className="text-xs font-bold text-indigo-700 hover:underline"
-                  onClick={() => {
-                    clearVerification();
-                    setUseAuthenticator(!useAuthenticator);
-                  }}
-                >
-                  {useAuthenticator ? 'Back to password sign-in and email verification' : 'Use an authenticator code'}
-                </button>
               )}
             </div>
 
@@ -291,7 +247,7 @@ export default function AuthScreen({
               type="submit"
               className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-widest rounded-xl transition shadow-xl active:scale-95 flex items-center justify-center gap-2"
             >
-              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : (emailMfaChallengeId || useAuthenticator) ? 'Verify and Sign In' : 'Sign In'}
+              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : 'Authorize Login'}
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -349,14 +305,14 @@ export default function AuthScreen({
               <>
                 <button
                   type="button"
-                  onClick={() => { clearVerification(); setIsSignUp(!isSignUp); }}
+                  onClick={() => setIsSignUp(!isSignUp)}
                   className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
                 >
                   {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => { clearVerification(); setIsResetPassword(true); }}
+                  onClick={() => setIsResetPassword(true)}
                   className="ml-3 text-[10px] font-black text-slate-500 uppercase hover:text-slate-900 hover:underline"
                 >
                   Forgot Password
