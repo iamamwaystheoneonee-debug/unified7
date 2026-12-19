@@ -524,13 +524,13 @@ export default function BlockchainWalletComponent({
             cache: 'no-store',
             body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: primaryAcc }] })
           });
-          if (!registration.ok) console.warn('Connected wallet address was not registered for server-side observation:', registration.status);
+          if (!registration.ok && (import.meta as any).env?.DEV) console.warn('Connected wallet address was not registered for server-side observation:', registration.status);
         } catch (registrationError) {
-          console.warn('Connected wallet address could not be registered for server-side observation.', registrationError);
+          if ((import.meta as any).env?.DEV) console.warn('Connected wallet address could not be registered for server-side observation.', registrationError);
         }
       }
     } catch (err: any) {
-      console.warn('Browser wallet connection error:', err);
+      if ((import.meta as any).env?.DEV) console.warn('Browser wallet connection error:', err);
       alert('Failed to connect browser wallet: ' + (err.message || String(err)));
     } finally {
       setIsConnectingBrowser(false);
@@ -631,7 +631,7 @@ export default function BlockchainWalletComponent({
           localStorage.setItem('cb_addresses', JSON.stringify(parsedAddrs));
         }
       } catch (e) {
-        console.warn('Address persistence notice:', e);
+        if ((import.meta as any).env?.DEV) console.warn('Address persistence notice:', e);
       }
 
       // Setup backup wizard
@@ -744,8 +744,8 @@ export default function BlockchainWalletComponent({
       }
 
     } catch (err: any) {
-      console.error('Web3 Refresh Error:', err);
-      setRpcError(err.message || 'Failed to connect to RPC endpoint');
+        if ((import.meta as any).env?.DEV) console.error('Web3 Refresh Error:', err);
+        setRpcError(err.message || 'Failed to connect to RPC endpoint');
     } finally {
       setIsRefreshing(false);
     }
