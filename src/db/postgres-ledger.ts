@@ -13,18 +13,164 @@ function markPersistenceUnhealthy(): void {
   persistenceHealthy = false;
 }
 
+/** Map low-level psql failures to fixed, non-sensitive operational categories. */
+export function classifyPostgresFailure(spawnErrorCode: string | undefined, stderr: string, exitCode?: number | null): string {
+  if (spawnErrorCode === 'ENOENT') return 'POSTGRES_LEDGER_CLIENT_UNAVAILABLE';
+  if (spawnErrorCode === 'ENOTFOUND' || spawnErrorCode === 'EAI_AGAIN') return 'POSTGRES_LEDGER_DNS_FAILED';
+  if (spawnErrorCode === 'ECONNREFUSED' || spawnErrorCode === 'ETIMEDOUT' ||
+      spawnErrorCode === 'ECONNRESET' || spawnErrorCode === 'EHOSTUNREACH') {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+  const sqlState = /\bERROR:\s*([0-9A-Z]{5})(?::|\b)/i.exec(stderr)?.[1]?.toUpperCase();
+  if (sqlState) {
+    if (sqlState.startsWith('28')) return 'POSTGRES_LEDGER_AUTH_FAILED';
+    if (sqlState.startsWith('08') || sqlState === '57P03') return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+    if (sqlState === '3D000') return 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE';
+    if (['3F000', '42P01', '42703', '42501'].includes(sqlState)) return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
+    if (sqlState === '42601') return 'POSTGRES_LEDGER_QUERY_INVALID';
+    if (sqlState === '57014') return 'POSTGRES_LEDGER_QUERY_TIMEOUT';
+    return `POSTGRES_LEDGER_SQLSTATE_${sqlState}`;
+  }
+
+  // Prefer sanitized stderr categories over psql's coarse exit code (2 also covers
+  // server authentication failures). Never return or log stderr itself.
+  const message = stderr.toLowerCase();
+  if (/role .+ does not exist/.test(message)) return 'POSTGRES_LEDGER_ROLE_UNKNOWN';
+  if (/database .+ does not exist/.test(message)) return 'POSTGRES_LEDGER_DATABASE_UNAVAILABLE';
+  if (/no pg_hba.conf entry|not permitted to connect|connection authorization failed/.test(message)) {
+    return 'POSTGRES_LEDGER_AUTH_POLICY_DENIED';
+  }
+  if (/password authentication failed|no password supplied|authentication failed|sasl authentication failed/.test(message)) {
+    return 'POSTGRES_LEDGER_AUTH_FAILED';
+  }
+  if (/ssl error|tls error|certificate verify failed|certificate has expired|no pg_hba.conf entry.*ssl|server does not support ssl/.test(message)) {
+    return 'POSTGRES_LEDGER_TLS_FAILED';
+  }
+  if (/invalid connection option|invalid uri|malformed connection string|could not parse connection string/.test(message)) {
+    return 'POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID';
+  }
+  if (/could not translate host name|name or service not known|temporary failure in name resolution|no address associated/.test(message)) {
+    return 'POSTGRES_LEDGER_DNS_FAILED';
+  }
+  if (/connection refused|connection timed out|timeout expired|network is unreachable|no route to host|could not connect to server|server closed the connection/.test(message)) {
+    return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  }
+  if (/relation .+ does not exist|schema .+ does not exist|column .+ does not exist|permission denied for (relation|table|schema)/.test(message)) {
+    return 'POSTGRES_LEDGER_SCHEMA_INCOMPATIBLE';
+  }
+  if (exitCode === 2) return 'POSTGRES_LEDGER_CONNECTIVITY_FAILED';
+  if (exitCode === 1) return 'POSTGRES_LEDGER_PSQL_CLIENT_FAILED';
+  if (exitCode === 3) return 'POSTGRES_LEDGER_SQL_EXECUTION_FAILED';
+  return 'POSTGRES_LEDGER_QUERY_FAILED';
+}
+
+export function postgresConnectionEnvironment(
+  databaseUrl: string,
+  baseEnvironment: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error();
+  } catch {
+    throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID');
+  }
+  const decode = (value: string): string => {
+    try { return decodeURIComponent(value); }
+    catch { throw new Error('POSTGRES_LEDGER_CONNECTION_CONFIG_INVALID'); }
+  };
+  // URI query components use RFC 3986 percent-decoding; '+' is a literal plus, not a space.
+  const parameters = new Map<string, string>();
+  for (const component of parsed.search.replace(/^\?/, '').split('&')) {
+    if (!component) continue;
+    const separator = component.indexOf('=');
+    const key = decode(separator < 0 ? component : component.slice(0, separator));
+    const value = decode(separator < 0 ? '' : component.slice(separator + 1));
+    parameters.set(key, value);
+  }
+  const env: NodeJS.ProcessEnv = { ...baseEnvironment };
+  const hasCompleteExplicitLibpqCredentials = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD']
+    .every(name => Boolean(baseEnvironment[name]?.trim()));
+
+  // Render may expose a previously validated Neon connection as discrete PG* secrets
+  // through a linked environment group while retaining an older direct DATABASE_URL.
+  // When the complete credential tuple exists, preserve it as the authoritative source;
+  // parsing the URI here would silently overwrite the validated host, role and password.
+  if (hasCompleteExplicitLibpqCredentials) {
+    env.PGPORT = baseEnvironment.PGPORT?.trim() || '5432';
+    env.PGSSLMODE = baseEnvironment.PGSSLMODE?.trim() || 'verify-full';
+    env.PGCONNECT_TIMEOUT = baseEnvironment.PGCONNECT_TIMEOUT?.trim() || '5';
+    env.PGOPTIONS = [baseEnvironment.PGOPTIONS, '-c statement_timeout=10000'].filter(Boolean).join(' ');
+    return env;
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '') || parameters.get('host') || '';
+  if (host) env.PGHOST = host;
+  const port = parsed.port || parameters.get('port') || baseEnvironment.PGPORT || '5432';
+  env.PGPORT = port;
+  const databasePath = parsed.pathname.replace(/^\//, '');
+  if (parameters.has('dbname')) env.PGDATABASE = parameters.get('dbname') || '';
+  else if (databasePath) env.PGDATABASE = decode(databasePath);
+  else if (parsed.username) env.PGDATABASE = decode(parsed.username);
+  if (parsed.username) env.PGUSER = decode(parsed.username);
+  else if (parameters.has('user')) env.PGUSER = parameters.get('user') || '';
+  if (parsed.password) env.PGPASSWORD = decode(parsed.password);
+  else if (parameters.has('password')) env.PGPASSWORD = parameters.get('password') || '';
+
+  const parameterEnvironment: Record<string, string> = {
+    sslmode: 'PGSSLMODE',
+    sslrootcert: 'PGSSLROOTCERT',
+    sslcert: 'PGSSLCERT',
+    sslkey: 'PGSSLKEY',
+    sslcrl: 'PGSSLCRL',
+    sslcrldir: 'PGSSLCRLDIR',
+    application_name: 'PGAPPNAME',
+    connect_timeout: 'PGCONNECT_TIMEOUT',
+    target_session_attrs: 'PGTARGETSESSIONATTRS',
+    channel_binding: 'PGCHANNELBINDING',
+    gssencmode: 'PGGSSENCMODE',
+    krbsrvname: 'PGKRBSRVNAME',
+    service: 'PGSERVICE',
+    options: 'PGOPTIONS',
+  };
+  for (const [parameter, environmentName] of Object.entries(parameterEnvironment)) {
+    if (parameters.has(parameter)) env[environmentName] = parameters.get(parameter) || '';
+  }
+  const databaseOptions = env.PGOPTIONS;
+  env.PGOPTIONS = [databaseOptions, '-c statement_timeout=10000'].filter(Boolean).join(' ');
+  env.PGCONNECT_TIMEOUT = parameters.get('connect_timeout') || env.PGCONNECT_TIMEOUT || '5';
+  return env;
+}
+
+/** Build the exact environment shared by ledger and account-preflight psql calls. */
+export function postgresPsqlEnvironment(
+  databaseUrl: string,
+  baseEnvironment: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const env = postgresConnectionEnvironment(databaseUrl, baseEnvironment);
+  delete env.DATABASE_URL;
+  return env;
+}
+
 export function ledgerSql(sql: string): string {
   const databaseUrl = process.env.DATABASE_URL?.trim();
-  const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1'], {
+  const connectionEnvironment = databaseUrl
+    ? postgresPsqlEnvironment(databaseUrl, process.env)
+    : { ...process.env };
+  delete connectionEnvironment.DATABASE_URL;
+  const result = spawnSync('psql', ['-XqAt', '-w', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=sqlstate'], {
     input: sql,
     encoding: 'utf8',
     timeout: 15_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, ...(databaseUrl ? { PGDATABASE: databaseUrl } : {}), PGCONNECT_TIMEOUT: '5', PGOPTIONS: '-c statement_timeout=10000' },
+    env: connectionEnvironment,
   });
   if (result.error || result.status !== 0) {
     persistenceHealthy = false;
-    throw new Error('POSTGRES_LEDGER_QUERY_FAILED');
+    const code = result.error && 'code' in result.error && typeof result.error.code === 'string'
+      ? result.error.code
+      : undefined;
+    throw new Error(classifyPostgresFailure(code, String(result.stderr || ''), result.status));
   }
   return result.stdout.trim();
 }

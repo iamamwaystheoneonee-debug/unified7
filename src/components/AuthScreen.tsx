@@ -42,6 +42,12 @@ export default function AuthScreen({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [useAuthenticator, setUseAuthenticator] = useState(false);
+  const clearVerification = () => {
+    setUseAuthenticator(false);
+    setEmailMfaChallengeId('');
+    setMfaCode('');
+  };
   const [mfaCode, setMfaCode] = useState('');
   const [emailMfaChallengeId, setEmailMfaChallengeId] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,7 +109,9 @@ export default function AuthScreen({
           ? { email, password, firstName, lastName, citizenship: region }
           : emailMfaChallengeId
             ? { email, password, emailMfaChallengeId, emailMfaCode: mfaCode }
-            : { email, password, mfaCode };
+            : useAuthenticator
+              ? { email, password, mfaCode }
+              : { email, password };
 
       const result = await safeJsonFetch(endpoint, {
         method: 'POST',
@@ -132,6 +140,7 @@ export default function AuthScreen({
       }
 
       if (result?.emailMfaRequired && typeof result.challengeId === 'string') {
+        setUseAuthenticator(false);
         setEmailMfaChallengeId(result.challengeId);
         setMfaCode('');
         showToast(result.message || 'A sign-in code was sent to your verified account email.', 'info');
@@ -158,7 +167,7 @@ export default function AuthScreen({
       });
       showToast(
         result?.user?.mfaEnabled
-          ? result?.user?.mfa ? `Welcome back, ${name}. Authenticator verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
+          ? result?.user?.mfa ? `Welcome back, ${name}. Sign-in code verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
           : `Welcome back, ${name}. Set up an authenticator before financial operations.`,
         result?.user?.mfa ? 'success' : 'info'
       );
@@ -217,12 +226,11 @@ export default function AuthScreen({
                 <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type="email"
-                  placeholder="Principal Email"
+                  placeholder="Email" autoComplete="username"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
-                    setEmailMfaChallengeId('');
-                    setMfaCode('');
+                    clearVerification();
                   }}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-bold focus:border-slate-900"
                 />
@@ -232,12 +240,12 @@ export default function AuthScreen({
                 <Lock className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Security Token'}
+                  placeholder={passwordResetToken ? 'New password (12+ characters)' : 'Password'}
+                  autoComplete={isSignUp || passwordResetToken ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    setEmailMfaChallengeId('');
-                    setMfaCode('');
+                    clearVerification();
                   }}
                   className="w-full bg-slate-50 border border-slate-200 pl-10 pr-10 py-3 rounded-xl text-xs font-mono font-bold"
                 />
@@ -245,7 +253,7 @@ export default function AuthScreen({
                   {showPassword ? <EyeOff className="h-4 w-4 text-slate-400" /> : <Eye className="h-4 w-4 text-slate-400" />}
                 </button>
               </div>}
-              {!isSignUp && !isResetPassword && (
+              {!isSignUp && !isResetPassword && (useAuthenticator || emailMfaChallengeId) && (
                 <div className="relative">
                   <ShieldCheck className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
                   <input
@@ -253,27 +261,29 @@ export default function AuthScreen({
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    placeholder={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code (if enabled)'}
+                    required
+                    pattern="[0-9]{6}"
+                    aria-label={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code'}
+                    placeholder={emailMfaChallengeId ? 'Email verification code' : 'Authenticator code'}
                     value={mfaCode}
                     onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                     className="w-full bg-slate-50 border border-slate-200 pl-10 pr-4 py-3 rounded-xl text-xs font-mono font-bold tracking-[0.3em]"
                   />
-                  {emailMfaChallengeId && (
-                    <div className="mt-2 flex items-center justify-between gap-3 text-[11px]">
-                      <span className="text-slate-500">Check your verified email for the 6-digit code.</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmailMfaChallengeId('');
-                          setMfaCode('');
-                        }}
-                        className="shrink-0 font-bold text-indigo-700 hover:text-indigo-900"
-                      >
-                        Use authenticator
-                      </button>
-                    </div>
-                  )}
+                  {emailMfaChallengeId && <p className="mt-2 text-xs">Check your verified email for the six-digit code.</p>}
                 </div>
+              )}
+              {!isSignUp && !isResetPassword && (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  className="text-xs font-bold text-indigo-700 hover:underline"
+                  onClick={() => {
+                    clearVerification();
+                    setUseAuthenticator(!useAuthenticator);
+                  }}
+                >
+                  {useAuthenticator ? 'Back to password sign-in and email verification' : 'Use an authenticator code'}
+                </button>
               )}
             </div>
 
@@ -281,7 +291,7 @@ export default function AuthScreen({
               type="submit"
               className="w-full py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-widest rounded-xl transition shadow-xl active:scale-95 flex items-center justify-center gap-2"
             >
-              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : emailMfaChallengeId ? 'Verify and Sign In' : 'Authorize Login'}
+              {isResetPassword ? 'Reset Authority' : isSignUp ? 'Create Sovereign Vault' : (emailMfaChallengeId || useAuthenticator) ? 'Verify and Sign In' : 'Sign In'}
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -339,14 +349,14 @@ export default function AuthScreen({
               <>
                 <button
                   type="button"
-                  onClick={() => setIsSignUp(!isSignUp)}
+                  onClick={() => { clearVerification(); setIsSignUp(!isSignUp); }}
                   className="text-[10px] font-black text-indigo-600 uppercase hover:underline"
                 >
                   {isSignUp ? 'Back to Sign In' : 'Need a new Sovereign Vault? Create One'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsResetPassword(true)}
+                  onClick={() => { clearVerification(); setIsResetPassword(true); }}
                   className="ml-3 text-[10px] font-black text-slate-500 uppercase hover:text-slate-900 hover:underline"
                 >
                   Forgot Password

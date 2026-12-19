@@ -11,9 +11,9 @@ export default function TermuxWalletOnly({ onClose }: { onClose?: () => void } =
         This hosted page cannot unlock a wallet or submit a transaction.
       </p>
       <div className="mt-5 rounded-xl bg-black/40 p-4 font-mono text-sm text-emerald-200" aria-label="Termux wallet commands">
-        <p>u7-send --status</p>
-        <p>u7-send --wallet</p>
-        <p>u7-send</p>
+        <p>u7 balance</p>
+        <p>u7 send</p>
+        <p>u7 history</p>
       </div>
       <p className="mt-4 text-xs text-slate-400">
         Use the installed Termux launcher and verify the recipient, network, amount, and fees on your device before approving.

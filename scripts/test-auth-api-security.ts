@@ -6,10 +6,6 @@ import net from 'net';
 import { generateTotpCode } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
-const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
-const dbPath = path.join(testDataDirectory, 'database.json');
-const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
-const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
 const smtpMessages: string[] = [];
 
 function createSmtpTestServer() {
@@ -121,7 +117,43 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
   });
 }
 
-async function main() {
+async function checkPasswordRecovery(base: string, resetPath: string) {
+  const email = 'admin@secure.local';
+  const password = (await import('node:crypto')).randomBytes(32).toString('hex') + 'Aa!';
+  const post = (route: string, body: object) => fetch(base + '/api/auth/' + route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const request = await post('password-recovery/request', { email });
+  assert(request.status === 200, 'Expected recovery request to succeed.');
+  const token = smtpMessages.join('').replace(/=\r?\n/g, '').replace(/=3D/g, '=')
+    .match(/passwordResetToken=([a-f0-9]{64})/)?.[1];
+  assert(Boolean(token), 'Expected a reset link in the local mailbox.');
+  const confirm = () => post('password-recovery/confirm', { token, password });
+  const original = fs.readFileSync(resetPath, 'utf8');
+  for (const field of ['userId', 'email']) {
+    const records = JSON.parse(original);
+    records[email][field] = 'unrelated@example.test';
+    fs.writeFileSync(resetPath, JSON.stringify(records));
+    assert((await confirm()).status === 400, 'Recovery must reject a mismatched ' + field);
+  }
+  fs.writeFileSync(resetPath, original);
+  assert((await confirm()).status === 200, 'Expected the genuine reset link to succeed.');
+  assert((await confirm()).status === 400, 'A reset link must be single-use.');
+  const login = await post('login', { email, password });
+  const body = await login.json();
+  assert(login.status === 200 && body.emailMfaRequired === true && !body.token,
+    'The new password must still require MFA.');
+}
+
+async function main(recoveryOnly = false) {
+  smtpMessages.length = 0;
+  const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
+  const dbPath = path.join(testDataDirectory, 'database.json');
+  const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
+  const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
+
   console.log('Running auth API security integration tests...');
 
   let serverProc: ReturnType<typeof spawn> | null = null;
@@ -186,6 +218,10 @@ async function main() {
     await waitForServerReady(serverProc);
 
     const base = `http://127.0.0.1:${testPort}`;
+    if (recoveryOnly) {
+      await checkPasswordRecovery(base, passwordResetPath);
+      return;
+    }
     const passwordOnlyEmail = `mfa-gate-${Date.now()}@test.local`;
     const passwordOnlyPassword = 'MfaGateSecurityPass2026!';
     const registerResponse = await fetch(`${base}/api/auth/register`, {
@@ -424,7 +460,7 @@ async function main() {
   }
 }
 
-main().then(() => {
+main(true).then(() => main()).then(() => {
   process.exit(0);
 }).catch((err) => {
   console.error(err);

@@ -2,6 +2,13 @@
   "schema": 1,
   "entries": [
     {
+      "id": "unified7-restoration-integration-2026-12-19",
+      "date": "2026-12-19",
+      "base_commit": "a8b54c71",
+      "status": "local_only",
+      "scope": "Merged fetched origin/main 98ff9289 while preserving local checkpoint and Docker startup contract. Owner sync surfaced in wallet view; existing connected-wallet signing flow preserved. Removed fabricated portfolio and settlement defaults. npm test, lint and build passed; audit fix removed initial critical findings but leaves 12 findings (6 high, 6 moderate). Termux/owner-sync/portable/Avery focused checks passed. No transaction, vault mutation, push, or deploy. Production health timed out; GitHub CLI unauthenticated; Docker unavailable."
+    },
+    {
       "id": "termux-wallet-only-policy-2026-12-18",
       "date": "2026-12-18",
       "base_commit": "89e4974fb2d2c98b3e37f2f26ed96f2f9da143e6",
@@ -177,6 +184,14 @@
       "status": "verified",
       "scope": "GitHub push runs 9/9 successful and CircleCI 4/4 successful. Excludes feature branch and production.",
       "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/49126397513"
+    },
+    {
+      "id": "termux-usdc-local-20261217",
+      "date": "2026-12-17",
+      "commit": "b05301d92ca0cebe2f60f23cab76fc5c0b438f93",
+      "status": "directly_observed",
+      "scope": "Android ARM64 Node 24.17.0. Standalone install, four offline tests, interactive isolated test signer enrollment with Android Keystore and PIN-only history reopen. Mainnet chain 1, token code, decimals and balance reads. No owner proof or transfer.",
+      "evidence": "Repository lint and npm test passed during implementation with the same web export change. Final CLI tested separately. Isolated terminal approval checks rejected cancellation and queued input."
     }
   ]
 }

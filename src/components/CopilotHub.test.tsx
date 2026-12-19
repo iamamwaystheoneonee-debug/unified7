@@ -29,7 +29,9 @@ describe('Avery workspace', () => {
     const markup = renderToStaticMarkup(<CopilotHub coins={[]} holdings={[]} usdBalance={0} transactions={[]}
       onNavigateTab={() => { throw Error('Unexpected navigation'); }}
       showToast={() => { throw Error('Unexpected notification'); }} />);
-    expect(markup).toContain('/avery-avatar.png');
+    expect(markup).toContain('<img');
+    expect(markup).toContain('src="/avery-avatar.png"');
+    expect(markup).toContain('<canvas');
     expect(markup).toContain('Start voice conversation');
     expect(markup).toContain('Enable voice replies');
     expect(markup).toContain('Remember new turns');
