@@ -56,8 +56,8 @@ export async function buildRuntimeReadinessReport(env: NodeJS.ProcessEnv): Promi
   if (!env.SOVEREIGN_ADMIN_EMAILS || !env.SOVEREIGN_ADMIN_EMAILS.trim()) {
     missingConfig.push('SOVEREIGN_ADMIN_EMAILS');
   }
-  if (!hasAtmProviderConfigured(env)) {
-    missingConfig.push('ATM provider configuration (disabled until explicitly enabled)');
+  if (env.ATM_ENABLE_LIVE_OPERATIONS === 'true' && !hasAtmProviderConfigured(env)) {
+    missingConfig.push('ATM provider configuration (live operations enabled but provider config incomplete)');
   }
 
   const enforcementState = getCriticalOperationsEnforcementState();
