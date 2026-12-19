@@ -1,5 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/node
 import { execFileSync, spawnSync } from 'node:child_process';
+import { requireTermuxRuntime } from '../termux/runtime.mjs';
 
 const origin = 'https://sovereigns.ca';
 async function read(path) {
@@ -126,16 +127,17 @@ async function monitor(args) {
 }
 
 const usage = `u7 status | doctor | open | banking
-u7 assets | wallets | circle | history
-u7 local assets | wallets | circle
+u7 dashboard | assets | wallets | circle | history
+u7 local dashboard | assets | wallets | circle
 u7 watch ADDRESS | import FILE | resume HASH
 u7 tx NETWORK HASH [--watch]
-u7 send   Ethereum transfer via configured signer or wallet browser
-u7 wallet   Open the wallet browser form
+u7 send   Open the authenticated Termux wallet screen
+u7 wallet   Open the authenticated Termux wallet screen
 Buy, sell, exchange and off-ramp execution are unavailable in this CLI.`;
 
 function wallet(args) {
-  const child = spawnSync('/data/data/com.termux/files/usr/bin/u7-send', args, {stdio:'inherit'});
+  requireTermuxRuntime();
+  const child = spawnSync(process.env.PREFIX + '/bin/u7-send', args, {stdio:'inherit'});
   if (child.error) throw child.error;
   return child.status ?? 3;
 }
@@ -146,12 +148,11 @@ async function main() {
   if (!args.length) {
     if (['help','--help','-h'].includes(action)) { console.log(usage); return 0; }
     if (action === 'doctor') return wallet(['--status']);
-    if (action === 'send') return wallet(process.env.U7_SIGNER_RPC ? [] : ['--wallet']);
-    if (action === 'wallet') return wallet(['--wallet']);
-    if (['assets','wallets','circle','history'].includes(action)) return wallet(['--' + action]);
+    if (action === 'send' || action === 'wallet') return wallet([]);
+    if (['dashboard','assets','wallets','circle','history'].includes(action)) return wallet(['--' + action]);
   }
   if (args.length === 1 && args[0]) {
-    if (action === 'local' && ['assets','wallets','circle'].includes(args[0]))
+    if (action === 'local' && ['dashboard','assets','wallets','circle'].includes(args[0]))
       return wallet(['--local', '--' + args[0]]);
     if (['watch','import','resume'].includes(action)) return wallet(['--' + action, args[0]]);
   }

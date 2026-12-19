@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Wallet,ZeroAddress} from 'ethers'
-import {amount,address,verify,assetLines,eligible,imported,readTarget,walletLines} from './send.mjs'
+import {amount,address,verify,assetLines,eligible,imported,readTarget,walletLines,ownerAuthorizedAccounts} from './send.mjs'
 
 test('amounts are exact and bounded',()=>{
   assert.equal(amount('0.000001',6),1n)
@@ -37,6 +37,13 @@ test('inventory intersection excludes other networks and watch-only records with
   const row={source:'ONCHAIN_RPC',chainId:1,address:a}
   assert.deepEqual(eligible([a],[{...row,chainId:43114},{...row,address:b},{...row,source:'IMPORTED_REGISTRY'}]),[])
   assert.deepEqual(eligible([a,b],[row]),[a])
+})
+test('live signer accounts require an authenticated owner session and matching Ethereum inventory',()=>{
+  const available=['0x0000000000000000000000000000000000000001']
+  const observations=[{source:'ONCHAIN_RPC',chainId:1,address:available[0]}]
+  assert.throws(()=>ownerAuthorizedAccounts(available,observations,false),/authenticated owner session/)
+  assert.deepEqual(ownerAuthorizedAccounts(available,observations,true),available)
+  assert.deepEqual(ownerAuthorizedAccounts(available,[],true),[])
 })
 
 test('large offline inventory preserves rows without granting signing rights',()=>{

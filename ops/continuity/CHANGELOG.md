@@ -49,3 +49,9 @@
 - 2026-12-15 Termux launcher 6c6c4201 installed with previous binary retained. Six tests and synthetic inventory read passed. Hosted studio, local runtime unavailable, session and signer unset in this environment. No transaction or deploy.
 
 - 2026-12-15 Termux wallet browser installed. 18 focused tests passed with simulated wallet and device loopback HTTP smoke test. No live wallet approval, gas sponsorship or broadcast verified.
+
+- 2026-12-16 Rebuilt downloadable Termux installer and archive with browser wallet files. Temporary Linux installation passed 12 tests and synthetic import. No deployment.
+
+- 2026-12-16 Checked installed Termux launcher and public hosted readiness. See BLOCKERS.md. No signing or deployment.
+
+- 2026-12-18 Termux wallet boundary update on local dirty branch from 89e4974f: hosted wallet, address, vault, Aave, and proof-signing surfaces now route to the Termux-only notice; app send callbacks fail closed; server readiness/spendability no longer depend on a hosted wallet key; private signer aliases are excluded from Secret Manager bootstrap and cleared from hosted process env; read-only ETH balance checks use configured public address only; fake yield-claim receipts return 410. Termux signer sends now require an authenticated owner session and an Ethereum inventory match. Validation: `npm test` passed, `npm run lint` passed, `npm run build` passed, focused Termux tests passed 22/22, production/readiness/secrets inventory tests passed, and `test:live-execution-gate` passed. No ledger data changed, transfer executed, commit created, or deployment performed.

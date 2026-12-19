@@ -1,8 +1,8 @@
 # u7-send
 
-From the extracted directory in Termux, run `bash install.sh` once. This installs a separate launcher alongside u7. Use Node 22 or newer. Run `u7-send` in a private terminal.
+From the extracted directory in Termux, run `bash install.sh` once. This installs a separate launcher alongside u7. Use Node 22 or newer. Run `u7-send` in a private terminal. Transfers require an authenticated `U7_SESSION_FILE`, the configured loopback signer, and a matching registered Ethereum account observation before signing is offered.
 
-The launcher expects U7_SIGNER_RPC to point to your existing trusted loopback JSON-RPC signer on 127.0.0.1. It must expose eth_accounts and eth_signTransaction for Ethereum type 2 transactions and enforce your wallet's authorization policy. Only use an access-controlled service. Never expose an unlocked RPC port. Browser wallets and the hosted u7 status script do not provide this interface. No key import or generation is performed. Account selection uses the signer's account list. With U7_SESSION_FILE configured, only addresses also observed in the authenticated Ethereum inventory are eligible. Inventory alone never proves signer authority. The server checks its own wallet registry separately during optional sync.
+The launcher expects U7_SIGNER_RPC to point to your existing trusted loopback JSON-RPC signer on 127.0.0.1. It must expose eth_accounts and eth_signTransaction for Ethereum type 2 transactions and enforce your wallet's authorization policy. Only use an access-controlled service. Never expose an unlocked RPC port. Browser wallets and the hosted u7 status script do not provide this interface. No key import or generation is performed. The authenticated owner session and signer account must both match a registered Ethereum inventory observation. Inventory alone never proves signer authority. The server checks its own wallet registry separately during optional sync.
 
 EVM_RPC_URL_1 and EVM_RPC_URL_43114 override the repository's public Ethereum and Avalanche RPC defaults. Public RPC services see queried addresses and transaction data. U7_RECIPIENTS_FILE can point to a private JSON array of public EVM address strings. Use only recipients known to accept the asset on Ethereum mainnet. Contract execution can have side effects. Spendable amounts are estimates based on RPC pending state and the gas cap.
 
@@ -26,6 +26,10 @@ Run `u7-send --local --wallets` with U7_LOCAL_INTEGRATION_KEY_FILE for the local
 
 Run `u7-send --watch PUBLIC_EVM_ADDRESS` for a read-only Ethereum and Avalanche pending balance lookup. This shares the public address with the configured RPC providers. Coverage is limited to the configured native currencies and token contracts. No session or signer is used.
 
-## Wallet browser
+## Terminal dashboard
 
-Use `u7 wallet` or `u7-send --wallet` for an Ethereum form served on this device for 30 minutes. With no configured signer, `u7 send` opens this form too. Open the private link inside a wallet browser supporting window.ethereum. Keep Termux and the page running. The wallet handles approval and pays ETH gas. No server account or voice login signs a transaction. Keep the hash in wallet history and check it with `u7 tx ethereum HASH` if interrupted. Never retry solely because the page closed. Wallet browser transfers are recorded by the wallet separately from CLI history.
+The existing installed `u7` PIN wallet remains separate. This installer only updates `u7-send`. It does not enroll a PIN or change the Android Keystore. The repository launcher in `ops/agents/u7.mjs` supports `dashboard` and `local dashboard` when used with this version of `u7-send`.
+
+Use `u7-send --dashboard` with the hosted owner session or `u7-send --local --dashboard` with the local owner session. Both print the authenticated inventory and exit without contacting a signer or a blockchain RPC from the terminal. Cached prices and balances are observations. Neither command opens a browser or requests a signature.
+
+Run `u7-send` or `u7-send --wallet` for the interactive terminal menu. The menu checks observed Ethereum addresses against the configured chain RPC and checks the local signer when configured. Sending stays locked until a matching account and authenticated session are present. Authorization and fee checks run again before signing.

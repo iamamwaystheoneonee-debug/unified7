@@ -1,4 +1,5 @@
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
+import { useOwnerSync } from './lib/use-owner-sync';
 import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ethers } from 'ethers';
 import {
@@ -16,7 +17,6 @@ import { hashPin, encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
 const SmartRebalanceWidget = lazy(() => import('./components/SmartRebalanceWidget'));
 const YieldOptimizationView = lazy(() => import('./components/YieldOptimizationView'));
-const AaveV3Panel = lazy(() => import('./components/AaveV3Panel'));
 import AssetDetailModal from './components/AssetDetailModal';
 const EarnRewards = lazy(() => import('./components/EarnRewards'));
 const CoinbaseCard = lazy(() => import('./components/CoinbaseCard'));
@@ -24,8 +24,6 @@ const DeploymentDashboard = lazy(() => import('./pages/DeploymentDashboard'));
 import SendReceiveModal from './components/SendReceiveModal';
 import CoinChart from './components/CoinChart';
 import CashTransferModal from './components/CashTransferModal';
-const AddressHub = lazy(() => import('./components/AddressHub'));
-const BlockchainWalletComponent = lazy(() => import('./components/BlockchainWalletComponent'));
 const DeveloperHub = lazy(() => import('./components/DeveloperHub'));
 const IntegrationsHub = lazy(() => import('./components/IntegrationsHub'));
 const CopilotHub = lazy(() => import('./components/CopilotHub'));
@@ -40,7 +38,6 @@ const GoogleDriveFolderHub = lazy(() => import('./components/GoogleDriveFolderHu
 import QrPayModal from './components/QrPayModal';
 import MonthlyReportModal from './components/MonthlyReportModal';
 import AppDownloadModal from './components/AppDownloadModal';
-import RealtimeProofModal from './components/RealtimeProofModal';
 import PlaidLinkModal from './components/PlaidLinkModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { AndroidInstallPromptBanner } from './components/AndroidInstallPromptBanner';
@@ -79,9 +76,7 @@ import { SovereignSentinel } from './components/SovereignSentinel';
 const InstitutionalProofOfBacking = lazy(() => import('./components/InstitutionalProofOfBacking').then((module) => ({ default: module.InstitutionalProofOfBacking })));
 import { NotificationCenter, AppNotification } from './components/NotificationCenter';
 import TransactionQrModal from './components/TransactionQrModal';
-import { VaultSecurityPanel } from './components/VaultSecurityPanel';
-import WalletCreationHub from './pages/WalletCreationHub';
-import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
+import TermuxWalletOnly from './components/TermuxWalletOnly';
 const CrossChainControlCenter = lazy(() => import('./components/CrossChainControlCenter'));
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
 import { InteracSovereignHub } from './components/InteracSovereignHub';
@@ -326,7 +321,7 @@ export default function App() {
     return [];
   });
 
-  const snapshotVersion = useRef(0);
+
 
 
   const [holdings, setHoldings] = useState<Holding[]>(() => {
@@ -1202,32 +1197,9 @@ export default function App() {
     }
   };
 
-  const syncUnifiedAssetSnapshot = async () => {
-    if (!isAuthenticated || !hasSessionToken()) return;
-    const version = ++snapshotVersion.current;
-    try {
-      const res = await fetch(buildApiUrl('/api/assets/unified'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include',
-        cache: 'no-store'
-      });
-      if (res.status === 401) {
-        void confirmAuthExpired();
-        return;
-      }
-      if (!res.ok) throw Error('Snapshot unavailable');
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.observations)) {
-        if (version === snapshotVersion.current) setUnifiedAssetSnapshot(data);
-      } else throw Error('Invalid snapshot');
-    } catch {
-      if (version === snapshotVersion.current) {
-        setInventory(previous => previous?.scope === scope
-          ? { scope, data: { ...previous.data, refreshFailed: true } } : previous);
-      }
-      // Preserve the last successful snapshot during transient network/provider outages.
-    }
-  };
+  const ownerSync = useOwnerSync(scope, buildAuthHeaders, hasSessionToken, confirmAuthExpired,
+    setUnifiedAssetSnapshot, () => setInventory(previous => previous?.scope === scope
+      ? { scope, data: { ...previous.data, refreshFailed: true } } : previous));
 
   const syncCoinbaseBalances = async () => {
     if (!isAuthenticated || !hasSessionToken()) {
@@ -1415,7 +1387,6 @@ export default function App() {
           handleAuthExpired();
           return;
         }
-        await syncUnifiedAssetSnapshot();
         await syncCoinbaseBalances();
         await fetchStripeBalance(true);
       }
@@ -1423,15 +1394,13 @@ export default function App() {
     initTokenAndSync();
   }, [isAuthenticated, userEmail, userName]);
 
-  // Unified cross-network asset snapshot is refreshed independently of the active tab.
+  const previousConfig = useRef(marshallConfig);
   useEffect(() => {
-    snapshotVersion.current++;
-    setUnifiedAssetSnapshot(null);
-    if (!isAuthenticated) return;
-    void syncUnifiedAssetSnapshot();
-    const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, userEmail]);
+    if (isAuthenticated && previousConfig.current !== marshallConfig) {
+      window.dispatchEvent(new Event('u7:configuration-changed'));
+    }
+    previousConfig.current = marshallConfig;
+  }, [marshallConfig, isAuthenticated]);
 
   // Increased frequency polling for balances (10s interval for active responsiveness)
   useEffect(() => {
@@ -2220,218 +2189,17 @@ export default function App() {
   const handleExecuteSendReceive = async (
     type: 'SEND' | 'RECEIVE',
     symbol: string,
-    amount: number,
-    fiatAmount: number,
-    details: string,
-    recipientAddress?: string,
-    exactAmountInput?: string | null
-  ) => {
-    const coin = coins.find((c) => c && c.symbol === symbol);
-    if (!coin) return false;
-
-    let broadcastSuccess = false;
-    let txHash = '';
-
+    _amount: number,
+    _fiatAmount: number,
+    _details: string,
+    _recipientAddress?: string,
+    _exactAmountInput?: string | null
+  ): Promise<boolean> => {
     if (type === 'SEND') {
-      if (symbol !== 'BTC') {
-        // EVM sends must be signed by the user's connected wallet on-device.
-        // Never read a private key from localStorage or silently fall back to
-        // the server's treasury signer for an ordinary user send.
-        const recipient = String(recipientAddress || details || '').trim();
-        if (!['ETH', 'USDC'].includes(symbol)) {
-          showToast(`Sending ${symbol} is not enabled on this Ethereum-only wallet path. No transaction was submitted.`, 'error');
-          return false;
-        }
-        if (!ethers.isAddress(recipient)) {
-          showToast('Enter a valid Ethereum recipient address.', 'error');
-          return false;
-        }
-        const win = window as any;
-        if (!win.ethereum) {
-          showToast('Connect your wallet to sign this transfer locally. No server-side private-key fallback is used.', 'error');
-          return false;
-        }
-
-        try {
-          const provider = new ethers.BrowserProvider(win.ethereum);
-          const network = await provider.getNetwork();
-          if (network.chainId !== 1n) {
-            showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
-            return false;
-          }
-          const signer = await provider.getSigner();
-          const signerAddress = await signer.getAddress();
-          if (!exactAmountInput || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(exactAmountInput)) {
-            throw new Error('EXACT_CRYPTO_AMOUNT_REQUIRED: enter the asset amount directly; fiat conversion is not accepted for signing.');
-          }
-          const feeData = await provider.getFeeData();
-          const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
-          if (feePerGas === null) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
-          const feeOverrides = feeData.maxFeePerGas !== null
-            ? {
-                maxFeePerGas: feeData.maxFeePerGas,
-                ...(feeData.maxPriorityFeePerGas !== null ? { maxPriorityFeePerGas: feeData.maxPriorityFeePerGas } : {})
-              }
-            : { gasPrice: feeData.gasPrice! };
-          let txResponse: ethers.TransactionResponse;
-          let expectedValue = 0n;
-          let expectedTokenAmount = 0n;
-          let expectedTo = recipient;
-          let expectedData = '0x';
-          const usdcInterface = new ethers.Interface([
-            'function transfer(address to, uint256 amount) returns (bool)',
-            'function balanceOf(address owner) view returns (uint256)',
-            'function decimals() view returns (uint8)',
-            'event Transfer(address indexed from, address indexed to, uint256 value)'
-          ]);
-
-          if (symbol === 'ETH') {
-            expectedValue = ethers.parseUnits(exactAmountInput, 18);
-            if (expectedValue <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
-            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: recipient, value: expectedValue });
-            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
-            const maximumFee = gasLimit * feePerGas;
-            const balance = await provider.getBalance(signerAddress);
-            if (balance < expectedValue + maximumFee) throw new Error('INSUFFICIENT_ONCHAIN_BALANCE_AFTER_GAS');
-            await verifyWalletSignerForExecution(signer, {
-              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
-              connectedWalletAddress: activeAddresses.connectedWallet,
-              operationContext: `UNIFIED7_SEND:${network.chainId}:ETH:${recipient}:${exactAmountInput}`
-            });
-            txResponse = await signer.sendTransaction({ to: recipient, value: expectedValue, gasLimit, ...feeOverrides });
-          } else {
-            const tokenAddress = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
-            const usdc = new ethers.Contract(tokenAddress, usdcInterface, provider);
-            const [decimalsRaw, tokenBalance] = await Promise.all([
-              usdc.decimals(),
-              usdc.balanceOf(signerAddress)
-            ]);
-            const decimals = Number(decimalsRaw);
-            if (decimals !== 6) throw new Error('UNEXPECTED_USDC_DECIMALS');
-            expectedTokenAmount = ethers.parseUnits(exactAmountInput, decimals);
-            if (expectedTokenAmount <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
-            if (BigInt(tokenBalance.toString()) < expectedTokenAmount) throw new Error('INSUFFICIENT_ONCHAIN_USDC_BALANCE');
-            expectedTo = tokenAddress;
-            expectedData = usdcInterface.encodeFunctionData('transfer', [recipient, expectedTokenAmount]);
-            const simulationResult = await provider.call({ from: signerAddress, to: tokenAddress, data: expectedData });
-            const [simulationSuccess] = usdcInterface.decodeFunctionResult('transfer', simulationResult);
-            if (simulationSuccess !== true) throw new Error('USDC_TRANSFER_SIMULATION_FAILED');
-            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: tokenAddress, data: expectedData });
-            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
-            const maximumFee = gasLimit * feePerGas;
-            if (await provider.getBalance(signerAddress) < maximumFee) throw new Error('INSUFFICIENT_ETH_FOR_GAS');
-            await verifyWalletSignerForExecution(signer, {
-              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
-              connectedWalletAddress: activeAddresses.connectedWallet,
-              operationContext: `UNIFIED7_SEND:${network.chainId}:USDC:${recipient}:${exactAmountInput}`
-            });
-            txResponse = await signer.sendTransaction({ to: tokenAddress, data: expectedData, gasLimit, ...feeOverrides });
-          }
-
-          if (txResponse.from.toLowerCase() !== signerAddress.toLowerCase() ||
-              !txResponse.to || txResponse.to.toLowerCase() !== expectedTo.toLowerCase() ||
-              txResponse.value !== expectedValue || txResponse.data.toLowerCase() !== expectedData.toLowerCase()) {
-            throw new Error('SUBMITTED_TRANSACTION_MISMATCH');
-          }
-          txHash = txResponse.hash;
-          showToast(`Review and approve ${symbol} transfer in your wallet (${txHash.slice(0, 12)}…).`, 'info');
-          const receipt = await txResponse.wait(1);
-          if (!receipt || receipt.status !== 1 || receipt.hash.toLowerCase() !== txResponse.hash.toLowerCase() ||
-              receipt.from.toLowerCase() !== signerAddress.toLowerCase() || !receipt.to ||
-              receipt.to.toLowerCase() !== expectedTo.toLowerCase()) {
-            throw new Error('TRANSACTION_RECEIPT_VERIFICATION_FAILED');
-          }
-          const minedBlock = await provider.getBlock(receipt.blockNumber);
-          if (!minedBlock?.hash || minedBlock.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) {
-            throw new Error('MINED_BLOCK_HASH_VERIFICATION_FAILED');
-          }
-          if (symbol === 'ETH') {
-            if (!receipt.to || receipt.to.toLowerCase() !== recipient.toLowerCase() || txResponse.value !== expectedValue) {
-              throw new Error('NATIVE_TRANSFER_RECEIPT_MISMATCH');
-            }
-          } else {
-            const transferTopic = usdcInterface.getEvent('Transfer')!.topicHash.toLowerCase();
-            const matchingTransfer = receipt.logs.some((log) => {
-              if (log.address.toLowerCase() !== expectedTo.toLowerCase() || log.topics[0]?.toLowerCase() !== transferTopic) return false;
-              try {
-                const parsed = usdcInterface.parseLog({ topics: log.topics, data: log.data });
-                return parsed?.args.from.toLowerCase() === signerAddress.toLowerCase() &&
-                  parsed.args.to.toLowerCase() === recipient.toLowerCase() &&
-                  BigInt(parsed.args.value.toString()) === expectedTokenAmount;
-              } catch {
-                return false;
-              }
-            });
-            if (!matchingTransfer) throw new Error('USDC_TRANSFER_EVENT_VERIFICATION_FAILED');
-          }
-          broadcastSuccess = true;
-          showToast(`Confirmed ${exactAmountInput} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
-        } catch (err: any) {
-          console.error('[Local wallet send failed]:', err);
-          showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');
-          return false;
-        }
-      } else {
-        // Bitcoin continues through its existing dedicated UTXO signer route.
-        try {
-          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-          const response = await fetch(buildApiUrl('/api/wallet/send'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            credentials: 'include',
-            body: JSON.stringify({
-              assetSymbol: 'BTC',
-              amount,
-              recipientAddress: String(recipientAddress || '').trim()
-            })
-          });
-          const data = await response.json().catch(() => ({}));
-          if (response.ok && data.success) {
-            broadcastSuccess = true;
-            txHash = data.txHash || data.hash;
-            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-            syncCoinbaseBalances();
-          } else {
-            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
-            return false;
-          }
-        } catch (err: any) {
-          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
-          return false;
-        }
-      }
-
-      if (!broadcastSuccess) {
-        showToast(`Failed to broadcast ${symbol} transaction. Please check your network, wallet configuration, and signing authority.`, 'error');
-        return false;
-      }
-
-      // Record in local ledger
-      const newTx: Transaction = {
-        id: `tx-send-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: symbol,
-        amount: amount,
-        fiatAmount: fiatAmount,
-        timestamp: Date.now(),
-        status: 'pending',
-        stage: 'INITIATED',
-        stageLabel: 'One On-Chain Confirmation Received',
-        progressPercent: 33,
-        confirmations: 1,
-        requiredConfirmations: 3,
-        hash: txHash,
-        details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
-        ledgerDebit: `Self-Custody Account (${symbol})`,
-        ledgerCredit: `External Network Node (${recipientAddress || details || 'Mempool'})`
-      };
-      recordNewTransaction(newTx);
-
-      return true;
-    } else if (type === 'RECEIVE') {
-      showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+      showToast(`U7 wallet sends are available only through the local Termux environment. No ${symbol} transaction was submitted.`, 'info');
+      return false;
     }
+    showToast('Incoming wallet transfers are detected from verified account activity; this page cannot record a deposit.', 'info');
     return false;
   };
 
@@ -2822,6 +2590,23 @@ export default function App() {
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
               
+              {isAuthenticated && <section className="rounded-2xl bg-white border border-gray-200 p-4 text-sm text-gray-800">
+                <div className="flex items-center justify-between gap-3">
+                  <div aria-live="polite">{ownerSync.state?.status ?? 'Waiting for session'}
+                    {ownerSync.state?.updated && <div className="text-xs text-gray-500">Last refresh {ownerSync.state.updated.toLocaleTimeString()}</div>}
+                  </div>
+                  <button type="button" className="rounded-xl bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
+                    disabled={ownerSync.state?.status === 'Refreshing'} onClick={ownerSync.request}>Sync now</button>
+                </div>
+                <details className="mt-3"><summary className="cursor-pointer">Connection status</summary>
+                  <dl className="mt-2 divide-y divide-gray-100">
+                    {[...(ownerSync.state?.connections?.rows ?? []), ...Object.entries(unifiedAssetSnapshot?.providerStatuses ?? {}).map(([id,status]) => ({id,status}))]
+                      .map(({id,status}) => <div className="flex justify-between gap-3 py-1" key={id}>
+                        <dt>{id.replace(/([A-Z])/g, ' $1')}</dt><dd className="break-all text-right">{String(status)}</dd>
+                      </div>)}
+                  </dl>
+                </details>
+              </section>}
               {isAuthenticated && <UnifiedAssetInventoryPanel key={userEmail} snapshot={unifiedAssetSnapshot} />}
               {/* Balanced Portfolio Summary Hero Grid */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
@@ -3260,7 +3045,7 @@ export default function App() {
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
           <div className="mx-auto max-w-7xl space-y-6">
-          <ErrorBoundary name="AaveV3EarnPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
+          <TermuxWalletOnly />
           <YieldOptimizationView
             coins={coins}
             holdings={holdings}
@@ -3503,55 +3288,17 @@ export default function App() {
 
         {/* --- Dedicated Wallet Creation & Recovery Workspace --- */}
         {currentTab === 'wallet-creation' && (
-          <ErrorBoundary name="WalletCreationHub">
-            <WalletCreationHub
-              coins={coins}
-              holdings={holdings}
-              usdBalance={liveCashBalance}
-              selectedAssetSymbol={selectedAssetSymbol}
-              citizenship={citizenship}
-              unifiedAssetSnapshot={unifiedAssetSnapshot}
-              onExecuteTrade={handleExecuteTrade}
-              onExecuteOtcTrade={handleExecuteOtcTrade}
-            />
-          </ErrorBoundary>
+          <TermuxWalletOnly />
         )}
 
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
-          <div className="max-w-7xl mx-auto space-y-6">
-            <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
-            <ErrorBoundary name="Web3WalletTab">
-              <BlockchainWalletComponent key={userEmail}
-                customAddress={marshallConfig.address}
-                onSyncBalances={handleSyncBlockchainBalances}
-                onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
-                onAddressChange={(newAddr) => {
-                  setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
-                }}
-                onTransactionSuccess={(txHash) => {
-                  showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
-                  syncCoinbaseBalances(); // Refresh ledger after success
-                }}
-              />
-            </ErrorBoundary>
-          </div>
+          <TermuxWalletOnly />
         )}
 
         {/* --- Tab: Address Hub --- */}
         {currentTab === 'address' && (
-          <div className="max-w-7xl mx-auto">
-            <ErrorBoundary name="AddressHubTab">
-              <AddressHub
-                coins={coins}
-                holdings={holdings}
-                onAddTransaction={(type, symbol, amount, fiat, details) => {
-                  showToast('Manual transaction recording is disabled in production mode. Use a live provider to sync on-chain events.', 'info');
-                }}
-                showToast={showToast}
-              />
-            </ErrorBoundary>
-          </div>
+          <TermuxWalletOnly />
         )}
 
         {/* --- Tab: Bitcoin ATM Hub --- */}
@@ -4358,13 +4105,7 @@ export default function App() {
         {/* --- Tab 8: Sovereign Intelligence & Vault Security Hub --- */}
         {(currentTab === 'sovereign' || currentTab === 'vault' || currentTab === 'proof') && (
           <div className="max-w-7xl mx-auto space-y-8">
-            <ErrorBoundary name="VaultSecurityPanel">
-              <VaultSecurityPanel />
-            </ErrorBoundary>
-
-            <ErrorBoundary name="WormholeL2BridgePanel">
-              <WormholeL2BridgePanel refetchBalancesNow={async () => { await fetchStripeBalance(true); }} />
-            </ErrorBoundary>
+            {currentTab !== 'sovereign' && <TermuxWalletOnly />}
 
             <ErrorBoundary name="SovereignIntelligenceView">
             <SovereignIntelligenceView 
@@ -4906,16 +4647,7 @@ export default function App() {
       />
 
       {/* --- REALTIME CRYPTOGRAPHIC PROOF OF FUNDS MODAL --- */}
-      <RealtimeProofModal
-        isOpen={isProofModalOpen}
-        onClose={() => setIsProofModalOpen(false)}
-        userName={userName}
-        userEmail={userEmail}
-        netWorth={netWorth}
-        liveCashBalance={liveCashBalance}
-        showToast={showToast}
-        primaryAddress={marshallConfig.address}
-      />
+      {isProofModalOpen && <TermuxWalletOnly onClose={() => setIsProofModalOpen(false)} />}
 
       {/* --- MOBILE PERSISTENT BOTTOM NAVIGATION BAR --- */}
       <MobileBottomNav

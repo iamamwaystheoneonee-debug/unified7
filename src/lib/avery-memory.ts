@@ -48,3 +48,19 @@ export function clearMemory(owner: string) {
   const { tag } = context(owner);
   ledgerSql("INSERT INTO public.unified7_avery_memory(owner_tag,revision,ciphertext) VALUES ('"+tag+"',1,NULL) ON CONFLICT(owner_tag) DO UPDATE SET ciphertext=NULL,updated_at=now(),revision=unified7_avery_memory.revision+1;");
 }
+
+// Metadata only. The caller must enforce the same session and MFA requirements as /memory.
+export async function memoryStatus(owner: string): Promise<string> {
+  const { tag } = context(owner);
+  const { getPostgresPool } = await import('../db/postgres.js');
+  if (!process.env.DATABASE_URL || (process.env.UNIFIED7_DATABASE_URL &&
+    process.env.UNIFIED7_DATABASE_URL !== process.env.DATABASE_URL)) throw Error('Memory backend unavailable');
+  const metadataQuery = {
+    text: 'SELECT revision::text AS revision, ciphertext IS NOT NULL AS present FROM public.unified7_avery_memory WHERE owner_tag=$1',
+    values: [tag], query_timeout: 5000
+  };
+  const { rows } = await getPostgresPool().query<{ revision: string; present: boolean }>(metadataQuery);
+  if (!rows.length) return 'No stored revision';
+  if (!/^[1-9][0-9]*$/.test(rows[0].revision)) throw Error('Invalid revision');
+  return (rows[0].present ? 'Stored' : 'Cleared') + ' at revision ' + rows[0].revision;
+}

@@ -23,3 +23,6 @@
 - 2026-12-15 Termux Node now accessible. Hosted health reported studio and financialReady false. Session and local signer unset in this shell. Actual registry count, Circle production access and Avery principal authorization remain unconfirmed.
 
 - 2026-12-15 Hosted financial routes returned 404 in studio mode. Local Termux runtime standby, authenticated reads require a local session or matching integration key. No production execution or registry import confirmed.
+
+- 2026-12-16 Read-only recheck from workspace. Hosted healthz HTTP 200 studio financialReady false. GET runtime-readiness and assets/eth-receipts returned 404. Installed u7-send --status reported local runtime unavailable, session and signer unset. Avery principal and delegation unverified.
+- 2026-12-18: Termux-only wallet policy changes are local and uncommitted on a dirty feature branch. Existing owner-authorized Termux signing remains intact but requires an authenticated owner session whose Ethereum inventory contains the selected local signer account. The current shell is not the user's Termux device, so no device installation/signing or requested transfer was possible. No deployment was attempted; current production is not verified to contain this working-tree change.

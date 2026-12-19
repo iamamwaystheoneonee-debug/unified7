@@ -4,6 +4,9 @@ import {readFileSync,existsSync,renameSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {spawn} from 'node:child_process'
 import {address,amount} from './send.mjs'
+import {requireTermuxRuntime} from './runtime.mjs'
+
+requireTermuxRuntime()
 
 const dir=homedir()+'/.u7-send/'
 const file=process.env.U7_RECIPIENTS_FILE || dir+'recipients.json'
