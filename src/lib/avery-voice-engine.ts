@@ -243,6 +243,7 @@ export function saveAveryVoiceSettings(settings: AveryVoiceSettings): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem('u7_avery_voice_settings', JSON.stringify(settings));
+      window.dispatchEvent(new Event('u7:configuration-changed'));
     }
   } catch (e) {
     console.warn('[AVERY VOICE] Failed to save settings:', e);

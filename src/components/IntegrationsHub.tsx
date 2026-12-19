@@ -1417,6 +1417,7 @@ export default function IntegrationsHub({
       if (data?.success !== true || data?.record?.appId !== app.id || data?.record?.status !== 'connected' || data?.record?.verification?.providerId !== app.id || !data?.record?.verification?.verifiedAt || !data?.record?.verification?.authorizationId) {
         throw new Error('Provider identity and user authorization have not been verified.');
       }
+      window.dispatchEvent(new Event('u7:connection-changed'));
       setConnectedRecords((prev) => [data.record, ...prev.filter((r) => r.appId !== app.id)]);
       const accountCount = Array.isArray(data.record.metadata?.accounts) ? data.record.metadata.accounts.length : null;
       showToast(accountCount === null ? `Verified connection established for ${app.name}.` : `Coinbase verified read-only access to ${accountCount} accounts.`, 'success');
@@ -1455,6 +1456,7 @@ export default function IntegrationsHub({
 
   // Disconnect App
   const handleDisconnectApp = (appId: string, appName: string) => {
+    window.dispatchEvent(new Event('u7:connection-changed'));
     setConnectedRecords((prev) => prev.filter((r) => r.appId !== appId));
     showToast(`Disconnected ${appName} from application hub`, 'info');
     if (selectedAppForModal?.id === appId) {

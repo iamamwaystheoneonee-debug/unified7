@@ -30,20 +30,26 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_DB: avery_worker
-          POSTGRES_USER: avery_worker
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-only-test-password
         ports:
           - 5432:5432
-        options: --health-cmd "pg_isready -U avery_worker -d avery_worker" --health-interval 5s --health-timeout 5s --health-retries 10
+        options: --health-cmd "pg_isready -U postgres -d avery_worker" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
+      - run: psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE avery_worker LOGIN PASSWORD 'ci-only-worker-password' NOSUPERUSER NOBYPASSRLS; GRANT CONNECT, CREATE ON DATABASE avery_worker TO avery_worker;"
+        env:
+          PGPASSWORD: ci-only-test-password
+      - run: psql -h localhost -U postgres -d avery_worker -v ON_ERROR_STOP=1 -c "GRANT CREATE ON SCHEMA public TO avery_worker;"
+        env:
+          PGPASSWORD: ci-only-test-password
       - run: node --test ops/avery/postgres-worker-live.test.mjs
         env:
-          AVERY_TEST_DATABASE_URL: postgresql://avery_worker:ci-only-test-password@localhost:5432/avery_worker
+          AVERY_TEST_DATABASE_URL: postgresql://avery_worker:ci-only-worker-password@localhost:5432/avery_worker
   worker:
     needs: [validate, postgres-integration]
     if: github.event_name != 'pull_request' && vars.AVERY_WORKERS_ENABLED == 'true'

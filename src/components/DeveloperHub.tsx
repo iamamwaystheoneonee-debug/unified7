@@ -20,7 +20,7 @@ interface RuntimeConfigStatus {
   secrets: {
     coinbase: { keyIdConfigured: boolean; secretConfigured: boolean };
     kraken: { keyConfigured: boolean; secretConfigured: boolean };
-    wallet: { privateKeyConfigured: boolean };
+    wallet: { execution: 'TERMUX_ONLY' | string };
     email: { mailersendConfigured: boolean; smtpConfigured: boolean };
     admin: { adminEmailsConfigured: boolean };
     ledger: { encryptionConfigured: boolean; jwtConfigured: boolean };
@@ -647,7 +647,7 @@ export default function DeveloperHub({
                   ['Coinbase secret', runtimeConfig?.secrets?.coinbase?.secretConfigured],
                   ['Kraken key', runtimeConfig?.secrets?.kraken?.keyConfigured],
                   ['Kraken secret', runtimeConfig?.secrets?.kraken?.secretConfigured],
-                  ['Wallet private key', runtimeConfig?.secrets?.wallet?.privateKeyConfigured],
+                  ['U7 wallet signing', runtimeConfig?.secrets?.wallet?.execution === 'TERMUX_ONLY'],
                   ['MailerSend', runtimeConfig?.secrets?.email?.mailersendConfigured],
                   ['SMTP', runtimeConfig?.secrets?.email?.smtpConfigured],
                   ['Admin emails', runtimeConfig?.secrets?.admin?.adminEmailsConfigured],
@@ -657,7 +657,7 @@ export default function DeveloperHub({
                   <div key={String(label)} className="flex items-center justify-between rounded-xl border border-gray-100 px-3 py-2">
                     <span className="text-gray-600">{label}</span>
                     <span className={`font-bold ${enabled ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {enabled ? 'Configured' : 'Missing'}
+                      {enabled ? 'Termux only' : 'Missing'}
                     </span>
                   </div>
                 ))}

@@ -269,6 +269,10 @@ export default function BlockchainWalletComponent({
 
   // Browser Web3 Wallet (MetaMask / Coinbase Wallet / injected EIP-1193 provider)
   const [isBrowserWalletConnected, setIsBrowserWalletConnected] = useState<boolean>(false);
+  useEffect(() => {
+    if (isBrowserWalletConnected) window.dispatchEvent(new Event('u7:connection-changed'));
+  }, [isBrowserWalletConnected]);
+
   const [browserWalletAccount, setBrowserWalletAccount] = useState<string | null>(null);
   const [isConnectingBrowser, setIsConnectingBrowser] = useState<boolean>(false);
 
