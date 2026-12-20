@@ -1,3 +1,12 @@
+## Lead Integrator follow-up — 2026-12-20
+
+- PRs #237, #242, #255 and #257: 50/50 returned workflows successful on the preceding reviewed heads (11, 11, 13, 15 respectively). All mergeable at that checkpoint; no main merge or deployment performed.
+- #237 follow-up: restored the previously implemented read-only existing-account preflight to the financial Docker runtime after discovering the finance route could skip it. The image builds and tests the account checker; finance startup invokes it before the server and refuses to start on failure. Explicit recovery and payout-worker-disabled requirements remain. Routing fixture suite: 6/8 before fix, 8/8 after, including the failed-preflight case. Head `8001a863d63e309d3975a716712b6c095a229dac`; full Docker/CI must rerun on this revision. No actual financial runtime started.
+- Recovery investigation: original December 2 archive independently opened read-only; documented inventory counts matched, asset owner/wallet relationships were internally consistent. Archive is not a complete authenticated account restore: existing account verifier rejected it (ACCOUNT_MISMATCH) because required original login credential fields are absent; staging also requires a wallet balance field absent in this export. No secrets, archive contents, identifiers, financial values or keys included in the repository. Preserve inventory and reconcile against an independently approved, credential-complete original ledger and current provider evidence; do not manufacture credentials or import this archive into the production database. No claim of independent spendability or current external balances.
+- Remaining release gates: approved encrypted ledger recovery, target key/decryption and account binding, reconciliation through cutover, authenticated wallet/provider/signer and UI verification, current CI and explicit production authorization. No changes to production configuration or financial data.
+
+---
+
 ## Lead Integrator checkpoint — 2026-12-20 20:00–21:00 UTC
 
 ### Integrations & Infrastructure
