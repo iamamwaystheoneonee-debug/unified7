@@ -60,9 +60,28 @@ test('service check requires liveness, readiness, and database health', async ()
   await checkService('test', 'https://example.invalid/', async () => responses.shift());
 });
 
-test('service check rejects a recovery-only deployment', async () => {
+test('service check rejects explicitly non-financial liveness even if other endpoints report ready', async () => {
+  for (const state of [
+    { mode: 'studio', financialReady: false },
+    { mode: 'recovery', financialReady: false },
+    { mode: 'studio' },
+    { financialReady: false }
+  ]) {
+    const calls = [];
+    await assert.rejects(checkService('test', 'https://example.invalid', async url => {
+      const path = new URL(url).pathname;
+      calls.push(path);
+      if (path === '/api/healthz') return jsonResponse(200, { status: 'alive', service: 'unified7', ...state });
+      if (path === '/api/runtime-readiness') return jsonResponse(200, { isReady: true });
+      return jsonResponse(200, { status: 'ok' });
+    }), /financial runtime unavailable/);
+    assert.deepEqual(calls, ['/api/healthz']);
+  }
+});
+
+test('service check rejects a recovery lock reported by readiness', async () => {
   const responses = [
-    jsonResponse(200, { status: 'alive', service: 'unified7', mode: 'recovery', financialReady: false }),
+    jsonResponse(200, { status: 'alive', service: 'unified7' }),
     jsonResponse(503, { mode: 'recovery', error: 'LEDGER_RECOVERY_LOCKED' })
   ];
   await assert.rejects(
