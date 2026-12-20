@@ -25,6 +25,19 @@ try {
 
   const { integrationGatewayRouter } = await import('../api/integration-gateway.ts');
   const app = express();
+  const { driveListing } = await import('../api/drive-listing.ts');
+  const folderId = '1ABPIEmoPH_OWpSjHYu1DzjPRPlk3i8QM';
+  const driveEnv: NodeJS.ProcessEnv = { UNIFIED7_EXISTING_ACCOUNT_ID: 'owner' };
+  const calls: { url: string; auth: string | null }[] = [];
+  const replies: Response[] = [];
+  const listing = driveListing(driveEnv, async (url, options) => {
+    calls.push({ url: String(url), auth: new Headers(options?.headers).get('Authorization') });
+    return replies.shift() ?? new Response(null, { status: 500 });
+  });
+  app.all('/fixture/drive', (req, res) => {
+    Object.assign(req, { user: { id: req.get('X-Fixture-User') } });
+    return listing(req, res);
+  });
   app.use(integrationGatewayRouter);
   server = createServer(app);
   await new Promise<void>((resolve, reject) => {
@@ -35,6 +48,33 @@ try {
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const baseUrl = 'http://127.0.0.1:' + address.port;
+  const drive = (id = 'owner', query = '', method = 'GET') => fetch(baseUrl + '/fixture/drive' + query, {
+    method, headers: { 'X-Fixture-User': id, Authorization: 'Bearer app-session' }
+  });
+  assert.equal((await drive('other')).status, 403);
+  assert.equal((await drive()).status, 503);
+  driveEnv.UNIFIED7_DRIVE_ACCESS_TOKEN = 'provider-fixture';
+  assert.equal((await drive('owner', '?folderId=other')).status, 400);
+  assert.equal(calls.length, 0);
+  const metadata = () => Response.json({ id: folderId, mimeType: 'application/vnd.google-apps.folder',
+    trashed: false, capabilities: { canListChildren: true } });
+  replies.push(metadata(), Response.json({ files: [], nextPageToken: 'page+2' }),
+    Response.json({ files: [{ id: 'a', name: 'Example', mimeType: 'text/plain' }] }));
+  const success = await drive();
+  assert.equal(success.status, 200);
+  assert.match(success.headers.get('cache-control') || '', /no-store/);
+  assert.deepEqual((await success.json()).files, [{ id: 'a', name: 'Example', mimeType: 'text/plain' }]);
+  assert.equal(calls.length, 3);
+  assert.equal(new URL(calls[2].url).searchParams.get('pageToken'), 'page+2');
+  assert.ok(calls.every(call => call.auth === 'Bearer provider-fixture' &&
+    new URL(call.url).origin === 'https://www.googleapis.com'));
+  for (const failure of [new Response('sensitive', { status: 401 }), Response.json({}),
+    Response.json({ files: [], incompleteSearch: true })]) {
+    replies.push(metadata(), failure);
+    const failed = await drive('owner', '', 'POST');
+    assert.equal(failed.status, 502);
+    assert.doesNotMatch(await failed.text(), /sensitive|syncedAt|files|provider-fixture/);
+  }
   const protectedPaths = [
     '/api/integrations/registry',
     '/api/integrations/wise/balances',
