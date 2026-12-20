@@ -7,6 +7,7 @@ COPY package*.json ./
 RUN npm pkg delete scripts.postinstall && npm_config_build_from_source=true npm ci
 
 COPY . .
+RUN node --test ops/test-finance-runtime-selection.mjs
 RUN npm run build
 # Preserve only frontend artifacts for Express static hosting.
 RUN node -e "require('node:fs').cpSync('dist','web',{recursive:true,filter:p=>!p.endsWith('.cjs')&&!p.endsWith('.map')})" && test -s web/index.html && test -s dist/server.cjs
@@ -58,4 +59,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
 # Use dumb-init to handle signals properly
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-CMD ["sh", "-c", "if [ \"$UNIFIED7_PUBLIC_RECOVERY\" = true ]; then exec node runtime/recovery.cjs; elif [ \"$UNIFIED7_RUNTIME\" = finance ]; then exec node runtime/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node runtime/recovery.cjs; fi"]
+CMD ["sh","-c","if [ \"$UNIFIED7_PUBLIC_RECOVERY\" = true ]; then exec node runtime/recovery.cjs; elif [ \"$UNIFIED7_RUNTIME\" = finance ]; then if [ \"$UNIFIED7_PUBLIC_RECOVERY\" != false ] || [ \"$PAYOUT_QUEUE_WORKER_ENABLED\" != false ]; then echo \"Finance activation requires explicit recovery release and disabled automatic payout queue for initial validation.\" >&2; exit 1; fi; exec node runtime/server.cjs; elif [ \"$RENDER_SERVICE_ID\" = srv-dandh86gekts738k9tpg ]; then exec node avery/server.cjs; else exec node runtime/recovery.cjs; fi"]
