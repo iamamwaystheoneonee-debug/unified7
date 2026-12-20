@@ -82,6 +82,14 @@ export async function checkService(label, baseUrl, fetchImpl = fetch) {
     throw new Error(`${label} liveness failed (HTTP ${health.status})`);
   }
 
+  // Liveness is not proof of financial application availability. The public
+  // Studio and recovery servers intentionally return 200 while account APIs are closed.
+  const { mode, financialReady } = health.payload;
+  if (mode === 'studio' || mode === 'recovery' || financialReady === false) {
+    const publicMode = mode === 'studio' || mode === 'recovery' ? mode : 'not-ready';
+    throw new Error(`${label} financial runtime unavailable (${publicMode})`);
+  }
+
   const readiness = await fetchJson(`${base}/api/runtime-readiness`, {}, fetchImpl);
   if (readiness.status !== 200) {
     throw new Error(`${label} readiness returned HTTP ${readiness.status}`);
@@ -98,23 +106,34 @@ export async function checkService(label, baseUrl, fetchImpl = fetch) {
   console.log(`PASS ${label}: liveness, application readiness, and database health`);
 }
 
-async function main() {
-  const token = process.env.GITHUB_TOKEN?.trim();
-  const repository = process.env.GITHUB_REPOSITORY?.trim();
-  const commit = process.env.GITHUB_SHA?.trim();
+async function checkCI(env, fetchImpl) {
+  const token = env.GITHUB_TOKEN?.trim();
+  const repository = env.GITHUB_REPOSITORY?.trim();
+  const commit = env.GITHUB_SHA?.trim();
   if (!token || !repository?.includes('/') || !commit) {
     throw new Error('GITHUB_TOKEN, GITHUB_REPOSITORY, and GITHUB_SHA are required');
   }
 
   const [owner, name] = repository.split('/', 2);
-  const circleWaitMs = Number(process.env.CIRCLE_STATUS_WAIT_MS || 0);
-  await checkCircleStatus(owner, name, commit, token, fetch, circleWaitMs);
-  await checkService('sovereigns.ca', process.env.SOVEREIGNS_URL || 'https://www.sovereigns.ca');
-  await checkService('Render origin', process.env.RENDER_URL || 'https://unified7-wszf.onrender.com');
+  const circleWaitMs = Number(env.CIRCLE_STATUS_WAIT_MS || 0);
+  await checkCircleStatus(owner, name, commit, token, fetchImpl, circleWaitMs);
+}
+
+export async function checkProduction(env, fetchImpl = fetch) {
+  // Collect both public probes even when CI fails or its configuration is missing.
+  const results = await Promise.allSettled([
+    checkCI(env, fetchImpl),
+    checkService('sovereigns.ca', env.SOVEREIGNS_URL || 'https://www.sovereigns.ca', fetchImpl),
+    checkService('Render origin', env.RENDER_URL || 'https://unified7-wszf.onrender.com', fetchImpl)
+  ]);
+  const failures = results.filter(result => result.status === 'rejected').map(result => result.reason);
+  if (failures.length) {
+    throw new AggregateError(failures, failures.map(error => error.message).join('\nFAIL '));
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(error => {
+  checkProduction(process.env).catch(error => {
     console.error(`FAIL ${error.message}`);
     process.exitCode = 1;
   });
