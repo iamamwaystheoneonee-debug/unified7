@@ -61,7 +61,8 @@ async function main() {
 
     if (process.platform !== 'win32') {
       const symlinkBackupDir = path.join(tempRoot, 'backups-symlink');
-      fs.symlinkSync(tempRoot, symlinkBackupDir, 'dir');
+      // Target a sibling directory so traversal never loops back into the fixture root.
+      fs.symlinkSync(path.relative(tempRoot, backupDir), symlinkBackupDir, 'dir');
       const symlinkBackup = createLedgerBackup({
         ledgerPath: plainPath,
         backupDir: symlinkBackupDir,

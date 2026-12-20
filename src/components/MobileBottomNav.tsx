@@ -8,8 +8,7 @@ import {
   Download,
   CreditCard,
   Compass,
-  Key,
-  Bot
+  Key
 } from 'lucide-react';
 
 interface MobileBottomNavProps {
@@ -50,11 +49,6 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       id: 'secrets-manager',
       label: 'Secrets',
       icon: Key
-    },
-    {
-      id: 'copilot',
-      label: 'Avery AI',
-      icon: Bot
     },
     {
       id: 'categories',
