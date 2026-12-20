@@ -23,7 +23,7 @@ MAX_DISCOVERY = 25000
 MAX_CANDIDATES = 200
 PROFILE = {'users': 1, 'wallets': 1, 'accounts': 3, 'assets': 3389, 'transactions': 0, 'auditLogs': 0}
 SKIP_DIRS = {'.git', 'node_modules', '.cache', '__pycache__', 'dist', 'build'}
-FILE_PATTERN = re.compile(r'^(?:database(?:[-_.][\w.-]+)?\.json(?:\.recovered|\.enc)?|database\.enc|december02\.json|candidate(?:\.archive\.json|\.enc))$', re.I)
+FILE_PATTERN = re.compile(r'^(?:database(?:[-_.][\w.-]+)?\.json(?:\.recovered|\.enc)?|database\.enc|december02\.json|candidate(?:\.archive\.json|\.enc)|ledger_db_backup_[\w.-]+\.bin(?:\.tmp)?)$', re.I)
 ARCHIVE_PATTERN = re.compile(r'^(?:unified7|sovereign)[\w.-]*(?:ledger|backup|recovery)[\w.-]*\.(?:tar\.gz|tgz|tar|zip)$', re.I)
 
 def is_candidate(name):
@@ -174,6 +174,17 @@ def inspect_archive(raw, name):
                     with t.extractfile(m) as f:
                         yield m.name, inspect_bytes(limited_read(f, MAX_FILE))
 
+def annotate_source(name, result):
+    # Legacy atomic-write temp files can be truncated or never promoted. Even
+    # if their bytes parse, report them only as leads and preserve the inner
+    # classification. The caller must never treat a temp file as authoritative.
+    if name.lower().endswith('.tmp') and result['classification'] != 'UNREADABLE_OR_TOO_LARGE':
+        result = {**result,
+                  'sourceClassification': result['classification'],
+                  'classification': 'TEMPORARY_SOURCE_LEAD',
+                  'blockers': [*result['blockers'], 'TEMPORARY_BACKUP_NOT_AUTHORITATIVE']}
+    return result
+
 def inspect_file(path):
     name = path.name.lower()
     is_archive = name.endswith(('.zip','.tar.gz','.tgz','.tar'))
@@ -186,9 +197,9 @@ def inspect_file(path):
             if not rows:
                 yield {'source': str(path), **report('NO_LEDGER_MEMBER_FOUND')}
             for member, result in rows:
-                yield {'source': str(path)+'::'+member, **result}
+                yield {'source': str(path)+'::'+member, **annotate_source(member, result)}
         else:
-            yield {'source': str(path), **inspect_bytes(raw)}
+            yield {'source': str(path), **annotate_source(name, inspect_bytes(raw))}
     except (OSError, ValueError, RuntimeError, EOFError, tarfile.TarError, zipfile.BadZipFile, zlib.error, RecursionError):
         yield {'source': str(path), **report('UNREADABLE_OR_TOO_LARGE')}
 

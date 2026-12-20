@@ -126,6 +126,31 @@ class RecoveryInspectionTests(unittest.TestCase):
             finally:
                 mod.MAX_ARCHIVE=original
 
+    def test_original_backup_names_are_discovered(self):
+        with tempfile.TemporaryDirectory() as root:
+            backup = Path(root)/'backups'; backup.mkdir()
+            normal = backup/'ledger_db_backup_2026-12-16T08-20-51-786Z-19751.bin'
+            temporary = backup/'ledger_db_backup_2026-12-16T08-20-51-786Z-19751.bin.tmp'
+            normal.write_bytes(base64.b64encode(b'x'*97))
+            temporary.write_text(json.dumps(fixture()))
+            self.assertEqual(set(mod.discover(Path(root))), {normal, temporary})
+            nr=list(mod.inspect_file(normal))[0]
+            self.assertEqual(nr['classification'],'OPAQUE_CIPHERTEXT_UNVERIFIED')
+            tr=list(mod.inspect_file(temporary))[0]
+            self.assertEqual(tr['classification'],'TEMPORARY_SOURCE_LEAD')
+            self.assertEqual(tr['sourceClassification'],'DECEMBER_SHAPE_COMPLETE_UNVERIFIED')
+            self.assertIn('TEMPORARY_BACKUP_NOT_AUTHORITATIVE',tr['blockers'])
+            self.assertFalse(tr['restoreAuthorized'])
+
+    def test_temporary_backup_archive_member(self):
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/'unified7-backup.zip'
+            with zipfile.ZipFile(p,'w') as z:
+                z.writestr('backups/ledger_db_backup_2026-12-16.bin.tmp',json.dumps(fixture()))
+            rows=list(mod.inspect_file(p))
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]['classification'],'TEMPORARY_SOURCE_LEAD')
+
     def test_missing_source_marks_scan_incomplete(self):
         with tempfile.TemporaryDirectory() as root:
             r=subprocess.run([sys.executable,str(SCRIPT),str(Path(root)/'missing.json')],capture_output=True,text=True)
