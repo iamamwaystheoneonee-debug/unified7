@@ -38,6 +38,23 @@ Verify the mounted file digest before starting. Check deploy logs, HTTP 200 and 
 
 ## December restoration gates for the existing service
 
+### Read-only source discovery before staging
+
+Use the standalone Python 3 scanner on explicitly selected private device backup folders or files. It recognizes likely ledger JSON names, candidate encrypted envelopes, legacy `ledger_db_backup_*.bin[.tmp]` files, and matching TAR/ZIP backups; it does not extract archive members, decrypt ciphertext, start services, use a key, sign, or write financial data. It skips symlinks/build trees and limits file, archive and scan sizes. It emits local source paths, classifications, aggregate counts and fixed reason codes only. Keep the output private. An empty or incomplete scan is not evidence that no backup exists; pass an exact file path for nonstandard filenames. It is a triage aid, not a substitute for the independent approval, reconciliation, encrypted verification and readback below.
+
+```bash
+python3 scripts/inspect-recovery-sources.py "$HOME/.unified7" "$HOME/unified7-owner-integration" /sdcard/Download
+python3 scripts/inspect-recovery-sources.py "$HOME/unified7/backups" "$HOME/unified7-recovery-source"
+python3 scripts/test-inspect-recovery-sources.py
+```
+
+- `DECEMBER_SHAPE_COMPLETE_UNVERIFIED`: candidate shape matches the documented December profile and the scanner's identity-field/linkage checks. It does not prove identity, signer control, MFA acceptance, integrity against a trusted external digest or settlement.
+- `DECEMBER_INVENTORY_INCOMPLETE`: preserve inventory, but do not stage or restore it until missing fields can be recovered from the authoritative original source.
+- `ENVELOPE_CHECKSUM_MATCH_UNVERIFIED` / `OPAQUE_CIPHERTEXT_UNVERIFIED`: encrypted candidate lead only; requires independently trusted digest and authenticated original-key decryption using the existing tools.
+- `TEMPORARY_SOURCE_LEAD`: legacy atomic-write temp file; may be incomplete or never promoted. The inner classification is reported for investigation only; do not use the temporary file as an authoritative restore source.
+- Nonmatching profiles, unreadable paths, scan limits and malformed archives remain unresolved. Never combine credentials or financial records from unrelated copies to make a scanner check pass. This scanner always reports `restoreAuthorized: false`.
+
+
 Keep production writers and scheduled jobs stopped. Run scripts from a reviewed, pinned recovery checkout with Node 22 and installed locked dependencies. Use private paths outside the checkout. Never enable synthetic initialization. No service purchase or deployment is authorized by this document.
 
 1. Run `python3 scripts/account2-evidence.py "$RECOVERY" "$REPO"` with the original full-history clone. Optional private JSON exports go under `$RECOVERY/provider-receipts/`. Account index 2 is zero-based. Inspect the returned commits locally. Identify provider, currency and account independently. Reconcile the opening balance, all posted credits/debits, reversals, fees, holds and releases through the cutover. Require provider-confirmed references and timestamps, including evidence covering the period after December 7. Never infer a settlement from a generated receipt, matching delta or empty transaction list.
