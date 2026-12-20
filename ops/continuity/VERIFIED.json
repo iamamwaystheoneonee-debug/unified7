@@ -2,6 +2,55 @@
   "schema": 1,
   "entries": [
     {
+      "id": "unified7-restoration-integration-2026-12-19",
+      "date": "2026-12-19",
+      "base_commit": "a8b54c71",
+      "status": "local_only",
+      "scope": "Merged fetched origin/main 98ff9289 while preserving local checkpoint and Docker startup contract. Owner sync surfaced in wallet view; existing connected-wallet signing flow preserved. Removed fabricated portfolio and settlement defaults. npm test, lint and build passed; audit fix removed initial critical findings but leaves 12 findings (6 high, 6 moderate). Termux/owner-sync/portable/Avery focused checks passed. No transaction, vault mutation, push, or deploy. Production health timed out; GitHub CLI unauthenticated; Docker unavailable."
+    },
+    {
+      "id": "termux-wallet-only-policy-2026-12-18",
+      "date": "2026-12-18",
+      "base_commit": "89e4974fb2d2c98b3e37f2f26ed96f2f9da143e6",
+      "status": "local_only",
+      "scope": "Hosted app wallet signing UI removed from mounted routes; hosted server no longer bootstraps the U7 signer; Termux sends require authenticated owner session and matching Ethereum inventory account; fake yield receipts disabled. npm test, lint, build, focused Termux (22/22), production-secret/readiness/secrets-inventory tests and live-execution-gate passed. No ledger mutation, live transfer, commit or deployment."
+    },
+    {
+      "id": "termux-wallet-package-check",
+      "date": "2026-12-16",
+      "base_commit": "89e4974fb2d2c98b3e37f2f26ed96f2f9da143e6",
+      "status": "local_only",
+      "scope": "Standalone wallet installer in temporary Linux prefix, Node 22.22.1. 12 bundled tests and synthetic import passed. Archive compared with working tree. No live transfer."
+    },
+    {
+      "id": "termux-badge-performance",
+      "date": "2026-12-15",
+      "base_commit": "061b6615330b1d08255bff9729e23afa11b1846a",
+      "status": "local_only",
+      "scope": "Dirty working tree, Node 22.22.1 with Termux npm CLI. TypeScript, badge timer smoke check, nine agent and worker tests passed. npm test stages passed in segments after server rebuild, remaining scripts run directly with one Vitest worker. No browser benchmark or live provider verification."
+    },
+    {
+      "id": "termux-local-reads",
+      "date": "2026-12-15",
+      "base_commit": "73143cd81eac1a19e2857908925a39ca233fd966",
+      "status": "local_only",
+      "scope": "9 launcher tests passed, installed Termux status and local credential rejection verified. No authenticated provider or transfer test."
+    },
+    {
+      "id": "termux-inventory-local",
+      "date": "2026-12-15",
+      "base_commit": "73143cd81eac1a19e2857908925a39ca233fd966",
+      "status": "local_only",
+      "scope": "Termux Node 24.17.0 seven tests including synthetic 3800 rows. npm test and lint passed before final CLI inventory additions. No live account verification."
+    },
+    {
+      "id": "termux-launcher-local",
+      "date": "2026-12-15",
+      "base_commit": "73143cd81eac1a19e2857908925a39ca233fd966",
+      "status": "local_only",
+      "scope": "Linux temporary prefix installation, missing-signer stop, three offline tests, TypeScript lint, server bundling, read-only Ethereum mainnet chain ID, finalized block and USDC/DAI/USDT metadata. No live transfer or hosted sync."
+    },
+    {
       "id": "pr208",
       "status": "verified_merged",
       "date": "2026-12-12",
@@ -135,6 +184,14 @@
       "status": "verified",
       "scope": "GitHub push runs 9/9 successful and CircleCI 4/4 successful. Excludes feature branch and production.",
       "evidence": "https://github.com/iamamwaystheoneonee-debug/unified7/actions/runs/49126397513"
+    },
+    {
+      "id": "termux-usdc-local-20261217",
+      "date": "2026-12-17",
+      "commit": "b05301d92ca0cebe2f60f23cab76fc5c0b438f93",
+      "status": "directly_observed",
+      "scope": "Android ARM64 Node 24.17.0. Standalone install, four offline tests, interactive isolated test signer enrollment with Android Keystore and PIN-only history reopen. Mainnet chain 1, token code, decimals and balance reads. No owner proof or transfer.",
+      "evidence": "Repository lint and npm test passed during implementation with the same web export change. Final CLI tested separately. Isolated terminal approval checks rejected cancellation and queued input."
     }
   ]
 }

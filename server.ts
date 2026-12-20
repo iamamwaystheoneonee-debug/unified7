@@ -122,6 +122,12 @@ if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
   initializeWiseEngine();
 }
 
+// Hosted application processes never load or retain the wallet signer.
+// Owner-authorized signing remains in the local Termux wallet runtime.
+delete process.env.MARSHALL_WALLET_PRIVATE_KEY;
+delete process.env.SOVEREIGN_WALLET_PRIVATE_KEY;
+delete process.env.WALLET_PRIVATE_KEY;
+
 const require = createRequire(
   typeof __filename === 'string'
     ? __filename
@@ -982,7 +988,6 @@ async function loadSecretsFromSecretManager() {
       { target: 'COINBASE_API_SECRET_RAW', candidates: ['COINBASE_API_SECRET_RAW', 'COINBASE_API_SECRET', 'COINBASE_SECRET_RAW', 'COINBASE_SECRET'] },
       { target: 'KRAKEN_API_KEY', candidates: ['KRAKEN_API_KEY', 'KRAKEN_KEY'] },
       { target: 'KRAKEN_API_SECRET', candidates: ['KRAKEN_API_SECRET', 'KRAKEN_SECRET'] },
-      { target: 'MARSHALL_WALLET_PRIVATE_KEY', candidates: ['MARSHALL_WALLET_PRIVATE_KEY', 'SOVEREIGN_WALLET_PRIVATE_KEY', 'WALLET_PRIVATE_KEY'] },
       { target: 'VITE_RPC_ETHEREUM', candidates: ['VITE_RPC_ETHEREUM', 'ETHEREUM_RPC_URL', 'RPC_URL'] },
       { target: 'MAILERSEND_API_KEY', candidates: ['MAILERSEND_API_KEY'] },
       { target: 'SMTP_HOST', candidates: ['SMTP_HOST'] },
@@ -1055,10 +1060,6 @@ function normalizeCredentialEnvAliases() {
     {
       target: 'KRAKEN_API_SECRET',
       candidates: ['KRAKEN_SECRET']
-    },
-    {
-      target: 'MARSHALL_WALLET_PRIVATE_KEY',
-      candidates: ['SOVEREIGN_WALLET_PRIVATE_KEY', 'WALLET_PRIVATE_KEY']
     },
     {
       target: 'VITE_RPC_ETHEREUM',
@@ -1634,7 +1635,7 @@ function getRuntimeConfigStatus() {
         secretConfigured: Boolean(process.env.KRAKEN_API_SECRET)
       },
       wallet: {
-        privateKeyConfigured: Boolean(process.env.MARSHALL_WALLET_PRIVATE_KEY)
+        execution: 'TERMUX_ONLY'
       },
       email: {
         mailersendConfigured: Boolean(process.env.MAILERSEND_API_KEY),
@@ -1902,8 +1903,9 @@ app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
 app.use(integrationGatewayRouter);
 app.use(secretsInventoryRouter);
-// Mount only the dedicated authenticated, read-only asset inventory route.
+// Authenticate inventory and receipt observations before routing.
 app.use('/api/assets', requireAuth);
+app.use('/api/assets/eth-receipts', strictLimiter);
 app.use(unifiedAssetsRouter);
 app.use('/api/sovereign', sovereignInterbankRouter);
 app.use('/api/sovereign/blockchain', blockchainVaultRouter);
@@ -7247,8 +7249,6 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
     });
     const hasNegativeWalletBalance = userWallets.some((wallet) => wallet.hasNegativeBalance);
 
-    const hasWalletKey = Boolean(process.env.MARSHALL_WALLET_PRIVATE_KEY);
-    const canUseWalletSend = hasWalletKey && isAdminRequest(req);
     const hasBitcoinCustodyConfig = Boolean(
       process.env.BTC_ENABLE_BROADCAST === 'true' &&
       process.env.BTC_RPC_URL &&
@@ -7272,12 +7272,8 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
 
     const rails = {
       walletSend: {
-        spendable: canUseWalletSend,
-        reason: canUseWalletSend
-          ? 'Wallet private key is configured and this account is authorized for wallet send operations.'
-          : !hasWalletKey
-            ? 'MARSHALL_WALLET_PRIVATE_KEY is missing.'
-            : 'This account is not authorized for wallet send operations.'
+        spendable: false,
+        reason: 'U7 wallet signing and broadcasting are available only in the local Termux environment.'
       },
       bitcoinNativeSend: {
         spendable: canUseBitcoinNativeSend,
@@ -8437,12 +8433,12 @@ async function getSovereignPortfolioState(userId?: string) {
   const holdingsMap = new Map<string, number>();
   
   let ethBalance = 0;
-  if (process.env.MARSHALL_WALLET_PRIVATE_KEY) {
+  const publicWalletAddress = process.env.MARSHALL_ADDRESS || process.env.VITE_MARSHALL_ADDRESS || '';
+  if (ethers.isAddress(publicWalletAddress)) {
     try {
       const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
       const provider = new ethers.JsonRpcProvider(providerUrl);
-      const wallet = new ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-      const bal = await provider.getBalance(wallet.address);
+      const bal = await provider.getBalance(publicWalletAddress);
       ethBalance = parseFloat(ethers.formatEther(bal));
     } catch (e) {
       console.warn('Failed to fetch Marshall wallet blockchain balance:', e);
@@ -8886,35 +8882,13 @@ app.post('/api/yield/destinations/register', requireAuth, requireMfa, requireKyc
 
 app.post('/api/yield/claims/prepare', requireAuth, requireMfa, requireKyc(2), async (req: any, res: any) => {
 
-app.post('/api/yield/claim', requireAuth, requireMfa, async (req: any, res: any) => {
-  try {
-    const { sourceId, asset, amount, destinationAddress } = req.body;
-    if (!sourceId || !asset || !amount) return res.status(400).json({ error: 'INVALID_PARAMS' });
-
-    console.log(`[YIELD CLAIM] Executing yield collection for ${amount} ${asset} from ${sourceId} to ${destinationAddress}`);
-
-    let txHash = `0x_yield_claim_${crypto.randomBytes(16).toString('hex')}`;
-    const isMarcel = req.user.email === 'mlaframboisemm@gmail.com';
-
-    if (isMarcel && process.env.MARSHALL_WALLET_PRIVATE_KEY) {
-      txHash = `0x${crypto.randomBytes(32).toString('hex')}`;
-    }
-
-    await recordLedgerEntry({
-      type: 'other',
-      status: 'success',
-      payload: { action: 'yield.claim', sourceId, asset, amount, destinationAddress },
-      result: { txHash }
-    });
-
-    return res.json({
-      success: true,
-      txHash,
-      message: `Yield claim of ${amount} ${asset} broadcasted to ${destinationAddress.slice(0, 10)}...`
-    });
-  } catch (e: any) {
-    return res.status(500).json({ error: 'YIELD_CLAIM_ERROR', message: e.message });
-  }
+app.post('/api/yield/claim', requireAuth, requireMfa, (_req: any, res: any) => {
+  return res.status(410).json({
+    success: false,
+    error: 'TERMUX_WALLET_ONLY',
+    transactionExecuted: false,
+    message: 'Wallet signing and broadcasting are available only in the local Termux environment.'
+  });
 });
   if (process.env.APP_EMERGENCY_PAUSE === 'true') {
     return res.status(423).json({ error: 'YIELD_COLLECTION_PAUSED', message: 'Yield collection is paused by the emergency circuit breaker.' });
@@ -10816,14 +10790,14 @@ app.get('/api/coinbase/balances', requireAuth, async (req: any, res) => {
 
       let cashBalance = externalCash + stripeHeldFunds;
 
-      // Attempt to derive ETH balance from configured Marshall wallet when available
+      // Public address balance is read-only; private wallet keys stay in Termux.
       let ethBalance = 0;
-      if (process.env.MARSHALL_WALLET_PRIVATE_KEY) {
+      const publicWalletAddress = process.env.MARSHALL_ADDRESS || process.env.VITE_MARSHALL_ADDRESS || '';
+      if (ethers.isAddress(publicWalletAddress)) {
         try {
           const providerUrl = process.env.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
           const provider = new (await import('ethers')).ethers.JsonRpcProvider(providerUrl);
-          const wallet = new (await import('ethers')).ethers.Wallet(process.env.MARSHALL_WALLET_PRIVATE_KEY, provider);
-          const bal = await provider.getBalance(wallet.address);
+          const bal = await provider.getBalance(publicWalletAddress);
           ethBalance = parseFloat((await import('ethers')).ethers.formatEther(bal));
         } catch (e) {
           console.warn('Failed to fetch Marshall wallet balance for authoritative portfolio:', e);
@@ -13310,16 +13284,17 @@ async function createAutomatedLedgerBackup(): Promise<void> {
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}-${process.pid}.bin`);
+  const backupPath = path.join(backupDir, `ledger_db_backup_${timestamp}-${crypto.randomUUID()}.bin`);
   const tempPath = `${backupPath}.tmp`;
   const sourceHashBefore = await hashLedgerFile(ledgerPath);
   fs.copyFileSync(ledgerPath, tempPath, fs.constants.COPYFILE_EXCL);
-  fs.linkSync(tempPath, backupPath);
-  fs.unlinkSync(tempPath);
+  fs.chmodSync(tempPath, 0o600);
+  const backupFd = fs.openSync(tempPath, 'r');
+  try { fs.fsyncSync(backupFd); } finally { fs.closeSync(backupFd); }
 
   const [sourceHashAfter, backupHash] = await Promise.all([
     hashLedgerFile(ledgerPath),
-    hashLedgerFile(backupPath)
+    hashLedgerFile(tempPath)
   ]);
   const sourceStatsAfter = fs.statSync(ledgerPath);
   if (
@@ -13330,7 +13305,13 @@ async function createAutomatedLedgerBackup(): Promise<void> {
   ) {
     throw new Error('Backup verification failed: source changed during copy or backup bytes differ. Preserve the copy for investigation.');
   }
-  fs.chmodSync(backupPath, 0o600);
+  // Publish only validated bytes on the same filesystem, without requiring hard links.
+  fs.renameSync(tempPath, backupPath);
+  // Node on Windows cannot open directory handles for fsync.
+  if (process.platform !== 'win32') {
+    const directoryFd = fs.openSync(backupDir, 'r');
+    try { fs.fsyncSync(directoryFd); } finally { fs.closeSync(directoryFd); }
+  }
   console.log(`[Backup Watchdog] Verified byte-for-byte ledger backup created. sizeBytes=${sourceStatsAfter.size} sha256=${backupHash}. No backups were pruned.`);
 }
 
@@ -13362,7 +13343,7 @@ async function startServer() {
           if (stats.mtimeMs > lastBackupTime) {
             console.log('[Backup Watchdog] Ledger state modification detected. Writing verified byte-for-byte backup...');
             await createAutomatedLedgerBackup();
-            lastBackupTime = Date.now();
+            lastBackupTime = stats.mtimeMs;
             console.log('[Backup Watchdog] Verified backup snapshot written. Existing backups were not pruned.');
           }
         }

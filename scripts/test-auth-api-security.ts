@@ -269,6 +269,19 @@ async function main(recoveryOnly = false) {
     assert(passwordOnlyLoginBody?.user?.mfa === false, 'Password-only sign-in must not create an MFA-verified session.');
     assert(Boolean(passwordOnlyCookie), 'Expected a session cookie for password-only sign-in.');
 
+    const restricted = await fetch(`${base}/api/assets/connections?owner=admin`, {
+      headers: { cookie: passwordOnlyCookie, authorization: `Bearer ${passwordOnlyLoginBody.token}` }
+    });
+    assert(restricted.ok && restricted.headers.get('cache-control')?.includes('no-store'),
+      'Connection metadata must remain available and uncached before MFA.');
+    const restrictedPage = await restricted.json();
+    for (const id of ['encryptedMemory', 'ledgerHistory', 'trustMesh', 'providerReferences']) {
+      assert(restrictedPage.rows.some((r:any) => r.id === id && r.status === 'MFA required'),
+        'Password-only sessions must not read restricted metadata.');
+    }
+    assert(!restrictedPage.rows.some((r:any) => r.id === 'githubMainCommit' || r.id === 'renderLiveCommit'),
+      'Password-only sessions must not read owner infrastructure.');
+
     const blockedDisbursement = await fetch(`${base}/api/wallet/send`, {
       method: 'POST',
       headers: {
@@ -347,6 +360,22 @@ async function main(recoveryOnly = false) {
     });
     assert(assetSnapshot.status === 200, `Expected asset snapshot after login, got ${assetSnapshot.status}.`);
 
+    const connections = await fetch(`${base}/api/assets/connections`, { headers: browserHeaders });
+    assert(connections.ok, 'Expected authenticated connection status.');
+    const page = await connections.json();
+    assert(page.base === null && /^[a-f0-9]{64}$/.test(page.revision), 'Expected a full initial revision.');
+    assert(page.rows.some((r:any) => r.id === 'sessionMfa' && r.status === 'verified'), 'Expected verified session metadata.');
+    const foreignCursor = await fetch(`${base}/api/assets/connections?since=${restrictedPage.revision}`, { headers: browserHeaders });
+    assert(foreignCursor.ok && (await foreignCursor.json()).base === null,
+      'A cursor from another account must force a full replacement.');
+    const delta = await fetch(`${base}/api/assets/connections?since=${page.revision}`, { headers: browserHeaders });
+    const patch = await delta.json();
+    assert(patch.base === page.revision && !patch.rows.some((r:any) => r.id === 'sessionMfa'),
+      'Unchanged session metadata must not be retransmitted.');
+    const assets = await fetch(`${base}/api/assets/unified?sync=1`, { headers: browserHeaders });
+    const inventory = await assets.json();
+    assert(assets.ok && inventory.page.base === null && Array.isArray(inventory.page.rows), 'Expected a revisioned inventory.');
+
     const session = await fetch(`${base}/api/auth/session`, { headers: browserHeaders });
     assert(session.status === 204, `Expected an active browser session, got ${session.status}.`);
 
@@ -357,7 +386,7 @@ async function main(recoveryOnly = false) {
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified']) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections']) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }

@@ -1,3 +1,7 @@
+import { revisionResponse } from './sync-revisions.js';
+import { ownerSync } from './owner-sync.js';
+import { infrastructureSync } from './infrastructure-sync.js';
+import { mountEthReceipts } from './eth-receipts.js';
 import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
@@ -15,6 +19,7 @@ import { fetchKrakenReadOnlyBalances, krakenPrivateReadRequest, type KrakenProvi
 import { fetchCircleProductionWalletBalances, type CircleProviderBalance } from '../src/lib/circle-wallet-readonly.js';
 
 export const unifiedAssetsRouter = express.Router();
+mountEthReceipts(unifiedAssetsRouter);
 
 function requireAuthenticatedUser(req: any, res: any, next: any) {
   const userId = req.user?.id;
@@ -173,6 +178,27 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
   }
 });
 
+unifiedAssetsRouter.get('/api/assets/connections', requireAuthenticatedUser, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const [account, infra] = await Promise.all([ownerSync(req.user), infrastructureSync(req.user)]);
+    const rows = Object.entries({ ...account, ...infra }).map(([id, status]) => ({ id, status }));
+    return res.json(revisionResponse(String(req.user.id), 'connections', req.query.since, rows));
+  } catch {
+    return res.status(503).json({ error: 'CONNECTION_SYNC_UNAVAILABLE' });
+  }
+});
+
+function sendInventory(req: any, res: any, payload: any) {
+  if (req.query.sync !== '1') return res.status(200).json(payload);
+  const { observations, ...metadata } = payload;
+  try {
+    return res.json({ ...metadata, page: revisionResponse(String(req.user.id), 'inventory', req.query.since, observations) });
+  } catch {
+    return res.status(409).json({ error: 'INVENTORY_REVISION_CONFLICT' });
+  }
+}
+
 // Dedicated read-only endpoint. It deliberately does not mount the broader custom API router.
 unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (req: any, res: any) => {
   try {
@@ -187,7 +213,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
         coinbase: coinbase.status, kraken: kraken.status, circle: circle.status,
         alchemy: 'CACHED_RPC_SCAN_PROVIDER_DETAIL_UNAVAILABLE'
       });
-      return res.status(200).json({
+      return sendInventory(req, res, {
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         limitations: [
@@ -266,7 +292,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
     const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
 
-    return res.status(200).json({
+    return sendInventory(req, res, {
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [

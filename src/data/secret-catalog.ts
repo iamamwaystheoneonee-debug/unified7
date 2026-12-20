@@ -3,7 +3,6 @@ export const SECRET_CATALOG = [
   { name: 'JWT_SECRET', category: 'Authentication', description: 'Session and token signing secret.' },
   { name: 'SOVEREIGN_ADMIN_EMAILS', category: 'Owner access', description: 'Owner/admin email allowlist.' },
   { name: 'SOVEREIGN_DB_ENCRYPTION_KEY', category: 'Database encryption', description: 'Encryption key for the JSON ledger store.' },
-  { name: 'MARSHALL_WALLET_PRIVATE_KEY', category: 'Wallet signing', description: 'Server-side wallet signer; never returned to the browser.' },
   { name: 'MAILERSEND_API_KEY', category: 'Email and notifications', description: 'MailerSend API authentication.' },
   { name: 'SMTP_PASS', category: 'Email and notifications', description: 'SMTP relay password.' },
   { name: 'WISE_API_TOKEN', category: 'Banking and payments', description: 'Wise API access token.' },

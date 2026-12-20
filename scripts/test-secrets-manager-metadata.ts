@@ -28,8 +28,10 @@ const { secretsManager, KNOWN_SECRET_KEYS } = await import('../src/lib/secrets-m
 await secretsManager.initializeOnStartup();
 const inventory = await secretsManager.getSecretsInventory();
 
-assert.equal(KNOWN_SECRET_KEYS.length, 41, 'Startup and UI must share the complete 41-key catalog.');
-assert.equal(inventory.length, 41, 'Inventory must return one metadata row per known key.');
+assert.equal(KNOWN_SECRET_KEYS.length, 40, 'Startup and UI must share the complete 40-key catalog.');
+assert.equal(inventory.length, 40, 'Inventory must return one metadata row per known key.');
+assert.equal(KNOWN_SECRET_KEYS.includes('MARSHALL_WALLET_PRIVATE_KEY' as any), false,
+  'Hosted startup and secrets inventory must not load the Termux wallet signer.');
 
 const wise = inventory.find((item) => item.name === 'WISE_API_TOKEN');
 assert.equal(wise?.source, 'environment');
@@ -81,4 +83,4 @@ delete process.env.SOVEREIGN_ENCRYPTION_KEY;
 delete process.env.WISE_API_TOKEN;
 delete process.env.RUNNER_CONTROL_TOKEN;
 
-console.log('PASS: 41-key secrets inventory is metadata-only, owner-bound and never reveals or persists values in the browser.');
+console.log('PASS: 40-key secrets inventory is metadata-only, owner-bound and never reveals or persists values in the browser.');

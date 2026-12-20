@@ -76,7 +76,12 @@ async function configureSecrets() {
 }
 function portFromConfig() {
   const config = readFileSync(envPath, 'utf8');
-  const value = config.match(/^PORTABLE_PORT=(\d+)$/m)?.[1] ?? '10000';
+  const configured = config.split(/\r?\n/).filter(line => /^\s*(?:export\s+)?PORTABLE_PORT\s*=/.test(line));
+  if (configured.length > 1 || (configured.length && !/^PORTABLE_PORT=\d+$/.test(configured[0]))) {
+    throw new Error('Use one PORTABLE_PORT=<number> line in .portable.env.');
+  }
+  const value = process.env.PORTABLE_PORT || configured[0]?.split('=')[1] || '10000';
+  if (!/^\d+$/.test(value)) throw new Error('PORTABLE_PORT must be a valid TCP port.');
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORTABLE_PORT must be a valid TCP port.');
   return port;
@@ -86,8 +91,8 @@ async function waitForApp() {
   let lastError;
   for (let attempt = 0; attempt < 30; attempt += 1) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
-      if (response.ok) return;
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(3000) });
+      if (response.ok && (await response.json()).status === 'ok') return;
       lastError = new Error(`Health endpoint returned HTTP ${response.status}.`);
     } catch (error) {
       lastError = error;
@@ -99,6 +104,7 @@ async function waitForApp() {
 async function deploy(action) {
   checkRuntime();
   await configureSecrets();
+  portFromConfig();
   mkdirSync(new URL('archives', import.meta.url), { recursive: true });
   try { chmodSync(new URL('archives', import.meta.url), 0o700); } catch { /* Windows ACLs apply */ }
   if (action === 'update') run('build', '--pull', 'app');
