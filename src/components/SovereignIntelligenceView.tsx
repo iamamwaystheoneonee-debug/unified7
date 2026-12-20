@@ -658,14 +658,8 @@ export default function SovereignIntelligenceView({
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(15, 23, 42);
 
-      const defaultWalletsList = [
-        { name: 'Sovereign Treasury Vault (Master)', chainType: 'EVM', address: addressVal || 'Unconfigured', balance: 4135384937.92 },
-      { name: 'Zurich Reserve Hot Wallet', chainType: 'EVM', address: 'Unconfigured' },
-      { name: 'Singapore Bullion Multi-Sig', chainType: 'EVM', address: 'Unconfigured' }
-      ];
-
       const userWalletsList = wallets && wallets.length > 0 ? wallets : [];
-      const printableWallets = [...defaultWalletsList];
+      const printableWallets = [...userWalletsList];
       userWalletsList.forEach((w: any) => {
         if (!printableWallets.some(pw => pw.address.toLowerCase() === w.address.toLowerCase())) {
           printableWallets.push({
@@ -3233,7 +3227,7 @@ export default function SovereignIntelligenceView({
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono font-bold rounded-full flex items-center gap-1.5">
                     <CheckCircle2 className="w-3 h-3" />
-                    100% VERIFIED
+                    OWNER OBSERVATION REQUIRED
                   </span>
                 </div>
               </div>
@@ -3247,7 +3241,7 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-white uppercase tracking-wider">Primary Marshall Treasury</h4>
-                      <p className="text-[10px] font-mono text-slate-500 truncate max-w-[200px] sm:max-w-md">{marshallConfig?.address || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e'}</p>
+                      <p className="text-[10px] font-mono text-slate-500 truncate max-w-[200px] sm:max-w-md">{marshallConfig?.address || 'Unconfigured'}</p>
                     </div>
                   </div>
                   <button
@@ -3271,7 +3265,7 @@ export default function SovereignIntelligenceView({
                   <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
                     <span className="text-[9px] text-slate-500 uppercase font-bold">Audit Status</span>
                     <div className="flex items-center justify-between text-[10px] font-bold text-emerald-400">
-                      <span>SOLVENT</span>
+                      <span>UNVERIFIED</span>
                       <ShieldCheck className="w-3 h-3" />
                     </div>
                   </div>
@@ -3287,24 +3281,24 @@ export default function SovereignIntelligenceView({
                     </div>
                     <div>
                       <h4 className="text-sm font-bold text-white uppercase tracking-wider">Bitcoin Sovereign Vault</h4>
-                      <p className="text-[10px] font-mono text-slate-500">bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u</p>
+                      <p className="text-[10px] font-mono text-slate-500">Unconfigured</p>
                     </div>
                   </div>
-                  <span className="text-[9px] font-mono text-emerald-400 uppercase font-black">UTXO Verified</span>
+                  <span className="text-[9px] font-mono text-slate-400 uppercase font-black">Unverified</span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
                       <span className="text-[9px] text-slate-500 uppercase font-bold">Audited Balance</span>
-                      <span className="text-xs font-mono font-black text-white block">1,280.50 BTC</span>
+                      <span className="text-xs font-mono font-black text-white block">Unavailable</span>
                    </div>
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
                       <span className="text-[9px] text-slate-500 uppercase font-bold">USD Valuation</span>
-                      <span className="text-xs font-mono font-black text-amber-400 block">$126,065,225.00</span>
+                      <span className="text-xs font-mono font-black text-amber-400 block">Unavailable</span>
                    </div>
                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-1">
                       <span className="text-[9px] text-slate-500 uppercase font-bold">Merkle Proof</span>
-                      <span className="text-[9px] font-mono text-slate-400 truncate block">8c3f9b2a7d1e0f4a5c6e8d9b1a2c3e4f5a6b7c8d</span>
+                      <span className="text-[9px] font-mono text-slate-400 truncate block">No verified proof loaded</span>
                    </div>
                 </div>
               </div>

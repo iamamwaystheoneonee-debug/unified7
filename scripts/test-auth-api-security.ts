@@ -6,10 +6,6 @@ import net from 'net';
 import { generateTotpCode } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
-const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
-const dbPath = path.join(testDataDirectory, 'database.json');
-const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
-const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
 const smtpMessages: string[] = [];
 
 function createSmtpTestServer() {
@@ -121,7 +117,43 @@ async function waitForServerReady(proc: ReturnType<typeof spawn>): Promise<void>
   });
 }
 
-async function main() {
+async function checkPasswordRecovery(base: string, resetPath: string) {
+  const email = 'admin@secure.local';
+  const password = (await import('node:crypto')).randomBytes(32).toString('hex') + 'Aa!';
+  const post = (route: string, body: object) => fetch(base + '/api/auth/' + route, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const request = await post('password-recovery/request', { email });
+  assert(request.status === 200, 'Expected recovery request to succeed.');
+  const token = smtpMessages.join('').replace(/=\r?\n/g, '').replace(/=3D/g, '=')
+    .match(/passwordResetToken=([a-f0-9]{64})/)?.[1];
+  assert(Boolean(token), 'Expected a reset link in the local mailbox.');
+  const confirm = () => post('password-recovery/confirm', { token, password });
+  const original = fs.readFileSync(resetPath, 'utf8');
+  for (const field of ['userId', 'email']) {
+    const records = JSON.parse(original);
+    records[email][field] = 'unrelated@example.test';
+    fs.writeFileSync(resetPath, JSON.stringify(records));
+    assert((await confirm()).status === 400, 'Recovery must reject a mismatched ' + field);
+  }
+  fs.writeFileSync(resetPath, original);
+  assert((await confirm()).status === 200, 'Expected the genuine reset link to succeed.');
+  assert((await confirm()).status === 400, 'A reset link must be single-use.');
+  const login = await post('login', { email, password });
+  const body = await login.json();
+  assert(login.status === 200 && body.emailMfaRequired === true && !body.token,
+    'The new password must still require MFA.');
+}
+
+async function main(recoveryOnly = false) {
+  smtpMessages.length = 0;
+  const testDataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-auth-api-security-'));
+  const dbPath = path.join(testDataDirectory, 'database.json');
+  const verificationPath = path.join(testDataDirectory, 'email-verifications.json');
+  const passwordResetPath = path.join(testDataDirectory, 'password-resets.json');
+
   console.log('Running auth API security integration tests...');
 
   let serverProc: ReturnType<typeof spawn> | null = null;
@@ -186,6 +218,10 @@ async function main() {
     await waitForServerReady(serverProc);
 
     const base = `http://127.0.0.1:${testPort}`;
+    if (recoveryOnly) {
+      await checkPasswordRecovery(base, passwordResetPath);
+      return;
+    }
     const passwordOnlyEmail = `mfa-gate-${Date.now()}@test.local`;
     const passwordOnlyPassword = 'MfaGateSecurityPass2026!';
     const registerResponse = await fetch(`${base}/api/auth/register`, {
@@ -232,6 +268,19 @@ async function main() {
     assert(passwordOnlyLogin.status === 200, `Expected password-only sign-in 200, got ${passwordOnlyLogin.status}.`);
     assert(passwordOnlyLoginBody?.user?.mfa === false, 'Password-only sign-in must not create an MFA-verified session.');
     assert(Boolean(passwordOnlyCookie), 'Expected a session cookie for password-only sign-in.');
+
+    const restricted = await fetch(`${base}/api/assets/connections?owner=admin`, {
+      headers: { cookie: passwordOnlyCookie, authorization: `Bearer ${passwordOnlyLoginBody.token}` }
+    });
+    assert(restricted.ok && restricted.headers.get('cache-control')?.includes('no-store'),
+      'Connection metadata must remain available and uncached before MFA.');
+    const restrictedPage = await restricted.json();
+    for (const id of ['encryptedMemory', 'ledgerHistory', 'trustMesh', 'providerReferences']) {
+      assert(restrictedPage.rows.some((r:any) => r.id === id && r.status === 'MFA required'),
+        'Password-only sessions must not read restricted metadata.');
+    }
+    assert(!restrictedPage.rows.some((r:any) => r.id === 'githubMainCommit' || r.id === 'renderLiveCommit'),
+      'Password-only sessions must not read owner infrastructure.');
 
     const blockedDisbursement = await fetch(`${base}/api/wallet/send`, {
       method: 'POST',
@@ -311,6 +360,22 @@ async function main() {
     });
     assert(assetSnapshot.status === 200, `Expected asset snapshot after login, got ${assetSnapshot.status}.`);
 
+    const connections = await fetch(`${base}/api/assets/connections`, { headers: browserHeaders });
+    assert(connections.ok, 'Expected authenticated connection status.');
+    const page = await connections.json();
+    assert(page.base === null && /^[a-f0-9]{64}$/.test(page.revision), 'Expected a full initial revision.');
+    assert(page.rows.some((r:any) => r.id === 'sessionMfa' && r.status === 'verified'), 'Expected verified session metadata.');
+    const foreignCursor = await fetch(`${base}/api/assets/connections?since=${restrictedPage.revision}`, { headers: browserHeaders });
+    assert(foreignCursor.ok && (await foreignCursor.json()).base === null,
+      'A cursor from another account must force a full replacement.');
+    const delta = await fetch(`${base}/api/assets/connections?since=${page.revision}`, { headers: browserHeaders });
+    const patch = await delta.json();
+    assert(patch.base === page.revision && !patch.rows.some((r:any) => r.id === 'sessionMfa'),
+      'Unchanged session metadata must not be retransmitted.');
+    const assets = await fetch(`${base}/api/assets/unified?sync=1`, { headers: browserHeaders });
+    const inventory = await assets.json();
+    assert(assets.ok && inventory.page.base === null && Array.isArray(inventory.page.rows), 'Expected a revisioned inventory.');
+
     const session = await fetch(`${base}/api/auth/session`, { headers: browserHeaders });
     assert(session.status === 204, `Expected an active browser session, got ${session.status}.`);
 
@@ -321,7 +386,7 @@ async function main() {
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified']) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections']) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }
@@ -395,7 +460,7 @@ async function main() {
   }
 }
 
-main().then(() => {
+main(true).then(() => main()).then(() => {
   process.exit(0);
 }).catch((err) => {
   console.error(err);

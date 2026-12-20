@@ -11,5 +11,5 @@ for(const [db,role] of [['neondb','avery_worker'],['avery_worker','postgres'],['
 test('allows dedicated identity',async()=>{
  const calls=[];const pool={query:async sql=>{calls.push(sql);return {rows:[{db:'avery_worker',role:'avery_worker'}]};}};
  const store=await createWorkerStore(pool);
- assert.equal(typeof store.claimDue,'function');assert.equal(calls.length,2);assert.match(calls[1],/CREATE TABLE/);
+ assert.equal(typeof store.claimDue,'function');assert.equal(calls.length,3);assert.match(calls[2],/avery_role_events/);assert.match(calls[1],/CREATE TABLE/);
 });

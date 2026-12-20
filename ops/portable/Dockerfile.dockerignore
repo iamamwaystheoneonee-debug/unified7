@@ -7,8 +7,12 @@
 !vite.config.ts
 !index.html
 !firebase-applet-config.json
+!api/
+!api/**/*.ts
 !src/
 !src/**
+src/db/**
+!src/db/*.ts
 !server/
 !server/**
 !public/

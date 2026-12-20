@@ -37,3 +37,37 @@
 - 17:08 UTC Codex. Dashboard inventory and bounded indexed ERC-20 pagination. Four in-memory paging regressions passed. Provider availability stays distinct from wallet observations. No live owner snapshot, spending, signing or ledger changes.
 - 17:10 UTC Codex. At 218da1c, GitHub Actions job 151157920871 verified pinned model hash cd2ebbe1fe8bcbf3d5b2dfbf1262a7f76814e68f, embedded assets, rig and 66 morph targets. Added a headless Chrome check for rendering and cleanup. Prior CircleCI validation failure at a5c3ab6 had no accessible step log. Keep production on hold.
 - 17:13 UTC Codex. 218da1c passed 17 GitHub workflows and 4 CircleCI jobs. Chrome job 151158632365 at 34737813 rendered close-up and full body (51538 and 18875 nontransparent pixels), verified cleanup and bundle model bytes. Added an explicit build:avery target, scoped displayed data by account, limited indexed contract checks to the corresponding target and added a jaw fallback. Production, real speech quality and authenticated balances remain unverified.
+
+- 2026-12-15 Local checkout based on 73143cd81eac1a19e2857908925a39ca233fd966. Added ops/termux Ethereum signer RPC launcher, transaction history and finality monitor, account-scoped PostgreSQL receipt observations and an Avery voice control. No chain submission, production migration or deployment. Legacy execution gates remain in place.
+
+- 2026-12-15 Installed the separate Termux u7-send launcher with read-only status, unified inventory, Circle and local JSON views. Existing u7 retained. No account data imported or funds moved.
+
+- 2026-12-15 Added separate loopback inventory and Circle reads, scoped wallet registry reads and a public EVM watch command. Installed alongside u7. Local read mode cannot enter the signing path.
+
+- 2026-12-15 Local 061b6615 isolates Stripe badge ticks and pauses them while hidden. Rebuilt stale dist/server.cjs before rerunning auth API tests. Local /usr/local/bin/npm invokes the installed Termux CLI through Linux Node. No deployment.
+
+- 2026-12-15 Termux launcher 6c6c4201 installed with previous binary retained. Six tests and synthetic inventory read passed. Hosted studio, local runtime unavailable, session and signer unset in this environment. No transaction or deploy.
+
+- 2026-12-15 Termux wallet browser installed. 18 focused tests passed with simulated wallet and device loopback HTTP smoke test. No live wallet approval, gas sponsorship or broadcast verified.
+
+- 2026-12-16 Rebuilt downloadable Termux installer and archive with browser wallet files. Temporary Linux installation passed 12 tests and synthetic import. No deployment.
+
+- 2026-12-16 Checked installed Termux launcher and public hosted readiness. See BLOCKERS.md. No signing or deployment.
+
+- 2026-12-18 Termux wallet boundary update on local dirty branch from 89e4974f: hosted wallet, address, vault, Aave, and proof-signing surfaces now route to the Termux-only notice; app send callbacks fail closed; server readiness/spendability no longer depend on a hosted wallet key; private signer aliases are excluded from Secret Manager bootstrap and cleared from hosted process env; read-only ETH balance checks use configured public address only; fake yield-claim receipts return 410. Termux signer sends now require an authenticated owner session and an Ethereum inventory match. Validation: `npm test` passed, `npm run lint` passed, `npm run build` passed, focused Termux tests passed 22/22, production/readiness/secrets inventory tests passed, and `test:live-execution-gate` passed. No ledger data changed, transfer executed, commit created, or deployment performed.
+
+## 2026-12-16 (upstream history reconciled)
+- Lead integration recorded #239 fcbb888a and #240 c4a898d0 as merged with GitHub Actions passing for heads 8e6f70a9 and 93525194. Existing account login and private ledger restoration were still untested; public roots served Studio. #241 at 5cf00edc passed 16 GitHub workflows while CircleCI validate failed.
+- #243 at 4da04bba reused in-session signer verification by recovered address. Public observations and local proof did not extend delegation. No address registration, grant activation, signing, broadcast, or settlement was observed.
+
+## 2026-12-17 (upstream history reconciled)
+- b05301d9 added a standalone Termux USDC client and encrypted vault export. Android Node passed repository checks after the Linux runner rejected Android esbuild. The installed client read mainnet balances and passed isolated enrollment and PIN reopen. No production web deployment, owner signature, broadcast or settlement was verified.
+
+## 2026-12-19 integration review
+- Preserved local integration work in checkpoint commit a8b54c71 before merging fetched upstream main 98ff9289. `npm test`, `npm run lint`, `npm run build`, Termux focused tests (15/15 in this checkout), owner-sync tests (6/6), portable tests, and Avery offline tests passed before upstream integration. Upstream App restoration is being reconciled with the Termux-only signing boundary; no release or deployment has been made.
+
+## 2026-12-19 integration validation
+- Reconciled local checkpoint `a8b54c71` with fetched `origin/main` `98ff9289`; preserved the existing Docker startup contract. Restored owner snapshot synchronization in the wallet dashboard and retained its connected-wallet signer/receipt path.
+- Removed fabricated App defaults for holdings, cash, prices, sovereign balances, treasury addresses, signer-status notices, fallback receive destinations, and local-only Interac/card/BTC invoice settlement claims. Legacy cash and asset values are not hydrated as current balance authority. The Address tab now shows provider-confirmed inventory only.
+- `npm test` passed, `npm run lint` passed, and `npm run build` passed after semver-safe dependency updates. Focused Termux (21/21), owner-sync (6/6), portable installer, and Avery offline checks were also observed passing. The Android signing path was not exercised.
+- `npm audit fix` updated the lockfile and removed initial critical advisories; the remaining audit has 12 findings (6 high, 6 moderate). Docker build was unavailable because Docker is not installed. GitHub CLI has no authenticated session. The latest production health probe timed out; no push or deployment occurred. No live transfer, PIN enrollment, vault mutation, or settlement occurred.

@@ -44,9 +44,6 @@ export async function buildRuntimeReadinessReport(env: NodeJS.ProcessEnv): Promi
   if (!env.JWT_SECRET || env.JWT_SECRET.trim().length < 32) {
     missingConfig.push('JWT_SECRET(>=32 chars)');
   }
-  if (!env.MARSHALL_WALLET_PRIVATE_KEY) {
-    missingConfig.push('MARSHALL_WALLET_PRIVATE_KEY');
-  }
   if (!hasExchangeProviderConfigured(env)) {
     missingConfig.push('Coinbase or Kraken exchange API credentials');
   }
@@ -73,8 +70,9 @@ export async function buildRuntimeReadinessReport(env: NodeJS.ProcessEnv): Promi
       status: env.JWT_SECRET && env.JWT_SECRET.trim().length >= 32 ? 'configured' : 'missing'
     },
     {
-      name: 'MARSHALL_WALLET_PRIVATE_KEY',
-      status: env.MARSHALL_WALLET_PRIVATE_KEY ? 'configured' : 'missing'
+      name: 'U7 wallet runtime',
+      status: 'safe',
+      details: 'Signing and broadcasting are restricted to the local Termux installation.'
     },
     {
       name: 'Exchange credentials',

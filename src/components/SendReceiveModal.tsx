@@ -161,26 +161,16 @@ export default function SendReceiveModal({
       return configuredAddress.trim();
     }
 
-    // Check Address Hub / LocalStorage first for user-owned addresses
-    try {
-      const savedAddrs = localStorage.getItem('cb_addresses');
-      if (savedAddrs) {
-        const parsed = JSON.parse(savedAddrs);
-        const match = parsed.find((a: any) => a.coinSymbol === symbol || (symbol === 'BTC' && a.coinSymbol === 'BTC'));
-        if (match && match.address) return match.address;
-      }
-    } catch (e) {}
-
-    // Fallback to Environment Variables
+    // Receive addresses must be explicitly configured for this deployment.
     if (symbol === 'BTC') {
-      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u';
+      return (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
     }
 
     if (token.network.includes('Ethereum') || token.network.includes('EVM') || symbol === 'ETH' || symbol === 'USDC' || symbol === 'USDF') {
-      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+      return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
     }
 
-    if (token.network.includes('XRP')) return 'rEb8TK3gYQCfyAam7C16m6W8ZfS23nVTwk';
+    if (token.network.includes('XRP')) return (import.meta as any).env?.VITE_MARSHALL_XRP_ADDRESS || '';
 
     return (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '';
   };
