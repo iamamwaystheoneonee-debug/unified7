@@ -16,18 +16,9 @@ export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): str
     if (override && ethers.isAddress(override)) return override;
   }
 
-  const customAddr = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e';
+  const customAddr = env.VITE_MARSHALL_ADDRESS || env.MARSHALL_ADDRESS || '';
   if (customAddr && ethers.isAddress(customAddr)) {
     return customAddr;
-  }
-
-  const privateKey = env.MARSHALL_WALLET_PRIVATE_KEY;
-  if (privateKey) {
-    try {
-      return new ethers.Wallet(privateKey).address;
-    } catch {
-      return '';
-    }
   }
 
   return '';
@@ -35,7 +26,7 @@ export function deriveMarshallAddress(env: NodeJS.ProcessEnv = process.env): str
 
 export function getMarshallConfigSnapshot(env: NodeJS.ProcessEnv = process.env): MarshallConfigSnapshot {
   const address = deriveMarshallAddress(env);
-  const hasPrivateKey = Boolean(env.MARSHALL_WALLET_PRIVATE_KEY);
+  const hasPrivateKey = false;
   const status = address ? 'STABLE' : 'UNCONFIGURED';
 
   return {

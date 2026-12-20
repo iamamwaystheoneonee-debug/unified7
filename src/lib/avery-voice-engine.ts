@@ -207,22 +207,28 @@ export function generateAveryProactiveInsight(ethBalance: number, btcBalance: nu
 /**
  * Persistent Conversation Memory
  */
-export function saveAveryMemory(messages: Array<{ id: string; role: string; content: string }>): void {
+export function saveAveryMemory(messages: Array<{ id: string; role: string; content: string }>, account = ''): void {
+  if (!account.trim()) return;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const trimmed = messages.slice(-20);
-      window.localStorage.setItem('u7_avery_chat_memory', JSON.stringify(trimmed));
+      window.localStorage.setItem('u7_avery_chat_memory:v2:' + account.trim().toLowerCase(), JSON.stringify(trimmed));
     }
   } catch (e) {
     console.warn('[AVERY MEMORY] Failed to save conversation memory:', e);
   }
 }
 
-export function loadAveryMemory(): Array<{ id: string; role: string; content: string }> | null {
+export function loadAveryMemory(account = ''): Array<{ id: string; role: string; content: string }> | null {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem('u7_avery_chat_memory');
-      if (raw) return JSON.parse(raw);
+      if (!account.trim()) return null;
+      const raw = window.localStorage.getItem('u7_avery_chat_memory:v2:' + account.trim().toLowerCase());
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (Array.isArray(saved)) return saved.filter(m => m && typeof m.content === 'string' &&
+          (m.role === 'user' || m.role === 'assistant')).slice(-20);
+      }
     }
   } catch (e) {
     console.warn('[AVERY MEMORY] Failed to load conversation memory:', e);
@@ -237,6 +243,7 @@ export function saveAveryVoiceSettings(settings: AveryVoiceSettings): void {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.setItem('u7_avery_voice_settings', JSON.stringify(settings));
+      window.dispatchEvent(new Event('u7:configuration-changed'));
     }
   } catch (e) {
     console.warn('[AVERY VOICE] Failed to save settings:', e);

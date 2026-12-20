@@ -11,6 +11,8 @@ async function check() {
   const root = built ? path.join(__dirname, 'studio') : fs.mkdtempSync(path.join(__dirname,'fixture-'));
   if (!built) {
     const samples = {
+      'u7.html':fs.readFileSync(path.join(__dirname,'public/u7.html')),
+      'u7.js':fs.readFileSync(path.join(__dirname,'public/u7.js')),
       'index.html':'<script type="module" src="/assets/demo.js"></script><link href="/assets/demo.css">',
       'assets/demo.js':'console.log(1)', 'assets/demo.css':'body{}',
       'src/assets/images/demo.jpg':'fixture', 'assets/demo.js.map':'private',
@@ -38,6 +40,11 @@ async function check() {
     });
   }
   try {
+    const page = await request('/u7',200);
+    assert.match(page.headers['content-security-policy'], /connect-src 'none'/);
+    assert.match(page.body,/u7-vault.json/);
+    assert.match((await request('/u7.js',200)).body,/encrypted_vaults/);
+    await request('/u7',405,'POST');
     const home = await request('/',200);
     assert.match(home.headers['content-security-policy'], /script-src 'self'/);
     assert.match(home.headers['permissions-policy'], /microphone=\(self\)/);
@@ -65,6 +72,7 @@ async function check() {
     console.log('Avery studio HTTP and isolation checks passed');
   } finally {
     server.close();
+    if (!built) fs.rmSync(root,{recursive:true,force:true});
   }
 }
 check().catch(err=>{console.error(err.message);process.exitCode=1;});

@@ -32,6 +32,26 @@ export default function AveryFloatingWidget({
     return () => window.removeEventListener('avery-speech-state', handleSpeechState);
   }, []);
 
+  async function readLatestReceipt() {
+    const session = () => sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+    const token = session();
+    if (!token) return;
+    try {
+      const response = await fetch('/api/assets/eth-receipts', {
+        headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error'
+      });
+      if (!response.ok) throw new Error();
+      const { receipts } = await response.json();
+      if (session() !== token) return;
+      if (!receipts.length) return speakWithAvery('No Ethereum receipts have synced yet.', {});
+      const block = Number(receipts[0].block);
+      if (!Number.isSafeInteger(block) || block < 1) throw new Error();
+      speakWithAvery('Your latest synced Ethereum transaction succeeded and finalized in block ' + block + '.', {});
+    } catch {
+      if (session() === token) speakWithAvery('I could not check synced receipts.', {});
+    }
+  }
+
   const toggleQuickVoiceGreeting = () => {
     if (isVoiceActive) {
       stopAverySpeech();
@@ -84,6 +104,10 @@ export default function AveryFloatingWidget({
           >
             <Mic className="w-4 h-4 text-rose-400" />
             Voice Navigation
+          </button>
+
+          <button onClick={readLatestReceipt} className="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">
+            Read latest Ethereum receipt aloud
           </button>
 
           <button

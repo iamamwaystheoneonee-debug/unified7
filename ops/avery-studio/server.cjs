@@ -26,6 +26,12 @@ const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect 
 const json = 'application/json; charset=utf-8';
 const health = JSON.stringify({status:'alive', service:'unified7', mode:'studio', financialReady:false});
 
+function headersForExport(res,body) {
+  res.writeHead(200,{...headers,'Content-Type':'text/html; charset=utf-8',
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+  res.end(body);
+}
+
 function createStudio(root = path.join(__dirname, 'studio')) {
   const files = new Map();
   const index = path.join(root, 'index.html');
@@ -33,6 +39,8 @@ function createStudio(root = path.join(__dirname, 'studio')) {
   for (const route of ['/', '/index.html', '/avery', '/avery/']) {
     files.set(route, [index, 'text/html; charset=utf-8']);
   }
+  files.set('/u7', [path.join(root,'u7.html'), 'text/html; charset=utf-8']);
+  files.set('/u7.js', [path.join(root,'u7.js'), types.get('js')]);
   // Build the route table from the immutable image. Never turn a request into a disk path.
   function collect(folder, prefix) {
     for (const entry of fs.readdirSync(folder, {withFileTypes:true})) {
@@ -70,6 +78,10 @@ function createStudio(root = path.join(__dirname, 'studio')) {
     if (!resource) return send(404,json,'{"ok":false,"error":"UNAVAILABLE_IN_STUDIO"}');
     fs.readFile(resource[0], (err, body) => {
       if (err) return send(500,json,'{"ok":false,"error":"ASSET_UNAVAILABLE"}');
+      if (route === '/u7') {
+        headersForExport(res,body);
+        return;
+      }
       send(200,resource[1],body);
     });
   });

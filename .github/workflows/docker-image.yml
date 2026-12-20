@@ -12,10 +12,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Use isolated anonymous Docker credentials
+        shell: bash
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-public"
+          mkdir -p "$DOCKER_CONFIG"
+          printf '{}' > "$DOCKER_CONFIG/config.json"
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+
       - name: Build the Docker image
         id: docker-build
         shell: bash
         run: docker build . --file Dockerfile --tag "unified7-ci:${GITHUB_SHA}" 2>&1 | tee docker-build.log
+      - name: Show Docker build failure details
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f docker-build.log ]]; then
+            tail -n 160 docker-build.log
+          else
+            echo "docker-build.log was not created"
+          fi
+
       - name: Upload Docker build log
         if: always()
         uses: actions/upload-artifact@v7
