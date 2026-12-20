@@ -82,6 +82,14 @@ export async function checkService(label, baseUrl, fetchImpl = fetch) {
     throw new Error(`${label} liveness failed (HTTP ${health.status})`);
   }
 
+  // Liveness is not proof of financial application availability. The public
+  // Studio and recovery servers intentionally return 200 while account APIs are closed.
+  const { mode, financialReady } = health.payload;
+  if (mode === 'studio' || mode === 'recovery' || financialReady === false) {
+    const publicMode = mode === 'studio' || mode === 'recovery' ? mode : 'not-ready';
+    throw new Error(`${label} financial runtime unavailable (${publicMode})`);
+  }
+
   const readiness = await fetchJson(`${base}/api/runtime-readiness`, {}, fetchImpl);
   if (readiness.status !== 200) {
     throw new Error(`${label} readiness returned HTTP ${readiness.status}`);
