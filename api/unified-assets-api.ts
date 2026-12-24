@@ -201,12 +201,12 @@ unifiedAssetsRouter.get('/api/assets/connections', requireAuthenticatedUser, asy
 });
 
 function sendInventory(req: any, res: any, payload: any) {
-  const observations = Array.isArray(payload.observations) ? payload.observations : [];
+  const loggedObservations = Array.isArray(payload.observations) ? payload.observations : [];
   const sourceCounts = Object.fromEntries(['ONCHAIN_RPC', 'INTERNAL_LEDGER', 'IMPORTED_REGISTRY', 'PROVIDER_API'].map(source =>
-    [source, observations.filter((item: any) => item?.source === source).length]));
+    [source, loggedObservations.filter((item: any) => item?.source === source).length]));
   const safeStatus = (value: unknown) => typeof value === 'string' && /^[A-Z0-9_]{1,80}$/.test(value) ? value : 'UNVERIFIED';
   console.info('[U7_SYNC] authenticated asset inventory', {
-    observationCount: observations.length, sourceCounts, cached: Boolean(payload.cache),
+    observationCount: loggedObservations.length, sourceCounts, cached: Boolean(payload.cache),
     valuation: safeStatus(payload.valuation?.status), pricing: safeStatus(payload.pricing?.status),
     coinbase: safeStatus(payload.providerStatuses?.coinbase), kraken: safeStatus(payload.providerStatuses?.kraken),
     circle: safeStatus(payload.providerStatuses?.circle)
