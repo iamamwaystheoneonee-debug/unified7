@@ -94,3 +94,12 @@
 ## Wallet entry routing — 2026-12-24
 
 - Isolated branch `agent/wallet/u7-entry-dashboard-20261224` based on draft PR #264 head `0fbd0bfd`. `/u7` and `/u7/` now select the existing authenticated wallet view with `UnifiedAssetInventoryPanel`; `/` and unrelated paths retain the dashboard. Existing sign-in, wallet, assets API, keys, storage, and recovery gates are unchanged. Focused Node 24 route assertions: 2/2 passed. Source readback verified authentication guard and inventory component remain. Full checkout/build/lint blocked by Git TLS trust failure; CI and device verification pending. No production deployment or phone-local modifications; existing native PIN enrollment and live asset acceptance still require verification in the actual Termux checkout.
+
+## 2026-12-26 historical registration compatibility reconciliation
+- The upstream Termux launcher still expected modern `assetSymbol` and lock/link/live fields; the previously reported device-only importer change was not available from the remote repository. Added explicit historical EVM schema recognition and discovery of the preserved registration directory, without creating modern flags or changing source records. Mismatched, inactive, ambiguous, or hybrid registrations fail closed. Existing vault decryption, signer proof, PIN, Keystore and transaction guards remain unchanged.
+- Isolated Node 24.24.0 test package installed from the repository lockfile; `node --check` on the modified launcher, parser and test; `node --test test.mjs *.test.mjs` passed 11/11 including actual CLI discovery/conflict and existing cryptographic/PIN checks. Synthetic test records only. No native-device enrollment, ledger import, custody verification or production deployment.
+
+
+## 2026-12-26 integrated wallet release candidate
+- Combined the existing reviewed-source PIN enrollment and `/u7` route branches (#264/#266), native supervisor and API rail isolation (#267), historical registration compatibility (#268), and single-entry server build fix (#269). Retained the original branch histories and test commands. Native supervisor and local API regression tests are now part of the combined root suite.
+- Individual branch CI was green before integration. Candidate CI, review, actual native Keystore PIN-only unlock, device installation and production owner/ledger restore remain required. Do not mistake enrollment for an unlock credential or remove the startup checks. No data, credentials, keys, balances or production changes performed.
