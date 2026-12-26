@@ -1,0 +1,43 @@
+name: UNIFIED7 Parallel Engineering
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/parallel-engineering.yml'
+permissions:
+  contents: read
+concurrency:
+  group: unified7-parallel-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    name: ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        task: [lint, build, test:auth-security, test:pin-enrollment, test:ledger-core-invariants, test:ledger-encryption-security, test:evm-signer-authorization, test:asset-observations, test:integration-trust, test:live-execution-gate]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run "${{ matrix.task }}"
+  reconcile:
+    if: always()
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record aggregate evidence
+        env:
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          echo "## UNIFIED7 parallel validation" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Aggregate: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo "CI evidence only; no live production or wallet verification implied." >> "$GITHUB_STEP_SUMMARY"
+          test "$RESULT" = success
