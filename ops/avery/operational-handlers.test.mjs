@@ -31,3 +31,30 @@ test('malformed issue response fails closed',async()=>{
  const handlers=operationalHandlers({request:async()=>new Response('{}')});
  await assert.rejects(handlers.security(),/Invalid issue response/);
 });
+
+const healthyHub={service:'unified-ai-integration-hub',ok:true,credentialsConfigured:true,durableStorage:true,databaseReady:true,accountConnectionsReady:true};
+test('observes the existing hub healthz endpoint and only returns sanitized readiness',async()=>{
+ const h=operationalHandlers({request:async(url,options)=>{
+  assert.equal(url,'https://unified-ai-integration-hub.onrender.com/healthz');
+  assert.equal(options.redirect,'error');
+  return new Response(JSON.stringify({...healthyHub,unexpected:'must not be retained'}));
+ }});
+ const observed=await h.infrastructure();
+ assert.equal(observed.healthy,true);
+ assert.equal(observed.accountConnectionsReady,true);
+ assert.equal(Object.hasOwn(observed,'unexpected'),false);
+});
+test('HTTP 200 does not prove hub account connections are ready',async()=>{
+ for(const flag of ['credentialsConfigured','durableStorage','databaseReady','accountConnectionsReady']){
+  const h=operationalHandlers({request:async()=>new Response(JSON.stringify({...healthyHub,[flag]:false}))});
+  assert.equal((await h.infrastructure()).healthy,false);
+ }
+ const h=operationalHandlers({request:async()=>new Response(JSON.stringify({...healthyHub,accountConnectionsReady:'true'}))});
+ assert.equal((await h.infrastructure()).healthy,false);
+});
+test('wrong service and denied hub observations fail closed',async()=>{
+ const wrong=operationalHandlers({request:async()=>new Response(JSON.stringify({...healthyHub,service:'other'}))});
+ await assert.rejects(wrong.infrastructure(),/Invalid integration hub/);
+ const denied=operationalHandlers({request:async()=>new Response('',{status:403})});
+ await assert.rejects(denied.infrastructure(),/unavailable/);
+});
