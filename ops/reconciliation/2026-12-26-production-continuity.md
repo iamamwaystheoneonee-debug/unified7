@@ -78,3 +78,7 @@ Existing archive verified and restored using the existing ledger tool and config
 
 ## Unified automatic startup acceptance
 Reuse PR #273 startup reporting and PR #274 owner synchronization (src/lib/use-owner-sync.ts), PR #271 readiness, PR #264 PIN enrollment and PR #266 original wallet route. With Neon revision 1 restored, validate existing server startup, automatic provider connectivity, owner-scoped live balances and token inventory, periodic backend snapshots and frontend refresh without manual intervention. Historical five EVM networks and 16 RPC endpoints require runtime verification; Bitcoin/Solana and Circle production coverage remain unverified. Registry inventory is not proof of holdings. Preserve native dirty work, existing signer, keys and wallet identities. Do not duplicate implementation or bypass authentication. Release acceptance requires actual production health and authenticated live evidence.
+
+
+## Render existing-account configuration reconciliation
+The existing service's UNIFIED7_EXISTING_ACCOUNT_EMAIL was updated to the owner-requested original login identity through Render. Private values remain in Render, not Git. Other environment variables and the restored ledger were not modified. Deployment acceptance remains pending; use the current account verifier to distinguish identity mismatch from missing authentication fields. No recovery replay or authentication bypass.
