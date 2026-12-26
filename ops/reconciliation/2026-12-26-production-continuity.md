@@ -56,3 +56,5 @@ PR 286 merged 2b3c6a9224cfe4891e961ccca2481753b56f624b (12/12 checks); PR 287 me
 
 ## Priority integration merges completed
 PR 286, 287, 288 and 289 merged. Recovery merge dd7c9edb4d5eb7287e7cb34f51fe05cbeeb0de9b passed 13/13. Render topology merge afd7c4d52e36e5ba2ddbb7456e08c273fa703410 accepted with 13/15 checks passed, Docker and Parallel Engineering pending at merge. Hosting inventory retains all-service reconciliation. Do not reopen completed merges absent regression. Native SQLite inspection timed out; production ledger restoration, durable PIN and live signer acceptance remain unverified. Preserve original keys and data; do not bypass recovery gate.
+
+Render final validation: 15/15 successful for e6025ba38e02906bdf38e646ddc0916a494b557a, including Docker and Parallel Engineering. All four priority merges validated. Native read-only recovery inspection resubmitted after prior timeout, call b66891aa-15ba-4041-9730-419e47010793; do not duplicate while pending.
