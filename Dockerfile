@@ -10,6 +10,7 @@ COPY . .
 RUN node --test ops/test-finance-runtime-selection.mjs
 RUN npm run build
 RUN node_modules/.bin/esbuild ops/verify-existing-account.cjs.js --bundle --platform=node --format=cjs --outfile=dist/account-check.cjs && node ops/test-existing-account.cjs
+RUN node_modules/.bin/esbuild ops/portable/ledger-tool.ts --bundle --platform=node --format=cjs --outfile=dist/ledger-tool.cjs
 # Preserve only frontend artifacts for Express static hosting.
 RUN node -e "require('node:fs').cpSync('dist','web',{recursive:true,filter:p=>!p.endsWith('.cjs')&&!p.endsWith('.map')})" && test -s web/index.html && test -s dist/server.cjs
 RUN node_modules/.bin/esbuild ops/public-recovery.tsx --bundle --minify --outfile=dist/recovery.js && cp ops/recovery.cjs ops/recovery.css dist/ && node ops/test-public-recovery.mjs
@@ -50,7 +51,7 @@ COPY --from=builder /app/public ./public
 COPY --from=avery-studio /studio/studio ./avery/studio
 COPY --from=avery-studio /studio/server.cjs ./avery/server.cjs
 
-RUN test -s dist/index.html && test -s dist/avery/index.html && test ! -e dist/server.cjs && node --check runtime/server.cjs && node --check runtime/account-check.cjs
+RUN test -s dist/index.html && test -s dist/avery/index.html && test ! -e dist/server.cjs && node --check runtime/server.cjs && node --check runtime/account-check.cjs && node --check runtime/ledger-tool.cjs
 EXPOSE 10000
 
 # Health check
