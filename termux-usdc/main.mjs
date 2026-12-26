@@ -75,6 +75,8 @@ function approve() {
 function registration() {
   const paths = readdirSync(home).filter(n=>/^unified7-recovery-\d{8}-\d{6}$/.test(n))
     .map(n=>home+'/'+n+'/database.json').filter(p=>existsSync(p))
+  const preservedRegistration = home+'/unified7-recovery-source/registration/database.json'
+  if (existsSync(preservedRegistration)) paths.push(preservedRegistration)
   if (!paths.length) paths.push(ask('Path to existing UNIFIED7 registration database.json'))
   const addresses = new Set(paths.map(p=>registered(read(p))))
   if (addresses.size !== 1) throw Error('Conflicting registrations')
