@@ -1,3 +1,10 @@
+
+## Core security / wallet handoff — 2026-12-23
+
+- Branch: agent/core/pin-enrollment-handoff-20261223; source-only candidate based on main 6b4a8bbb. Auth, App, wallet API and server changes overlap with existing integration work (including PR #260); reconcile before merge.
+- Scope: authenticated local PIN enrollment, configured-backend wallet watch registration and inventory status logs. Existing signers, keys, ledger, recovery gates and transaction permissions remain unchanged. No PIN-only unlock or remote deployment.
+- Evidence: isolated PIN module tests passed, including binding, expiry, replay, encrypted durable save and no replacement. Real ethers fixture added for CI; full application build and device live enrollment pending. The phone's loopback is not accessible from the cloud session. No live asset or spendability status inferred.
+
 ## Lead Integrator follow-up — 2026-12-20
 
 - PRs #237, #242, #255 and #257: 50/50 returned workflows successful on the preceding reviewed heads (11, 11, 13, 15 respectively). All mergeable at that checkpoint; no main merge or deployment performed.

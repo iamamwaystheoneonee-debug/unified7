@@ -1,4 +1,5 @@
 import { driveListing } from './api/drive-listing.js';
+import { PinEnrollmentService, isLoopback, pinEnrollmentConfig, pinEnrollmentStatus, registeredPinWallet } from './src/lib/pin-enrollment.js';
 import { OAuth2Client } from 'google-auth-library';
 import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActive, normalizeIntegrationApiScopes } from './src/lib/integration-api-keys.js';
 import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
@@ -8000,6 +8001,70 @@ app.post('/api/auth/reset-password', (_req: any, res: any) => {
     error: 'RESET_ENDPOINT_DEPRECATED',
     message: 'Direct password reset is disabled. Use the verified password-recovery flow.'
   });
+});
+
+// Local PIN enrollment is a separate authenticated sidecar; it cannot issue login
+// sessions or authorize financial transactions. Native device unlock is a separate gate.
+const localPinEnrollment = new PinEnrollmentService((message, signature) => ethers.verifyMessage(message, signature));
+function localPinContext(req: any) {
+  const config = pinEnrollmentConfig();
+  const remote = String(req.socket?.remoteAddress || '');
+  if (!config || !isLoopback(remote)) return { ok: false, reason: 'PIN_LOCAL_STORAGE_UNAVAILABLE' } as const;
+  if (!req.user?.mfa || typeof req.user.sid !== 'string' || !req.user.sid) return { ok: false, reason: 'MFA_REQUIRED' } as const;
+  if (req.method === 'POST') {
+    try {
+      const origin = new URL(String(req.headers.origin || ''));
+      if (!['http:', 'https:'].includes(origin.protocol) || !isLoopback(origin.hostname) ||
+          origin.host !== String(req.headers.host || '')) return { ok: false, reason: 'PIN_ORIGIN_INVALID' } as const;
+    } catch { return { ok: false, reason: 'PIN_ORIGIN_INVALID' } as const; }
+  }
+  const users = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  if (users.length !== 1 || String(users[0].email || '').trim().toLowerCase() !== String(req.user.email || '').trim().toLowerCase()) {
+    return { ok: false, reason: 'PIN_OWNER_REQUIRED' } as const;
+  }
+  const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [req.user.id]) as Array<Record<string, unknown>>;
+  const address = registeredPinWallet(String(req.user.id), wallets);
+  if (!address) return { ok: false, reason: 'PIN_REGISTERED_WALLET_REQUIRED' } as const;
+  return { ok: true, config, owner: { userId: String(req.user.id), sessionId: String(req.user.sid), address }, walletCount: wallets.length } as const;
+}
+function pinErrorResponse(res: any, error: unknown) {
+  const code = error instanceof Error ? error.message : '';
+  const allowed = ['PIN_ALREADY_ENROLLED','PIN_OWNER_REQUIRED','PIN_CHALLENGE_LIMIT','PIN_FORMAT_INVALID','PIN_CHALLENGE_INVALID','PIN_SIGNATURE_INVALID','PIN_STORE_UNAVAILABLE'];
+  const safeCode = allowed.includes(code) ? code : 'PIN_STORE_UNAVAILABLE';
+  const status = safeCode === 'PIN_ALREADY_ENROLLED' ? 409 : safeCode === 'PIN_STORE_UNAVAILABLE' ? 503 :
+    safeCode === 'PIN_CHALLENGE_LIMIT' ? 429 : safeCode === 'PIN_FORMAT_INVALID' ? 400 : 403;
+  console.info('[U7_PIN] enrollment rejected', { code: safeCode });
+  return res.status(status).json({ error: safeCode });
+}
+app.get('/api/auth/pin/status', requireAuth, (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const context = localPinContext(req);
+    if (context.ok === false) return res.json({ enabled: false, enrolled: false, reason: context.reason });
+    const status = pinEnrollmentStatus(context.config, context.owner);
+    console.info('[U7_PIN] authenticated status', { enrolled: status.enrolled, walletChanged: status.walletChanged, walletCount: context.walletCount });
+    return res.json({ enabled: true, ...status, walletAddress: context.owner.address, unlockAvailable: false });
+  } catch (error) { return pinErrorResponse(res, error); }
+});
+app.post('/api/auth/pin/challenge', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const context = localPinContext(req);
+    if (context.ok === false) return res.status(403).json({ error: context.reason });
+    const result = localPinEnrollment.challenge(context.config, context.owner);
+    console.info('[U7_PIN] wallet challenge issued', { walletCount: context.walletCount });
+    return res.json(result);
+  } catch (error) { return pinErrorResponse(res, error); }
+});
+app.post('/api/auth/pin/enroll', requireAuth, requireMfa, strictLimiter, (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const context = localPinContext(req);
+    if (context.ok === false) return res.status(403).json({ error: context.reason });
+    const result = localPinEnrollment.enroll(context.config, context.owner, req.body || {});
+    console.info('[U7_PIN] encrypted enrollment saved and read back', { enrolled: true, walletCount: context.walletCount });
+    return res.status(201).json({ ...result, unlockAvailable: false });
+  } catch (error) { return pinErrorResponse(res, error); }
 });
 
 app.get('/api/auth/session', requireAuth, (_req, res) => {
