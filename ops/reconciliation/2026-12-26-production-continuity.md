@@ -13,3 +13,18 @@ Use the existing database with the application schema as the candidate canonical
 - [ ] Deploy and verify health, authenticated readiness, existing signer access, persistent PIN enrollment/unlock and asset reconciliation. No claims of spendability without evidence.
 
 Remote device inspection timed out; no production mutation has been performed. Reuse existing recovery tooling and evidence rather than rebuilding.
+
+## Authoritative continuity evidence
+Maintain this record as the cross-workstream release checkpoint; link existing evidence instead of repeating completed recovery work. Distinguish historical tests, local verification and live production readback.
+
+| Evidence | State |
+| --- | --- |
+| December 2 recovery archive | Historical inventory: 1 user, 1 wallet, 3 accounts, 3389 assets; zero transactions and audit logs. Not established as a complete production ledger. |
+| December 17 recovery tooling | Existing encryption and restore validation; reuse the portable ledger tool. |
+| December 26 newer encrypted candidate | Native portable ledger verify succeeded; checksum b3a9249c9d5dbe7150d6ed29811128e91351dc963deebfba14b28ad12b1d97bc; 1 user, 2 wallets, 0 transactions, 26 audit logs, 0 yield destinations. Account binding and completeness still require verification. |
+| Production database | Last verified: default database has schema but zero ledger rows; second database has no application tables. Historical restoration tests do not prove current production installation. |
+| Asset startup and frontend synchronization | PRs 273 and 274 merged; live authenticated end-to-end validation pending. |
+| Operations control and diagnostics | PR 271 merged; PR 275 cloud audit and compatible repair preview in progress. |
+| Native PIN and signer | Existing implementation and historical tests; durable enrollment and original signer availability must be verified on the active runtime. |
+
+Operational rule: preserve original keys, wallets and ledger; never bootstrap replacements or bypass security gates. Before repeating a task, consult this checkpoint and existing agent evidence. Record each new result with environment, timestamp, commit or run identifier, and remaining blocker. Do not publish secrets or private recovery payloads.
