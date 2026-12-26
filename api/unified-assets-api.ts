@@ -18,6 +18,8 @@ import { secretsManager } from '../src/lib/secrets-manager.js';
 import { fetchKrakenReadOnlyBalances, krakenPrivateReadRequest, type KrakenProviderBalance } from '../src/lib/kraken-readonly.js';
 import { fetchCircleProductionWalletBalances, type CircleProviderBalance } from '../src/lib/circle-wallet-readonly.js';
 
+import { observeLiquidityRail, unavailableLiquidityRail, type RailReport } from '../src/lib/liquidity-monitor.js';
+
 export const unifiedAssetsRouter = express.Router();
 mountEthReceipts(unifiedAssetsRouter);
 
@@ -94,6 +96,19 @@ async function readCircleForUser(user: any): Promise<{ status: string; balances:
     const code = error instanceof Error ? error.message : 'PROVIDER_ERROR';
     return { status: code.startsWith('CIRCLE_') ? code : 'PROVIDER_ERROR', balances: [] };
   }
+}
+
+/** Periodic status-only checks use the exact same owner-gated read adapters as the authenticated inventory. */
+export async function observeProductionLiquidityRails(emit: (result: RailReport) => void): Promise<void> {
+  const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
+  if (!Array.isArray(users)) throw new Error('OWNER_LEDGER_UNAVAILABLE');
+  // Swiss clearing has no verified account adapter in this release. No synthetic response.
+  emit(unavailableLiquidityRail('Swiss Clearing Exchange'));
+  await Promise.all([
+    observeLiquidityRail(users, { rail: 'Coinbase Advanced Trade', matchesOwner: isCoinbaseOwner, read: readCoinbaseForUser }),
+    observeLiquidityRail(users, { rail: 'Kraken Spot', matchesOwner: user => isProviderOwner(user, 'KRAKEN'), read: readKrakenForUser }),
+    observeLiquidityRail(users, { rail: 'Circle Production Wallet', matchesOwner: user => isProviderOwner(user, 'CIRCLE'), read: readCircleForUser })
+  ].map(pending => pending.then(emit)));
 }
 
 function withProviderObservations(snapshot: any, providerBalances: Array<CoinbaseProviderBalance | KrakenProviderBalance | CircleProviderBalance>, providerStatuses: Record<string, string>): any {

@@ -12,7 +12,8 @@ import { listTrustGrants, postgresPersistenceHealthy, postgresSessionRevoked, re
  */
 
 import express from 'express';
-import { unifiedAssetsRouter } from './api/unified-assets-api.js';
+import { unifiedAssetsRouter, observeProductionLiquidityRails } from './api/unified-assets-api.js';
+import { createLiquidityMonitor } from './src/lib/liquidity-monitor.js';
 import { rejectUnreconciledLiveExecution } from './api/live-execution-gate.js';
 import compression from 'compression';
 import path from 'path';
@@ -13442,21 +13443,17 @@ async function startServer() {
       }
     }, 300000); // 5 minutes (Automated Heartbeat Backup)
 
-    // 3. Liquidity Rails Endpoint Monitoring Job
-    setInterval(async () => {
-      try {
-        if (IS_PRODUCTION) {
-          return;
-        }
-        const rails = ['Coinbase Prime API', 'Kraken OTC Core', 'Swiss Clearing Exchange'];
-        for (const rail of rails) {
-          const latency = Math.floor(Math.random() * 15) + 5;
-          console.log(`[Liquidity Monitor] Rail: ${rail} is REACHABLE. Network Latency: ${latency}ms. Connection status: STABLE.`);
-        }
-      } catch (e) {
-        console.error('[Liquidity Monitor ERROR] Reachability check error:', e);
-      }
-    }, 50000); // 50 seconds
+    // 3. Live production provider diagnostics (read-only, never a transaction or readiness bypass).
+    // Also available in Termux development runtime; no synthetic latency in either mode.
+    if (process.env.NODE_ENV !== 'test') {
+      const runLiquidityMonitor = createLiquidityMonitor(
+        () => observeProductionLiquidityRails(result => console.info('[Liquidity Monitor]', JSON.stringify(result))),
+        () => console.warn('[Liquidity Monitor] OWNER_LEDGER_OR_PROVIDER_CHECK_UNAVAILABLE')
+      );
+      console.info('[Liquidity Monitor] Live read-only checks scheduled', { initialDelayMs: 30000, intervalMs: 300000 });
+      setTimeout(() => { void runLiquidityMonitor(); }, 30_000);
+      setInterval(() => { void runLiquidityMonitor(); }, 5 * 60_000);
+    }
   }
 
   app.get('/banking-hub/index.html', (req: any, res: any) => {
