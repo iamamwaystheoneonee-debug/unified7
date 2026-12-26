@@ -1,9 +1,31 @@
 import React from 'react';
 
-interface UnifiedAssetInventoryPanelProps { snapshot?: any; compact?: boolean; }
+interface UnifiedAssetInventoryPanelProps {
+  snapshot?: any;
+  compact?: boolean;
+  connectedWalletAddress?: string | null;
+  authorityRows?: Array<{ id: string; status?: unknown }>;
+}
+
+const evmAddress = (value: unknown) => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value)
+  ? value.toLowerCase() : null;
+
+function lineWalletStatus(item: any, connectedWalletAddress?: string | null) {
+  if (!['ONCHAIN_RPC', 'IMPORTED_REGISTRY'].includes(item.source)) return null;
+  const address = evmAddress(item.address);
+  if (!address) return null;
+  const connected = evmAddress(connectedWalletAddress);
+  return !connected ? 'No connected wallet session' : connected === address
+    ? 'Connected wallet address matches' : 'Different from connected wallet';
+}
+
+function reportedStatus(rows: UnifiedAssetInventoryPanelProps['authorityRows'], id: string): string {
+  const status = rows?.find(row => row.id === id)?.status;
+  return typeof status === 'string' && status.trim() ? status : 'status unavailable';
+}
 
 /** Read-only inventory shared by wallet, trade, yield, and treasury views. */
-export default function UnifiedAssetInventoryPanel({ snapshot, compact = false }: UnifiedAssetInventoryPanelProps) {
+export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, connectedWalletAddress, authorityRows }: UnifiedAssetInventoryPanelProps) {
   const observations = Array.isArray(snapshot?.observations) ? snapshot.observations : [];
   const [filter, setFilter] = React.useState('');
   const labels = Array.from(new Set<string>(observations.map((row: any) => String(row.network || 'Unknown network')))).sort();
@@ -17,6 +39,11 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false }
       {snapshot?.success ? (
         <>
           <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{observations.length} total records</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{onChain.length} chain observations</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.IMPORTED_REGISTRY || 0)} imported/unverified</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.PROVIDER_API || 0)} provider balances</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{networks.length} network checks</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">Valuation: {snapshot.valuation?.status || 'unavailable'}</span>{Object.entries(snapshot.providerStatuses || {}).map(([provider, status]) => <span key={provider} className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{provider}: {String(status).replaceAll('_', ' ').toLowerCase()}</span>)}</div>
+          <div className="rounded-lg border border-slate-200 p-2 text-[11px] text-slate-700 space-y-1" aria-label="Transaction authority status">
+            <p>Session MFA: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'sessionMfa')}</p>
+            <p>Delegated grants: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trustMesh')}</p>
+            <p>Signing and transaction authorization checked at execution. Connected address status is not a grant or a spendable balance.</p>
+          </div>
           <div className="text-xs text-slate-600 space-y-1">
             {snapshot.refreshFailed && <p role="status" className="text-amber-800">Refresh failed. Showing the previous observations.</p>}
             <p>Snapshot {String(snapshot.cache?.generatedAt ?? snapshot.generatedAt ?? 'time unknown')}{snapshot.cache ? ' · cached' : ''}</p>
@@ -40,6 +67,8 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false }
               </div>
               <div className="text-[10px] text-slate-500 break-all">
                 {item.address && <p>Address {item.address}</p>}
+                {(item.source === 'IMPORTED_REGISTRY' || item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED') && <p>Watch-only address record</p>}
+                {lineWalletStatus(item, connectedWalletAddress) && <p>{lineWalletStatus(item, connectedWalletAddress)}</p>}
                 {item.contractAddress && <p>Contract {item.contractAddress}</p>}
                 <p>Observed {item.observedAt ?? 'time unknown'}</p>
               </div>

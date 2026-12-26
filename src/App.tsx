@@ -3137,7 +3137,9 @@ export default function App() {
               </div>
               {ownerSync.state?.updated && <p className="mt-1 text-xs text-slate-400">Updated {ownerSync.state.updated.toLocaleTimeString()}</p>}
             </section>
-            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} />
+            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
+              connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
@@ -3160,7 +3162,9 @@ export default function App() {
             <section className="rounded-xl border border-amber-300/30 bg-slate-900 p-4 text-sm text-slate-200">
               Address creation and key import require a verified custody signer. This browser view will only show provider-confirmed registered accounts.
             </section>
-            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} />
+            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
+              connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
           </div>
         )}
 
