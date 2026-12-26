@@ -13,3 +13,6 @@ Use the existing Operations Control Center, Avery supervisor, native continuity 
 
 ## Cloud-first execution directive
 Owner directs engineering through existing GitHub, Render and Neon connectors without Desktop Commander as a dependency. Preserve native data and keys; do not upload secrets or private recovery archives to GitHub. Use cloud-side verified evidence and guarded recovery tooling; explicitly record any private-device-only input that cannot be accessed. Existing four priority integrations are merged and validated; do not reopen absent regression.
+
+## Owner-authorized login migration — 2026-12-26
+Owner confirmed migration to a new login email (retain the exact address in private runtime configuration, not public Git). Preserve the existing account ID, wallet relationships, keys, signer and ledger. Latest supplied Render logs show successful image build followed by ACCOUNT_MISMATCH. Reconcile the restored Neon revision and existing credential validity before any guarded email migration; use the authenticated account-change path or an audited recovery procedure, then align Render binding and verify startup and MFA. Do not bypass account checks or bootstrap a replacement. Native inspection call d2962996-8e94-4f84-b48a-e41615cca45b remains pending; proceed with independent cloud work. Migration is authorized but not yet executed or verified.
