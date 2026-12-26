@@ -31,3 +31,6 @@ Operational rule: preserve original keys, wallets and ledger; never bootstrap re
 
 ## Persistence checkpoint — December 26
 Repeat live SQL read returned zero ledger rows in neondb. Historical recovery must be retained and reused; production installation is not verified. Desktop Commander health/status command timed out. Require post-restore singleton revision and decryption readback, restart persistence, and backup verification before marking production restored. On subsequent deployments verify the same durable database target; do not initialize a replacement ledger on missing state.
+
+## On-demand reconciliation — 2026-12-26 14:42 UTC
+GitHub checkpoint commit 040ffbf318c8da7ce76d70575860e5464c0dd462: 9/9 push workflows successful; PR 285 ten-lane validation previously passed. Neon live count remains zero. Render log read confirms startup ledger restore gate at 13:58 UTC; no newer matching log in queried interval. Native Termux HEAD/dirty count/health diagnostic submitted, pending device response; do not duplicate. No production mutation or deployment. Next action: retrieve native diagnostic result and verify recovery provenance before restore.
