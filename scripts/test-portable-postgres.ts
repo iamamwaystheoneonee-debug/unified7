@@ -181,6 +181,8 @@ try {
     assert.equal(guardedSchema.status, 0, guardedSchema.stderr);
     const guardEnv = {
       ...process.env, ...accountEnv, PGDATABASE: guardedDb, PAYOUT_QUEUE_WORKER_ENABLED: 'false',
+      // The disposable loopback CI PostgreSQL container does not provide TLS.
+      PGSSLMODE: 'disable',
       DATABASE_URL: `postgresql://${encodeURIComponent(process.env.PGUSER || 'postgres')}:${encodeURIComponent(process.env.PGPASSWORD || '')}@${dbHost === '::1' ? '[::1]' : dbHost}:${process.env.PGPORT || '5432'}/${guardedDb}`,
     };
     const approved = {
