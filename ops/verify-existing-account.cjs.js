@@ -20,6 +20,13 @@ export function verifyExistingAccount(env, read) {
   const user = matches[0];
   if (matches.length !== 1 || (id && user.id !== id) || user.email?.trim().toLowerCase() !== email ||
       ![user.salt,user.passwordHash].every(value => typeof value === 'string' && value.trim())) {
+    const reason = matches.length === 0 ? 'EMAIL_NOT_FOUND'
+      : matches.length > 1 ? 'EMAIL_DUPLICATE'
+      : id && user.id !== id ? 'ID_MISMATCH'
+      : typeof user.salt !== 'string' || !user.salt.trim() ? 'SALT_MISSING'
+      : typeof user.passwordHash !== 'string' || !user.passwordHash.trim() ? 'PASSWORD_HASH_MISSING'
+      : 'EMAIL_MISMATCH';
+    stage('EXISTING_ACCOUNT_BINDING', reason);
     throw new Error('ACCOUNT_MISMATCH');
   }
 }
