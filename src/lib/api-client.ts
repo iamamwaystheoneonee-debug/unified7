@@ -146,3 +146,21 @@ export async function safeJsonFetch(path: string, options: RequestInit = {}, ret
   }
 }
 
+/** The real PIN screen must use the same fail-closed transport as other local PIN calls. */
+export type LocalPinEndpoint = '/api/auth/pin/status' | '/api/auth/pin/challenge' | '/api/auth/pin/enroll';
+
+export async function requestLocalPin(
+  endpoint: LocalPinEndpoint,
+  token: string | null,
+  payload?: Record<string, unknown>
+): Promise<any> {
+  if (!['/api/auth/pin/status', '/api/auth/pin/challenge', '/api/auth/pin/enroll'].includes(endpoint) ||
+      (endpoint === '/api/auth/pin/status') !== (payload === undefined)) {
+    throw new Error('Invalid local PIN request.');
+  }
+  return safeJsonFetch(endpoint, {
+    method: payload === undefined ? 'GET' : 'POST',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
+  });
+}

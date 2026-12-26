@@ -4,7 +4,7 @@ import {
   ArrowRight, ShieldAlert, Check, HelpCircle, Eye, EyeOff, Settings, Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
+import { buildApiUrl, safeJsonFetch, getApiBase, requestLocalPin, type LocalPinEndpoint } from '../lib/api-client';
 import BrandMark from './BrandMark';
 import { ethers } from 'ethers';
 
@@ -64,22 +64,8 @@ export default function AuthScreen({
   const [pinConfirm, setPinConfirm] = useState('');
   const [pinError, setPinError] = useState('');
 
-  const localPinRequest = async (endpoint: string, payload?: Record<string, unknown>) => {
-    const target = new URL(buildApiUrl(endpoint));
-    if (target.origin !== window.location.origin || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
-      throw new Error('PIN enrollment requires the original local server.');
-    }
-    const token = sessionStorage.getItem('cb_auth_jwt_token');
-    const response = await fetch(target.href, {
-      method: payload ? 'POST' : 'GET', credentials: 'include', cache: 'no-store',
-      headers: { Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-      ...(payload ? { body: JSON.stringify(payload) } : {})
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : 'PIN enrollment request failed.');
-    return result;
-  };
+  const localPinRequest = (endpoint: LocalPinEndpoint, payload?: Record<string, unknown>) =>
+    requestLocalPin(endpoint, sessionStorage.getItem('cb_auth_jwt_token'), payload);
 
   const finishPinSetup = () => {
     if (!pinSetup) return;
