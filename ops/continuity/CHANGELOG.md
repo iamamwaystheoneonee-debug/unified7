@@ -89,3 +89,8 @@
 - Branch: agent/core/pin-enrollment-handoff-20261223; source-only candidate based on main 6b4a8bbb. Auth, App, wallet API and server changes overlap with existing integration work (including PR #260); reconcile before merge.
 - Scope: authenticated local PIN enrollment, configured-backend wallet watch registration and inventory status logs. Existing signers, keys, ledger, recovery gates and transaction permissions remain unchanged. No PIN-only unlock or remote deployment.
 - Evidence: isolated PIN module tests passed, including binding, expiry, replay, encrypted durable save and no replacement. Real ethers fixture added for CI; full application build and device live enrollment pending. The phone's loopback is not accessible from the cloud session. No live asset or spendability status inferred.
+
+
+## Wallet entry routing — 2026-12-24
+
+- Isolated branch `agent/wallet/u7-entry-dashboard-20261224` based on draft PR #264 head `0fbd0bfd`. `/u7` and `/u7/` now select the existing authenticated wallet view with `UnifiedAssetInventoryPanel`; `/` and unrelated paths retain the dashboard. Existing sign-in, wallet, assets API, keys, storage, and recovery gates are unchanged. Focused Node 24 route assertions: 2/2 passed. Source readback verified authentication guard and inventory component remain. Full checkout/build/lint blocked by Git TLS trust failure; CI and device verification pending. No production deployment or phone-local modifications; existing native PIN enrollment and live asset acceptance still require verification in the actual Termux checkout.

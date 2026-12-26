@@ -95,6 +95,7 @@ import { buildApiUrl, safeJsonFetch } from './lib/api-client';
 import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
 import { useOwnerSync } from './lib/use-owner-sync';
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
+import { initialAppTab } from './lib/u7-entry-route';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -274,7 +275,7 @@ export default function App() {
   });
 
   // UI state
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>(() => initialAppTab(window.location.pathname));
   const [selectedAssetSymbol, setSelectedAssetSymbol] = useState<string>('BTC');
   const [detailCoin, setDetailCoin] = useState<Coin | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
