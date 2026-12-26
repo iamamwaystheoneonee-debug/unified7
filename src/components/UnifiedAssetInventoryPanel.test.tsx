@@ -22,3 +22,37 @@ it('shows every source without requiring prices or assuming available funds', ()
   }
   expect(html.match(/Available amount unverified/g)).toHaveLength(3);
 });
+
+it('connects each chain observation to the current wallet session without claiming signing authority', () => {
+  const selected = '0x00000000000000000000000000000000000000aa';
+  const other = '0x00000000000000000000000000000000000000bb';
+  const snapshot = {
+    success: true,
+    observations: [
+      { id: 'match', network: 'Ethereum', symbol: 'USDC', source: 'ONCHAIN_RPC', amount: '1', address: selected },
+      { id: 'watch', network: 'Ethereum', symbol: 'WATCH', source: 'ONCHAIN_RPC', amount: '4', address: selected, addressEvidence: 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' },
+      { id: 'other', network: 'Ethereum', symbol: 'ETH', source: 'ONCHAIN_RPC', amount: '3', address: other },
+      { id: 'provider', network: 'Provider', symbol: 'USD', source: 'PROVIDER_API', amount: '2', availableAmount: '0' },
+    ],
+  };
+  const connectionRows = [{id:'trustMesh', status:'0 grants, 0 active and unexpired'}, {id:'sessionMfa', status:'verified'}];
+  const html = renderToStaticMarkup(<UnifiedAssetInventoryPanel snapshot={snapshot}
+    connectedWalletAddress={selected.toUpperCase().replace('0X','0x')} authorityRows={connectionRows} />);
+  expect(html).toContain('0 grants, 0 active and unexpired');
+  expect(html).toContain('Session MFA: verified');
+  expect(html.match(/Connected wallet address matches/g)).toHaveLength(2);
+  expect(html).toContain('Watch-only address record');
+  expect(html).toContain('Different from connected wallet');
+  expect(html).toContain('Signing and transaction authorization checked at execution');
+  expect(html).toContain('Available 0');
+  expect(html.match(/Available amount unverified/g)).toHaveLength(3);
+});
+
+it('does not present stale or absent connection evidence as an active grant or available funds', () => {
+  const snapshot = {success:true,observations:[{id:'1',network:'Ethereum',symbol:'ETH',source:'ONCHAIN_RPC',amount:'2',address:'0x00000000000000000000000000000000000000aa'}]};
+  const html = renderToStaticMarkup(<UnifiedAssetInventoryPanel snapshot={snapshot}/>);
+  expect(html).toContain('Delegated grants: status unavailable');
+  expect(html).toContain('No connected wallet session');
+  expect(html).toContain('Available amount unverified');
+  expect(html).not.toContain('Connected wallet address matches');
+});
