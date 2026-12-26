@@ -252,10 +252,13 @@ export function mergeEvmWatchTargets(
   return merged;
 }
 
-export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets()): Promise<EvmChainScanResult[]> {
+export async function scanConfiguredEvmWatchlist(
+  targets: Record<EvmChainId, EvmWatchTarget[]> = buildEvmWatchTargets(),
+  onChainComplete?: (result: EvmChainScanResult) => void
+): Promise<EvmChainScanResult[]> {
   const tokens = loadTokenConfig();
 
-  return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId) => {
+  return Promise.all((Object.keys(CHAINS).map(Number) as EvmChainId[]).map(async (chainId): Promise<EvmChainScanResult> => {
     const chain = CHAINS[chainId];
     const rpcUrl = process.env[chain.rpcEnv] || getSortedEndpointsForChain(chain.fallbackName)[0];
     const chainTargets = targets[chainId];
@@ -384,5 +387,9 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       ? 'SUCCESS' as const
       : observations.length > 0 ? 'PARTIAL' as const : 'FAILED' as const;
     return { chainId, chainName: chain.name, status, observations, errors };
-  }));
+  }).map(pending => pending.then(result => {
+    // Observability must not change the scan outcome.
+    try { onChainComplete?.(result); } catch { /* preserve financial observation result */ }
+    return result;
+  })));
 }

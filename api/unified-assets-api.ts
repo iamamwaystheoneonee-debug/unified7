@@ -253,6 +253,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     }
     const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
       id: String(wallet.id || ''),
+      assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || ''),
       publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
     })));
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();

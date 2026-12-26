@@ -100,7 +100,7 @@ export function walletLines(data) {
   }
   return [...lines,'Wallet records: '+data.wallets.length]
 }
-async function snapshot(local=false) {
+export async function snapshot(local=false) {
   const data=await authenticatedRead('/api/assets/unified',local)
   const {success,observations}=data
   check(success && Array.isArray(observations),'Invalid account inventory')
@@ -118,7 +118,7 @@ export function assetLines(data) {
       fields.push('USD/unit '+price,'approx USD '+value.toPrecision(8),'priced '+clean(r.priceObservedAt))
     else fields.push('USD unknown')
     if(usdc.has(r.chainId) && usdc.get(r.chainId)===String(r.contractAddress).toLowerCase()) fields.push('native USDC contract')
-    fields.push('spendable unknown')
+    fields.push('address evidence '+clean(r.addressEvidence), 'block/slot '+clean(r.blockNumber), 'spendable unknown')
     if(r.source==='PROVIDER_API' && !String(r.network).startsWith('Circle ') && r.availableAmount!=null) fields.push('provider available '+clean(r.availableAmount))
     else fields.push('available unknown')
     lines.push(fields.map(clean).join(' | '))

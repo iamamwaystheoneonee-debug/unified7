@@ -12,6 +12,7 @@ import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
 import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
+import { evmChainLog } from './asset-sync-log';
 
 let running = false;
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -19,9 +20,14 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observations: number; savedAt: string; outputPath: string }> {
   if (running) throw new Error('UNIFIED_ASSET_SYNC_ALREADY_RUNNING');
   running = true;
+  const startedAt = Date.now();
+  const progress = (stage: string, details: Record<string, unknown> = {}) =>
+    console.info('[UNIFIED-ASSET-SYNC]', JSON.stringify({ stage, timestamp: new Date().toISOString(), ...details }));
+  progress('CYCLE_STARTED', { policy: 'READ_ONLY' });
   try {
     const wallets = db.execute('SELECT * FROM wallets') as Array<Record<string, any>>;
     const users = db.execute('SELECT * FROM users') as Array<Record<string, any>>;
+    progress('LEDGER_LOADED', { users: users.length, walletRecords: wallets.length });
     const ownerUserId = String(process.env.WISE_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const ownerEmail = String(process.env.WISE_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
     const wiseOwner = users.find((user) =>
@@ -36,6 +42,7 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     );
     let wiseProviderBalances: Array<{ provider: string; profileType: string; currency: string; amount: number; observedAt: string }> = [];
     if (wiseOwner) {
+      progress('PROVIDER_CHECK_STARTED', { provider: 'Wise' });
       try {
         const balances = await fetchWiseLiveBalances();
         wiseProviderBalances = balances.map((balance) => ({
@@ -44,10 +51,16 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
           providerAccountRef: String(balance.profileId || '') + ':' + String(balance.balanceId || ''),
           observedAt: new Date().toISOString()
         }));
+        progress('PROVIDER_CHECK_COMPLETE', { provider: 'Wise', status: 'LIVE_PROVIDER_RESPONSE', observations: wiseProviderBalances.length });
       } catch {
         // Provider balances remain absent when Wise cannot return live data.
+        progress('PROVIDER_CHECK_COMPLETE', { provider: 'Wise', status: 'UNAVAILABLE' });
       }
+    } else {
+      progress('PROVIDER_CHECK_COMPLETE', { provider: 'Wise', status: 'OWNER_BINDING_REQUIRED' });
     }
+    // These providers use the existing authenticated inventory route for live reads.
+    progress('PROVIDER_READ_POLICY', { providers: ['Coinbase', 'Kraken', 'Circle'], scope: 'AUTHENTICATED_INVENTORY_REQUEST' });
     const byUser = new Map<string, Array<Record<string, any>>>();
     // Seed the per-user snapshot map from authenticated account records first.
     // Accounts with no wallet rows still receive an empty, correctly scoped
@@ -75,12 +88,18 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     for (const [userId, rows] of byUser) {
       const userEvmTargets = buildEvmWatchTargetsFromUserWallets(rows.map((wallet) => ({
         id: String(wallet.id || ''),
+        assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || ''),
         publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
       })));
       const evmTargets = assetOwner && userId === String(assetOwner.id)
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)
         : userEvmTargets;
-      const evmScans = await scanConfiguredEvmWatchlist(evmTargets);
+      progress('EVM_SCAN_STARTED', { networks: Object.keys(evmTargets).length,
+        configuredTargets: Object.values(evmTargets).reduce((sum, targets) => sum + targets.length, 0) });
+      const evmScans = await scanConfiguredEvmWatchlist(evmTargets,
+        result => progress('EVM_CHAIN_COMPLETE', evmChainLog(result)));
+      progress('BITCOIN_SCAN_STARTED', { targets: rows.filter(wallet =>
+        String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim()).length });
       const bitcoinAudits = await Promise.all(rows.map(async (wallet) => {
         const address = String(wallet.publicAddressBitcoin || wallet.public_address_bitcoin || '').trim();
         if (!address) return null;
@@ -94,6 +113,10 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
           })
         };
       }));
+      progress('BITCOIN_SCAN_COMPLETE', { audits: bitcoinAudits.filter(Boolean).length,
+        unverified: bitcoinAudits.filter(item => item?.audit.status === 'UNVERIFIED').length });
+      progress('SOLANA_SCAN_STARTED', { targets: rows.filter(wallet =>
+        String(wallet.publicAddressSolana || wallet.public_address_solana || '').trim()).length });
       const solanaScans = await Promise.all(rows.map(async (wallet) => {
         const address = String(wallet.publicAddressSolana || wallet.public_address_solana || '').trim();
         if (!address) return null;
@@ -102,12 +125,17 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
           { rpcUrl: process.env.SOLANA_RPC_URL || getSortedEndpointsForChain('Solana')[0], network: process.env.SOLANA_NETWORK === 'devnet' ? 'devnet' : 'mainnet-beta' }
         );
       }));
+      progress('SOLANA_SCAN_COMPLETE', { scans: solanaScans.filter(Boolean).length,
+        observations: solanaScans.reduce((sum, scan) => sum + (scan?.observations.length || 0), 0),
+        errors: solanaScans.reduce((sum, scan) => sum + (scan?.errors.length || 0), 0) });
       const snapshot = buildUnifiedAssetSnapshot(
         rows, evmScans,
         bitcoinAudits.filter((item): item is NonNullable<typeof item> => item !== null),
         solanaScans.filter((item): item is NonNullable<typeof item> => item !== null),
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
+      progress('INVENTORY_RECONCILED', { sourceCounts: snapshot.sourceCounts,
+        observations: snapshot.observations.length, ownership: snapshot.ownership, spendability: snapshot.spendability });
       const pricing = await enrichAssetPrices(snapshot.observations);
       const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
       const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
@@ -128,13 +156,16 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         },
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
-      // Hosted logs contain operational status only, never account balances or addresses.
+      // Maintain the established reconciliation event for existing log watchers.
       console.info('[UNIFIED-ASSET-SYNC] Network reconciliation', {
         generatedAt: snapshot.generatedAt,
         networks: snapshot.networks,
         sourceCounts: snapshot.sourceCounts,
         spendability: snapshot.spendability
       });
+      // Do not log provider payloads, wallet IDs, addresses, or balance values.
+      progress('PRICING_COMPLETE', { status: pricing.status, priced: onChainPriced.filter(item => item.priceUsd !== null).length,
+        unpriced: onChainPriced.filter(item => item.priceUsd === null).length });
       observationCount += snapshot.observations.length;
     }
     const savedAt = new Date().toISOString();
@@ -142,6 +173,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
       schemaVersion: 1, generatedAt: savedAt, source: 'READ_ONLY_ASSET_SYNC_WORKER',
       users: snapshots
     });
+    progress('ENCRYPTED_SNAPSHOT_SAVED', { users: byUser.size, observations: observationCount,
+      elapsedMs: Date.now() - startedAt });
     return { users: byUser.size, observations: observationCount, savedAt, outputPath } as any;
   } finally {
     running = false;
@@ -156,8 +189,8 @@ export function startUnifiedAssetSyncWorker(intervalMs = Number(process.env.ASSE
     try {
       const result = await runUnifiedAssetSyncOnce();
       console.info('[UNIFIED-ASSET-SYNC] Snapshot persisted', result);
-    } catch (error) {
-      console.warn('[UNIFIED-ASSET-SYNC] Read-only cycle failed; previous snapshot retained', error instanceof Error ? error.message : 'unknown');
+    } catch {
+      console.warn('[UNIFIED-ASSET-SYNC] Read-only cycle failed or already running; no new snapshot confirmed');
     }
   };
   console.info('[UNIFIED-ASSET-SYNC] Initial scan pending', { delayMs: 30000, scope: 'READ_ONLY', coverage: 'CONFIGURED_WALLETS_AND_NETWORKS' });
