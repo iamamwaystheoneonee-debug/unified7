@@ -44,3 +44,6 @@ Use existing hourly agents and MASTER.md as the sole coordination entry point. C
 
 ## Release preparation — December 26
 Exact push commit e2d6856a5c3d9a6c6a075aaf5c5f7ac0b962755c: 9/9 GitHub workflows completed successfully, including Docker. Existing Neon production branch ready, seven application tables, ledger count zero; snapshot inventory empty. Latest inspected Render deployment update_failed. Existing portable ledger tool verifies archive checksum, decrypts with configured key and refuses overwrite. Native device process-list request remains pending; do not duplicate. Restore not executed; require actual archive provenance, completeness and encryption compatibility, then backup and readback before deployment.
+
+## Pre-restoration backup — 2026-12-26 15:27 UTC
+Neon manual production snapshot created successfully and retained. This protects existing database state before recovery; it does not contain a restored ledger. Reuse this backup checkpoint rather than repeating snapshot creation. Actual archive validation and installation remain pending native access.
