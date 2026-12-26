@@ -32,3 +32,10 @@ Continue using this MASTER record and its linked production reconciliation as th
 - Circle, exchanges, blockchain and other services: reuse current owner-bound adapters and actual read-only responses; current signer and live operation-specific authority must be checked independently. Vyond and other newly mentioned services remain unverified until an authorized connection exists. Financial execution remains separate from infrastructure operations.
 
 No additional credentials, DNS records, financial grants, transactions, or code builds were created by this documentation checkpoint. Keep a single set of evidence and coordinate outstanding work without duplicating login, native bridge or deployment attempts.
+
+## Superseding email and login readback — 2026-12-26 23:54 UTC
+
+- Resend account verification completed. Dedicated sending-access credential created and stored in the existing Render service's protected mail configuration. SMTP uses port 2587 with STARTTLS; the temporary Resend default sender is restricted to the Resend account owner's mailbox pending the custom domain's verified DNS. No secrets or personal addresses are recorded here.
+- Configuration-only deploy `dep-dco54a56e07s739mq9rg` is live at existing build `00b7888f644250c20623e62d92317a30b5647d89`; both public health routes returned HTTP 200. Production login progressed past the prior SMTP failure, the one-time code was received, and the browser opened the authenticated regular wallet dashboard after verification. Existing account and MFA preserved.
+- Dashboard owner sync refreshed; 25 inventory records (23 on-chain observations and two internal ledger records) appeared across nine network checks. Valuation partial; zero authenticated provider balances returned; Coinbase/Kraken not configured and Circle needs owner binding. Observations do not establish wallet control or spendability. No transaction, signer modification or new ledger was created.
+- Cloudflare mail-subdomain DNS verification remains pending. Keep the temporary sender limited to owner mail; enable wider production mail only after the approved domain is verified. No rebuild requested.
