@@ -28,3 +28,6 @@ Maintain this record as the cross-workstream release checkpoint; link existing e
 | Native PIN and signer | Existing implementation and historical tests; durable enrollment and original signer availability must be verified on the active runtime. |
 
 Operational rule: preserve original keys, wallets and ledger; never bootstrap replacements or bypass security gates. Before repeating a task, consult this checkpoint and existing agent evidence. Record each new result with environment, timestamp, commit or run identifier, and remaining blocker. Do not publish secrets or private recovery payloads.
+
+## Persistence checkpoint — December 26
+Repeat live SQL read returned zero ledger rows in neondb. Historical recovery must be retained and reused; production installation is not verified. Desktop Commander health/status command timed out. Require post-restore singleton revision and decryption readback, restart persistence, and backup verification before marking production restored. On subsequent deployments verify the same durable database target; do not initialize a replacement ledger on missing state.
