@@ -53,3 +53,6 @@ Completed; do not repeat absent changed inputs: DC native execution (PIDs 16548,
 
 ## Release integration checkpoint — December 26
 PR 286 merged 2b3c6a9224cfe4891e961ccca2481753b56f624b (12/12 checks); PR 287 merged 450bfe5f5575bd06a07402d863f7643c527c8248 (13/13 checks). PR 288 durability run 51966855499 failed at isolated PostgreSQL TLS configuration; test-only correction committed 7680c195aa97e0e5d9e3f827b21ef2598bde1719; fresh CI required, production TLS unchanged. PR 289 prior head passed 14/14; shared reconciliation file conflict addressed on branch in 5f881f4c26781dd62a483b1d327518962b5ff846 preserving both histories; fresh mergeability and CI required. Production restore and live PIN/signer acceptance remain unverified. Do not reopen merged work absent regression.
+
+## Priority integration merges completed
+PR 286, 287, 288 and 289 merged. Recovery merge dd7c9edb4d5eb7287e7cb34f51fe05cbeeb0de9b passed 13/13. Render topology merge afd7c4d52e36e5ba2ddbb7456e08c273fa703410 accepted with 13/15 checks passed, Docker and Parallel Engineering pending at merge. Hosting inventory retains all-service reconciliation. Do not reopen completed merges absent regression. Native SQLite inspection timed out; production ledger restoration, durable PIN and live signer acceptance remain unverified. Preserve original keys and data; do not bypass recovery gate.
