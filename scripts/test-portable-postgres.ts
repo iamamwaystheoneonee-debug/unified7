@@ -167,6 +167,72 @@ try {
   writeFileSync(tampered, JSON.stringify(tamperedEnvelope));
   assert.notEqual(runTool(['verify', tampered]).status, 0);
 
+  // Exercise the production-style import only against a second disposable fixture DB.
+  const guardedDb = `${dbName}_guarded`;
+  assert.match(guardedDb, /^unified7_portable_test_[a-z0-9]+$/);
+  const guardedCreate = spawnSync('createdb', ['-O', process.env.PGUSER || 'postgres', guardedDb], {
+    env: process.env, encoding: 'utf8',
+  });
+  assert.equal(guardedCreate.status, 0, guardedCreate.stderr);
+  try {
+    const guardedSchema = spawnSync('psql', ['-Xq', '-v', 'ON_ERROR_STOP=1', '-d', guardedDb], {
+      env: process.env, input: migration, encoding: 'utf8',
+    });
+    assert.equal(guardedSchema.status, 0, guardedSchema.stderr);
+    const guardEnv = {
+      ...process.env, ...accountEnv, PGDATABASE: guardedDb, PAYOUT_QUEUE_WORKER_ENABLED: 'false',
+      DATABASE_URL: `postgresql://${encodeURIComponent(process.env.PGUSER || 'postgres')}:${encodeURIComponent(process.env.PGPASSWORD || '')}@${dbHost === '::1' ? '[::1]' : dbHost}:${process.env.PGPORT || '5432'}/${guardedDb}`,
+    };
+    const approved = {
+      format: 'unified7-approved-recovery-v1', originalSourceReconciled: true, sha256: envelope.sha256,
+      counts: { users: 1, wallets: 1, transactions: 1, auditLogs: 0, yieldDestinations: 0 },
+      target: { host: dbHost, port: process.env.PGPORT || '5432', database: guardedDb, role: process.env.PGUSER || 'postgres' },
+    };
+    const manifest = path.join(archive, 'fixture-approval.json');
+    const writeApproval = (value: object) => writeFileSync(manifest, JSON.stringify(value), { mode: 0o600 });
+    writeApproval(approved);
+    const guarded = (action: string, extraEnv: NodeJS.ProcessEnv = {}, source = file) =>
+      spawnSync(process.execPath, ['dist/ledger-tool.cjs', action, source, manifest], {
+        env: { ...guardEnv, ...extraEnv }, encoding: 'utf8', timeout: 30_000,
+      });
+    const rowCount = () => spawnSync('psql', ['-XqAt', '-d', guardedDb, '-c', 'SELECT count(*) FROM unified7_ledger;'], {
+      env: process.env, encoding: 'utf8',
+    }).stdout.trim();
+    const dryRun = guarded('plan-account-restore');
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    assert.equal(JSON.parse(dryRun.stdout).status, 'READY_EMPTY');
+    assert.equal(rowCount(), '0');
+    writeApproval({ ...approved, counts: { ...approved.counts, transactions: 0 } });
+    assert.match(guarded('restore-account').stderr, /APPROVED_RECORD_COUNTS_MISMATCH/);
+    writeApproval({ ...approved, target: { ...approved.target, database: dbName } });
+    assert.match(guarded('restore-account').stderr, /RECOVERY_TARGET_MISMATCH/);
+    writeApproval(approved);
+    assert.match(guarded('restore-account', { UNIFIED7_EXISTING_ACCOUNT_ID: 'wrong-account' }).stderr, /ACCOUNT_MISMATCH/);
+    assert.match(guarded('restore-account', { PAYOUT_QUEUE_WORKER_ENABLED: 'true' }).stderr, /RECOVERY_APPROVAL_REQUIRED/);
+    assert.equal(rowCount(), '0');
+    const imported = guarded('restore-account');
+    assert.equal(imported.status, 0, imported.stderr);
+    assert.equal(JSON.parse(imported.stdout).status, 'RESTORED');
+    assert.equal(JSON.parse(imported.stdout).revision, '1');
+    assert.equal(rowCount(), '1');
+    const retry = guarded('restore-account');
+    assert.equal(retry.status, 0, retry.stderr);
+    assert.equal(JSON.parse(retry.stdout).status, 'ALREADY_MATCHED');
+    // A different valid archive with the same account/counts must never replace it.
+    const differentCiphertext = EncryptedStorage.encrypt(JSON.stringify(current), key);
+    const differentHash = createHash('sha256').update(differentCiphertext).digest('hex');
+    const differentFile = path.join(archive, 'different-guarded.json');
+    writeFileSync(differentFile, JSON.stringify({ format: envelope.format, sha256: differentHash, ciphertext: differentCiphertext }), { mode: 0o600 });
+    writeApproval({ ...approved, sha256: differentHash });
+    assert.match(guarded('restore-account', {}, differentFile).stderr, /LEDGER_ALREADY_EXISTS_OR_READBACK_MISMATCH/);
+    const stored = spawnSync('psql', ['-XqAt', '-d', guardedDb, '-c', 'SELECT ciphertext FROM unified7_ledger;'], {
+      env: process.env, encoding: 'utf8',
+    }).stdout.trim();
+    assert.equal(stored, envelope.ciphertext);
+  } finally {
+    spawnSync('dropdb', [guardedDb], { env: process.env, encoding: 'utf8' });
+  }
+
   const restoreDb = `${dbName}_restore`;
   assert.match(restoreDb, /^unified7_portable_test_[a-z0-9]+$/);
   const createDb = spawnSync('createdb', ['-O', process.env.PGUSER || 'postgres', restoreDb], { env: process.env, encoding: 'utf8' });

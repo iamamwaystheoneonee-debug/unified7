@@ -56,6 +56,21 @@ Management commands:
 
 The archive contains encrypted ledger ciphertext and its checksum. Keep the original encryption key in the existing secure configuration; the archive cannot be decrypted without the matching key. Copy a verified encrypted archive to an independently managed off-host destination. The included backup worker writes periodic local archives and prunes them after 28 days, but no off-host destination is configured by default.
 
+### Guarded existing-account production recovery
+
+The runtime-only CLI also provides an operator audit and import path. Use the existing authenticated direct PostgreSQL configuration and original encryption key, with the same existing-account email/ID and finance safety flags that Render uses. Keep the original archive and the approval file outside Git and public storage. Do not use an inventory or an automatically-generated approval as proof of completeness.
+
+The operator must independently reconcile the entire source, record counts and expected account with the original records, then approve an exact destination. The private approval file has format `unified7-approved-recovery-v1`, `originalSourceReconciled: true`, the approved ciphertext `sha256`, `counts` (all five existing ledger collections), and `target` (explicit direct `host`, `port` as string, `database`, `role`). It contains no credentials. The remote connection must use `sslmode=verify-full`; pooled endpoints and alternate libpq targets are rejected. Automatic payout remains disabled. Existing key/account values are not replaced.
+
+From a reviewed checkout, bundle the CLI with `node_modules/.bin/esbuild ops/portable/ledger-tool.ts --bundle --platform=node --format=cjs --outfile=dist/ledger-tool.cjs`. In the Render Docker image it is located only at `/app/runtime/ledger-tool.cjs`, not in web assets. With the existing environment loaded securely and private archive and approval paths supplied, run:
+
+```sh
+node dist/ledger-tool.cjs plan-account-restore /private/original.archive.json /private/approved.json
+node dist/ledger-tool.cjs restore-account /private/original.archive.json /private/approved.json
+```
+
+The plan is read-only; it requires archive checksum, decryption, exact existing-account binding and approved counts/target. Restore inserts only into an empty singleton, refuses a conflicting existing record, and validates the exact encrypted readback and account binding afterward. Re-running with the identical archive returns `ALREADY_MATCHED` without modifying it. A failed/ambiguous command requires read-only reconciliation before any retry. Do not claim production restored or enable finance until the existing runtime account check passes with the Render environment and restart persistence has been verified. Never put real archives, approvals, credentials or encryption keys into CI.
+
 ### Recovery rehearsal
 
 Before relying on a backup, rehearse recovery with a disposable local PostgreSQL database and synthetic records. The test only accepts a `unified7_portable_test` database name and an explicitly configured loopback `PGHOST` (`localhost`, `127.0.0.1`, or `::1`); do not point it at a shared or production service. Start with that test database empty:

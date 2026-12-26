@@ -1,17 +1,18 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { EncryptedStorage } from '../../src/lib/encrypted-db.js';
-import { ledgerSql } from '../../src/db/postgres-ledger.js';
+import { ledgerSql, postgresPsqlEnvironment } from '../../src/db/postgres-ledger.js';
 import { verifyExistingAccount } from '../verify-existing-account.cjs.js';
 
 const stateKeys = ['users', 'wallets', 'transactions', 'auditLogs', 'yieldDestinations'];
 const hash = (data: string) => createHash('sha256').update(data).digest('hex');
-const [command, filename, approvedDigest] = process.argv.slice(2);
+const [command, filename, approval] = process.argv.slice(2);
 
 try {
   const configuredKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
-  // Match runtime key normalization for the read-only production account check.
-  const key = command === 'verify-account' ? configuredKey.trim() : configuredKey;
+  // Match runtime key normalization for production account verification and recovery.
+  const accountRecovery = ['verify-account', 'plan-account-restore', 'restore-account'].includes(command);
+  const key = accountRecovery ? configuredKey.trim() : configuredKey;
   if (key.length < 32) throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
   const check = (ciphertext: string, requireAccount = false) => {
     if (!/^[A-Za-z0-9+/=]+$/.test(ciphertext)) throw new Error('INVALID_CIPHERTEXT');
@@ -48,6 +49,8 @@ try {
     }
     case 'verify':
     case 'verify-account':
+    case 'plan-account-restore':
+    case 'restore-account':
     case 'restore': {
       if (!filename) throw new Error('INPUT_FILE_REQUIRED');
       const { format, sha256, ciphertext } = JSON.parse(readFileSync(filename, 'utf8'));
@@ -57,11 +60,66 @@ try {
       else if (command === 'verify-account') {
         // An independently reconciled digest is mandatory; this command never
         // connects to PostgreSQL or writes archive, account, or ledger data.
-        if (!approvedDigest || !/^[a-f0-9]{64}$/.test(approvedDigest) || approvedDigest !== sha256) {
+        if (!approval || !/^[a-f0-9]{64}$/.test(approval) || approval !== sha256) {
           throw new Error('APPROVED_ARCHIVE_DIGEST_REQUIRED');
         }
         const counts = check(ciphertext, true);
         console.log(JSON.stringify({ sha256, counts, accountBinding: 'PASS' }));
+      } else if (accountRecovery) {
+        // The approval file is private, prepared from independently reconciled records,
+        // not generated from the candidate. It is an operator attestation, not proof
+        // of holdings, signing authority, or completeness.
+        if (!approval) throw new Error('RECOVERY_APPROVAL_REQUIRED');
+        const manifest = JSON.parse(readFileSync(approval, 'utf8'));
+        if (manifest?.format !== 'unified7-approved-recovery-v1' ||
+            manifest.originalSourceReconciled !== true || manifest.sha256 !== sha256 ||
+            process.env.PAYOUT_QUEUE_WORKER_ENABLED !== 'false') {
+          throw new Error('RECOVERY_APPROVAL_REQUIRED');
+        }
+        const counts = check(ciphertext, true);
+        if (stateKeys.some(name => !Number.isSafeInteger(manifest.counts?.[name]) ||
+            manifest.counts[name] !== counts[name])) throw new Error('APPROVED_RECORD_COUNTS_MISMATCH');
+        const target = manifest.target;
+        const connection = postgresPsqlEnvironment(process.env.DATABASE_URL!, process.env);
+        if (!target || typeof target.host !== 'string' || typeof target.port !== 'string' ||
+            typeof target.database !== 'string' || typeof target.role !== 'string' ||
+            !target.host || !target.database || !target.role ||
+            target.host !== connection.PGHOST || target.port !== connection.PGPORT ||
+            target.database !== connection.PGDATABASE || target.role !== connection.PGUSER ||
+            connection.PGHOSTADDR || connection.PGSERVICE || /-pooler(?:\.|$)/i.test(target.host) ||
+            target.host.includes(',')) throw new Error('RECOVERY_TARGET_MISMATCH');
+        const loopback = ['localhost', '127.0.0.1', '::1'].includes(target.host);
+        if (!loopback && connection.PGSSLMODE !== 'verify-full') throw new Error('RECOVERY_TLS_VERIFICATION_REQUIRED');
+        const identity = JSON.parse(ledgerSql(`SELECT json_build_object(
+          'database', current_database(), 'role', current_user,
+          'publicLedger', to_regclass('unified7_ledger') = to_regclass('public.unified7_ledger'),
+          'canInsert', has_table_privilege(current_user, 'public.unified7_ledger', 'INSERT'))::text;`));
+        if (identity.database !== target.database || identity.role !== target.role ||
+            identity.publicLedger !== true || identity.canInsert !== true) {
+          throw new Error('RECOVERY_TARGET_MISMATCH');
+        }
+        const read = () => ledgerSql("SELECT revision || ':' || ciphertext FROM public.unified7_ledger WHERE singleton;");
+        const matches = (row: string) => {
+          const match = /^([1-9]\d*):([A-Za-z0-9+/=]+)$/.exec(row);
+          if (!match || hash(match[2]) !== sha256) throw new Error('LEDGER_ALREADY_EXISTS_OR_READBACK_MISMATCH');
+          check(match[2], true);
+          return match[1];
+        };
+        const before = read();
+        if (before) {
+          const revision = matches(before);
+          console.log(JSON.stringify({ sha256, counts, accountBinding: 'PASS', status: 'ALREADY_MATCHED', revision }));
+        } else if (command === 'plan-account-restore') {
+          console.log(JSON.stringify({ sha256, counts, accountBinding: 'PASS', status: 'READY_EMPTY' }));
+        } else {
+          // The singleton primary key makes concurrent restores non-overwriting.
+          // Never retry an ambiguous write blindly; rerunning first reads the row.
+          const inserted = ledgerSql(`INSERT INTO public.unified7_ledger (revision,ciphertext)
+            VALUES (1,'${ciphertext}') ON CONFLICT DO NOTHING RETURNING revision;`);
+          const revision = matches(read());
+          console.log(JSON.stringify({ sha256, counts, accountBinding: 'PASS',
+            status: inserted === '1' ? 'RESTORED' : 'ALREADY_MATCHED', revision }));
+        }
       } else console.log(JSON.stringify({ sha256, counts: check(ciphertext) }));
       break;
     }
