@@ -128,6 +128,13 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         },
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
+      // Hosted logs contain operational status only, never account balances or addresses.
+      console.info('[UNIFIED-ASSET-SYNC] Network reconciliation', {
+        generatedAt: snapshot.generatedAt,
+        networks: snapshot.networks,
+        sourceCounts: snapshot.sourceCounts,
+        spendability: snapshot.spendability
+      });
       observationCount += snapshot.observations.length;
     }
     const savedAt = new Date().toISOString();
@@ -153,6 +160,7 @@ export function startUnifiedAssetSyncWorker(intervalMs = Number(process.env.ASSE
       console.warn('[UNIFIED-ASSET-SYNC] Read-only cycle failed; previous snapshot retained', error instanceof Error ? error.message : 'unknown');
     }
   };
+  console.info('[UNIFIED-ASSET-SYNC] Initial scan pending', { delayMs: 30000, scope: 'READ_ONLY', coverage: 'CONFIGURED_WALLETS_AND_NETWORKS' });
   setTimeout(() => { void run(); }, 30_000);
   timer = setInterval(() => { void run(); }, safeInterval);
   console.info('[UNIFIED-ASSET-SYNC] Worker scheduled', { intervalMs: safeInterval, snapshotPath: process.env.ASSET_SYNC_SNAPSHOT_PATH || '/data/unified7-asset-snapshots.enc' });
