@@ -1,13 +1,34 @@
 import { Contract, MaxUint256, getAddress, isHexString, parseUnits, ZeroAddress } from 'ethers'
 import { ETHEREUM_USDC, verifyNativeUsdcReceipt } from './native-usdc-receipt.ts'
 
+// Registration identifies an address only. Setup and unlock must independently
+// authenticate the matching encrypted vault and verify signer authority.
 export function registered(db) {
-  if (db.users.length !== 1 || !db.users[0].id) throw Error('Ambiguous owner')
-  const wallets = db.wallets.filter(w => w.userId === db.users[0].id && w.assetSymbol === 'ETH')
+  if (!db || !Array.isArray(db.users) || db.users.length !== 1 ||
+      typeof db.users[0]?.id !== 'string' || !db.users[0].id.trim() ||
+      !Array.isArray(db.wallets)) throw Error('Ambiguous owner')
+  const owner = db.users[0]
+  const owned = db.wallets.filter(w => w && w.userId === owner.id)
+  const wallets = owned.filter(w => w.assetSymbol === 'ETH' ||
+      (w.type === 'EVM' && !Object.hasOwn(w, 'assetSymbol')))
+  if (wallets.length !== 1) throw Error('Missing or ambiguous linked wallet')
   const [w] = wallets
-  if (wallets.length !== 1 || w.identityLocked !== true || w.blockchainLinked !== true ||
-      w.productionMode !== 'live') throw Error('Missing linked wallet')
-  const address = getAddress(w.publicAddressEthereum)
+  let address
+  if (w.assetSymbol === 'ETH') {
+    // Preserve the modern registration requirements; never downgrade a
+    // modern record with missing or disabled authorization flags.
+    if (w.identityLocked !== true || w.blockchainLinked !== true ||
+        w.productionMode !== 'live') throw Error('Missing linked wallet')
+    address = getAddress(w.publicAddressEthereum)
+  } else {
+    // Historical registration archives have a distinct schema. Their
+    // recorded status is not a current signing credential or proof of funds.
+    if (owner.status !== 'ACTIVE_VERIFIED' || w.type !== 'EVM' ||
+        w.status !== 'SPENDABLE_ACTIVE' || !isHexString(w.address, 20) ||
+        ['identityLocked','blockchainLinked','productionMode','publicAddressEthereum']
+          .some(field => Object.hasOwn(w, field))) throw Error('Invalid historical registration')
+    address = getAddress(w.address)
+  }
   if ([ZeroAddress, ETHEREUM_USDC].includes(address)) throw Error('Invalid address')
   return address
 }
