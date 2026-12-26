@@ -2445,6 +2445,31 @@ app.get('/api/healthz', (_req, res) => {
  * Money-moving routes continue to enforce their own provider, identity,
  * MFA, ledger-integrity, and external-proof requirements.
  */
+// Read-only operations snapshot; never expose credential values or infer live provider authority.
+app.get('/api/ops/readiness', requireAuth, requireMfa, async (req: any, res) => {
+  res.set('Cache-Control', 'no-store');
+  const allowed = String(process.env.SOVEREIGN_ADMIN_EMAILS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!allowed.includes(String(req.user?.email || '').trim().toLowerCase())) {
+    return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+  }
+  try {
+    const report = await buildRuntimeReadinessReport(process.env);
+    const commit = String(process.env.RENDER_GIT_COMMIT || '');
+    return res.json({
+      schemaVersion: 1,
+      time: new Date().toISOString(),
+      process: 'alive',
+      deployedCommit: /^[a-f0-9]{40}$/i.test(commit) ? commit : null,
+      configurationReady: report.isReady,
+      checks: report.checks.map(({ name, status }) => ({ name, status })),
+      externalVerification: { github: 'unknown', circleci: 'unknown', neon: 'unknown', signer: 'unknown', pin: 'unknown', assets: 'unknown', termux: 'unknown' },
+      financialAuthority: 'not_asserted'
+    });
+  } catch {
+    return res.status(503).json({ error: 'READINESS_UNAVAILABLE' });
+  }
+});
+
 app.get('/api/runtime-readiness', async (_req, res) => {
   try {
     const readiness = await buildRuntimeReadinessReport(process.env);
