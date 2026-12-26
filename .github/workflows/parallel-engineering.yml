@@ -2,8 +2,9 @@ name: UNIFIED7 Parallel Engineering
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - '.github/workflows/parallel-engineering.yml'
+    branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
