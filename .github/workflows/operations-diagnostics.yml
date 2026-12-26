@@ -1,0 +1,25 @@
+name: UNIFIED7 Operations Diagnostics
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/operations-diagnostics.yml'
+      - 'package-lock.json'
+permissions:
+  contents: read
+concurrency:
+  group: operations-diagnostics-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Audit locked production dependencies
+        run: npm audit --omit=dev --package-lock-only --audit-level=high --fetch-retries=1 --fetch-timeout=30000
+        timeout-minutes: 3
