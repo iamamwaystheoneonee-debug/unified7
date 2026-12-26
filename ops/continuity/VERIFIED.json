@@ -192,6 +192,13 @@
       "status": "directly_observed",
       "scope": "Android ARM64 Node 24.17.0. Standalone install, four offline tests, interactive isolated test signer enrollment with Android Keystore and PIN-only history reopen. Mainnet chain 1, token code, decimals and balance reads. No owner proof or transfer.",
       "evidence": "Repository lint and npm test passed during implementation with the same web export change. Final CLI tested separately. Isolated terminal approval checks rejected cancellation and queued input."
+    },
+    {
+      "id": "termux-historical-registration-compatibility-20261226",
+      "date": "2026-12-26",
+      "base_commit": "6b4a8bbb3a2f5d953b1940a14567e8d7750cddef",
+      "status": "directly_observed",
+      "scope": "Isolated Linux Node 24.24.0, lockfile install, 11/11 Termux wallet tests, historical registration schema and CLI conflict rejection. No production records, signing authority, PIN enrollment, Android device or ledger restoration verified."
     }
   ]
 }

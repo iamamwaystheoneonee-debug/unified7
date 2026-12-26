@@ -13,7 +13,7 @@ Install the matching Termux:API Android app and allow Termux to access Downloads
    bash termux-usdc/install.sh
    ```
 
-3. Check the displayed address against your independent registration records. The app reads the linked ETH wallet from local recovery snapshots or asks for an existing registration database path. A recorded address alone does not establish control.
+3. Check the displayed address against your independent registration records. The app reads the linked ETH wallet from local recovery snapshots, including `~/unified7-recovery-source/registration/database.json`, or asks for an existing registration database path. It accepts the original historical EVM registration schema without rewriting the backup; conflicting recovery records are rejected. A recorded status or address alone does not establish control.
 4. The app checks Termux private storage and Android Downloads for matching encrypted exports. It prompts for the file path if the choice is missing or ambiguous. Enter the original vault passphrase locally once. Setup requires a matching cryptographic signer proof. Create and confirm an 8–32 digit PIN. The app binds local unlock to Android Keystore. Hardware backing depends on the device.
 
 If enrollment was interrupted, run `u7` to resume. Keep the original browser vault and an encrypted backup in a safe location. Remove the shared Downloads copy after successful enrollment.

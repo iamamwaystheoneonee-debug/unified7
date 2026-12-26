@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { indexedTokenPages, buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets } from '../src/lib/multi-chain-watch-sync';
+import { indexedTokenPages, buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, loadTokenConfig, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync';
 
 const priorTokenConfig = process.env.EVM_WATCH_TOKENS_JSON;
 delete process.env.EVM_WATCH_TOKENS_JSON;
@@ -91,3 +91,11 @@ const interrupted = await indexedTokenPages(async key => {
 });
 assert.deepEqual(interrupted, { rows: ['saved'], complete: false });
 assert.equal((await indexedTokenPages(async () => ({}))).complete, false);
+
+const completed: number[] = [];
+const noTargets = await scanConfiguredEvmWatchlist(buildEvmWatchTargetsFromUserWallets([]), result => {
+  completed.push(result.chainId);
+  if (result.chainId === 1) throw Error('observer failure must not affect scan');
+});
+assert.equal(new Set(completed).size, 7);
+assert.ok(noTargets.every(result => result.status === 'NOT_CONFIGURED' && result.observations.length === 0));
