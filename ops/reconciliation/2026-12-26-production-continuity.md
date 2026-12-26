@@ -34,3 +34,7 @@ Repeat live SQL read returned zero ledger rows in neondb. Historical recovery mu
 
 ## On-demand reconciliation — 2026-12-26 14:42 UTC
 GitHub checkpoint commit 040ffbf318c8da7ce76d70575860e5464c0dd462: 9/9 push workflows successful; PR 285 ten-lane validation previously passed. Neon live count remains zero. Render log read confirms startup ledger restore gate at 13:58 UTC; no newer matching log in queried interval. Native Termux HEAD/dirty count/health diagnostic submitted, pending device response; do not duplicate. No production mutation or deployment. Next action: retrieve native diagnostic result and verify recovery provenance before restore.
+
+## All-service Render reconciliation — 2026-12-26
+
+See [hosting account inventory](../hosting/ACCOUNT_INVENTORY.md#current-cross-service-reconciliation--2026-12-26) for the existing four service identities, deployment states, project membership, branch mapping and role boundaries. Treat these as one coordinated release record; don't create duplicate services or collapse the hub's credentials and financial ledger. The shared infrastructure/keepalive readiness check now verifies the actual hub account-connection flags rather than root HTTP success. The live hub deployment is not proof of linked accounts. The main service still fails POSTGRES_LEDGER_RESTORE_REQUIRED; keep the existing restoration gate and manually reviewed release sequencing. Current service targets and linked environment group values are not fully verified.
