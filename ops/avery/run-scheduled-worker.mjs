@@ -12,10 +12,6 @@ if(!url||url===process.env.DATABASE_URL) throw new Error('Separate worker databa
 const pool=new pg.Pool({connectionString:url,max:2,connectionTimeoutMillis:5000,statement_timeout:10000});
 const handlers = {
   ...operationalHandlers(),
-  infrastructure:async()=>{
-    const response=await retryTransient(async()=>{const res=await fetch('https://unified-ai-integration-hub.onrender.com/',{signal:AbortSignal.timeout(15000),redirect:'error'});if([429,502,503,504].includes(res.status)){await res.body?.cancel();throw Object.assign(new Error('Temporary upstream failure'),{status:res.status});}return res;});
-    return {kind:'http-observation',status:response.status,healthy:response.ok,observedAt:new Date().toISOString()};
-  },
   recovery:async()=>{await retryTransient(()=>pool.query('SELECT 1'));return {kind:'worker-database-connectivity',observedAt:new Date().toISOString()};}
 };
 try {

@@ -222,6 +222,7 @@ async function main(recoveryOnly = false) {
       await checkPasswordRecovery(base, passwordResetPath);
       return;
     }
+    assert((await fetch(`${base}/api/ops/readiness`)).status === 401, 'Operations readiness requires authentication.');
     const passwordOnlyEmail = `mfa-gate-${Date.now()}@test.local`;
     const passwordOnlyPassword = 'MfaGateSecurityPass2026!';
     const registerResponse = await fetch(`${base}/api/auth/register`, {
@@ -269,6 +270,7 @@ async function main(recoveryOnly = false) {
     assert(passwordOnlyLoginBody?.user?.mfa === false, 'Password-only sign-in must not create an MFA-verified session.');
     assert(Boolean(passwordOnlyCookie), 'Expected a session cookie for password-only sign-in.');
 
+    assert((await fetch(`${base}/api/ops/readiness`, { headers: { cookie: passwordOnlyCookie, authorization: `Bearer ${passwordOnlyLoginBody.token}` } })).status === 403, 'Operations readiness requires MFA.');
     const restricted = await fetch(`${base}/api/assets/connections?owner=admin`, {
       headers: { cookie: passwordOnlyCookie, authorization: `Bearer ${passwordOnlyLoginBody.token}` }
     });
@@ -355,6 +357,7 @@ async function main(recoveryOnly = false) {
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
     const browserHeaders = { cookie, authorization: `Bearer ${loginBody.token}` };
+    assert((await fetch(`${base}/api/ops/readiness`, { headers: browserHeaders })).status === 403, 'Operations readiness fails closed without an explicit admin allowlist.');
     const assetSnapshot = await fetch(`${base}/api/assets/unified`, {
       headers: browserHeaders
     });

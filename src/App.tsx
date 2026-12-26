@@ -984,28 +984,6 @@ export default function App() {
     }
   };
 
-  const syncUnifiedAssetSnapshot = async () => {
-    if (!isAuthenticated || !hasSessionToken()) return;
-    try {
-      const res = await fetch(buildApiUrl('/api/assets/unified'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include',
-        cache: 'no-store'
-      });
-      if (res.status === 401) {
-        void confirmAuthExpired();
-        return;
-      }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.observations)) {
-        setUnifiedAssetSnapshot(data);
-      }
-    } catch {
-      // Preserve the last successful snapshot during transient network/provider outages.
-    }
-  };
-
   const ownerSyncScope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
   const ownerSync = useOwnerSync(ownerSyncScope, buildAuthHeaders, hasSessionToken, confirmAuthExpired,
     setUnifiedAssetSnapshot, () => setUnifiedAssetSnapshot(null));
@@ -1177,21 +1155,12 @@ export default function App() {
           handleAuthExpired();
           return;
         }
-        await syncUnifiedAssetSnapshot();
         await syncCoinbaseBalances();
         await fetchStripeBalance(true);
       }
     };
     initTokenAndSync();
   }, [isAuthenticated, userEmail, userName]);
-
-  // Unified cross-network asset snapshot is refreshed independently of the active tab.
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    void syncUnifiedAssetSnapshot();
-    const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, userEmail]);
 
   // Increased frequency polling for balances (10s interval for active responsiveness)
   useEffect(() => {
