@@ -4,8 +4,9 @@ import {
   ArrowRight, ShieldAlert, Check, HelpCircle, Eye, EyeOff, Settings, Activity
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { buildApiUrl, safeJsonFetch, getApiBase } from '../lib/api-client';
+import { buildApiUrl, safeJsonFetch, getApiBase, requestLocalPin, type LocalPinEndpoint } from '../lib/api-client';
 import BrandMark from './BrandMark';
+import { ethers } from 'ethers';
 
 interface AuthScreenProps {
   onLoginSuccess: (userData: { name: string; email: string; region: 'US' | 'CA'; isNewUser: boolean; kycLevel?: number; mfaEnabled: boolean; mfaVerified: boolean }) => void;
@@ -58,6 +59,56 @@ export default function AuthScreen({
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [diagnosticInfo, setDiagnosticInfo] = useState<string | null>(null);
+  const [pinSetup, setPinSetup] = useState<{ user: Parameters<AuthScreenProps['onLoginSuccess']>[0]; walletAddress: string } | null>(null);
+  const [pin, setPin] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  const localPinRequest = (endpoint: LocalPinEndpoint, payload?: Record<string, unknown>) =>
+    requestLocalPin(endpoint, sessionStorage.getItem('cb_auth_jwt_token'), payload);
+
+  const finishPinSetup = () => {
+    if (!pinSetup) return;
+    const user = pinSetup.user;
+    setPin(''); setPinConfirm(''); setPinError(''); setPinSetup(null);
+    onLoginSuccess(user);
+  };
+
+  const savePin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pinSetup) return;
+    if (!/^\d{8,32}$/.test(pin) || pin !== pinConfirm) {
+      setPinError('Enter and confirm the same PIN using 8–32 digits.');
+      return;
+    }
+    setPinError(''); setIsLoading(true); setLoadingStep('Verifying the existing owner wallet...');
+    try {
+      const injected = (window as any).ethereum;
+      if (!injected?.request) throw new Error('Connect your existing wallet in this browser to save the PIN.');
+      let accounts = await injected.request({ method: 'eth_accounts' });
+      if (!Array.isArray(accounts) || !accounts.length) accounts = await injected.request({ method: 'eth_requestAccounts' });
+      if (!Array.isArray(accounts) || !accounts.length || String(accounts[0]).toLowerCase() !== pinSetup.walletAddress.toLowerCase()) {
+        throw new Error('Select the registered owner wallet in your connected wallet.');
+      }
+      const challenge = await localPinRequest('/api/auth/pin/challenge', {});
+      if (String(challenge.walletAddress).toLowerCase() !== pinSetup.walletAddress.toLowerCase() ||
+          typeof challenge.message !== 'string' || typeof challenge.challengeId !== 'string') throw new Error('The registered wallet challenge changed.');
+      const signer = await new ethers.BrowserProvider(injected).getSigner(accounts[0]);
+      if ((await signer.getAddress()).toLowerCase() !== pinSetup.walletAddress.toLowerCase()) throw new Error('The selected signer changed.');
+      const signature = await signer.signMessage(challenge.message);
+      setLoadingStep('Saving PIN securely on your local server...');
+      const result = await localPinRequest('/api/auth/pin/enroll', { challengeId: challenge.challengeId, signature, pin });
+      if (result.enrolled !== true) throw new Error('The server did not confirm PIN enrollment.');
+      // Re-read committed state. A network failure never becomes a fabricated success.
+      const status = await localPinRequest('/api/auth/pin/status');
+      if (status.enrolled !== true || status.walletChanged) throw new Error('The server could not confirm the saved PIN.');
+      showToast('PIN saved and verified by your local server.', 'success');
+      finishPinSetup();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PIN enrollment failed.';
+      setPinError(message === 'PIN_ALREADY_ENROLLED' ? 'A PIN already exists. It was not replaced.' : message);
+    } finally { setIsLoading(false); }
+  };
 
   const handleTestConnection = async () => {
     setLoadingStep('Testing connectivity to sovereign node...');
@@ -156,15 +207,26 @@ export default function AuthScreen({
       setMfaCode('');
 
       const name = result?.user?.name || email.split('@')[0];
-      onLoginSuccess({
-        name,
-        email,
-        region: result?.user?.citizenship === 'CA' ? 'CA' : 'US',
-        isNewUser: false,
-        kycLevel: result?.user?.kycLevel,
-        mfaEnabled: Boolean(result?.user?.mfaEnabled),
-        mfaVerified: Boolean(result?.user?.mfa)
-      });
+      const user: Parameters<AuthScreenProps['onLoginSuccess']>[0] = {
+        name, email, region: result?.user?.citizenship === 'CA' ? 'CA' : 'US',
+        isNewUser: false, kycLevel: result?.user?.kycLevel,
+        mfaEnabled: Boolean(result?.user?.mfaEnabled), mfaVerified: Boolean(result?.user?.mfa)
+      };
+      if (user.mfaVerified && !isSignUp) {
+        try {
+          const target = new URL(buildApiUrl('/api/auth/pin/status'));
+          if (target.origin === window.location.origin && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) {
+            const status = await localPinRequest('/api/auth/pin/status');
+            if (status.enabled === true && status.enrolled === false && typeof status.walletAddress === 'string') {
+              setPinSetup({ user, walletAddress: status.walletAddress });
+              setPassword('');
+              return;
+            }
+            if (status.enabled === false) showToast('Local PIN setup unavailable: ' + String(status.reason || 'configuration required'), 'info');
+          }
+        } catch { showToast('Local PIN status unavailable. Existing sign-in remains available.', 'info'); }
+      }
+      onLoginSuccess(user);
       showToast(
         result?.user?.mfaEnabled
           ? result?.user?.mfa ? `Welcome back, ${name}. Sign-in code verified.` : `Welcome back, ${name}. Verify MFA before financial operations.`
@@ -200,6 +262,25 @@ export default function AuthScreen({
             <RefreshCw className="h-10 w-10 text-indigo-600 animate-spin mx-auto" />
             <p className="text-xs text-slate-400 font-bold uppercase tracking-widest">{loadingStep}</p>
           </div>
+        ) : pinSetup ? (
+          <form onSubmit={savePin} className="space-y-4">
+            <h3 className="text-lg font-bold text-slate-900 text-center">Create PIN</h3>
+            <p className="text-xs text-slate-500">Save an 8–32 digit PIN to your local server using your existing connected owner wallet.</p>
+            <label className="block text-xs font-bold text-slate-700">New PIN
+              <input type="password" autoComplete="new-password" inputMode="numeric" maxLength={32}
+                value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
+                className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl p-3" required />
+            </label>
+            <label className="block text-xs font-bold text-slate-700">Confirm PIN
+              <input type="password" autoComplete="new-password" inputMode="numeric" maxLength={32}
+                value={pinConfirm} onChange={e => setPinConfirm(e.target.value.replace(/\D/g, ''))}
+                className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl p-3" required />
+            </label>
+            {pinError && <p role="alert" className="text-xs text-rose-600">{pinError}</p>}
+            <button type="submit" className="w-full bg-indigo-600 text-white font-bold rounded-xl py-3">Save PIN</button>
+            <button type="button" onClick={finishPinSetup} className="w-full text-xs text-slate-500 underline">Continue without PIN</button>
+            <p className="text-xs text-slate-500">PIN-only device unlock requires the original native Keystore integration and is not enabled by enrollment alone.</p>
+          </form>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {isSignUp && (
@@ -336,7 +417,7 @@ export default function AuthScreen({
           </form>
         )}
 
-        <div className="mt-6 text-center">
+        <div className="mt-6 text-center" hidden={Boolean(pinSetup)}>
             {isResetPassword ? (
               <button
                 type="button"

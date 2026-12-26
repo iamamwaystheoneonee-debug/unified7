@@ -172,6 +172,7 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
       valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address });
     }
     const inserted = db.registerWatchAddresses(String(req.user.id), valid);
+    console.info('[U7_SYNC] authenticated public watch registration', { requested: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' });
     return res.status(200).json({ success: true, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
   } catch (error) {
     return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
@@ -183,13 +184,33 @@ unifiedAssetsRouter.get('/api/assets/connections', requireAuthenticatedUser, asy
   try {
     const [account, infra] = await Promise.all([ownerSync(req.user), infrastructureSync(req.user)]);
     const rows = Object.entries({ ...account, ...infra }).map(([id, status]) => ({ id, status }));
+    // These are already redacted metadata statuses; do not log credentials,
+    // owner identifiers, addresses, balance amounts or provider payloads.
+    console.info('[U7_SYNC] authenticated connections', {
+      session: account.session, sessionMfa: account.sessionMfa,
+      walletReferences: account.walletReferences, ledgerBackend: account.ledgerBackend,
+      ledgerHistory: account.ledgerHistory, providerReferences: account.providerReferences,
+      trustMesh: account.trustMesh, github: infra.github, render: infra.render,
+      cloudflare: infra.cloudflare, domain: infra.domain
+    });
     return res.json(revisionResponse(String(req.user.id), 'connections', req.query.since, rows));
   } catch {
+    console.warn('[U7_SYNC] CONNECTION_SYNC_UNAVAILABLE');
     return res.status(503).json({ error: 'CONNECTION_SYNC_UNAVAILABLE' });
   }
 });
 
 function sendInventory(req: any, res: any, payload: any) {
+  const loggedObservations = Array.isArray(payload.observations) ? payload.observations : [];
+  const sourceCounts = Object.fromEntries(['ONCHAIN_RPC', 'INTERNAL_LEDGER', 'IMPORTED_REGISTRY', 'PROVIDER_API'].map(source =>
+    [source, loggedObservations.filter((item: any) => item?.source === source).length]));
+  const safeStatus = (value: unknown) => typeof value === 'string' && /^[A-Z0-9_]{1,80}$/.test(value) ? value : 'UNVERIFIED';
+  console.info('[U7_SYNC] authenticated asset inventory', {
+    observationCount: loggedObservations.length, sourceCounts, cached: Boolean(payload.cache),
+    valuation: safeStatus(payload.valuation?.status), pricing: safeStatus(payload.pricing?.status),
+    coinbase: safeStatus(payload.providerStatuses?.coinbase), kraken: safeStatus(payload.providerStatuses?.kraken),
+    circle: safeStatus(payload.providerStatuses?.circle)
+  });
   if (req.query.sync !== '1') return res.status(200).json(payload);
   const { observations, ...metadata } = payload;
   try {
@@ -317,6 +338,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
     });
   } catch {
+    console.warn('[U7_SYNC] UNIFIED_ASSET_SNAPSHOT_FAILED');
     return res.status(503).json({
       success: false, error: 'UNIFIED_ASSET_SNAPSHOT_FAILED',
       message: 'Read-only asset observations are unavailable. No ledger or wallet state was changed.'

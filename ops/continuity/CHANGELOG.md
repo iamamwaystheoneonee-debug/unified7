@@ -82,3 +82,26 @@
 - Added a standalone read-only candidate scanner for local original backup discovery. Twelve Python stdlib tests passed including structural/credential/MFA flags, opaque or checksum-matching encrypted envelopes, duplicate/unsafe archives, symlinks, bounded expanded data, unreadable source and redacted output. Verified against the private December archive without publishing its contents; matched inventory profile but credentials and wallet-balance fields incomplete. No candidate approved, no account, provider, signer, vault, financial or production configuration change.
 
 - Recovery triage follow-up: recognized historical ledger_db_backup_*.bin and .bin.tmp names in selected directories and archives. Temporary candidates remain non-authoritative leads regardless of apparent structure. Two additional tests reproduced missing discovery/classification before patch and passed afterward (14/14 total). No live actions or verification of any temporary file as an original snapshot.
+
+
+## Core security / wallet handoff — 2026-12-23
+
+- Branch: agent/core/pin-enrollment-handoff-20261223; source-only candidate based on main 6b4a8bbb. Auth, App, wallet API and server changes overlap with existing integration work (including PR #260); reconcile before merge.
+- Scope: authenticated local PIN enrollment, configured-backend wallet watch registration and inventory status logs. Existing signers, keys, ledger, recovery gates and transaction permissions remain unchanged. No PIN-only unlock or remote deployment.
+- Evidence: isolated PIN module tests passed, including binding, expiry, replay, encrypted durable save and no replacement. Real ethers fixture added for CI; full application build and device live enrollment pending. The phone's loopback is not accessible from the cloud session. No live asset or spendability status inferred.
+
+
+## Wallet entry routing — 2026-12-24
+
+- Isolated branch `agent/wallet/u7-entry-dashboard-20261224` based on draft PR #264 head `0fbd0bfd`. `/u7` and `/u7/` now select the existing authenticated wallet view with `UnifiedAssetInventoryPanel`; `/` and unrelated paths retain the dashboard. Existing sign-in, wallet, assets API, keys, storage, and recovery gates are unchanged. Focused Node 24 route assertions: 2/2 passed. Source readback verified authentication guard and inventory component remain. Full checkout/build/lint blocked by Git TLS trust failure; CI and device verification pending. No production deployment or phone-local modifications; existing native PIN enrollment and live asset acceptance still require verification in the actual Termux checkout.
+
+## 2026-12-26 historical registration compatibility reconciliation
+- The upstream Termux launcher still expected modern `assetSymbol` and lock/link/live fields; the previously reported device-only importer change was not available from the remote repository. Added explicit historical EVM schema recognition and discovery of the preserved registration directory, without creating modern flags or changing source records. Mismatched, inactive, ambiguous, or hybrid registrations fail closed. Existing vault decryption, signer proof, PIN, Keystore and transaction guards remain unchanged.
+- Isolated Node 24.24.0 test package installed from the repository lockfile; `node --check` on the modified launcher, parser and test; `node --test test.mjs *.test.mjs` passed 11/11 including actual CLI discovery/conflict and existing cryptographic/PIN checks. Synthetic test records only. No native-device enrollment, ledger import, custody verification or production deployment.
+
+
+## 2026-12-26 integrated wallet release candidate
+- Combined the existing reviewed-source PIN enrollment and `/u7` route branches (#264/#266), native supervisor and API rail isolation (#267), historical registration compatibility (#268), and single-entry server build fix (#269). Retained the original branch histories and test commands. Native supervisor and local API regression tests are now part of the combined root suite.
+- Individual branch CI was green before integration. Candidate CI, review, actual native Keystore PIN-only unlock, device installation and production owner/ledger restore remain required. Do not mistake enrollment for an unlock credential or remove the startup checks. No data, credentials, keys, balances or production changes performed.
+
+- Combined review follow-up: the actual AuthScreen previously called raw fetch for PIN enrollment, bypassing the integrated API client's redirect and retry restrictions. It now invokes the tested local-only helper, with fixed status/challenge/enroll endpoints and method validation. The same-origin bearer/session and test-only PIN body stay local; no redirects or automatic retries. Two focused helper regressions and existing route/API tests (10/10), isolated PIN/EIP-191 suites, and AuthScreen/API TypeScript syntax transform passed on Node 24.24.0. Native hardware, full candidate CI and production restoration remain unverified.

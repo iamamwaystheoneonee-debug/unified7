@@ -10,7 +10,7 @@ import {
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
 const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
-import { hashPin, encryptData, decryptData } from './lib/crypto';
+import { encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
 const SmartRebalanceWidget = lazy(() => import('./components/SmartRebalanceWidget'));
 const YieldOptimizationView = lazy(() => import('./components/YieldOptimizationView'));
@@ -95,6 +95,7 @@ import { buildApiUrl, safeJsonFetch } from './lib/api-client';
 import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
 import { useOwnerSync } from './lib/use-owner-sync';
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
+import { initialAppTab } from './lib/u7-entry-route';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -274,7 +275,7 @@ export default function App() {
   });
 
   // UI state
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>(() => initialAppTab(window.location.pathname));
   const [selectedAssetSymbol, setSelectedAssetSymbol] = useState<string>('BTC');
   const [detailCoin, setDetailCoin] = useState<Coin | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -650,6 +651,37 @@ export default function App() {
   // --- Global Portfolio Store Synchronization ---
   // Connects the universal background data pipeline to the App's local state
   const { balances: storeBalances, activeAddresses } = usePortfolioStore();
+  const handleWalletAddressChange = useCallback((newAddr: string) => {
+    setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
+  }, []);
+
+  // The connected-wallet indicator represents EIP-1193 account access only.
+  // Public registry/watch addresses never become a signer or a login credential.
+  useEffect(() => {
+    const setConnected = (address: string | null) => usePortfolioStore.getState().setActiveAddresses({ connectedWallet: address });
+    if (!isAuthenticated) { setConnected(null); return; }
+    const provider = (window as any).ethereum;
+    if (!provider?.request) { setConnected(null); return; }
+    let disposed = false;
+    const apply = (accounts: unknown) => {
+      if (disposed) return;
+      const first = Array.isArray(accounts) && typeof accounts[0] === 'string' ? accounts[0] : '';
+      setConnected(/^0x[0-9a-f]{40}$/i.test(first) ? first : null);
+    };
+    const reload = () => provider.request({ method: 'eth_accounts' }).then(apply, () => apply([]));
+    const disconnect = () => apply([]);
+    void reload();
+    provider.on?.('accountsChanged', apply);
+    provider.on?.('disconnect', disconnect);
+    window.addEventListener('u7:connection-changed', reload);
+    return () => {
+      disposed = true;
+      provider.removeListener?.('accountsChanged', apply);
+      provider.removeListener?.('disconnect', disconnect);
+      window.removeEventListener('u7:connection-changed', reload);
+      setConnected(null);
+    };
+  }, [isAuthenticated, userEmail]);
 
   useEffect(() => {
     if (storeBalances && Object.keys(storeBalances).length > 0) {
@@ -864,47 +896,11 @@ export default function App() {
   };
 
   const handleSovereignPinVerifyAndExecute = async () => {
-    if (!sovVerifyAction) return;
-    if (sovVerifyInput.length !== 6) {
-      setSovVerifyError('PIN must be exactly 6 digits');
-      return;
-    }
-
-    try {
-      const hashedInput = await hashPin(sovVerifyInput);
-      let isValid = false;
-
-      const storedPinHash = localStorage.getItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'));
-      if (storedPinHash) {
-        if (hashedInput === storedPinHash) {
-          isValid = true;
-        }
-      } else {
-        // If not set, initialize it with this input
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'), hashedInput);
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_raw'), sovVerifyInput);
-        isValid = true;
-        showToast('Your Sovereign Treasury Security PIN has been initialized successfully!', 'success');
-      }
-
-      if (!isValid) {
-        setSovVerifyError('Invalid security PIN');
-        return;
-      }
-
-      // Execute action
-      setShowSovVerifyModal(false);
-      const cb = sovVerifyAction.callback;
-      setSovVerifyAction(null);
-      setSovVerifyInput('');
-      setSovVerifyError('');
-
-      // Run callback
-      if (cb) await cb();
-    } catch (e) {
-      console.error(e);
-      setSovVerifyError('Verification failed');
-    }
+    // A local confirmation PIN must never become transaction authorization.
+    setSovVerifyInput('');
+    setSovVerifyAction(null);
+    setShowSovVerifyModal(false);
+    showToast('Use the connected wallet approval flow. A PIN does not authorize transactions.', 'info');
   };
 
   const handleLogout = () => {
@@ -3179,9 +3175,7 @@ export default function App() {
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
-                onAddressChange={(newAddr) => {
-                  setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
-                }}
+                onAddressChange={handleWalletAddressChange}
                 onTransactionSuccess={(txHash) => {
                   showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
                   syncCoinbaseBalances(); // Refresh ledger after success
@@ -4498,7 +4492,7 @@ export default function App() {
             <div className="flex items-start justify-between border-b border-slate-800 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-white">Emergency PIN Recovery</h3>
-                <p className="text-xs text-slate-400 mt-1 leading-normal">Recover your Sovereign PIN by confirming control of custody shards.</p>
+                <p className="text-xs text-slate-400 mt-1 leading-normal">Secure PIN changes require the original device recovery flow.</p>
               </div>
               <button
                 onClick={() => setShowSovereignRecoveryModal(false)}
@@ -4509,36 +4503,18 @@ export default function App() {
             </div>
             <div className="space-y-4">
               <p className="text-xs text-slate-300 leading-normal">
-                To reset your Sovereign PIN, please enter your new 6-digit PIN below. For security, your recovery keys will be re-anchored on-chain.
+                This legacy screen cannot reset a PIN or re-anchor custody keys. Use the secure enrollment screen after sign-in; existing PINs are preserved.
               </p>
-              <div className="space-y-2">
-                <label className="block text-[10px] font-mono text-slate-400 uppercase tracking-widest">New Sovereign PIN</label>
-                <input
-                  type="password"
-                  maxLength={6}
-                  value={sovVerifyInput}
-                  onChange={(e) => setSovVerifyInput(e.target.value.replace(/\D/g, ''))}
-                  placeholder="••••••"
-                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl py-2.5 px-4 text-center tracking-[1em] text-lg font-mono focus:outline-none"
-                />
-              </div>
               <button
-                onClick={async () => {
-                  if (sovVerifyInput.length !== 6) {
-                    showToast('PIN must be exactly 6 digits', 'error');
-                    return;
-                  }
-                  const hashed = await hashPin(sovVerifyInput);
-                  localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'), hashed);
-                  localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_raw'), sovVerifyInput);
+                onClick={() => {
                   setShowSovereignRecoveryModal(false);
                   setShowSovVerifyModal(false);
                   setSovVerifyInput('');
-                  showToast('Your Sovereign PIN has been reset successfully!', 'success');
+                  showToast('Use the secure local PIN enrollment screen after sign-in. Existing PINs cannot be replaced here.', 'info');
                 }}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider transition cursor-pointer"
               >
-                Complete Recovery & Reset PIN
+                Close legacy PIN recovery
               </button>
             </div>
           </div>

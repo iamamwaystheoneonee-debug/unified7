@@ -3,7 +3,31 @@
  * Centralizes API URL construction for Cross-Platform (Web & Android) compatibility.
  */
 
+// The native browser's loopback application is the authority for its own PIN
+// and wallet session. Capacitor's virtual https://localhost is not that server.
+function localHttpOrigin(): URL | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const origin = new URL(window.location.origin);
+    return origin.protocol === 'http:' &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)
+      ? origin : null;
+  } catch { return null; }
+}
+
+function isLocalPinPath(path: string): boolean {
+  const normalized = path.startsWith('/') ? path : '/' + path;
+  return /^\/api\/auth\/pin(?:\/|[?#]|$)/.test(normalized);
+}
+
 export const getApiBase = (): string => {
+  // An already opened UNIFIED7 local interface must never send its existing
+  // session or wallet inventory requests to a remembered hosted backend.
+  const local = localHttpOrigin();
+  if (local && (local.port === '3000' || /^\/u7\/?$/.test(window.location.pathname))) {
+    return local.origin;
+  }
+
   // 1. Check localStorage for a user-provided override
   try {
     if (typeof window !== 'undefined') {
@@ -37,6 +61,11 @@ export const API_BASE = getApiBase();
  */
 export function buildApiUrl(path: string): string {
   const safePath = path.startsWith('/') ? path : `/${path}`;
+  if (isLocalPinPath(safePath)) {
+    const local = localHttpOrigin();
+    if (!local) throw new Error('PIN authentication requires the original local UNIFIED7 interface.');
+    return local.origin + safePath;
+  }
   const base = getApiBase();
 
   // Clean the base URL (remove trailing slash)
@@ -58,10 +87,12 @@ export function buildApiUrl(path: string): string {
  */
 export async function safeJsonFetch(path: string, options: RequestInit = {}, retryAttempt = 0): Promise<any> {
   const url = buildApiUrl(path);
+  const localPin = isLocalPinPath(path);
 
   try {
     const response = await fetch(url, {
       ...options,
+      ...(localPin ? { redirect: 'error', credentials: 'same-origin', cache: 'no-store' } : {}),
       headers: {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
@@ -102,7 +133,7 @@ export async function safeJsonFetch(path: string, options: RequestInit = {}, ret
                       errMessage.includes('NetworkError') ||
                       err.name === 'TypeError';
 
-    if (isTransient && retryAttempt < 3) {
+    if (!localPin && isTransient && retryAttempt < 3) {
       const delay = Math.min(1000 * Math.pow(2, retryAttempt), 5000);
       await new Promise(resolve => setTimeout(resolve, delay));
       return safeJsonFetch(path, options, retryAttempt + 1);
@@ -113,4 +144,23 @@ export async function safeJsonFetch(path: string, options: RequestInit = {}, ret
     }
     throw err;
   }
+}
+
+/** The real PIN screen must use the same fail-closed transport as other local PIN calls. */
+export type LocalPinEndpoint = '/api/auth/pin/status' | '/api/auth/pin/challenge' | '/api/auth/pin/enroll';
+
+export async function requestLocalPin(
+  endpoint: LocalPinEndpoint,
+  token: string | null,
+  payload?: Record<string, unknown>
+): Promise<any> {
+  if (!['/api/auth/pin/status', '/api/auth/pin/challenge', '/api/auth/pin/enroll'].includes(endpoint) ||
+      (endpoint === '/api/auth/pin/status') !== (payload === undefined)) {
+    throw new Error('Invalid local PIN request.');
+  }
+  return safeJsonFetch(endpoint, {
+    method: payload === undefined ? 'GET' : 'POST',
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
+  });
 }

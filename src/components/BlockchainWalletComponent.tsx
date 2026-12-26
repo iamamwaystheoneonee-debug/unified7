@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ethers } from 'ethers';
+import { buildApiUrl } from '../lib/api-client';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
@@ -343,7 +344,7 @@ export default function BlockchainWalletComponent({
     let disposed = false;
     const loadPrices = async () => {
       try {
-        const response = await fetch('/api/prices', { headers: { Accept: 'application/json' } });
+        const response = await fetch(buildApiUrl('/api/prices'), { headers: { Accept: 'application/json' } });
         if (!response.ok) throw new Error(`Price feed HTTP ${response.status}`);
         const payload = await response.json();
         const rates: Record<string, number> = {};
@@ -377,7 +378,7 @@ export default function BlockchainWalletComponent({
     const syncUnifiedSnapshot = async () => {
       try {
         const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-        const response = await fetch('/api/assets/unified', {
+        const response = await fetch(buildApiUrl('/api/assets/unified'), {
           headers: { Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
           credentials: 'include',
           cache: 'no-store'
@@ -500,6 +501,27 @@ export default function BlockchainWalletComponent({
     setSwapFromToken(network.symbol);
   };
 
+  // Register the provider-selected public address using the configured API backend.
+  // A successful registration is watch-only, never proof of ownership or funds.
+  const registerConnectedWatchAddress = useCallback(async (address: string) => {
+    if (!ethers.isAddress(address)) return;
+    try {
+      const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
+      const registration = await fetch(buildApiUrl('/api/assets/wallet-addresses'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json',
+          ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
+        credentials: 'include', cache: 'no-store',
+        body: JSON.stringify({ addresses: [{ chain: 'ethereum', address }] })
+      });
+      if (!registration.ok) throw new Error('Authenticated watch registration unavailable');
+      const receipt = await registration.json();
+      if (receipt.success === true) window.dispatchEvent(new Event('u7:connection-changed'));
+    } catch {
+      // Owner sync reports server availability independently of wallet connection.
+      if ((import.meta as any).env?.DEV) console.warn('Wallet watch registration unavailable.');
+    }
+  }, []);
+
   // Connect Injected Web3 Wallet (MetaMask, Coinbase Wallet, etc.)
   const handleConnectBrowserWallet = async () => {
     if (typeof window === 'undefined') return;
@@ -512,26 +534,13 @@ export default function BlockchainWalletComponent({
     setIsConnectingBrowser(true);
     try {
       const accounts = await win.ethereum.request({ method: 'eth_requestAccounts' });
-      if (accounts && accounts.length > 0) {
+      if (Array.isArray(accounts) && accounts.length > 0 && ethers.isAddress(accounts[0])) {
         const primaryAcc = accounts[0];
         setBrowserWalletAccount(primaryAcc);
         setIsBrowserWalletConnected(true);
         setWalletAddress(primaryAcc);
         if (onAddressChange) onAddressChange(primaryAcc);
-        // Persist the connected public address as an authenticated watch target; never send private keys.
-        try {
-          const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-          const registration = await fetch('/api/assets/wallet-addresses', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
-            credentials: 'include',
-            cache: 'no-store',
-            body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: primaryAcc }] })
-          });
-          if (!registration.ok && (import.meta as any).env?.DEV) console.warn('Connected wallet address was not registered for server-side observation:', registration.status);
-        } catch (registrationError) {
-          if ((import.meta as any).env?.DEV) console.warn('Connected wallet address could not be registered for server-side observation.', registrationError);
-        }
+        await registerConnectedWatchAddress(primaryAcc);
       }
     } catch (err: any) {
       if ((import.meta as any).env?.DEV) console.warn('Browser wallet connection error:', err);
@@ -564,15 +573,7 @@ export default function BlockchainWalletComponent({
           const matchingNetwork = SUPPORTED_NETWORKS.find((network) => network.chainId === chainId);
           if (matchingNetwork) { setSelectedNetwork(matchingNetwork); setActiveRpc(matchingNetwork.rpcUrl); setSelectedToken(matchingNetwork.symbol); setSwapFromToken(matchingNetwork.symbol); }
         } catch { /* account restoration can succeed without chain metadata */ }
-        try {
-          const sessionToken = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
-          await fetch('/api/assets/wallet-addresses', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(sessionToken ? { Authorization: 'Bearer ' + sessionToken } : {}) },
-            credentials: 'include', cache: 'no-store',
-            body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: account }] })
-          });
-        } catch { /* registry sync is best-effort */ }
+        await registerConnectedWatchAddress(account);
       } catch { /* no previously authorized account; do not prompt */ }
     };
     const handleAccountsChanged = (accounts: string[]) => {
@@ -587,6 +588,7 @@ export default function BlockchainWalletComponent({
         setIsBrowserWalletConnected(true);
         setWalletAddress(accounts[0]);
         onAddressChange?.(accounts[0]);
+        void registerConnectedWatchAddress(accounts[0]);
       }
     };
     const handleChainChanged = (chainHex: string) => {
@@ -602,7 +604,7 @@ export default function BlockchainWalletComponent({
       provider.removeListener?.('accountsChanged', handleAccountsChanged);
       provider.removeListener?.('chainChanged', handleChainChanged);
     };
-  }, [defaultAddress, clientPrivateKey, onAddressChange]);
+  }, [defaultAddress, clientPrivateKey, onAddressChange, registerConnectedWatchAddress]);
 
   // Generate a brand new local Web3 Wallet Key pair
   const handleGenerateNewKeypair = () => {
