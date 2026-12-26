@@ -74,3 +74,7 @@ Native follow-up: supervisor inspection a846fe7c-ae00-4ee8-9aec-f502503714e7 and
 
 ## Native Termux → Neon restoration (2026-12-26)
 Existing archive verified and restored using the existing ledger tool and configured key. Independent Neon SQL confirmed one row, revision 1, encrypted length 1495776. Encrypted backup readback matched ciphertext SHA-256 b3a9249c9d5dbe7150d6ed29811128e91351dc963deebfba14b28ad12b1d97bc. Counts: 1 user, 2 wallets, 26 audit records, 0 transactions, 0 yield destinations. This supersedes prior empty-ledger observations; historical completeness, production deployment, live PIN and spendability remain unverified. No replacement keys or wallets created.
+
+
+## Unified automatic startup acceptance
+Reuse PR #273 startup reporting and PR #274 owner synchronization (src/lib/use-owner-sync.ts), PR #271 readiness, PR #264 PIN enrollment and PR #266 original wallet route. With Neon revision 1 restored, validate existing server startup, automatic provider connectivity, owner-scoped live balances and token inventory, periodic backend snapshots and frontend refresh without manual intervention. Historical five EVM networks and 16 RPC endpoints require runtime verification; Bitcoin/Solana and Circle production coverage remain unverified. Registry inventory is not proof of holdings. Preserve native dirty work, existing signer, keys and wallet identities. Do not duplicate implementation or bypass authentication. Release acceptance requires actual production health and authenticated live evidence.
