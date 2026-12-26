@@ -2,18 +2,23 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { EncryptedStorage } from '../../src/lib/encrypted-db.js';
 import { ledgerSql } from '../../src/db/postgres-ledger.js';
+import { verifyExistingAccount } from '../verify-existing-account.cjs.js';
 
 const stateKeys = ['users', 'wallets', 'transactions', 'auditLogs', 'yieldDestinations'];
 const hash = (data: string) => createHash('sha256').update(data).digest('hex');
-const [command, filename] = process.argv.slice(2);
+const [command, filename, approvedDigest] = process.argv.slice(2);
 
 try {
-  const key = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+  const configuredKey = process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || '';
+  // Match runtime key normalization for the read-only production account check.
+  const key = command === 'verify-account' ? configuredKey.trim() : configuredKey;
   if (key.length < 32) throw new Error('LEDGER_ENCRYPTION_KEY_REQUIRED');
-  const check = (ciphertext: string) => {
+  const check = (ciphertext: string, requireAccount = false) => {
     if (!/^[A-Za-z0-9+/=]+$/.test(ciphertext)) throw new Error('INVALID_CIPHERTEXT');
-    const data = JSON.parse(EncryptedStorage.decrypt(ciphertext, key) ?? 'null');
+    const plaintext = EncryptedStorage.decrypt(ciphertext, key);
+    const data = JSON.parse(plaintext ?? 'null');
     if (stateKeys.some(name => !Array.isArray(data?.[name]))) throw new Error('INVALID_LEDGER_STATE');
+    if (requireAccount) verifyExistingAccount(process.env, () => plaintext);
     return Object.fromEntries(stateKeys.map(name => [name, data[name].length]));
   };
   const initialize = (ciphertext: string) => {
@@ -42,13 +47,22 @@ try {
       break;
     }
     case 'verify':
+    case 'verify-account':
     case 'restore': {
       if (!filename) throw new Error('INPUT_FILE_REQUIRED');
       const { format, sha256, ciphertext } = JSON.parse(readFileSync(filename, 'utf8'));
       if (format !== 'unified7-encrypted-ledger-v1' || typeof ciphertext !== 'string' ||
           typeof sha256 !== 'string' || hash(ciphertext) !== sha256) throw new Error('ARCHIVE_CHECKSUM_MISMATCH');
       if (command === 'restore') initialize(ciphertext);
-      else console.log(JSON.stringify({ sha256, counts: check(ciphertext) }));
+      else if (command === 'verify-account') {
+        // An independently reconciled digest is mandatory; this command never
+        // connects to PostgreSQL or writes archive, account, or ledger data.
+        if (!approvedDigest || !/^[a-f0-9]{64}$/.test(approvedDigest) || approvedDigest !== sha256) {
+          throw new Error('APPROVED_ARCHIVE_DIGEST_REQUIRED');
+        }
+        const counts = check(ciphertext, true);
+        console.log(JSON.stringify({ sha256, counts, accountBinding: 'PASS' }));
+      } else console.log(JSON.stringify({ sha256, counts: check(ciphertext) }));
       break;
     }
     default: throw new Error('COMMAND_REQUIRED');

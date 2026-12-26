@@ -96,7 +96,7 @@ assert.equal(createTrustGrant({
 assert.equal(revokeTrustGrant({ id: grantId, subjectId: 'synthetic-user-1', actor: 'synthetic-test' }), false);
 
 const state = {
-  users: [{ id: 'synthetic-user-1', name: 'Synthetic fixture', email: 'fixture@example.invalid' }],
+  users: [{ id: 'synthetic-user-1', name: 'Synthetic fixture', email: 'fixture@example.invalid', salt: 'synthetic-fixture-salt', passwordHash: 'synthetic-fixture-hash' }],
   wallets: [{ id: 'synthetic-wallet-1', userId: 'synthetic-user-1', balance: 12.34, fixture: true }],
   transactions: [], auditLogs: [], yieldDestinations: [],
 };
@@ -134,6 +134,34 @@ try {
 
   const tampered = path.join(archive, 'tampered.json');
   const envelope = JSON.parse(readFileSync(file, 'utf8'));
+  const accountEnv = {
+    UNIFIED7_EXISTING_ACCOUNT_EMAIL: 'fixture@example.invalid',
+    UNIFIED7_EXISTING_ACCOUNT_ID: 'synthetic-user-1',
+    DISABLE_DEFAULT_OWNER_BOOTSTRAP: 'true',
+    UNIFIED7_PUBLIC_RECOVERY: 'false',
+    SOVEREIGN_LEDGER_BACKEND: 'postgres',
+    // Deliberately unreachable: archive identity verification must not contact a database.
+    DATABASE_URL: 'postgresql://fixture:fixture@127.0.0.1:1/unused',
+  };
+  const verifiedAccount = runTool(['verify-account', file, envelope.sha256], accountEnv);
+  assert.equal(verifiedAccount.status, 0, verifiedAccount.stderr);
+  assert.equal(JSON.parse(verifiedAccount.stdout).accountBinding, 'PASS');
+  assert.equal(JSON.parse(verifiedAccount.stdout).sha256, envelope.sha256);
+  assert.notEqual(runTool(['verify-account', file], accountEnv).status, 0);
+  assert.notEqual(runTool(['verify-account', file, '0'.repeat(64)], accountEnv).status, 0);
+  assert.match(runTool(['verify-account', file, envelope.sha256], {
+    ...accountEnv, UNIFIED7_EXISTING_ACCOUNT_ID: 'wrong-account',
+  }).stderr, /ACCOUNT_MISMATCH/);
+  assert.match(runTool(['verify-account', file, envelope.sha256], {
+    ...accountEnv, UNIFIED7_EXISTING_ACCOUNT_EMAIL: 'other@example.invalid',
+  }).stderr, /ACCOUNT_MISMATCH/);
+  assert.match(runTool(['verify-account', file, envelope.sha256], {
+    ...accountEnv, DISABLE_DEFAULT_OWNER_BOOTSTRAP: 'false',
+  }).stderr, /ACCOUNT_CONFIGURATION_REQUIRED/);
+  assert.notEqual(runTool(['verify-account', file, envelope.sha256], {
+    ...accountEnv, SOVEREIGN_DB_ENCRYPTION_KEY: randomUUID(),
+  }).status, 0);
+
   const tamperedEnvelope = { ...envelope };
   tamperedEnvelope.ciphertext = tamperedEnvelope.ciphertext.slice(0, -1) + (tamperedEnvelope.ciphertext.endsWith('A') ? 'B' : 'A');
   writeFileSync(tampered, JSON.stringify(tamperedEnvelope));
