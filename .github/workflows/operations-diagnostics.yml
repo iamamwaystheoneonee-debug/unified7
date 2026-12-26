@@ -23,3 +23,28 @@ jobs:
       - name: Audit locked production dependencies
         run: npm audit --omit=dev --package-lock-only --audit-level=high --fetch-retries=1 --fetch-timeout=30000
         timeout-minutes: 3
+  repair-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Prepare compatible dependency fixes
+        run: |
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts --fetch-retries=1 --fetch-timeout=30000
+          result=$?
+          set -e
+          echo "Audit fix exit status: $result"
+          git diff --stat -- package.json package-lock.json
+          git diff -- package.json package-lock.json > "$RUNNER_TEMP/dependency-repair.patch"
+        timeout-minutes: 5
+      - name: Upload reviewable patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-repair-preview
+          path: ${{ runner.temp }}/dependency-repair.patch
+          retention-days: 3
