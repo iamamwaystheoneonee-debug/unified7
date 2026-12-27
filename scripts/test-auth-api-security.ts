@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawn } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import net from 'net';
 import { generateTotpCode, signSessionToken } from '../src/lib/auth-security.ts';
 
@@ -190,6 +190,8 @@ async function main(recoveryOnly = false) {
         TMP: testDataDirectory,
         NODE_ENV: 'test',
         PORT: String(testPort),
+        AVERY_TERMUX_STATE_DIR: path.join(testDataDirectory, 'avery-termux'),
+        AVERY_TERMUX_ADMIN_TOKEN: 'synthetic-bridge-admin-token-fixture',
         SOVEREIGN_BIND_HOST: '127.0.0.1',
         SOVEREIGN_DB_FILE_PATH: dbPath,
         SOVEREIGN_EMAIL_VERIFICATIONS_FILE: verificationPath,
@@ -358,6 +360,35 @@ async function main(recoveryOnly = false) {
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
     const browserHeaders = { cookie, authorization: `Bearer ${loginBody.token}` };
+    const bridgeStatusUrl = `${base}/api/avery/termux/status?sessionId=auth-security-fixture`;
+    const bridgeOwnerHeaders = [
+      { cookie },
+      { authorization: `Bearer ${loginBody.token}` }
+    ];
+    const bridgeAdminHeaders = { authorization: 'Bearer synthetic-bridge-admin-token-fixture' };
+    assert((await fetch(bridgeStatusUrl)).status === 401, 'Bridge status requires owner or device credentials.');
+    for (const headers of bridgeOwnerHeaders) {
+      const response = await fetch(bridgeStatusUrl, { headers });
+      assert(response.status === 200, `Bridge must accept valid MFA owner cookie or bearer, got ${response.status}.`);
+    }
+    assert((await fetch(bridgeStatusUrl, { headers: bridgeAdminHeaders })).status === 200,
+      'Bridge must retain its independent admin credential.');
+    // Pair an entirely synthetic device inside this isolated test server only.
+    const bridgePairing = await fetch(`${base}/api/avery/termux/pair`, {
+      method: 'POST', headers: { cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'auth-security-fixture' })
+    });
+    assert(bridgePairing.status === 200, 'Fixture owner can pair a synthetic device.');
+    const { pairingCode } = await bridgePairing.json();
+    const bridgeRegistration = await fetch(`${base}/api/avery/termux/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'auth-security-fixture', pairingCode, deviceId: 'fixture-device' })
+    });
+    assert(bridgeRegistration.status === 200, 'Synthetic device pairing succeeds.');
+    const { deviceToken } = await bridgeRegistration.json();
+    const bridgeDeviceHeaders = { authorization: `Bearer ${deviceToken}` };
+    assert((await fetch(bridgeStatusUrl, { headers: bridgeDeviceHeaders })).status === 200,
+      'Bridge accepts its existing scoped device token.');
     // The main app and the provider/secret routers must recognize the same
     // browser login session. External credentials are intentionally absent.
     const ownerReadRoutes = [
@@ -468,6 +499,14 @@ async function main(recoveryOnly = false) {
     });
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
+    const replayStatuses = await Promise.all(bridgeOwnerHeaders.map(async (headers) =>
+      (await fetch(bridgeStatusUrl, { headers })).status));
+    assert(replayStatuses.every(status => status === 401),
+      `Bridge must reject logged-out owner cookie and bearer (expected 401/401, got ${replayStatuses.join('/')}).`);
+    assert((await fetch(bridgeStatusUrl, { headers: bridgeAdminHeaders })).status === 200,
+      'Logging out an owner must not revoke the independent bridge admin credential.');
+    assert((await fetch(bridgeStatusUrl, { headers: bridgeDeviceHeaders })).status === 200,
+      'Logging out an owner must not revoke the existing scoped device token.');
 
     for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', ...ownerReadRoutes, integrationRegistry]) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
@@ -491,6 +530,23 @@ async function main(recoveryOnly = false) {
     });
     const cookie2 = parseCookie(loginAgainRes.headers.get('set-cookie'));
     assert(loginAgainRes.status === 200 && Boolean(cookie2), 'Expected second login success with cookie.');
+    // Start a separate router process with the synthetic ledger only. A deliberately
+    // unusable PostgreSQL URI makes persisted revocation reads fail before any network I/O.
+    const bridgeFaultDbPath = path.join(testDataDirectory, 'avery-revocation-fault-db.json');
+    fs.copyFileSync(dbPath, bridgeFaultDbPath);
+    execFileSync(process.execPath, ['--import', 'tsx', path.join(repoRoot, 'scripts/test-avery-revocation-unavailable.ts')], {
+      cwd: repoRoot, input: cookie2, timeout: 30_000, stdio: ['pipe', 'inherit', 'inherit'],
+      env: {
+        PATH: process.env.PATH || process.env.Path || '',
+        NODE_ENV: 'test', TEMP: testDataDirectory, TMP: testDataDirectory,
+        SOVEREIGN_DB_FILE_PATH: bridgeFaultDbPath,
+        SOVEREIGN_DB_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
+        SOVEREIGN_OWNER_EMAIL: 'admin@secure.local',
+        AVERY_TERMUX_STATE_DIR: path.join(testDataDirectory, 'avery-revocation-fault'),
+        JWT_SECRET: '12345678901234567890123456789012'
+      }
+    });
 
     const idempotencyKey = `idem-${Date.now()}-security-test`;
     const tradePayload = {

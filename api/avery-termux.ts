@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { verifySessionToken } from '../src/lib/auth-security.js';
+import { isSessionRevoked } from '../src/lib/session-revocation.js';
 import { evaluateSovereignOwnerBinding } from '../src/lib/owner-binding.js';
 import {
   approveTermuxTask,
@@ -166,6 +167,15 @@ function requireTermuxOwner(
       ok: false,
       error: 'INVALID_OR_EXPIRED_SESSION',
     });
+  }
+
+  try {
+    if (isSessionRevoked(claims.sid)) {
+      return res.status(401).json({ ok: false, error: 'INVALID_OR_EXPIRED_SESSION' });
+    }
+  } catch {
+    // A failed persistent revocation lookup must never authorize a session.
+    return res.status(503).json({ ok: false, error: 'AUTH_CHECK_UNAVAILABLE' });
   }
 
   if (!claims.mfa) {
