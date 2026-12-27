@@ -10,7 +10,12 @@ function getJwtSecret(): string {
 // Shared in-memory session revocation registry, preserved across middleware imports.
 export const activeSessions = new Set<string>();
 
+// Server-owned marker for requests already authenticated by the main app's
+// canonical session verifier and current account lookup. Never derived from headers.
+export const CANONICAL_READ_SESSION_AUTHENTICATED = Symbol('canonical-read-session-authenticated');
+
 export function authenticateSession(req: any, res: any, next: any) {
+  if (req[CANONICAL_READ_SESSION_AUTHENTICATED] === true && req.user?.id) return next();
   // Explicit bearer credentials take precedence over stale browser cookies.
   const authorization = String(req.headers.authorization || '');
   const bearer = /^Bearer\s+(\S+)$/i.exec(authorization);

@@ -76,6 +76,7 @@ import { getResilientProvider } from './src/lib/rpc-fallback.js';
 import { secretsManager } from './src/lib/secrets-manager.js';
 import { integrationGatewayRouter } from './api/integration-gateway.js';
 import { secretsInventoryRouter } from './api/secrets-inventory-api.js';
+import { CANONICAL_READ_SESSION_AUTHENTICATED } from './api/auth-session.js';
 import { processIncomingInteracAutodeposit } from './src/lib/interac-webhook-engine.js';
 import { evaluateTreasuryAutopilotRules } from './src/lib/treasury-autopilot.js';
 import { generateAppleWalletPassStructure } from './src/lib/apple-wallet-pass.js';
@@ -1902,6 +1903,30 @@ app.use('/api/atm/deposit', strictLimiter);
 app.use('/api/mempool/submit', strictLimiter);
 app.use('/api/messaging', strictLimiter);
 app.use('/api/admin', strictLimiter);
+// The read-only routers below were also mounted with an independent legacy
+// session Set. Authenticate these exact GET routes with the same verifier as
+// /api/assets and /api/auth/session, retaining each router's owner/provider gate.
+app.get([
+  '/api/secrets/inventory',
+  '/api/coinbase/balances',
+  '/api/kraken/balances',
+  '/api/circle/balances',
+  '/api/integrations/registry',
+  '/api/integrations/wise/balances',
+  '/api/integrations/coinbase/accounts',
+  '/api/integrations/stripe/balance',
+], requireAuth, (req: any, res: any, next: any) => {
+  // Legacy router authentication required a real account, not merely a JWT.
+  // Preserve that requirement and use the persisted identity for owner binding.
+  const accounts = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]) as any[];
+  const account = Array.isArray(accounts) ? accounts.find(user => user.id === req.user.id) : undefined;
+  if (!account) {
+    return res.status(401).json({ success: false, error: 'UNAUTHORIZED_ACCESS', message: 'Authentication required' });
+  }
+  req.user = { ...req.user, id: account.id, email: account.email, name: account.name };
+  req[CANONICAL_READ_SESSION_AUTHENTICATED] = true;
+  next();
+});
 app.use(integrationGatewayRouter);
 app.use(secretsInventoryRouter);
 // Authenticate inventory and receipt observations before routing.
