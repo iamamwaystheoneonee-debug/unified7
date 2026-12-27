@@ -9,6 +9,7 @@ import {
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
+import { summarizeVerifiedBalances, verifiedWiseUsd } from './lib/provider-balance-display';
 const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
 import { encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
@@ -451,19 +452,10 @@ export default function App() {
     source?: string;
     fetchedAt?: string;
     valuationScope?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        const ageMs = Date.now() - Date.parse(String(parsed?.fetchedAt || ''));
-        if (parsed?.source === 'wise_live_api' && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 24 * 60 * 60 * 1000) {
-          return parsed;
-        }
-      } catch {}
-    }
-    return null;
-  });
+    success: true;
+    status: 'LIVE_PROVIDER_RESPONSE';
+    scopeEmail: string;
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -832,6 +824,7 @@ export default function App() {
     // Browser storage is not a source of current balances, prices, or signer authority.
     setHoldings(DEFAULT_HOLDINGS);
     setUsdBalance(DEFAULT_USD_BALANCE);
+    setWiseLiveBalance(null);
 
     try {
       const scopedTransactions = read('cb_transactions');
@@ -904,6 +897,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setWiseLiveBalance(null);
     fetch(buildApiUrl('/api/auth/logout'), {
       method: 'POST',
       headers: buildAuthHeaders(),
@@ -927,6 +921,7 @@ export default function App() {
   };
 
   const handleAuthExpired = () => {
+    setWiseLiveBalance(null);
     localStorage.removeItem('cb_auth_authenticated');
     localStorage.removeItem('cb_auth_email');
     localStorage.removeItem('cb_auth_name');
@@ -955,31 +950,31 @@ export default function App() {
   };
 
   const syncWiseLiveBalance = async () => {
+    const headers = buildAuthHeaders();
+    const sameSession = () => headers.Authorization && headers.Authorization === buildAuthHeaders().Authorization;
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
+        headers, credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000)
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && typeof data.totalUSD === 'number') {
-          const wiseObj = {
-            cadBalance: data.cadBalance || 0,
-            usdBalance: data.usdBalance || 0,
-            totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || '',
-            accountNumber: data.accountNumber || '',
-            routingNumber: data.routingNumber || '',
-            bankName: data.bankName || '',
-            source: data.source,
-            fetchedAt: data.fetchedAt || data.generatedAt,
-            valuationScope: data.valuationScope
-          };
-          setWiseLiveBalance(wiseObj);
-          localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
-        }
-      }
+      const data = res.ok ? await res.json() : null;
+      if (!sameSession()) return;
+      if (verifiedWiseUsd(data) === null) { setWiseLiveBalance(null); return; }
+      if (typeof data.cadBalance !== 'number' || !Number.isFinite(data.cadBalance)) { setWiseLiveBalance(null); return; }
+      setWiseLiveBalance({
+        cadBalance: data.cadBalance,
+        usdBalance: data.usdBalance,
+        totalUSD: data.usdBalance,
+        profileName: data.profileName || '',
+        accountNumber: data.accountNumber || '',
+        routingNumber: data.routingNumber || '',
+        bankName: data.bankName || '',
+        source: data.source,
+        fetchedAt: data.fetchedAt || data.generatedAt,
+        valuationScope: data.valuationScope,
+        success: true, status: 'LIVE_PROVIDER_RESPONSE', scopeEmail: userEmail
+      });
     } catch (e) {
+      if (sameSession()) setWiseLiveBalance(null);
       console.warn('Failed to sync Wise live balance:', e);
     }
   };
@@ -1673,6 +1668,13 @@ export default function App() {
   const liveCashBalance = usdBalance;
 
   const netWorth = cryptoTotalValue + liveCashBalance;
+  // Read-only provider display is separate from legacy transaction controls and watch observations.
+  const verifiedWiseBalance = isAuthenticated && wiseLiveBalance?.scopeEmail === userEmail ? verifiedWiseUsd(wiseLiveBalance) : null;
+  const verifiedPortfolio = summarizeVerifiedBalances(
+    isAuthenticated && ownerSync.state?.status === 'Refreshed' && ownerSync.state.scope.email === userEmail ? unifiedAssetSnapshot : null,
+    verifiedWiseBalance
+  );
+  const providerAmountText = (value: number | null) => value === null ? 'Unavailable' : `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
@@ -2394,7 +2396,8 @@ export default function App() {
         holdings={holdings}
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
-        portfolioValue={netWorth}
+        portfolioValue={verifiedPortfolio.netWorthUsd}
+        wiseUsdBalance={verifiedWiseBalance}
         onOpenSendReceive={(act) => {
           setSendReceiveAction(act);
           setIsSendReceiveOpen(true);
@@ -2459,15 +2462,15 @@ export default function App() {
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                           Total Net Worth ({getCurrencySymbol(citizenship)})
                         </span>
-                        <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
+                        <span className="px-2.5 py-0.5 bg-gray-50 text-gray-600 text-[10px] font-black rounded-full border border-gray-200 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                          TOTAL NOT VERIFIED
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
                       <div className="mt-2 flex items-baseline space-x-3 select-none">
                         <span className="text-3xl sm:text-5xl font-black text-gray-900 tracking-tight font-mono">
-                          ${formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {verifiedPortfolio.netWorthUsd === null ? 'Unavailable' : providerAmountText(formatBalanceByCurrency(verifiedPortfolio.netWorthUsd, citizenship))}
                         </span>
                       </div>
 
@@ -2546,9 +2549,8 @@ export default function App() {
                       netWorthChangeUSD >= 0 ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-rose-700 bg-rose-50 border border-rose-200'
                     }`}>
                       {netWorthChangeUSD >= 0 ? <TrendingUp className="w-4 h-4 mr-1 text-emerald-600" /> : <TrendingDown className="w-4 h-4 mr-1 text-rose-600" />}
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}${formatBalanceByCurrency(netWorthChangeUSD, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      <span className="mx-1 text-gray-400">|</span>
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span>
+                      <span>{verifiedPortfolio.netWorthUsd === null ? '24h change unavailable' : `${netWorthChangeUSD >= 0 ? '+' : ''}${providerAmountText(formatBalanceByCurrency(netWorthChangeUSD, citizenship))}`}</span>
+                      {verifiedPortfolio.netWorthUsd !== null && <><span className="mx-1 text-gray-400">|</span><span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span></>}
                     </div>
                     <span className="text-xs text-gray-400 font-semibold">
                       All-Time Yield: <strong className="text-emerald-600">+14.2%</strong>
@@ -2561,9 +2563,7 @@ export default function App() {
                     <div className="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                       <span>24h Range Indicator</span>
                       <span className="text-gray-700 font-mono">
-                        Low: ${formatBalanceByCurrency(netWorth * 0.982, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        {' — '}
-                        High: ${formatBalanceByCurrency(netWorth * 1.018, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        {verifiedPortfolio.netWorthUsd === null ? 'Unavailable' : `${providerAmountText(formatBalanceByCurrency(netWorth * 0.982, citizenship))} — ${providerAmountText(formatBalanceByCurrency(netWorth * 1.018, citizenship))}`}
                       </span>
                     </div>
                     <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden relative">
@@ -2581,14 +2581,14 @@ export default function App() {
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Fiat Cash & Payouts</span>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className={`w-2 h-2 rounded-full ${verifiedPortfolio.cashUsd === null ? 'bg-gray-400' : 'bg-emerald-500'}`} />
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {providerAmountText(verifiedPortfolio.cashUsd)} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
-                        Synced with Stripe & Bank Direct
+                        {verifiedPortfolio.cashSources.length ? `Provider USD subtotal: ${verifiedPortfolio.cashSources.join(', ')} (not payout authority)` : 'No verified provider cash balance'}
                       </p>
                     </div>
                     <button
@@ -2603,17 +2603,17 @@ export default function App() {
                   {/* Card 2: Active Crypto Portfolio */}
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Crypto Backing</span>
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Exchange Holdings</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-md border border-emerald-200">
-                        {holdings.length} Assets
+                        {verifiedPortfolio.brokerageSources.length ? `${verifiedPortfolio.brokerageAssetCount} non-USD positions` : 'Unverified'}
                       </span>
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        {unifiedAssetSnapshot?.success ? `$${(netWorth - liveCashBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })}` : 'Unavailable'} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {providerAmountText(verifiedPortfolio.brokerageUsd)} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium truncate">
-                        Top Holding: <strong className="text-gray-700">{selectedAssetSymbol}</strong>
+                        {verifiedPortfolio.brokerageSources.length ? `Provider non-USD subtotal: ${verifiedPortfolio.brokerageSources.join(', ')}` : 'No verified exchange response'}
                       </p>
                     </div>
                     <button
@@ -2706,7 +2706,7 @@ export default function App() {
                 <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-2 bg-gray-50/50">
                   <div className="flex items-center space-x-2">
                     <Wallet className="h-4.5 w-4.5 text-gray-500" />
-                    <h3 className="text-sm font-bold text-gray-900">Your Balances</h3>
+                    <h3 className="text-sm font-bold text-gray-900">Legacy Balance Controls (Unverified)</h3>
                     <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2.5 py-0.5 rounded-full border border-blue-200/60">
                       Best to Least
                     </span>
@@ -2735,6 +2735,7 @@ export default function App() {
                           key={row.id}
                           row={row}
                           liveCashBalance={liveCashBalance}
+                          displayCashBalance={verifiedPortfolio.cashUsd}
                           onOpenCashModal={handleOpenCashModal}
                           onSelectCoin={handleSelectCoin}
                           onQuickBacking={handleQuickBacking}

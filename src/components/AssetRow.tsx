@@ -19,6 +19,7 @@ export interface AssetRowData {
 export interface AssetRowProps {
   row: AssetRowData;
   liveCashBalance: number;
+  displayCashBalance?: number | null;
   onOpenCashModal: (action: 'deposit' | 'withdraw') => void;
   onSelectCoin: (coin: Coin) => void;
   onQuickBacking: (symbol: string) => void;
@@ -31,6 +32,7 @@ export interface AssetRowProps {
 export const AssetRow: React.FC<AssetRowProps> = React.memo(({
   row,
   liveCashBalance,
+  displayCashBalance,
   onOpenCashModal,
   onSelectCoin,
   onQuickBacking,
@@ -48,17 +50,17 @@ export const AssetRow: React.FC<AssetRowProps> = React.memo(({
           </div>
           <div>
             <div className="text-sm font-bold">USD Cash</div>
-            <div className="text-xs text-gray-400 font-medium">Fiat Cash Balance</div>
+            <div className="text-xs text-gray-400 font-medium">{displayCashBalance === undefined ? 'Fiat Cash Balance' : 'Provider-reported USD subtotal'}</div>
           </div>
         </td>
         <td className="px-6 py-4 text-right">
           <div className="text-sm font-bold text-gray-900 font-mono">
-            ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            {displayCashBalance === null ? 'Unavailable' : `$${(displayCashBalance ?? liveCashBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
           </div>
         </td>
         <td className="px-6 py-4 text-right">
           <span className="text-xs text-gray-500 font-mono font-semibold">
-            {row.allocation.toFixed(1)}%
+            {displayCashBalance === undefined ? `${row.allocation.toFixed(1)}%` : '—'}
           </span>
         </td>
         <td className="px-6 py-4 text-right font-mono text-gray-500 text-xs">
