@@ -93,7 +93,8 @@ import {
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
-import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
+import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution, listVaultMetadata } from './lib/vault-storage';
+import { readExistingVaultStartup, type ExistingVaultStartupState, type StartupVaultSelection } from './lib/existing-vault-startup';
 import { useOwnerSync } from './lib/use-owner-sync';
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
 import { initialAppTab } from './lib/u7-entry-route';
@@ -649,6 +650,85 @@ export default function App() {
   const handleWalletAddressChange = useCallback((newAddr: string) => {
     setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
   }, []);
+
+  // The existing encrypted browser vault is discovered separately from the
+  // connected signer. A fresh canonical account read is required for a match.
+  const [vaultStartupRecord, setVaultStartupRecord] = useState<{ scope: typeof providerScope; state: ExistingVaultStartupState } | null>(null);
+  const [startupVaultRoute, setStartupVaultRoute] = useState<{ scope: typeof providerScope; vault: StartupVaultSelection; sessionCurrent: () => boolean } | null>(null);
+  const startupRequest = useRef<AbortController | null>(null);
+  const startupTab = useRef(currentTab);
+  startupTab.current = currentTab;
+  const readStartupVault = async (scope: typeof providerScope, controller: AbortController) => {
+    const authorization = buildAuthHeaders().Authorization;
+    const sessionCurrent = () => !controller.signal.aborted && scope.authenticated && hasSessionToken()
+      && providerScopeRef.current === scope && buildAuthHeaders().Authorization === authorization;
+    const state = await readExistingVaultStartup({
+      scopeEmail: scope.email,
+      isCurrent: sessionCurrent,
+      readRegistered: async () => {
+        // Use the existing same-origin canonical session cookie, not an integration key.
+        const response = await fetch('/api/assets/registered-wallets', {
+          signal: controller.signal, credentials: 'include', cache: 'no-store', redirect: 'error',
+          headers: { Accept: 'application/json' }
+        });
+        if (!response.ok) throw Error('REGISTERED_WALLETS_UNAVAILABLE');
+        return response.json();
+      },
+      listMetadata: () => listVaultMetadata({ requireRecordIdentity: true })
+    });
+    return { state, sessionCurrent };
+  };
+  useEffect(() => {
+    // Account changes (including logout) invalidate any old scoped view.
+    setStartupVaultRoute(null);
+    setVaultStartupRecord(null);
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || ['cb_auth_jwt_token', 'cb_auth_authenticated', 'cb_auth_email'].includes(event.key)) {
+        startupRequest.current?.abort();
+        setStartupVaultRoute(null);
+        setVaultStartupRecord(null);
+      }
+    };
+    window.addEventListener('storage', changed);
+    return () => { startupRequest.current?.abort(); window.removeEventListener('storage', changed); };
+  }, [providerScope]);
+  useEffect(() => {
+    if (currentTab !== 'wallet' || !providerScope.authenticated || !hasSessionToken()) return;
+    const controller = new AbortController();
+    startupRequest.current?.abort();
+    startupRequest.current = controller;
+    setVaultStartupRecord({ scope: providerScope, state: { status: 'checking' } });
+    void readStartupVault(providerScope, controller).then(({ state, sessionCurrent }) => {
+      if (state && sessionCurrent()) setVaultStartupRecord({ scope: providerScope, state });
+    }).catch(() => {
+      if (!controller.signal.aborted && providerScopeRef.current === providerScope)
+        setVaultStartupRecord({ scope: providerScope, state: { status: 'unavailable' } });
+    });
+    return () => {
+      controller.abort();
+      if (startupRequest.current === controller) startupRequest.current = null;
+    };
+  }, [currentTab, providerScope]);
+  const openExistingVault = async (selection: StartupVaultSelection) => {
+    if (!providerScope.authenticated || startupTab.current !== 'wallet' || !hasSessionToken()) return;
+    // Revalidate the exact account and local metadata at the time of opening.
+    const controller = new AbortController();
+    startupRequest.current?.abort();
+    startupRequest.current = controller;
+    try {
+      const { state, sessionCurrent } = await readStartupVault(providerScope, controller);
+      if (!state || !sessionCurrent() || startupTab.current !== 'wallet') return;
+      setVaultStartupRecord({ scope: providerScope, state });
+      if (state.status !== 'matched' || state.vault.id !== selection.id || state.vault.address !== selection.address) return;
+      setStartupVaultRoute({ scope: providerScope, vault: state.vault, sessionCurrent });
+      setCurrentTab('existing-vault');
+    } catch {
+      if (!controller.signal.aborted && providerScopeRef.current === providerScope)
+        setVaultStartupRecord({ scope: providerScope, state: { status: 'unavailable' } });
+    }
+  };
+  const visibleVaultStartup = vaultStartupRecord?.scope === providerScope && providerScope.authenticated ? vaultStartupRecord.state : undefined;
+  const visibleStartupRoute = startupVaultRoute?.scope === providerScope && startupVaultRoute.sessionCurrent() ? startupVaultRoute : null;
 
   // The connected-wallet indicator represents EIP-1193 account access only.
   // Public registry/watch addresses never become a signer or a login credential.
@@ -3149,6 +3229,8 @@ export default function App() {
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
+                vaultStartup={visibleVaultStartup}
+                onOpenExistingVault={openExistingVault}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
                 onAddressChange={handleWalletAddressChange}
@@ -3158,6 +3240,18 @@ export default function App() {
                 }}
               />
             </ErrorBoundary>
+          </div>
+        )}
+
+        {/* --- Existing matched encrypted vault: no arbitrary vault fallback --- */}
+        {currentTab === 'existing-vault' && (
+          <div className="max-w-7xl mx-auto space-y-4">
+            <button type="button" className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200" onClick={() => { startupRequest.current?.abort(); setStartupVaultRoute(null); setCurrentTab('wallet'); }}>Back to wallet</button>
+            {visibleStartupRoute ? (
+              <ErrorBoundary name="ExistingVaultStartup">
+                <VaultSecurityPanel key={visibleStartupRoute.vault.id} startupSelection={visibleStartupRoute.vault} startupSessionCurrent={visibleStartupRoute.sessionCurrent} />
+              </ErrorBoundary>
+            ) : <p className="text-slate-300">The existing vault reference is no longer available for this session. Return to the wallet to check again.</p>}
           </div>
         )}
 

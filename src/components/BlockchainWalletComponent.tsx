@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ethers } from 'ethers';
 import { buildApiUrl } from '../lib/api-client';
+import type { ExistingVaultStartupState, StartupVaultSelection } from '../lib/existing-vault-startup';
 import UnifiedAssetInventoryPanel from './UnifiedAssetInventoryPanel';
 import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
@@ -235,6 +236,8 @@ export interface BlockchainWalletComponentProps {
   onUnifiedAssetSnapshot?: (snapshot: any) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
+  vaultStartup?: ExistingVaultStartupState;
+  onOpenExistingVault?: (vault: StartupVaultSelection) => void;
   className?: string;
 }
 
@@ -248,6 +251,8 @@ export default function BlockchainWalletComponent({
   onUnifiedAssetSnapshot,
   onAddTransaction,
   onAddressChange,
+  vaultStartup,
+  onOpenExistingVault,
   className = ''
 }: BlockchainWalletComponentProps) {
   // Active Network State
@@ -561,7 +566,10 @@ export default function BlockchainWalletComponent({
     const restoreAccount = async () => {
       try {
         const accounts = await provider.request({ method: 'eth_accounts' });
-        if (disposed || !Array.isArray(accounts) || !accounts.length || !ethers.isAddress(accounts[0])) return;
+        if (disposed) return;
+        if (!Array.isArray(accounts) || !accounts.length || !ethers.isAddress(accounts[0])) {
+          setBrowserWalletAccount(null); setIsBrowserWalletConnected(false); return;
+        }
         const account = accounts[0];
         setBrowserWalletAccount(account);
         setIsBrowserWalletConnected(true);
@@ -577,7 +585,7 @@ export default function BlockchainWalletComponent({
       } catch { /* no previously authorized account; do not prompt */ }
     };
     const handleAccountsChanged = (accounts: string[]) => {
-      if (!accounts?.length) {
+      if (!accounts?.length || !ethers.isAddress(accounts[0])) {
         setBrowserWalletAccount(null);
         setIsBrowserWalletConnected(false);
         if (!clientPrivateKey) setWalletAddress(defaultAddress);
@@ -597,12 +605,15 @@ export default function BlockchainWalletComponent({
       if (network) { setSelectedNetwork(network); setActiveRpc(network.rpcUrl); setSelectedToken(network.symbol); setSwapFromToken(network.symbol); }
     };
     void restoreAccount();
+    const handleDisconnect = () => handleAccountsChanged([]);
     provider.on?.('accountsChanged', handleAccountsChanged);
     provider.on?.('chainChanged', handleChainChanged);
+    provider.on?.('disconnect', handleDisconnect);
     return () => {
       disposed = true;
       provider.removeListener?.('accountsChanged', handleAccountsChanged);
       provider.removeListener?.('chainChanged', handleChainChanged);
+      provider.removeListener?.('disconnect', handleDisconnect);
     };
   }, [defaultAddress, clientPrivateKey, onAddressChange, registerConnectedWatchAddress]);
 
@@ -916,6 +927,21 @@ export default function BlockchainWalletComponent({
   return (
     <div className={`bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl ${className}`}>
       <div className="p-4"><UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot} compact /></div>
+      {vaultStartup && (
+        <section aria-label="Existing encrypted vault" className="p-4 border-y border-slate-700 text-sm text-slate-200">
+          {vaultStartup.status === 'matched' ? (
+            <>
+              <p className="font-semibold">Existing encrypted vault — locked</p>
+              <p className="font-mono break-all">{vaultStartup.vault.address}</p>
+              <p className="text-xs text-slate-400">Public metadata matches a registered account address. Signing and spendability are not established.</p>
+              {onOpenExistingVault && <button type="button" className="mt-2 rounded-lg bg-slate-800 border border-slate-600 px-3 py-1.5" onClick={() => onOpenExistingVault(vaultStartup.vault)}>Open existing encrypted vault</button>}
+            </>
+          ) : <p>{vaultStartup.status === 'checking' ? 'Checking for the existing encrypted vault…' :
+            vaultStartup.status === 'not-found' ? 'No matching existing encrypted vault metadata is available in this browser.' :
+            vaultStartup.status === 'ambiguous' ? 'Multiple existing vaults match this account. No vault was selected automatically.' :
+            'Existing vault metadata could not be checked.'}</p>}
+        </section>
+      )}
       {/* Header Bar */}
       <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -925,9 +951,8 @@ export default function BlockchainWalletComponent({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-bold text-white tracking-tight">On-Chain Web3 Self-Custody Wallet</h2>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Key Authority Active
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-600">
+                {isBrowserWalletConnected && browserWalletAccount ? 'Browser wallet connected' : 'Signer not connected'}
               </span>
             </div>
             <p className="text-xs text-slate-400">

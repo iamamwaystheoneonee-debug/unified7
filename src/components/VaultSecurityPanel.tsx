@@ -1,5 +1,6 @@
 import ConsolidationReview from './ConsolidationReview';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { scopeSelectedVaultMetadata, type StartupVaultSelection } from '../lib/existing-vault-startup';
 import { 
   Shield, 
   Key, 
@@ -51,7 +52,7 @@ import { KeystoreBackupModal } from './KeystoreBackupModal';
 const VAULT_PROOF_SIGNER = '0x4d88CBF1dcBc0eC58799EE7C3eDB3F554B52cfB7';
 const VAULT_PROOF_HASH = '0x4c31a83fab6fb2d96993477a551d92482658adf81d4b56eed3df17854cb58f4c';
 
-export const VaultSecurityPanel: React.FC = () => {
+export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelection; startupSessionCurrent?: () => boolean }> = ({ startupSelection, startupSessionCurrent }) => {
   const [vaults, setVaults] = useState<VaultMetadata[]>([]);
   const [selectedVaultId, setSelectedVaultId] = useState<string>('');
   const [passphrase, setPassphrase] = useState<string>('');
@@ -114,21 +115,42 @@ export const VaultSecurityPanel: React.FC = () => {
     setVaultSendReview(null);
   }, [selectedVaultId]);
 
-  // Refresh stored vaults from local encrypted IndexedDB
+  // Refresh stored vaults from local encrypted IndexedDB. A scoped startup
+  // route never falls through to the first arbitrary browser vault.
+  const refreshSequence = useRef(0);
   const refreshVaults = useCallback(async () => {
+    const generation = ++refreshSequence.current;
+    const current = () => refreshSequence.current === generation && (!startupSelection || startupSessionCurrent?.() === true);
+    if (!current()) return;
     try {
-      const list = await listVaultMetadata();
-      setVaults(list);
-      if (list && list.length > 0 && !selectedVaultId) {
-        setSelectedVaultId(list[0]?.id || '');
+      const list = await listVaultMetadata(startupSelection ? { requireRecordIdentity: true } : undefined);
+      if (!current()) return;
+      if (startupSelection) {
+        const scoped = scopeSelectedVaultMetadata(startupSelection, list);
+        setVaults(scoped);
+        setSelectedVaultId(scoped[0]?.id || '');
+        if (!scoped.length) {
+          setDecryptedSecrets(null);
+          setRevealedPrivateKey(null);
+          setVaultSendReview(null);
+          setError('The selected existing vault no longer matches the authenticated account. Return to the wallet to check again.');
+        }
+      } else {
+        setVaults(list);
+        if (list && list.length > 0 && !selectedVaultId) setSelectedVaultId(list[0]?.id || '');
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to list local vaults.');
+      if (!current()) return;
+      if (startupSelection) {
+        setVaults([]); setSelectedVaultId(''); setDecryptedSecrets(null); setRevealedPrivateKey(null); setVaultSendReview(null);
+        setError('Existing vault metadata is unavailable in this browser.');
+      } else setError(err.message || 'Failed to list local vaults.');
     }
-  }, [selectedVaultId]);
+  }, [selectedVaultId, startupSelection, startupSessionCurrent]);
 
   useEffect(() => {
-    refreshVaults();
+    void refreshVaults();
+    return () => { refreshSequence.current++; };
   }, [refreshVaults]);
 
   // Recalculate Wormhole bridge quote whenever parameters change
@@ -358,8 +380,20 @@ export const VaultSecurityPanel: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const { secrets } = await loadAndDecryptVault(selectedVaultId, passphrase);
-      setDecryptedSecrets(secrets);
+      if (startupSelection) {
+        if (startupSessionCurrent?.() !== true || selectedVaultId !== startupSelection.id || !selectedVault ||
+            !scopeSelectedVaultMetadata(startupSelection, [selectedVault]).length) throw new Error('Existing vault selection changed');
+        // Explicit passphrase unlock only. Reuse the existing address-matching
+        // deterministic signer loader; no challenge, proof, or signature is produced.
+        const unlockGeneration = refreshSequence.current;
+        const { secrets, metadata } = await getVaultDeterministicSigner(selectedVaultId, passphrase);
+        if (refreshSequence.current !== unlockGeneration || startupSessionCurrent?.() !== true || !scopeSelectedVaultMetadata(startupSelection, [metadata]).length)
+          throw new Error('Existing vault selection changed');
+        setDecryptedSecrets(secrets);
+      } else {
+        const { secrets } = await loadAndDecryptVault(selectedVaultId, passphrase);
+        setDecryptedSecrets(secrets);
+      }
       setShowPhrase(false);
       setSuccessMessage('Vault successfully unlocked and decrypted in memory.');
     } catch (err: any) {
@@ -644,6 +678,14 @@ export const VaultSecurityPanel: React.FC = () => {
 
   const words = decryptedSecrets?.mnemonic ? decryptedSecrets.mnemonic.trim().split(/\s+/) : [];
 
+  if (startupSelection && (!selectedVault || startupSessionCurrent?.() !== true)) {
+    return <section id="vault-security-panel" className="p-6 rounded-xl border border-slate-700 text-slate-200">
+      <p>{error || 'Checking the selected existing encrypted vault…'}</p>
+      <button type="button" className="mt-2 rounded-lg border border-slate-600 px-3 py-1.5" onClick={refreshVaults}>Refresh existing vault metadata</button>
+    </section>;
+  }
+
+
   return (
     <div id="vault-security-panel" className="bg-slate-900 border border-slate-800 rounded-xl p-6 text-slate-100 max-w-4xl mx-auto shadow-2xl space-y-8">
       {/* Header */}
@@ -707,6 +749,7 @@ export const VaultSecurityPanel: React.FC = () => {
         <p className="text-[11px] text-slate-500">These fields describe stored metadata only. They do not prove a passphrase works, that a signer matches an address, or that assets are owned or spendable. Use the explicit signer check separately after selecting and unlocking a vault.</p>
       </section>
 
+      {!startupSelection && <>
       {/* Target Authority Address & Deterministic Sync Banner */}
       <div className="p-4 bg-slate-950/80 border border-indigo-500/30 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="space-y-1">
@@ -763,6 +806,8 @@ export const VaultSecurityPanel: React.FC = () => {
         </div>
       )}
 
+      </>}
+
       {/* Alert Banners */}
       {error && (
         <div className="p-4 bg-red-950/40 border border-red-800/60 rounded-lg flex items-center space-x-3 text-red-200 text-sm">
@@ -815,6 +860,7 @@ export const VaultSecurityPanel: React.FC = () => {
         </div>
       </div>
 
+      {!startupSelection && <>
       <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
         <label className="block text-xs font-semibold text-slate-300">
           <span>{isSigningVaultProof ? 'Signing vault proof…' : 'Sign vault proof file'}</span>
@@ -828,6 +874,8 @@ export const VaultSecurityPanel: React.FC = () => {
         )}
       </div>
 
+      </>}
+
       {/* Action Controls */}
       <div className="flex flex-wrap gap-3">
         <button
@@ -836,9 +884,10 @@ export const VaultSecurityPanel: React.FC = () => {
           className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition flex items-center space-x-2 cursor-pointer shadow-md shadow-indigo-600/20"
         >
           <Unlock className="w-4 h-4" />
-          <span>Unlock & View Recovery Phrase</span>
+          <span>{startupSelection ? 'Unlock existing encrypted vault' : 'Unlock & View Recovery Phrase'}</span>
         </button>
 
+        {!startupSelection && <>
         <button
           onClick={() => setShowDeterministicModal(true)}
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-indigo-300 text-sm font-medium rounded-lg transition flex items-center space-x-2 border border-indigo-500/30 cursor-pointer"
@@ -863,6 +912,7 @@ export const VaultSecurityPanel: React.FC = () => {
           <FileCode className="w-4 h-4 text-indigo-400" />
           <span>Keystore Backup & Recovery</span>
         </button>
+        </>}
       </div>
 
       {/* Deterministic Derivation Modal / Dialog */}
@@ -1343,6 +1393,7 @@ export const VaultSecurityPanel: React.FC = () => {
         </div>
       </div>
 
+      {!startupSelection && <>
       {/* Keystore Backup & Recovery Modal */}
       <ConsolidationReview refresh={refreshVaults} verified={[
         ...(syncProof?.isValid && syncProof.recoveredSigner === syncProof.expectedAddress ? [syncProof.recoveredSigner] : []),
@@ -1358,6 +1409,7 @@ export const VaultSecurityPanel: React.FC = () => {
           setSuccessMessage('Keystore imported successfully! Vault list updated.');
         }}
       />
+      </>}
     </div>
   );
 };

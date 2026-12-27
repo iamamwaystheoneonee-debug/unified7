@@ -636,7 +636,7 @@ export async function loadAndDecryptVault(
 /**
  * List all non-sensitive metadata for saved vaults in IndexedDB
  */
-export async function listVaultMetadata(): Promise<VaultMetadata[]> {
+export async function listVaultMetadata(options?: { requireRecordIdentity?: boolean }): Promise<VaultMetadata[]> {
   const db = await getVaultDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([VAULT_STORE_NAME], 'readonly');
@@ -645,6 +645,10 @@ export async function listVaultMetadata(): Promise<VaultMetadata[]> {
 
     getAllReq.onsuccess = () => {
       const records: EncryptedVaultRecord[] = getAllReq.result || [];
+      if (options?.requireRecordIdentity && records.some(r => !r?.metadata || !r.id || r.id !== r.metadata.id)) {
+        reject(new Error('Invalid local vault metadata identity'));
+        return;
+      }
       const metaList = records.map((r) => r.metadata);
       resolve(metaList);
     };
