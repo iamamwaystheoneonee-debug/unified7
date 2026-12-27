@@ -451,7 +451,17 @@ async function main(recoveryOnly = false) {
     const submitted = '0xcccccccccccccccccccccccccccccccccccccccc';
     const postWatch = await fetch(base + '/api/assets/wallet-addresses', { method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: submitted }] }) });
-    assert(postWatch.status === 200, 'Fixture watch address registration must succeed.');
+    const watchReceipt = await postWatch.json();
+    assert(postWatch.status === 200 && watchReceipt.scopeEmail === registeredBody.scopeEmail && watchReceipt.ownership === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' && watchReceipt.balancesChanged === false,
+      'Fixture watch registration must confirm the current account and read-only classification.');
+    const mismatch = await fetch(base + '/api/assets/wallet-addresses', { method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json', 'X-U7-Expected-Account': 'other@example.test' },
+      body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: '0x' + 'de'.repeat(20) }] }) });
+    assert(mismatch.status === 409, 'Watch-only registration must reject a stale expected account before saving.');
+    const explicitWatch = await fetch(base + '/api/assets/wallet-addresses', { method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json', 'X-U7-Expected-Account': registeredBody.scopeEmail },
+      body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: submitted }] }) });
+    const explicitReceipt = await explicitWatch.json();
+    assert(explicitWatch.status === 200 && explicitReceipt.added === 0 && explicitReceipt.scopeEmail === registeredBody.scopeEmail,
+      'Repeated explicit watch registration must be idempotent and scoped.');
     const afterWatch = await fetch(base + registeredEndpoint, { headers: { cookie } });
     assert(afterWatch.status === 200 && !(await afterWatch.json()).addresses.includes(submitted),
       'Submitted watch addresses must never become startup registered-wallet candidates.');

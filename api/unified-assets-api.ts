@@ -157,7 +157,16 @@ unifiedAssetsRouter.get('/api/circle/balances', requireAuthenticatedUser, async 
 // Register public addresses submitted by the authenticated profile. These are watch targets only,
 // never proof of ownership, signing authority, or spendability.
 unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUser, async (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
   try {
+    const accounts = db.execute('SELECT * FROM users WHERE id = ?', [req.user.id]);
+    const account = Array.isArray(accounts) && accounts.find((row: any) => row?.id === req.user.id);
+    const scopeEmail = typeof account?.email === 'string' ? account.email.trim().toLowerCase() : '';
+    if (!scopeEmail) return res.status(401).json({ error: 'AUTHENTICATION_REQUIRED' });
+    const expected = req.get('X-U7-Expected-Account');
+    if (expected !== undefined && expected.trim().toLowerCase() !== scopeEmail) {
+      return res.status(409).json({ success: false, error: 'WALLET_WATCH_SCOPE_CHANGED' });
+    }
     const submitted = Array.isArray(req.body?.addresses) ? req.body.addresses : [];
     if (submitted.length < 1 || submitted.length > 50) {
       return res.status(400).json({ success: false, error: 'INVALID_WALLET_ADDRESS_BATCH', message: 'Submit between 1 and 50 public addresses.' });
@@ -174,7 +183,7 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
     }
     const inserted = db.registerWatchAddresses(String(req.user.id), valid);
     console.info('[U7_SYNC] authenticated public watch registration', { requested: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' });
-    return res.status(200).json({ success: true, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
+    return res.status(200).json({ success: true, scopeEmail, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
   } catch (error) {
     return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
   }

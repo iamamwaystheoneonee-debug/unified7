@@ -7314,38 +7314,53 @@ app.get('/api/transactions/spendability', requireAuth, requireMfa, async (req: a
 
     const readinessMissing = await getMissingProductionReadinessConfig();
 
+    // Configuration presence is not evidence of authority or an executable
+    // settlement rail. The hosted send/trade/withdraw routes still require
+    // verified, operation-bound reconciliation and must not advertise funds
+    // as spendable based on deployment variables alone.
     const rails = {
       walletSend: {
         spendable: false,
-        reason: 'U7 wallet signing and broadcasting are available only in the local Termux environment.'
+        status: 'LOCAL_SIGNER_UNVERIFIED',
+        reason: 'Local wallet signing must be verified on the original device; hosted status cannot attest to it.'
       },
       bitcoinNativeSend: {
-        spendable: canUseBitcoinNativeSend,
+        spendable: false,
+        configured: hasBitcoinCustodyConfig,
+        status: !hasBitcoinCustodyConfig ? 'NOT_CONFIGURED' : canUseBitcoinNativeSend ? 'CONFIGURED_UNVERIFIED' : 'ACCOUNT_AUTHORIZATION_REQUIRED',
         reason: canUseBitcoinNativeSend
-          ? 'Bitcoin RPC, signing key, source address, and explicit broadcast enablement are configured.'
+          ? 'Bitcoin custody settings are present; signer-bound execution and settlement are not verified by this check.'
           : !hasBitcoinCustodyConfig
-            ? 'BTC_ENABLE_BROADCAST, BTC_RPC_URL, BTC_SIGNING_WIF, and BTC_SOURCE_ADDRESS are required.'
+            ? 'Bitcoin RPC, custody settings, source address and explicit broadcast enablement are required.'
             : 'This account is not authorized for Bitcoin wallet send operations.'
       },
       exchangeTradeAndSwap: {
-        spendable: hasExchange,
-        reason: hasExchange ? 'At least one exchange provider is configured.' : 'Coinbase or Kraken credentials are required.'
+        spendable: false,
+        configured: hasExchange,
+        status: hasExchange ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+        reason: hasExchange ? 'Exchange settings are present; live provider authorization, quote and fill reconciliation are not verified.' : 'Coinbase or Kraken credentials are required.'
       },
       eTransferAndBankSettlement: {
-        spendable: hasExchange && hasEmail,
+        spendable: false,
+        configured: hasExchange && hasEmail,
+        status: hasExchange && hasEmail ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
         reason: hasExchange && hasEmail
-          ? 'Exchange and email providers are configured.'
-          : 'Requires exchange credentials and email delivery provider.'
+          ? 'Exchange and email settings are present; authenticated bank execution and settlement are not verified.'
+          : 'Existing exchange and email settings are incomplete; no bank execution or settlement is verified.'
       },
       atm: {
-        spendable: hasExchange,
-        reason: hasExchange ? 'Exchange provider configured for ATM settlement rails.' : 'Coinbase or Kraken credentials are required.'
+        spendable: false,
+        configured: hasExchange,
+        status: hasExchange ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
+        reason: hasExchange ? 'Exchange settings are present; ATM execution and settlement are not verified.' : 'Coinbase or Kraken credentials are required.'
       },
       withdrawalDisbursement: {
-        spendable: hasExchange && hasEmail,
+        spendable: false,
+        configured: hasExchange && hasEmail,
+        status: hasExchange && hasEmail ? 'CONFIGURED_UNVERIFIED' : 'NOT_CONFIGURED',
         reason: hasExchange && hasEmail
-          ? 'Disbursement rails are configured.'
-          : 'Requires exchange credentials and email provider for settlement notices.'
+          ? 'Exchange and email settings are present; authenticated payout execution and settlement are not verified.'
+          : 'Existing exchange and email settings are incomplete; no payout execution or settlement is verified.'
       }
     };
 

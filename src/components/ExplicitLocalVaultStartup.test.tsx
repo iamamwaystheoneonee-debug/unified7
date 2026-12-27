@@ -22,6 +22,7 @@ describe('independent existing local vault startup', () => {
     expect(result).toEqual({state: {status: 'matched', vault: {id: 'chosen', address: local}}, registeredAddresses: [registered], localRecordsPresent: true});
     const markup = view(local);
     expect(markup).toContain('Local self-custody vault');
+    expect(markup).toMatch(/<button(?:(?!\sdisabled=)[^>])*?>Track this public address \(read-only\)<\/button>/);
     expect(markup).toContain('unlock');
     expect(markup).toContain('separate from the registered wallet');
     expect(markup).not.toContain('private local label');
@@ -38,6 +39,7 @@ describe('independent existing local vault startup', () => {
     expect(readVaultAddressQuery('/dashboard', '?vaultAddress=' + local)).toBe('');
     expect(readVaultAddressQuery('/u7', '?vaultAddress=not-an-address')).toBe('');
     expect(view('invalid')).toMatch(/<button[^>]*disabled=""[^>]*>Open selected local vault<\/button>/);
+    expect(view('invalid')).toMatch(/<button[^>]*disabled=""[^>]*>Track this public address \(read-only\)<\/button>/);
     expect(view(local)).not.toContain('Unable to open');
     for (const listMetadata of [async () => [], async () => [{id: 'only', address: registered}], async () => [...records, {id: 'dup', address: local}]]) {
       const result = await readExistingVaultStartup({...args, explicitAddress: local, listMetadata});
