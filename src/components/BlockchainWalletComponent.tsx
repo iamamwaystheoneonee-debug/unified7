@@ -831,6 +831,8 @@ export default function BlockchainWalletComponent({
     setIsSending(true);
     setTxError(null);
     setTxSuccessHash(null);
+    let submittedHash: string | null = null;
+    let transferVerified = false;
 
     try {
       const { provider } = await getResilientProvider(activeRpc);
@@ -865,24 +867,73 @@ export default function BlockchainWalletComponent({
         signer = explicitSigner;
       }
 
+      // The displayed wallet can change independently of the injected browser
+      // account. Bind the actual signer to the user's selected wallet before
+      // submitting, not merely to the prior browser connection.
+      const signerAddress = ethers.getAddress(await signer.getAddress());
+      if (signerAddress !== ethers.getAddress(walletAddress)) {
+        throw new Error('The signing account does not match the displayed wallet address. Transaction blocked.');
+      }
+      const recipient = ethers.getAddress(recipientAddress);
       let txHash = '';
+      let receipt: ethers.TransactionReceipt | null;
+      let expectedTarget = recipient;
+      let tokenTransfer: { address: string; amount: bigint } | undefined;
+      let nativeAmount: bigint | undefined;
 
       if (selectedToken === selectedNetwork.symbol) {
+        nativeAmount = ethers.parseEther(sendAmount);
         const tx = await signer.sendTransaction({
-          to: recipientAddress,
-          value: ethers.parseEther(sendAmount)
+          to: recipient,
+          value: nativeAmount
         });
         txHash = tx.hash;
-        await tx.wait();
+        submittedHash = txHash;
+        receipt = await tx.wait();
       } else {
         const token = [...COMMON_ERC20_TOKENS, ...userImportedTokens].find(t => (t.chainId ?? 1) === selectedNetwork.chainId && t.symbol === selectedToken);
         if (!token) throw new Error('Token configuration not found');
-        const contract = new ethers.Contract(token.address, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
-        const tx = await contract.transfer(recipientAddress, ethers.parseUnits(sendAmount, token.decimals));
+        expectedTarget = ethers.getAddress(token.address);
+        const amount = ethers.parseUnits(sendAmount, token.decimals);
+        tokenTransfer = { address: expectedTarget, amount };
+        const contract = new ethers.Contract(expectedTarget, ['function transfer(address to, uint256 amount) returns (bool)'], signer);
+        const tx = await contract.transfer(recipient, amount);
         txHash = tx.hash;
-        await tx.wait();
+        submittedHash = txHash;
+        receipt = await tx.wait();
       }
 
+      if (!receipt || receipt.status !== 1 || !/^0x[0-9a-f]{64}$/i.test(txHash) || receipt.hash.toLowerCase() !== txHash.toLowerCase() ||
+        !Number.isSafeInteger(receipt.blockNumber) || receipt.blockNumber < 0 || !/^0x[0-9a-f]{64}$/i.test(receipt.blockHash) ||
+        !receipt.from || ethers.getAddress(receipt.from) !== signerAddress ||
+        !receipt.to || ethers.getAddress(receipt.to) !== expectedTarget) {
+        throw new Error('A successful mined receipt matching this transfer was not verified.');
+      }
+      if (tokenTransfer) {
+        const transferInterface = new ethers.Interface(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+        const matchingTransfer = receipt.logs.some(log => {
+          if (ethers.getAddress(log.address) !== tokenTransfer!.address) return false;
+          try {
+            const event = transferInterface.parseLog(log);
+            return Boolean(event && event.name === 'Transfer' && ethers.getAddress(event.args.from) === signerAddress &&
+              ethers.getAddress(event.args.to) === recipient && event.args.value === tokenTransfer!.amount);
+          } catch { return false; }
+        });
+        if (!matchingTransfer) throw new Error('The exact token transfer event was not verified in the mined receipt.');
+      } else {
+        // A receipt does not contain native value or calldata. Retrieve the
+        // actual mined transaction by its verified hash on the selected chain.
+        const mined = await provider.getTransaction(receipt.hash);
+        if (!mined || mined.hash.toLowerCase() !== txHash.toLowerCase() ||
+          mined.chainId !== BigInt(selectedNetwork.chainId) || mined.blockNumber !== receipt.blockNumber ||
+          !mined.blockHash || mined.blockHash.toLowerCase() !== receipt.blockHash.toLowerCase() ||
+          !mined.from || ethers.getAddress(mined.from) !== signerAddress ||
+          !mined.to || ethers.getAddress(mined.to) !== recipient || mined.value !== nativeAmount || mined.data !== '0x') {
+          throw new Error('The exact native transfer value and transaction were not verified on-chain.');
+        }
+      }
+
+      transferVerified = true;
       setTxSuccessHash(txHash);
       if (onTransactionSuccess) onTransactionSuccess(txHash);
       if (onAddTransaction) {
@@ -890,7 +941,10 @@ export default function BlockchainWalletComponent({
       }
       fetchBlockchainBalances();
     } catch (err: any) {
-      setTxError(err.message || 'Transaction failed');
+      const detail = err.message || 'Transaction failed';
+      setTxError(submittedHash && !transferVerified
+        ? `Transaction ${submittedHash} was submitted but could not be verified. Check the chain before retrying. ${detail}`
+        : detail);
     } finally {
       setIsSending(false);
     }
