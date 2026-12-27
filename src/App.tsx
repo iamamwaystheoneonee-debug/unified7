@@ -97,6 +97,7 @@ import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from '
 import { useOwnerSync } from './lib/use-owner-sync';
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
 import LocalVaultStartupPanel from './components/LocalVaultStartupPanel';
+import type { StartupVaultSelection } from './lib/existing-vault-startup';
 import { initialAppTab } from './lib/u7-entry-route';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
@@ -650,6 +651,33 @@ export default function App() {
   const handleWalletAddressChange = useCallback((newAddr: string) => {
     setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
   }, []);
+
+  // Exact scoped handoff from the existing locked-vault discovery panel.
+  const [startupVaultRoute, setStartupVaultRoute] = useState<{ scope: typeof providerScope; vault: StartupVaultSelection } | null>(null);
+  const startupScopeGeneration = useRef(0);
+  const startupScopeCurrent = useMemo(() => {
+    const scope = providerScope;
+    const generation = startupScopeGeneration.current;
+    const authorization = buildAuthHeaders().Authorization;
+    return () => {
+      try { return startupScopeGeneration.current === generation && scope.authenticated && hasSessionToken()
+        && providerScopeRef.current === scope && buildAuthHeaders().Authorization === authorization; }
+      catch { return false; }
+    };
+  }, [providerScope]);
+  useEffect(() => {
+    setStartupVaultRoute(null);
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || ['cb_auth_jwt_token', 'cb_auth_authenticated', 'cb_auth_email'].includes(event.key)) {
+        // Invalidate in-flight operations synchronously, before React renders.
+        startupScopeGeneration.current++;
+        setStartupVaultRoute(null);
+      }
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [providerScope]);
+  const visibleStartupRoute = startupVaultRoute?.scope === providerScope && startupScopeCurrent() ? startupVaultRoute : null;
 
   // The connected-wallet indicator represents EIP-1193 account access only.
   // Public registry/watch addresses never become a signer or a login credential.
@@ -3143,9 +3171,12 @@ export default function App() {
               </div>
               {ownerSync.state?.updated && <p className="mt-1 text-xs text-slate-400">Updated {ownerSync.state.updated.toLocaleTimeString()}</p>}
             </section>
-            {isAuthenticated && <LocalVaultStartupPanel key={userEmail}
-              registeredAddresses={ownerSync.state?.registeredAddresses}
-              onOpenVault={() => setCurrentTab('vault')} />}
+            {isAuthenticated && <LocalVaultStartupPanel key={userEmail} scopeEmail={userEmail} sessionCurrent={startupScopeCurrent}
+              onOpenVault={vault => {
+                if (!startupScopeCurrent()) return;
+                setStartupVaultRoute({ scope: providerScope, vault });
+                setCurrentTab('existing-vault');
+              }} />}
             <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
               connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
               authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
@@ -3162,6 +3193,18 @@ export default function App() {
                 }}
               />
             </ErrorBoundary>
+          </div>
+        )}
+
+        {/* --- Exact existing encrypted vault; never fall back to another local record --- */}
+        {currentTab === 'existing-vault' && (
+          <div className="max-w-7xl mx-auto space-y-4">
+            <button type="button" className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200" onClick={() => { setStartupVaultRoute(null); setCurrentTab('wallet'); }}>Back to wallet</button>
+            {visibleStartupRoute ? (
+              <ErrorBoundary name="ExistingVaultStartup">
+                <VaultSecurityPanel key={visibleStartupRoute.vault.id} startupSelection={visibleStartupRoute.vault} startupSessionCurrent={startupScopeCurrent} />
+              </ErrorBoundary>
+            ) : <p className="text-slate-300">The selected existing vault reference is no longer available for this session. Return to the wallet to check again.</p>}
           </div>
         )}
 
