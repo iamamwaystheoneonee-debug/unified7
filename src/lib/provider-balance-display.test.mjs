@@ -59,3 +59,14 @@ test('Wise is usable only after a genuine live provider response, including a ve
   assert.equal(verifiedWiseUsd({...response,fetchedAt:'2020-01-01T00:00:00Z'}), null);
   assert.equal(verifiedWiseUsd({...response,usdBalance:'0'}), null);
 });
+
+test('provider response can be bound to a current cookie-only owner session without accepting stale scopes', async () => {
+  const { isCurrentProviderRequest } = await import('./provider-balance-display.ts');
+  const owner = {authenticated:true,email:'owner@example.test'};
+  assert.equal(typeof isCurrentProviderRequest, 'function');
+  assert.equal(isCurrentProviderRequest(owner, owner, undefined, undefined), true);
+  assert.equal(isCurrentProviderRequest(owner, owner, 'Bearer OLD', 'Bearer NEW'), false);
+  assert.equal(isCurrentProviderRequest(owner, {...owner}, undefined, undefined), false);
+  const signedOut = {authenticated:false,email:'owner@example.test'};
+  assert.equal(isCurrentProviderRequest(signedOut, signedOut, undefined, undefined), false);
+});

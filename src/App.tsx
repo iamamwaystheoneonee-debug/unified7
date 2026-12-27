@@ -9,7 +9,7 @@ import {
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
-import { summarizeVerifiedBalances, verifiedWiseUsd } from './lib/provider-balance-display';
+import { isCurrentProviderRequest, summarizeVerifiedBalances, verifiedWiseUsd } from './lib/provider-balance-display';
 const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
 import { encryptData, decryptData } from './lib/crypto';
 const TradeWidget = lazy(() => import('./components/TradeWidget'));
@@ -540,6 +540,9 @@ export default function App() {
   const [userEmail, setUserEmail] = useState<string>(() => {
     return localStorage.getItem('cb_auth_email') || '';
   });
+  const providerScope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
+  const providerScopeRef = useRef(providerScope);
+  providerScopeRef.current = providerScope;
   const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
     return localStorage.getItem('cb_auth_name') || 'User';
@@ -951,7 +954,8 @@ export default function App() {
 
   const syncWiseLiveBalance = async () => {
     const headers = buildAuthHeaders();
-    const sameSession = () => headers.Authorization && headers.Authorization === buildAuthHeaders().Authorization;
+    const requestScope = providerScopeRef.current;
+    const sameSession = () => isCurrentProviderRequest(requestScope, providerScopeRef.current, headers.Authorization, buildAuthHeaders().Authorization);
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
         headers, credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000)
@@ -971,7 +975,7 @@ export default function App() {
         source: data.source,
         fetchedAt: data.fetchedAt || data.generatedAt,
         valuationScope: data.valuationScope,
-        success: true, status: 'LIVE_PROVIDER_RESPONSE', scopeEmail: userEmail
+        success: true, status: 'LIVE_PROVIDER_RESPONSE', scopeEmail: requestScope.email
       });
     } catch (e) {
       if (sameSession()) setWiseLiveBalance(null);

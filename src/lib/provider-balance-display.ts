@@ -61,3 +61,9 @@ export function summarizeVerifiedBalances(snapshot: any, wiseUsd: number | null)
     cashSources, brokerageSources, brokerageAssetCount: brokerageAssetIds.size
   };
 }
+
+export type ProviderRequestScope = { authenticated: boolean; email: string };
+/** A current authenticated owner scope is required; optional auth headers must not change mid-read. */
+export function isCurrentProviderRequest(start: ProviderRequestScope, current: ProviderRequestScope, initialAuthorization?: string, currentAuthorization?: string): boolean {
+  return start === current && start.authenticated && Boolean(start.email.trim()) && initialAuthorization === currentAuthorization;
+}
