@@ -292,7 +292,7 @@ averyTermuxRouter.post('/register', async (req, res) => {
           : undefined,
     tools: Array.isArray(req.body?.tools) ? req.body.tools : undefined,
   });
-  if (!result.ok) {
+  if (result.ok === false) {
     return res.status(result.status).json(result);
   }
   const snapshot = await getTermuxStatusSnapshot(result.sessionId, resolveOrigin(req));
@@ -303,7 +303,7 @@ averyTermuxRouter.post('/register', async (req, res) => {
 averyTermuxRouter.post('/heartbeat', async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const auth = await authenticateTermuxDevice(req.headers.authorization);
-  if (!auth.ok) {
+  if (auth.ok === false) {
     return res.status(auth.status).json({ ok: false, error: auth.error });
   }
   const hb = await recordTermuxHeartbeat(auth.sessionId, {
@@ -332,7 +332,7 @@ averyTermuxRouter.post('/heartbeat', async (req, res) => {
 averyTermuxRouter.get('/tasks', async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const auth = await authenticateTermuxDevice(req.headers.authorization, 'termux:read');
-  if (!auth.ok) {
+  if (auth.ok === false) {
     return res.status(auth.status).json({ ok: false, error: auth.error });
   }
   const tasks = await pollTermuxTasks(auth.sessionId, 3);
@@ -366,7 +366,7 @@ averyTermuxRouter.post('/tasks', requireTermuxOwner, async (req, res) => {
     label: typeof req.body?.label === 'string' ? req.body.label : undefined,
     origin: 'user-ui',
   });
-  if (!created.ok) {
+  if (created.ok === false) {
     return res.status(created.status).json(created);
   }
   const snapshot = await getTermuxStatusSnapshot(sessionId, resolveOrigin(req));
@@ -377,7 +377,7 @@ averyTermuxRouter.post('/tasks/:taskId/approve', requireTermuxOwner, async (req,
   res.setHeader('Cache-Control', 'private, no-store');
   const sessionId = sanitizeSessionId(req.body?.sessionId);
   const approved = await approveTermuxTask(sessionId, String(req.params.taskId || ''));
-  if (!approved.ok) {
+  if (approved.ok === false) {
     return res.status(approved.status).json(approved);
   }
   const snapshot = await getTermuxStatusSnapshot(sessionId, resolveOrigin(req));
@@ -388,7 +388,7 @@ averyTermuxRouter.post('/tasks/:taskId/reject', requireTermuxOwner, async (req, 
   res.setHeader('Cache-Control', 'private, no-store');
   const sessionId = sanitizeSessionId(req.body?.sessionId);
   const rejected = await rejectTermuxTask(sessionId, String(req.params.taskId || ''));
-  if (!rejected.ok) {
+  if (rejected.ok === false) {
     return res.status(rejected.status).json(rejected);
   }
   const snapshot = await getTermuxStatusSnapshot(sessionId, resolveOrigin(req));
@@ -399,7 +399,7 @@ averyTermuxRouter.post('/tasks/:taskId/reject', requireTermuxOwner, async (req, 
 averyTermuxRouter.post('/results', async (req, res) => {
   res.setHeader('Cache-Control', 'private, no-store');
   const auth = await authenticateTermuxDevice(req.headers.authorization);
-  if (!auth.ok) {
+  if (auth.ok === false) {
     return res.status(auth.status).json({ ok: false, error: auth.error });
   }
   const taskId = typeof req.body?.taskId === 'string' ? req.body.taskId : '';
@@ -422,7 +422,7 @@ averyTermuxRouter.post('/results', async (req, res) => {
       typeof req.body?.resolvedPath === 'string' ? req.body.resolvedPath : null,
     error: typeof req.body?.error === 'string' ? req.body.error : null,
   });
-  if (!recorded.ok) {
+  if (recorded.ok === false) {
     return res.status(recorded.status).json(recorded);
   }
   return res.json({ ok: true, task: recorded.task });
@@ -433,7 +433,7 @@ averyTermuxRouter.get('/status', async (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.headers.authorization?.toLowerCase().startsWith('bearer avtmx_')) {
     const auth = await authenticateTermuxDevice(req.headers.authorization, 'termux:read');
-    if (!auth.ok) {
+    if (auth.ok === false) {
       return res.status(auth.status).json({ ok: false, error: auth.error });
     }
     const snapshot = await getTermuxStatusSnapshot(auth.sessionId, resolveOrigin(req));
@@ -457,7 +457,7 @@ averyTermuxRouter.post('/disconnect', async (req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.headers.authorization?.toLowerCase().startsWith('bearer avtmx_')) {
     const auth = await authenticateTermuxDevice(req.headers.authorization);
-    if (!auth.ok) {
+    if (auth.ok === false) {
       return res.status(auth.status).json({ ok: false, error: auth.error });
     }
     const disconnected = await disconnectTermuxDevice(
