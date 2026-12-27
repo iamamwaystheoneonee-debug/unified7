@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { buildApiUrl } from './api-client';
 import { mergeSync, type SyncPage } from './merge-sync';
 import { startOwnerSync } from './owner-sync-scheduler';
+import { registeredEvmAddresses } from './local-vault-startup';
 
 type Scope = { authenticated: boolean; email: string };
-type State = { scope: Scope; status: string; connections?: SyncPage; updated?: Date };
+type State = { scope: Scope; status: string; connections?: SyncPage; updated?: Date; registeredAddresses?: string[] };
 export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, valid: () => boolean,
   expired: () => Promise<void>, publish: (data: any) => void, stale: () => void) {
   const [state, set] = useState<State>();
@@ -17,6 +18,7 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
     let inventory: SyncPage | undefined;
     let connections: SyncPage | undefined;
     let updated: Date | undefined;
+    let registeredAddresses: string[] | undefined;
     const current = () => valid() && auth().Authorization === authorization;
     const scheduler = startOwnerSync(async signal => {
       if (!current()) {
@@ -29,7 +31,7 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
         let deviceVoice = 'Browser settings inaccessible';
         try { deviceVoice = localStorage.getItem('u7_avery_voice_settings') ? 'Saved on device' : 'Device defaults'; }
         catch { /* Browser privacy mode can disable storage. */ }
-        set({ scope, status, updated, connections: connections && {
+        set({ scope, status, updated, registeredAddresses: status === 'Refreshed' ? registeredAddresses : undefined, connections: connections && {
           ...connections, rows: [...connections.rows, {id:'deviceVoice', status:deviceVoice}]
         } });
       };
@@ -78,10 +80,13 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
         // A rolling deployment can still serve the original full snapshot.
         if (!page && Array.isArray(metadata.observations)) {
           inventory = undefined;
+          registeredAddresses = registeredEvmAddresses(metadata);
           publish(metadata);
         } else {
           inventory = mergeSync(inventory, page);
-          publish({...metadata, observations:inventory.rows});
+          const snapshot = {...metadata, observations:inventory.rows};
+          registeredAddresses = registeredEvmAddresses(snapshot);
+          publish(snapshot);
         }
       } catch (error) {
         stale();
