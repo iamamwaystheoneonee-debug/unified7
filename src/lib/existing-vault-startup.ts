@@ -5,9 +5,16 @@ export type ExistingVaultStartupState =
   | { status: 'checking' | 'not-found' | 'ambiguous' | 'unavailable' }
   | { status: 'matched'; vault: StartupVaultSelection };
 
-function addressReference(value: unknown): string | null {
+export function addressReference(value: unknown): string | null {
   return typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value) && !/^0x0{40}$/i.test(value)
     ? value.toLowerCase() : null;
+}
+// A URL is only a convenience for text input. It is never a discovery or
+// authorization trigger, and ambiguous or malformed parameters are ignored.
+export function readVaultAddressQuery(pathname: string, search: string): string {
+  if (!/^\/u7\/?$/.test(pathname)) return '';
+  const values = new URLSearchParams(search).getAll('vaultAddress');
+  return values.length === 1 ? addressReference(values[0]) ?? '' : '';
 }
 const normalizedEmail = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
@@ -53,9 +60,9 @@ export type ExistingVaultDiscovery = {
   localRecordsPresent?: boolean;
 };
 
-export async function readExistingVaultStartup({ scopeEmail, isCurrent, readRegistered, listMetadata }: {
+export async function readExistingVaultStartup({ scopeEmail, isCurrent, readRegistered, listMetadata, explicitAddress }: {
   scopeEmail: string; isCurrent: () => boolean;
-  readRegistered: () => Promise<unknown>; listMetadata: () => Promise<unknown>;
+  readRegistered: () => Promise<unknown>; listMetadata: () => Promise<unknown>; explicitAddress?: string;
 }): Promise<ExistingVaultDiscovery | null> {
   if (!isCurrent()) return null;
   try {
@@ -66,10 +73,14 @@ export async function readExistingVaultStartup({ scopeEmail, isCurrent, readRegi
       return { state: { status: 'unavailable' }, registeredAddresses: [] };
     }
     const registeredAddresses = [...new Set<string>((payload.addresses as unknown[]).map(addressReference).filter((value): value is string => value !== null))];
-    if (!registeredAddresses.length) return { state: { status: 'not-found' }, registeredAddresses };
+    // Explicit device-local selection does not add a registered account address.
+    const explicit = explicitAddress === undefined ? null : addressReference(explicitAddress);
+    if (explicitAddress !== undefined && !explicit) return { state: { status: 'not-found' }, registeredAddresses };
+    const candidates = explicit ? [explicit] : registeredAddresses;
+    if (!candidates.length) return { state: { status: 'not-found' }, registeredAddresses };
     const metadata = await listMetadata();
     if (!isCurrent()) return null;
-    return { state: selectExistingVault(registeredAddresses, metadata), registeredAddresses,
+    return { state: selectExistingVault(candidates, metadata), registeredAddresses,
       localRecordsPresent: Array.isArray(metadata) ? metadata.length > 0 : undefined };
   } catch {
     return isCurrent() ? { state: { status: 'unavailable' }, registeredAddresses: [] } : null;
@@ -86,6 +97,20 @@ export async function openExactExistingVault(selection: StartupVaultSelection, r
     open(result.state.vault);
   }
   return result;
+}
+
+/** Deliberate local selection: discover, then re-read before handing off. */
+export async function openExplicitExistingVault(read: () => Promise<ExistingVaultDiscovery | null>,
+  isCurrent: () => boolean, open: (vault: StartupVaultSelection) => void): Promise<boolean> {
+  if (!isCurrent()) return false;
+  const result = await read();
+  if (!isCurrent() || result?.state.status !== 'matched') return false;
+  let opened = false;
+  await openExactExistingVault(result.state.vault, read, isCurrent, vault => {
+    open(vault);
+    opened = true;
+  });
+  return opened;
 }
 
 export function scopedVaultIsCurrent(selection: StartupVaultSelection | undefined, metadata: { id: string; address?: string } | undefined,

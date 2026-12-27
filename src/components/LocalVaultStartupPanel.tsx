@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { listVaultMetadata } from '../lib/vault-storage';
-import { readExistingVaultStartup, openExactExistingVault, type ExistingVaultDiscovery, type StartupVaultSelection } from '../lib/existing-vault-startup';
+import { readExistingVaultStartup, openExactExistingVault, openExplicitExistingVault, addressReference, readVaultAddressQuery, type ExistingVaultDiscovery, type StartupVaultSelection } from '../lib/existing-vault-startup';
 
 interface ViewProps {
   discovery: ExistingVaultDiscovery;
@@ -47,12 +47,44 @@ export function LocalVaultStartupView({ discovery, onOpenVault, opening }: ViewP
   );
 }
 
+interface ExplicitViewProps {
+  address: string;
+  failed?: boolean;
+  opening?: boolean;
+  onAddressChange: (address: string) => void;
+  onOpenVault: () => void;
+}
+
+/** Independent, user-initiated reference to an already stored local vault. */
+export function ExplicitLocalVaultStartupView({ address, failed, opening, onAddressChange, onOpenVault }: ExplicitViewProps) {
+  return (
+    <section className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-200 space-y-2" aria-label="Local self-custody vault">
+      <h3 className="font-semibold text-white">Local self-custody vault</h3>
+      <p>Open an existing encrypted vault in this browser, separate from the registered wallet. You must still unlock the vault and approve any transaction.</p>
+      <label className="block text-xs text-slate-300">
+        Existing vault public EVM address
+        <input type="text" value={address} maxLength={42} autoComplete="off" spellCheck={false} disabled={opening}
+          className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 font-mono" onChange={event => onAddressChange(event.target.value)} />
+      </label>
+      <button type="button" disabled={!addressReference(address) || opening} onClick={onOpenVault}
+        className="rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50">{opening ? 'Checking selected local vault…' : 'Open selected local vault'}</button>
+      {failed && <p role="status">Unable to open the requested local vault in this browser and session.</p>}
+      <p className="text-xs text-slate-400">A public address is only a reference. This does not register a wallet, transfer account authority, or enable spending.</p>
+    </section>
+  );
+}
+
 /** Mounted only in the authenticated wallet view, keyed by the active account. */
 export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onOpenVault }: Props) {
   const [discovery, setDiscovery] = useState<ExistingVaultDiscovery>(checking);
   const [opening, setOpening] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const read = (controller: AbortController) => readExistingVaultStartup({
+  const explicitRequest = useRef<AbortController | null>(null);
+  const [explicitAddress, setExplicitAddress] = useState(() => typeof window === 'undefined' ? '' : readVaultAddressQuery(window.location.pathname, window.location.search));
+  const [explicitOpening, setExplicitOpening] = useState(false);
+  const [explicitFailed, setExplicitFailed] = useState(false);
+  const read = (controller: AbortController, requestedAddress?: string) => readExistingVaultStartup({
+    explicitAddress: requestedAddress,
     scopeEmail,
     isCurrent: () => !controller.signal.aborted && sessionCurrent(),
     readRegistered: async () => {
@@ -72,10 +104,14 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
     void read(controller).then(result => {
       if (result && !controller.signal.aborted && sessionCurrent()) setDiscovery(result);
     });
-    return () => { request.current?.abort(); };
+    explicitRequest.current?.abort();
+    explicitRequest.current = null;
+    setExplicitOpening(false);
+    setExplicitFailed(false);
+    return () => { request.current?.abort(); explicitRequest.current?.abort(); };
   }, [scopeEmail, sessionCurrent]);
   async function open(selection: StartupVaultSelection) {
-    if (!sessionCurrent() || opening) return;
+    if (!sessionCurrent() || opening || explicitOpening || explicitRequest.current) return;
     const controller = new AbortController();
     request.current?.abort();
     request.current = controller;
@@ -90,5 +126,27 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
       if (current()) setOpening(false);
     }
   }
-  return <LocalVaultStartupView discovery={sessionCurrent() ? discovery : checking} onOpenVault={open} opening={opening} />;
+  async function openExplicit() {
+    const selectedAddress = addressReference(explicitAddress);
+    if (!selectedAddress || !sessionCurrent() || opening || explicitOpening || explicitRequest.current) return;
+    const controller = new AbortController();
+    explicitRequest.current = controller;
+    const current = () => !controller.signal.aborted && sessionCurrent();
+    setExplicitOpening(true);
+    setExplicitFailed(false);
+    let opened = false;
+    try {
+      // No query/input-triggered metadata lookup: only this deliberate click.
+      opened = await openExplicitExistingVault(() => read(controller, selectedAddress), current, onOpenVault);
+    } finally {
+      if (explicitRequest.current === controller) explicitRequest.current = null;
+      if (current()) { setExplicitOpening(false); setExplicitFailed(!opened); }
+    }
+  }
+  return <>
+    <LocalVaultStartupView discovery={sessionCurrent() ? discovery : checking} onOpenVault={open} opening={opening || explicitOpening} />
+    {sessionCurrent() && <ExplicitLocalVaultStartupView address={explicitAddress} failed={explicitFailed} opening={explicitOpening || opening}
+      onAddressChange={address => { explicitRequest.current?.abort(); explicitRequest.current = null; setExplicitOpening(false); setExplicitFailed(false); setExplicitAddress(address); }}
+      onOpenVault={openExplicit} />}
+  </>;
 }

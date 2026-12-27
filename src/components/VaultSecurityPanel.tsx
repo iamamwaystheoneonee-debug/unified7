@@ -143,7 +143,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
           setDecryptedSecrets(null);
           setRevealedPrivateKey(null);
           setVaultSendReview(null);
-          setError('The selected existing vault no longer matches the authenticated account. Return to the wallet to check again.');
+          setError('The selected existing local vault is no longer available in this session. Return to the wallet to check again.');
         }
       } else {
         setVaults(list);
