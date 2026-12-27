@@ -5,7 +5,8 @@ import { createIntegrationApiKey, hashIntegrationApiKey, isIntegrationApiKeyActi
 import { createIntegrationTrustReceipt, getIntegrationTrustJwks } from './src/lib/integration-trust.js';
 import { fetchCoinbaseReadOnlyBalances } from './src/lib/coinbase-readonly.js';
 import { PROVIDER_INTEGRATION_CATALOG } from './src/lib/provider-integration-catalog.js';
-import { listTrustGrants, postgresPersistenceHealthy, postgresSessionRevoked, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
+import { listTrustGrants, postgresPersistenceHealthy, revokePostgresSession, revokeTrustGrant } from './src/db/postgres-ledger.js';
+import { isSessionRevoked, persistentSessionsEnabled, revokedSessions } from './src/lib/session-revocation.js';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -1268,16 +1269,8 @@ interface TransactionAuthorizationGrant {
 }
 const activeRequests = new Map<string, TrackingContext>();
 const activeSessions = new Map<string, ActiveSession>();
-const revokedSessions = new Set<string>();
 const transactionAuthorizationGrants = new Map<string, TransactionAuthorizationGrant>();
 
-function persistentSessionsEnabled() {
-  return process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
-}
-
-function isSessionRevoked(sid: string) {
-  return revokedSessions.has(sid) || (persistentSessionsEnabled() && postgresSessionRevoked(sid));
-}
 
 const tradeIdempotencyCache = new Map<string, { statusCode: number; body: any; expiresAt: number }>();
 
