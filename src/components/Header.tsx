@@ -48,7 +48,8 @@ interface HeaderProps {
   onOpenAppDownload?: () => void;
   onOpenProof?: () => void;
   onOpenKeystore?: () => void;
-  portfolioValue: number;
+  portfolioValue: number | null;
+  wiseUsdBalance?: number | null;
   userName: string;
   userEmail: string;
   citizenship: string;
@@ -74,6 +75,7 @@ export default function Header({
   onOpenProof,
   onOpenKeystore,
   portfolioValue,
+  wiseUsdBalance = null,
   userName,
   userEmail,
   citizenship,
@@ -216,8 +218,8 @@ export default function Header({
             onClick={() => setCurrentTab('google-pay')}
             className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-emerald-900/90 text-emerald-300 hover:bg-emerald-800 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
           >
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-            <span>WISE USD: $2,478,350.00</span>
+            <span className={`w-2 h-2 rounded-full ${wiseUsdBalance === null ? 'bg-slate-400' : 'bg-emerald-400'}`} />
+            <span>WISE USD: {wiseUsdBalance === null ? 'Unavailable' : `$${wiseUsdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span>
           </button>
 
           <span className={`hidden sm:flex items-center space-x-1 px-2.5 py-0.5 text-[10px] font-black rounded-full border select-none shrink-0 ${
@@ -408,7 +410,7 @@ export default function Header({
           <div className="hidden xl:flex flex-col items-end px-3 py-1 bg-gray-50 rounded-xl border border-gray-200/60 select-none">
             <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">NET WORTH</span>
             <span className="text-xs font-black text-gray-900 font-mono">
-              {citizenship === 'Canada' || citizenship === 'CA'
+              {portfolioValue === null ? 'Unavailable' : citizenship === 'Canada' || citizenship === 'CA'
                 ? `CA$${(portfolioValue * 1.36).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
                 : `$${portfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
             </span>
