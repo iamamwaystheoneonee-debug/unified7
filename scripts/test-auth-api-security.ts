@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import net from 'net';
-import { generateTotpCode } from '../src/lib/auth-security.ts';
+import { generateTotpCode, signSessionToken } from '../src/lib/auth-security.ts';
 
 const repoRoot = process.cwd();
 const smtpMessages: string[] = [];
@@ -200,6 +200,7 @@ async function main(recoveryOnly = false) {
         SOVEREIGN_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         SOVEREIGN_DB_ENCRYPTION_KEY: 'abcdefghijklmnopqrstuvwxyzABCDEF',
         BOOTSTRAP_ADMIN_EMAIL: 'admin@secure.local',
+        SOVEREIGN_OWNER_EMAIL: 'admin@secure.local',
         BOOTSTRAP_ADMIN_PASSWORD: 'CorrectHorseBatteryStaple!42',
         BOOTSTRAP_ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP',
         BOOTSTRAP_ADMIN_NAME: 'Secure Admin',
@@ -357,6 +358,65 @@ async function main(recoveryOnly = false) {
     assert(Boolean(cookie), 'Expected cb_session cookie on login.');
 
     const browserHeaders = { cookie, authorization: `Bearer ${loginBody.token}` };
+    // The main app and the provider/secret routers must recognize the same
+    // browser login session. External credentials are intentionally absent.
+    const ownerReadRoutes = [
+      '/api/secrets/inventory', '/api/coinbase/balances', '/api/kraken/balances', '/api/circle/balances',
+      '/api/integrations/wise/balances', '/api/integrations/coinbase/accounts', '/api/integrations/stripe/balance'
+    ];
+    const integrationRegistry = '/api/integrations/registry';
+    const orphanToken = signSessionToken({
+      sub: 'missing-fixture-user', email: 'admin@secure.local', sid: 'missing-fixture-session', mfa: false
+    }, '12345678901234567890123456789012');
+    for (const endpoint of [...ownerReadRoutes, integrationRegistry]) {
+      const anonymous = await fetch(base + endpoint);
+      assert(anonymous.status === 401, `${endpoint} must reject anonymous requests.`);
+      const invalid = await fetch(base + endpoint, { headers: { cookie: 'cb_session=invalid-fixture-token' } });
+      assert(invalid.status === 401, `${endpoint} must reject invalid cookies.`);
+      const missingAccount = await fetch(base + endpoint, { headers: { cookie: 'cb_session=' + orphanToken } });
+      assert(missingAccount.status === 401, `${endpoint} must reject a signed token for a missing account.`);
+    }
+
+    const secretsInventory = await fetch(base + ownerReadRoutes[0], { headers: { cookie } });
+    const coinbaseBalances = await fetch(base + ownerReadRoutes[1], { headers: browserHeaders });
+    assert(secretsInventory.status === 200 && coinbaseBalances.status === 503,
+      `Expected canonical owner login: secrets 200 (got ${secretsInventory.status}), Coinbase 503 (got ${coinbaseBalances.status}).`);
+    const secretsPayload = await secretsInventory.json();
+    assert(secretsPayload.scope === 'SERVER_SIDE_SECRET_METADATA_ONLY' && Array.isArray(secretsPayload.secrets),
+      'Read-only secrets inventory must keep its original metadata-only scope.');
+    assert(secretsPayload.secrets.every((row: any) =>
+      Object.keys(row).every(key => ['name', 'source', 'configured'].includes(key))),
+      'Secrets inventory must not return values or previews.');
+    const staleBearer = await fetch(base + ownerReadRoutes[0], { headers: { cookie, authorization: 'Bearer invalid-stale-header' } });
+    assert(staleBearer.status === 200, 'The canonical valid session cookie must not be displaced by a stale bearer header.');
+
+    const coinbasePayload = await coinbaseBalances.json();
+    assert(coinbasePayload.status === 'NOT_CONFIGURED' && coinbasePayload.success === false &&
+      Array.isArray(coinbasePayload.balances) && coinbasePayload.balances.length === 0,
+      'Missing provider configuration must not produce balances or bypass provider authorization.');
+
+    const otherProviderGates = [
+      ['NOT_CONFIGURED', ownerReadRoutes[2]], ['PRODUCTION_WALLET_NOT_CONFIGURED', ownerReadRoutes[3]],
+      ['WISE_CREDENTIALS_NOT_CONFIGURED', ownerReadRoutes[4]],
+      ['COINBASE_CDP_ES256_CREDENTIALS_REQUIRED', ownerReadRoutes[5]],
+      ['STRIPE_LIVE_SECRET_NOT_CONFIGURED', ownerReadRoutes[6]]
+    ];
+    for (const [expected, endpoint] of otherProviderGates) {
+      const unavailable = await fetch(base + endpoint, { headers: browserHeaders });
+      const data = await unavailable.json();
+      assert(unavailable.status === 503 && (data.status === expected || data.error === expected),
+        `${endpoint} must reach its real provider configuration gate after login.`);
+    }
+    const registry = await fetch(base + integrationRegistry, { headers: browserHeaders });
+    assert(registry.status === 200 && (await registry.json()).executionAvailable === false,
+      'Authenticated integration registry must remain read-only.');
+
+    for (const endpoint of ownerReadRoutes) {
+      const nonOwner = await fetch(base + endpoint, {
+        headers: { cookie: passwordOnlyCookie, authorization: `Bearer ${passwordOnlyLoginBody.token}` }
+      });
+      assert(nonOwner.status === 403, `${endpoint} must retain owner binding.`);
+    }
     assert((await fetch(`${base}/api/ops/readiness`, { headers: browserHeaders })).status === 403, 'Operations readiness fails closed without an explicit admin allowlist.');
     const assetSnapshot = await fetch(`${base}/api/assets/unified`, {
       headers: browserHeaders
@@ -389,7 +449,7 @@ async function main(recoveryOnly = false) {
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections']) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', ...ownerReadRoutes, integrationRegistry]) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }
