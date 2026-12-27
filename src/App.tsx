@@ -96,6 +96,7 @@ import { buildApiUrl, safeJsonFetch } from './lib/api-client';
 import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
 import { useOwnerSync } from './lib/use-owner-sync';
 import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
+import LocalVaultStartupPanel from './components/LocalVaultStartupPanel';
 import { initialAppTab } from './lib/u7-entry-route';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
@@ -3142,6 +3143,9 @@ export default function App() {
               </div>
               {ownerSync.state?.updated && <p className="mt-1 text-xs text-slate-400">Updated {ownerSync.state.updated.toLocaleTimeString()}</p>}
             </section>
+            {isAuthenticated && <LocalVaultStartupPanel key={userEmail}
+              registeredAddresses={ownerSync.state?.registeredAddresses}
+              onOpenVault={() => setCurrentTab('vault')} />}
             <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
               connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
               authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
