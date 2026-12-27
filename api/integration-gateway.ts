@@ -1,10 +1,14 @@
 import express from 'express';
+import { averyTermuxRouter } from './avery-termux.js';
 import { authenticateSession } from './auth-session.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
 import { coinbaseRequest, parseCoinbaseCredentials } from '../src/lib/coinbase-service.js';
 import { isUsableStripeKey } from '../src/lib/api-key-sanitizer.js';
 
 export const integrationGatewayRouter = express.Router();
+// Native Termux machine-to-machine bridge (uses its own scoped Bearer/MFA auth).
+integrationGatewayRouter.use('/api/avery/termux', averyTermuxRouter);
+
 integrationGatewayRouter.use(authenticateSession);
 
 function requireAuthenticatedUser(req: any, res: any, next: any) {
