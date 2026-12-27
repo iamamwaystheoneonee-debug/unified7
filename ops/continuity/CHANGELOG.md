@@ -94,3 +94,7 @@
 ## Wallet entry routing — 2026-12-24
 
 - Isolated branch `agent/wallet/u7-entry-dashboard-20261224` based on draft PR #264 head `0fbd0bfd`. `/u7` and `/u7/` now select the existing authenticated wallet view with `UnifiedAssetInventoryPanel`; `/` and unrelated paths retain the dashboard. Existing sign-in, wallet, assets API, keys, storage, and recovery gates are unchanged. Focused Node 24 route assertions: 2/2 passed. Source readback verified authentication guard and inventory component remain. Full checkout/build/lint blocked by Git TLS trust failure; CI and device verification pending. No production deployment or phone-local modifications; existing native PIN enrollment and live asset acceptance still require verification in the actual Termux checkout.
+
+
+## 2026-12-26 Toronto — existing vault wallet startup handoff
+- Targeted source repair on current main baseline `57db54db`: surface existing encrypted browser vault metadata directly on the authenticated `/u7` wallet view. Match public addresses to independently scoped owner-sync observations corroborated by the original non-watch ledger records; preserve injected wallet status and all signing, PIN, transaction, credential and ledger paths. No vault creation/decryption, key import/export, transaction or deployment. Independent source review completed; five focused regression tests passed using the exact changed component/helper and existing dependencies in an isolated local harness. Full CI and live device/browser acceptance pending; do not represent metadata as signing authority.
