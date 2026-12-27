@@ -35,7 +35,7 @@ export interface GasCalculationResult {
   estimatedTimeSeconds: number;
   tier: 'economy' | 'standard' | 'fast' | 'instant';
   hasSufficientGas: boolean;
-  userGasBalance: number;
+  userGasBalance: number | null;
 }
 
 export interface RecognizedNetwork {
@@ -734,7 +734,9 @@ export function resolveTokenInfo(symbolOrAddress: string): TokenNetworkInfo {
 }
 
 /**
- * Automatically calculates gas fees, limit, and USD cost for ANY token and transaction type
+ * Illustrative fee estimate using network assumptions. This is not a live quote,
+ * a fee-payer authorization, or proof of spendability. Any supplied native
+ * balance must already be scoped to the intended sender and chain.
  */
 export function calculateAutomatedGas(
   tokenSymbol: string,
@@ -789,8 +791,11 @@ export function calculateAutomatedGas(
   const gasTokenPrice = liveTokenPrices[gasTokenSym] || (gasTokenSym === 'ETH' ? 3450 : gasTokenSym === 'BTC' ? 94250 : gasTokenSym === 'SOL' ? 198 : gasTokenSym === 'POL' ? 0.52 : gasTokenSym === 'BNB' ? 580 : 1.0);
   const gasFeeUsd = gasFeeCrypto * gasTokenPrice;
 
-  const currentGasBalance = userGasBalances[gasTokenSym] !== undefined ? userGasBalances[gasTokenSym] : 100.0;
-  const hasSufficientGas = currentGasBalance >= gasFeeCrypto;
+  const providedGasBalance = userGasBalances[gasTokenSym];
+  const currentGasBalance = typeof providedGasBalance === 'number' && Number.isFinite(providedGasBalance) && providedGasBalance >= 0
+    ? providedGasBalance
+    : null;
+  const hasSufficientGas = currentGasBalance !== null && currentGasBalance >= gasFeeCrypto;
 
   return {
     network: token.network,

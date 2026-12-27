@@ -101,13 +101,6 @@ export default function SendReceiveModal({
     return map;
   }, [coins]);
 
-  // Derive user gas balances
-  const userGasBalances = useMemo(() => {
-    const map: Record<string, number> = {};
-    holdings.forEach(h => { map[h.symbol] = h.amount; });
-    return map;
-  }, [holdings]);
-
   // Combined list of tokens
   const allAvailableTokens = useMemo(() => {
     const set = new Set<string>();
@@ -142,10 +135,12 @@ export default function SendReceiveModal({
   const sendTokenInfo = resolveTokenInfo(sendSymbol);
   const receiveTokenInfo = resolveTokenInfo(receiveSymbol);
 
-  // Auto-calculated Gas
+  // Symbol-only holdings do not identify the native balance of the sender on
+  // the chosen chain. Use this estimate for display only; the execution route
+  // independently verifies actual signer balances and fees.
   const gasEstimate: GasCalculationResult = calculateAutomatedGas(
     sendSymbol,
-    userGasBalances,
+    {},
     coinPriceMap,
     gasTier
   );
@@ -195,7 +190,7 @@ export default function SendReceiveModal({
     }
 
     setLoading(true);
-    const detailsMsg = `Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} to ${recipient.substring(0, 16)}... via ${sendTokenInfo.network} (Gas Fee: ${gasEstimate.gasFeeCrypto.toFixed(6)} ${gasEstimate.gasToken})`;
+    const detailsMsg = `Sent ${convertedCryptoAmount.toFixed(6)} ${sendSymbol} to ${recipient.substring(0, 16)}... via ${sendTokenInfo.network} (Estimated fee: ${gasEstimate.gasFeeCrypto.toFixed(6)} ${gasEstimate.gasToken})`;
 
     Promise.resolve(
       onExecuteTransaction(
@@ -485,7 +480,7 @@ export default function SendReceiveModal({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Fuel className="w-4 h-4 text-orange-500" />
-                    <span className="text-xs font-bold text-gray-800">Automated Network Gas Fee</span>
+                    <span className="text-xs font-bold text-gray-800">Estimated network fee</span>
                   </div>
                   <span className="text-xs font-mono font-bold text-gray-900">
                     {gasEstimate.gasFeeCrypto.toFixed(6)} {gasEstimate.gasToken} (~${gasEstimate.gasFeeUsd.toFixed(2)})
@@ -511,12 +506,13 @@ export default function SendReceiveModal({
                 </div>
 
                 <div className="flex items-center justify-between text-[10px] text-gray-500 pt-1 border-t border-gray-200">
-                  <span className="flex items-center gap-1 text-emerald-600 font-bold">
-                    <Zap className="w-3 h-3 text-emerald-500" />
-                    <span>100% Sponsored by Sovereign Vault (0 Fee)</span>
+                  <span className="flex items-center gap-1 text-gray-600 font-bold">
+                    <Zap className="w-3 h-3 text-gray-500" />
+                    <span>Gas sponsorship not verified</span>
                   </span>
-                  <span>Est. Time: ~{gasEstimate.estimatedTimeSeconds}s</span>
+                  <span>Illustrative timing: ~{gasEstimate.estimatedTimeSeconds}s</span>
                 </div>
+                <p className="text-[10px] leading-relaxed text-gray-500">Native gas balance unverified. Fee and speed estimates are illustrative; the execution route checks actual network fees before submission.</p>
               </div>
 
               {errorMsg && (
