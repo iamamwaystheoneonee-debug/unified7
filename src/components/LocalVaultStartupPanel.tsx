@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { listVaultMetadata } from '../lib/vault-storage';
+import { registerExplicitPublicWatch } from '../lib/explicit-public-watch';
 import { readExistingVaultStartup, openExactExistingVault, openExplicitExistingVault, addressReference, readVaultAddressQuery, type ExistingVaultDiscovery, type StartupVaultSelection } from '../lib/existing-vault-startup';
 
 interface ViewProps {
@@ -53,23 +54,30 @@ interface ExplicitViewProps {
   opening?: boolean;
   onAddressChange: (address: string) => void;
   onOpenVault: () => void;
+  tracking?: boolean;
+  trackingResult?: 'tracked' | 'failed' | null;
+  onTrackAddress?: () => void;
 }
 
 /** Independent, user-initiated reference to an already stored local vault. */
-export function ExplicitLocalVaultStartupView({ address, failed, opening, onAddressChange, onOpenVault }: ExplicitViewProps) {
+export function ExplicitLocalVaultStartupView({ address, failed, opening, onAddressChange, onOpenVault, tracking, trackingResult, onTrackAddress }: ExplicitViewProps) {
   return (
     <section className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-200 space-y-2" aria-label="Local self-custody vault">
       <h3 className="font-semibold text-white">Local self-custody vault</h3>
       <p>Open an existing encrypted vault in this browser, separate from the registered wallet. You must still unlock the vault and approve any transaction.</p>
       <label className="block text-xs text-slate-300">
         Existing vault public EVM address
-        <input type="text" value={address} maxLength={42} autoComplete="off" spellCheck={false} disabled={opening}
+        <input type="text" value={address} maxLength={42} autoComplete="off" spellCheck={false} disabled={opening || tracking}
           className="block w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-1.5 font-mono" onChange={event => onAddressChange(event.target.value)} />
       </label>
-      <button type="button" disabled={!addressReference(address) || opening} onClick={onOpenVault}
+      <button type="button" disabled={!addressReference(address) || opening || tracking} onClick={onOpenVault}
         className="rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50">{opening ? 'Checking selected local vault…' : 'Open selected local vault'}</button>
       {failed && <p role="status">Unable to open the requested local vault in this browser and session.</p>}
-      <p className="text-xs text-slate-400">A public address is only a reference. This does not register a wallet, transfer account authority, or enable spending.</p>
+      <button type="button" disabled={!addressReference(address) || opening || tracking} onClick={onTrackAddress}
+        className="ml-2 rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50">{tracking ? 'Saving public reference…' : 'Track this public address (read-only)'}</button>
+      {trackingResult === 'tracked' && <p role="status">Public address saved for periodic on-chain scanning. Results appear after the next successful inventory refresh.</p>}
+      {trackingResult === 'failed' && <p role="status">Unable to confirm this public address was saved for the current account. No signing or spending access was granted.</p>}
+      <p className="text-xs text-slate-400">Opening a local vault does not register a wallet. Tracking stores a public watch reference only; it does not change the registered wallet or establish ownership, signer authority or spending access.</p>
     </section>
   );
 }
@@ -80,6 +88,9 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
   const [opening, setOpening] = useState(false);
   const request = useRef<AbortController | null>(null);
   const explicitRequest = useRef<AbortController | null>(null);
+  const watchRequest = useRef<AbortController | null>(null);
+  const [tracking, setTracking] = useState(false);
+  const [trackingResult, setTrackingResult] = useState<'tracked' | 'failed' | null>(null);
   const [explicitAddress, setExplicitAddress] = useState(() => typeof window === 'undefined' ? '' : readVaultAddressQuery(window.location.pathname, window.location.search));
   const [explicitOpening, setExplicitOpening] = useState(false);
   const [explicitFailed, setExplicitFailed] = useState(false);
@@ -108,10 +119,14 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
     explicitRequest.current = null;
     setExplicitOpening(false);
     setExplicitFailed(false);
-    return () => { request.current?.abort(); explicitRequest.current?.abort(); };
+    watchRequest.current?.abort();
+    watchRequest.current = null;
+    setTracking(false);
+    setTrackingResult(null);
+    return () => { request.current?.abort(); explicitRequest.current?.abort(); watchRequest.current?.abort(); };
   }, [scopeEmail, sessionCurrent]);
   async function open(selection: StartupVaultSelection) {
-    if (!sessionCurrent() || opening || explicitOpening || explicitRequest.current) return;
+    if (!sessionCurrent() || opening || explicitOpening || explicitRequest.current || watchRequest.current) return;
     const controller = new AbortController();
     request.current?.abort();
     request.current = controller;
@@ -128,7 +143,7 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
   }
   async function openExplicit() {
     const selectedAddress = addressReference(explicitAddress);
-    if (!selectedAddress || !sessionCurrent() || opening || explicitOpening || explicitRequest.current) return;
+    if (!selectedAddress || !sessionCurrent() || opening || explicitOpening || explicitRequest.current || watchRequest.current) return;
     const controller = new AbortController();
     explicitRequest.current = controller;
     const current = () => !controller.signal.aborted && sessionCurrent();
@@ -143,10 +158,25 @@ export default function LocalVaultStartupPanel({ scopeEmail, sessionCurrent, onO
       if (current()) { setExplicitOpening(false); setExplicitFailed(!opened); }
     }
   }
+  async function trackAddress() {
+    if (!addressReference(explicitAddress) || !sessionCurrent() || opening || explicitOpening || explicitRequest.current || watchRequest.current) return;
+    const controller = new AbortController();
+    watchRequest.current = controller;
+    const current = () => !controller.signal.aborted && sessionCurrent();
+    setTracking(true);
+    setTrackingResult(null);
+    try {
+      const result = await registerExplicitPublicWatch({ address: explicitAddress, scopeEmail, isCurrent: current, request: fetch, signal: controller.signal });
+      if (current() && result !== 'stale') setTrackingResult(result);
+    } finally {
+      if (watchRequest.current === controller) watchRequest.current = null;
+      if (current()) setTracking(false);
+    }
+  }
   return <>
-    <LocalVaultStartupView discovery={sessionCurrent() ? discovery : checking} onOpenVault={open} opening={opening || explicitOpening} />
+    <LocalVaultStartupView discovery={sessionCurrent() ? discovery : checking} onOpenVault={open} opening={opening || explicitOpening || tracking} />
     {sessionCurrent() && <ExplicitLocalVaultStartupView address={explicitAddress} failed={explicitFailed} opening={explicitOpening || opening}
-      onAddressChange={address => { explicitRequest.current?.abort(); explicitRequest.current = null; setExplicitOpening(false); setExplicitFailed(false); setExplicitAddress(address); }}
-      onOpenVault={openExplicit} />}
+      onAddressChange={address => { explicitRequest.current?.abort(); explicitRequest.current = null; watchRequest.current?.abort(); watchRequest.current = null; setTracking(false); setTrackingResult(null); setExplicitOpening(false); setExplicitFailed(false); setExplicitAddress(address); }}
+      tracking={tracking} trackingResult={trackingResult} onTrackAddress={trackAddress} onOpenVault={openExplicit} />}
   </>;
 }
