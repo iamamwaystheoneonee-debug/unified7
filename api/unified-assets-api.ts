@@ -2,6 +2,7 @@ import { revisionResponse } from './sync-revisions.js';
 import { ownerSync } from './owner-sync.js';
 import { infrastructureSync } from './infrastructure-sync.js';
 import { mountEthReceipts } from './eth-receipts.js';
+import { projectRegisteredWalletAddresses } from '../src/lib/existing-vault-startup.js';
 import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
@@ -176,6 +177,26 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
     return res.status(200).json({ success: true, registered: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS', balancesChanged: false });
   } catch (error) {
     return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
+  }
+});
+
+// Same canonical /api/assets session guard; current public account references
+// only. A matching browser vault is still locked and is not proof of ownership.
+unifiedAssetsRouter.get('/api/assets/registered-wallets', requireAuthenticatedUser, (req: any, res: any) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  try {
+    const owner = req.user.id;
+    const accounts = db.execute('SELECT * FROM users WHERE id = ?', [owner]);
+    const account = Array.isArray(accounts) && accounts.find((row: any) => row?.id === owner);
+    if (!account || typeof account.email !== 'string' || !account.email.trim()) {
+      return res.status(401).json({ error: 'AUTHENTICATION_REQUIRED' });
+    }
+    const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [owner]);
+    const addresses = projectRegisteredWalletAddresses(owner, wallets);
+    return res.json({ success: true, source: 'AUTHENTICATED_USER_WALLET_RECORDS',
+      scopeEmail: account.email.trim().toLowerCase(), addresses });
+  } catch {
+    return res.status(503).json({ error: 'REGISTERED_WALLET_SCOPE_UNAVAILABLE' });
   }
 });
 

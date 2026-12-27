@@ -561,7 +561,10 @@ export default function BlockchainWalletComponent({
     const restoreAccount = async () => {
       try {
         const accounts = await provider.request({ method: 'eth_accounts' });
-        if (disposed || !Array.isArray(accounts) || !accounts.length || !ethers.isAddress(accounts[0])) return;
+        if (disposed) return;
+        if (!Array.isArray(accounts) || !accounts.length || !ethers.isAddress(accounts[0])) {
+          setBrowserWalletAccount(null); setIsBrowserWalletConnected(false); return;
+        }
         const account = accounts[0];
         setBrowserWalletAccount(account);
         setIsBrowserWalletConnected(true);
@@ -577,7 +580,7 @@ export default function BlockchainWalletComponent({
       } catch { /* no previously authorized account; do not prompt */ }
     };
     const handleAccountsChanged = (accounts: string[]) => {
-      if (!accounts?.length) {
+      if (!accounts?.length || !ethers.isAddress(accounts[0])) {
         setBrowserWalletAccount(null);
         setIsBrowserWalletConnected(false);
         if (!clientPrivateKey) setWalletAddress(defaultAddress);
@@ -597,12 +600,15 @@ export default function BlockchainWalletComponent({
       if (network) { setSelectedNetwork(network); setActiveRpc(network.rpcUrl); setSelectedToken(network.symbol); setSwapFromToken(network.symbol); }
     };
     void restoreAccount();
+    const handleDisconnect = () => handleAccountsChanged([]);
     provider.on?.('accountsChanged', handleAccountsChanged);
     provider.on?.('chainChanged', handleChainChanged);
+    provider.on?.('disconnect', handleDisconnect);
     return () => {
       disposed = true;
       provider.removeListener?.('accountsChanged', handleAccountsChanged);
       provider.removeListener?.('chainChanged', handleChainChanged);
+      provider.removeListener?.('disconnect', handleDisconnect);
     };
   }, [defaultAddress, clientPrivateKey, onAddressChange, registerConnectedWatchAddress]);
 
@@ -925,9 +931,8 @@ export default function BlockchainWalletComponent({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-bold text-white tracking-tight">On-Chain Web3 Self-Custody Wallet</h2>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-800/60">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Key Authority Active
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-200 border border-slate-600">
+                {isBrowserWalletConnected && browserWalletAccount ? 'Browser wallet connected' : 'Signer not connected'}
               </span>
             </div>
             <p className="text-xs text-slate-400">

@@ -368,7 +368,7 @@ async function main(recoveryOnly = false) {
     const orphanToken = signSessionToken({
       sub: 'missing-fixture-user', email: 'admin@secure.local', sid: 'missing-fixture-session', mfa: false
     }, '12345678901234567890123456789012');
-    for (const endpoint of [...ownerReadRoutes, integrationRegistry]) {
+    for (const endpoint of [...ownerReadRoutes, integrationRegistry, '/api/assets/registered-wallets']) {
       const anonymous = await fetch(base + endpoint);
       assert(anonymous.status === 401, `${endpoint} must reject anonymous requests.`);
       const invalid = await fetch(base + endpoint, { headers: { cookie: 'cb_session=invalid-fixture-token' } });
@@ -407,6 +407,26 @@ async function main(recoveryOnly = false) {
       assert(unavailable.status === 503 && (data.status === expected || data.error === expected),
         `${endpoint} must reach its real provider configuration gate after login.`);
     }
+    const registeredEndpoint = '/api/assets/registered-wallets';
+    const registered = await fetch(base + registeredEndpoint, { headers: { cookie } });
+    const registeredBody = await registered.json();
+    assert(registered.status === 200 && registered.headers.get('cache-control')?.includes('no-store') === true,
+      'Registered address read requires a current canonical session and no-store cache.');
+    assert(registeredBody.scopeEmail === 'admin@secure.local' && registeredBody.source === 'AUTHENTICATED_USER_WALLET_RECORDS' &&
+      Array.isArray(registeredBody.addresses) && registeredBody.addresses.every((a: unknown) => typeof a === 'string' && /^0x[0-9a-f]{40}$/.test(a)),
+      'Registered address read must project only current-account public address references.');
+    assert(Object.keys(registeredBody).every(key => ['success', 'source', 'scopeEmail', 'addresses'].includes(key)),
+      'Registered address read must not return ledger rows, balances, wallet IDs or credentials.');
+    const submitted = '0xcccccccccccccccccccccccccccccccccccccccc';
+    const postWatch = await fetch(base + '/api/assets/wallet-addresses', { method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addresses: [{ chain: 'ethereum', address: submitted }] }) });
+    assert(postWatch.status === 200, 'Fixture watch address registration must succeed.');
+    const afterWatch = await fetch(base + registeredEndpoint, { headers: { cookie } });
+    assert(afterWatch.status === 200 && !(await afterWatch.json()).addresses.includes(submitted),
+      'Submitted watch addresses must never become startup registered-wallet candidates.');
+    const otherRegistered = await fetch(base + registeredEndpoint, { headers: { cookie: passwordOnlyCookie, authorization: 'Bearer ' + loginBody.token } });
+    assert(otherRegistered.status === 200 && (await otherRegistered.json()).scopeEmail !== registeredBody.scopeEmail,
+      'Cookie-selected account must not be replaced by another user’s bearer token.');
     const registry = await fetch(base + integrationRegistry, { headers: browserHeaders });
     assert(registry.status === 200 && (await registry.json()).executionAvailable === false,
       'Authenticated integration registry must remain read-only.');
@@ -449,7 +469,7 @@ async function main(recoveryOnly = false) {
     const logoutBody = await logoutRes.json();
     assert(logoutRes.status === 200 && logoutBody?.success === true, 'Expected successful logout.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', ...ownerReadRoutes, integrationRegistry]) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', ...ownerReadRoutes, integrationRegistry]) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }
