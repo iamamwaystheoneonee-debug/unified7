@@ -64,11 +64,11 @@ test('registered, watch-only and locked vault evidence are distinct', () => {
   const result = projectOwnershipEvidence({state:{status:'matched',vault:{address:registered}},registeredAddresses:[registered]},snapshot);
   assert.match(result.registeredOwnership,/1 registered/);
   assert.match(result.trackedOwnership,/1 watch-only/);
-  assert.match(result.signerEvidence,/unlock\/signing not verified/);
+  assert.match(result.signerEvidence,/does not unlock or sign/);
   assert(!JSON.stringify(result).includes(registered));
 });
 test('foreign or missing registered vault is never represented as matching', () => {
-  assert.match(projectOwnershipEvidence({state:{status:'matched',vault:{address:other}},registeredAddresses:[registered]},snapshot).signerEvidence,/No unique/);
+  assert.match(projectOwnershipEvidence({state:{status:'matched',vault:{address:other}},registeredAddresses:[registered]},snapshot).signerEvidence,/No unique local vault match returned/);
   assert.match(projectOwnershipEvidence(null,snapshot).registeredOwnership,/unavailable/);
   assert.match(projectOwnershipEvidence(null,snapshot).trackedOwnership,/unavailable/);
 });

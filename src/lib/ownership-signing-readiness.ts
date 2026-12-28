@@ -34,9 +34,9 @@ export function projectOwnershipEvidence(discovery: { state: {status: string; va
     registeredOwnership: available ? registered.size + ' registered EVM address references; registration is not custody proof' : 'Registered wallet records unavailable',
     trackedOwnership: available && data?.success === true && !data.refreshFailed && Array.isArray(data.observations)
       ? tracked.size + ' watch-only EVM address references; ownership not asserted' : 'Watch-only records unavailable',
-    signerEvidence: available && matched && registered.has(matched) ? 'Existing encrypted local vault matches a registered address; unlock/signing not verified'
+    signerEvidence: available && matched && registered.has(matched) ? 'Existing encrypted local vault matches a registered address; this refresh does not unlock or sign'
       : available && discovery.state.status === 'ambiguous' ? 'Multiple local vault matches; explicit selection required'
-      : available ? 'No unique registered local vault match found; other signer providers may exist' : 'Local signer evidence unavailable'
+      : available ? 'No unique local vault match returned by this refresh; existing signer stores are unchanged' : 'Local signer metadata unavailable for this refresh; signer existence not assessed'
   };
 }
 
