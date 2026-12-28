@@ -534,6 +534,8 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
     setError(null);
     setSuccessMessage(null);
     setTxHash(null);
+    let submittedHash: string | null = null;
+    let transferVerified = false;
     try {
       const rpc = new ethers.JsonRpcProvider('https://ethereum-rpc.publicnode.com');
       const network = await rpc.getNetwork();
@@ -548,9 +550,14 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
         throw new Error('The unlocked signer does not match the selected vault address. No transaction was sent.');
       }
 
+      const recipient = ethers.getAddress(vaultSendReview.recipient);
+      const expectedSigner = ethers.getAddress(signerAddress);
+      let expectedTarget = recipient;
+      let nativeAmount: bigint | undefined;
       let tx: ethers.TransactionResponse;
       if (vaultSendReview.asset === 'ETH') {
         const value = ethers.parseEther(vaultSendReview.amount);
+        nativeAmount = value;
         const fee = await rpc.getFeeData();
         const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
         const gasLimit = await rpc.estimateGas({ from: signerAddress, to: vaultSendReview.recipient, value });
@@ -561,12 +568,13 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
         requireCurrentScope(); // Recheck after network awaits, before any broadcast.
         tx = await signer.sendTransaction({ to: vaultSendReview.recipient, value, gasLimit });
       } else {
+        const tokenAddress = ethers.getAddress('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
         const token = new ethers.Contract(
-          '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          tokenAddress,
           ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
           signer
         );
-        const tokenAddress = '0xA0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+        expectedTarget = tokenAddress;
         if (!(await rpc.getCode(tokenAddress)).length || (await rpc.getCode(tokenAddress)) === '0x') {
           throw new Error('The canonical USDC contract is not present on the selected network.');
         }
@@ -587,13 +595,17 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
         tx = await token.transfer(vaultSendReview.recipient, value, { gasLimit });
       }
 
+      submittedHash = tx.hash;
       if (!currentScopedSelection()) return;
       setTxHash(tx.hash);
       setSuccessMessage(`Signed locally and broadcast ${vaultSendReview.amount} ${vaultSendReview.asset}. Waiting for one Ethereum confirmation…`);
       const receipt = await tx.wait(1);
       if (!currentScopedSelection()) return;
-      if (!receipt || receipt.status !== 1) {
-        throw new Error('The Ethereum network did not return a successful transaction receipt.');
+      if (!receipt || receipt.status !== 1 || !/^0x[0-9a-f]{64}$/i.test(tx.hash) || receipt.hash.toLowerCase() !== tx.hash.toLowerCase() ||
+        !Number.isSafeInteger(receipt.blockNumber) || receipt.blockNumber < 0 || !/^0x[0-9a-f]{64}$/i.test(receipt.blockHash) ||
+        !receipt.from || ethers.getAddress(receipt.from) !== expectedSigner ||
+        !receipt.to || ethers.getAddress(receipt.to) !== expectedTarget) {
+        throw new Error('A successful mined receipt matching this vault transfer was not verified.');
       }
       if (vaultSendReview.asset === 'USDC') {
         const transferInterface = new ethers.Interface(['event Transfer(address indexed from, address indexed to, uint256 value)']);
@@ -605,15 +617,35 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
             && String(event.args.to).toLowerCase() === vaultSendReview.recipient.toLowerCase()
             && event.args.value === ethers.parseUnits(vaultSendReview.amount, 6));
         if (!transferEvent) {
-          throw new Error('Transaction mined, but the expected USDC Transfer event was not found. Check the transaction hash before retrying.');
+          throw new Error('The exact canonical USDC Transfer event was not verified.');
+        }
+      } else {
+        // A native receipt omits value and calldata. Check the actual mined
+        // transaction by its verified hash, just as the generic wallet does.
+        const mined = await rpc.getTransaction(receipt.hash);
+        if (!currentScopedSelection()) return;
+        if (!mined || mined.hash.toLowerCase() !== tx.hash.toLowerCase() || mined.chainId !== 1n ||
+          mined.blockNumber !== receipt.blockNumber || !mined.blockHash || mined.blockHash.toLowerCase() !== receipt.blockHash.toLowerCase() ||
+          !mined.from || ethers.getAddress(mined.from) !== expectedSigner || !mined.to || ethers.getAddress(mined.to) !== recipient ||
+          mined.value !== nativeAmount || mined.data !== '0x') {
+          throw new Error('The exact native vault transfer value and transaction were not verified on-chain.');
         }
       }
+      transferVerified = true;
       setSuccessMessage(`Confirmed on Ethereum in block ${receipt.blockNumber}. Transaction: ${tx.hash}`);
       setVaultSendReview(null);
       setVaultSendAmount('');
       await fetchLiveBalances(null, selectedVault.address);
     } catch (err: any) {
-      if (currentScopedSelection()) setError(err?.shortMessage || err?.message || 'Vault transfer failed.');
+      if (currentScopedSelection()) {
+        const detail = err?.shortMessage || err?.message || 'Vault transfer failed.';
+        if (submittedHash && !transferVerified) {
+          setSuccessMessage(null);
+          setError(`Transaction ${submittedHash} was submitted but could not be verified. Check the chain before retrying. ${detail}`);
+        } else {
+          setError(detail);
+        }
+      }
     } finally {
       if (currentScopedSelection()) setIsVaultSendPending(false);
     }

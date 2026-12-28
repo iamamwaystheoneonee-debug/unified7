@@ -87,3 +87,62 @@ for (const candidate of [{...tokenReceipt,logs:[]},{...tokenReceipt,logs:[transf
 assert.equal((await runSendFixture({token:true,receipt:tokenReceipt})).success,1,'A matching token receipt should report success');
 assert.equal((await runSendFixture({chainId:43114,receipt:nativeReceipt})).submitted,0,'Avalanche remains behind its existing preflight gate');
 console.log('PASS: generic EVM send checks displayed signer and mined receipts without widening supported networks.');
+
+// Exercise the original local-vault handler using synthetic provider, signer and
+// receipt objects. The derivation function is stubbed; no vault/key is opened,
+// decrypted or used, and no blockchain calls are made.
+const vaultSource = readFileSync(fileURLToPath(new URL('../src/components/VaultSecurityPanel.tsx', import.meta.url)), 'utf8');
+const vaultStart = vaultSource.indexOf('  const handleConfirmVaultSend = async () => {');
+const vaultEnd = vaultSource.indexOf('  // Register only the public address', vaultStart);
+assert(vaultStart >= 0 && vaultEnd > vaultStart);
+const vaultHandler = ts.transpileModule(vaultSource.slice(vaultStart, vaultEnd), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+const makeVaultHandler = new Function('fixture', `const {vaultSendReview,decryptedSecrets,selectedVault,currentScopedSelection,setVaultSendReview,setIsVaultSendPending,setError,setSuccessMessage,setTxHash,ethers,requireCurrentScope,STANDARD_HD_DERIVATION_PATH,createDeterministicSigner,setVaultSendAmount,fetchLiveBalances}=fixture; ${vaultHandler} return handleConfirmVaultSend;`);
+const canonicalUsdc = ethers.getAddress('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
+const vaultTokenLog = (value: bigint) => ({address:canonicalUsdc,...transferInterface.encodeEventLog(transferInterface.getEvent('Transfer')!, [from,recipient,value])});
+const vaultTokenReceipt = {...nativeReceipt,to:canonicalUsdc,logs:[vaultTokenLog(1_000_000n)]};
+async function runVaultFixture({asset='ETH',receipt, mined=minedNative, scope=true, signerAddress=from, scopeAfterRead=true}: {asset?:'ETH'|'USDC';receipt:any;mined?:any;scope?:boolean;signerAddress?:string;scopeAfterRead?:boolean}) {
+  const result = {submitted:0,confirmed:false,error:'',hash:'',refreshed:0};
+  let selectionCurrent=scope;
+  const transaction={hash,wait:async()=>receipt};
+  const submit=async()=>{result.submitted++;return transaction;};
+  class JsonRpcProvider {
+    getNetwork=async()=>({chainId:1n});
+    getFeeData=async()=>({gasPrice:1n,maxFeePerGas:1n});
+    estimateGas=async()=>21000n;
+    getBalance=async()=>ethers.parseEther('100');
+    getCode=async()=>'0x01';
+    getTransaction=async(requestedHash:string)=>{assert.equal(requestedHash,hash);selectionCurrent=scopeAfterRead;return mined;};
+  }
+  class Contract {
+    decimals=async()=>6n;
+    balanceOf=async()=>100_000_000n;
+    transfer=Object.assign(submit,{estimateGas:async()=>65000n});
+  }
+  const execute = makeVaultHandler({vaultSendReview:{asset,amount:'1',recipient},decryptedSecrets:{privateKey:'non-secret synthetic fixture'},selectedVault:{address:from},currentScopedSelection:()=>selectionCurrent,setVaultSendReview:()=>{},setIsVaultSendPending:()=>{},setError:(error:string|null)=>{result.error=error||'';},setSuccessMessage:(message:string|null)=>{result.confirmed=Boolean(message?.startsWith('Confirmed on Ethereum'));},setTxHash:(next:string|null)=>{result.hash=next||'';},ethers:{...ethers,JsonRpcProvider,Contract},requireCurrentScope:()=>{assert(selectionCurrent);},STANDARD_HD_DERIVATION_PATH:'fixture',createDeterministicSigner:()=>({getAddress:async()=>signerAddress,sendTransaction:submit}),setVaultSendAmount:()=>{},fetchLiveBalances:async()=>{result.refreshed++;}});
+  await execute();
+  return result;
+}
+for (const candidate of [null,{...nativeReceipt,status:0},{...nativeReceipt,hash:blockHash},{...nativeReceipt,from:different},{...nativeReceipt,to:different},{...nativeReceipt,blockHash:'invalid'},{...nativeReceipt,blockNumber:null}]) {
+  const rejected=await runVaultFixture({receipt:candidate});
+  assert.equal(rejected.confirmed,false,'Original vault must not confirm an unsuccessful or mismatched native receipt');
+  assert.equal(rejected.refreshed,0);
+  assert.equal(rejected.hash,hash);
+}
+for (const candidate of [null,{...minedNative,value:1n},{...minedNative,data:'0x12'},{...minedNative,chainId:10n},{...minedNative,hash:blockHash},{...minedNative,blockHash:hash},{...minedNative,blockNumber:null},{...minedNative,from:different},{...minedNative,to:different}]) {
+  const rejected=await runVaultFixture({receipt:nativeReceipt,mined:candidate});
+  assert.equal(rejected.confirmed,false,'Original vault native transfer requires exact mined value/data/chain/block/hash/sender/recipient');
+  assert.equal(rejected.refreshed,0);
+  assert.equal(rejected.hash,hash);
+  assert.match(rejected.error,/check.*chain.*before retrying/i);
+}
+const acceptedVaultNative=await runVaultFixture({receipt:nativeReceipt});
+assert.equal(acceptedVaultNative.confirmed,true);
+assert.equal(acceptedVaultNative.refreshed,1);
+for (const candidate of [{...vaultTokenReceipt,hash:blockHash},{...vaultTokenReceipt,from:different},{...vaultTokenReceipt,to:different},{...vaultTokenReceipt,blockHash:'invalid'},{...vaultTokenReceipt,logs:[]},{...vaultTokenReceipt,logs:[vaultTokenLog(2_000_000n)]},{...vaultTokenReceipt,logs:[{...vaultTokenLog(1_000_000n),address:tokenAddress}]}]) {
+  assert.equal((await runVaultFixture({asset:'USDC',receipt:candidate})).confirmed,false,'USDC must have matching receipt identity and exact canonical token event');
+}
+assert.equal((await runVaultFixture({asset:'USDC',receipt:vaultTokenReceipt})).confirmed,true);
+assert.equal((await runVaultFixture({receipt:nativeReceipt,scope:false})).submitted,0);
+assert.equal((await runVaultFixture({receipt:nativeReceipt,signerAddress:different})).submitted,0);
+assert.equal((await runVaultFixture({receipt:nativeReceipt,scopeAfterRead:false})).confirmed,false,'Scope changes during chain readback must not be reported to a different selected vault');
+console.log('PASS: original local-vault ETH and USDC confirmations require exact mined settlement and preserve existing scope.');
