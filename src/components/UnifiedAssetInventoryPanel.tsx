@@ -49,6 +49,12 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, 
               <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialCustody')}</p>
             </details>
             <p>Delegated grants: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trustMesh')}</p>
+            <p>Registered ownership: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'registeredOwnership')}</p>
+            <p>Watch-only addresses: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trackedOwnership')}</p>
+            <p>Existing signer evidence: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'signerEvidence')}</p>
+            <p>Connected wallet session: {evmAddress(connectedWalletAddress) ? 'Address connected; signing authority not asserted' : 'Not connected'}</p>
+            <p>Spendability: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'spendabilityEvidence')}</p>
+            <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'railEvidence')}</p>
             <p>Execution readiness: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'executionReadiness')}</p>
             <p>Signing and transaction authorization checked at execution. Connected address status is not a grant or a spendable balance.</p>
           </div>

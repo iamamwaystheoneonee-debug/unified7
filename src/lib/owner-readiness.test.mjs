@@ -54,3 +54,36 @@ test('even direct helper input cannot read protected wallet credentials', () => 
   const result = reconcileOwnerReadiness({mfa:true,binding:'match',catalog:['MARSHALL_WALLET_PRIVATE_KEY'],isConfigured:()=>{assert.fail('protected credential must not be read')}});
   assert.equal(result.credentialConfiguration,'Credential catalog unavailable');
 });
+
+import { projectOwnershipEvidence, projectSpendabilityEvidence } from './ownership-signing-readiness.ts';
+const registered = '0x'+'1'.repeat(40);
+const tracked = '0x'+'2'.repeat(40);
+const other = '0x'+'3'.repeat(40);
+const snapshot = {success:true,observations:[{source:'ONCHAIN_RPC',addressEvidence:'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',address:tracked}]};
+test('registered, watch-only and locked vault evidence are distinct', () => {
+  const result = projectOwnershipEvidence({state:{status:'matched',vault:{address:registered}},registeredAddresses:[registered]},snapshot);
+  assert.match(result.registeredOwnership,/1 registered/);
+  assert.match(result.trackedOwnership,/1 watch-only/);
+  assert.match(result.signerEvidence,/unlock\/signing not verified/);
+  assert(!JSON.stringify(result).includes(registered));
+});
+test('foreign or missing registered vault is never represented as matching', () => {
+  assert.match(projectOwnershipEvidence({state:{status:'matched',vault:{address:other}},registeredAddresses:[registered]},snapshot).signerEvidence,/No unique/);
+  assert.match(projectOwnershipEvidence(null,snapshot).registeredOwnership,/unavailable/);
+  assert.match(projectOwnershipEvidence(null,snapshot).trackedOwnership,/unavailable/);
+});
+const now = Date.parse('2026-12-28T12:00:00Z');
+const railKeys = ['walletSend','bitcoinNativeSend','exchangeTradeAndSwap','eTransferAndBankSettlement','atm','withdrawalDisbursement'];
+const report = () => ({success:true,timestamp:new Date(now).toISOString(),allRailsSpendable:true,productionReady:true,rails:Object.fromEntries(railKeys.map(key=>[key,{status:'CONFIGURED_UNVERIFIED',spendable:false}]))});
+test('readiness booleans do not override rail evidence', () => {
+  const result = projectSpendabilityEvidence(report(),now);
+  assert.match(result.spendabilityEvidence,/0\/6/);
+  assert.match(result.railEvidence,/Bitcoin send: configured, unverified/);
+});
+test('stale reports and unverified positive flags cannot assert spending', () => {
+  assert.match(projectSpendabilityEvidence(report(), now+301000).spendabilityEvidence,/unavailable/);
+  const bad = report();
+  bad.rails.walletSend = {status:'CONFIGURED_UNVERIFIED',spendable:true};
+  assert.match(projectSpendabilityEvidence(bad,now).spendabilityEvidence,/incomplete/);
+  assert.match(projectSpendabilityEvidence(bad,now).railEvidence,/Wallet send: verification unavailable/);
+});
