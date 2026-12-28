@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reconcileOwnerReadiness } from './owner-readiness.ts';
+import { reconcileOwnerReadiness, operationalCredentialReferences, OPERATIONAL_CREDENTIAL_GROUPS } from './owner-readiness.ts';
 
 test('no configuration access without MFA, including a matching owner', () => {
   const result = reconcileOwnerReadiness({mfa:false,binding:'match',catalog:['A'],isConfigured:()=>{assert.fail('must not read')}});
@@ -34,4 +34,23 @@ test('unavailable and malformed configuration do not report zero or readiness', 
     assert(!JSON.stringify(result).includes('SECRET_VALUE_DO_NOT_LEAK'));
   }
   assert.equal(reconcileOwnerReadiness({mfa:true,binding:'match',catalog:[],isConfigured:()=>true}).credentialConfiguration,'Credential catalog unavailable');
+});
+
+test('coverage includes existing adapters and excludes custody and bootstrap keys', () => {
+  const catalog = operationalCredentialReferences(['MARSHALL_WALLET_PRIVATE_KEY','BTC_SIGNING_WIF','BOOTSTRAP_ADMIN_PASSWORD','WISE_API_TOKEN']);
+  for (const key of ['MARSHALL_WALLET_PRIVATE_KEY','BTC_SIGNING_WIF','BOOTSTRAP_ADMIN_PASSWORD','TAPROOT_MUSIG2_MASTER_XPRV']) assert(!catalog.includes(key));
+  for (const key of ['WISE_API_TOKEN','CIRCLE_PRODUCTION_API_KEY','KRAKEN_API_KEY','RENDER_API_KEY','DATABASE_URL','GEMINI_API_KEY']) assert(catalog.includes(key));
+  assert.equal(catalog.length,new Set(catalog).size);
+});
+test('provider counts are projected from the existing presence reads without retrieving values', () => {
+  const calls=[];
+  const result = reconcileOwnerReadiness({mfa:true,binding:'match',catalog:operationalCredentialReferences([]),groups:OPERATIONAL_CREDENTIAL_GROUPS,isConfigured:key=>{calls.push(key);return key==='CIRCLE_PRODUCTION_API_KEY'}});
+  assert.match(result.credentialCoverage,/Circle production: 1\/4/);
+  assert.equal(calls.length,new Set(calls).size);
+  assert(!JSON.stringify(result).includes('CIRCLE_PRODUCTION_API_KEY'));
+  assert.match(result.credentialCustody,/original stores/);
+});
+test('even direct helper input cannot read protected wallet credentials', () => {
+  const result = reconcileOwnerReadiness({mfa:true,binding:'match',catalog:['MARSHALL_WALLET_PRIVATE_KEY'],isConfigured:()=>{assert.fail('protected credential must not be read')}});
+  assert.equal(result.credentialConfiguration,'Credential catalog unavailable');
 });

@@ -43,6 +43,11 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, 
             <p>Session MFA: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'sessionMfa')}</p>
             <p>Principal account binding: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'ownerBinding')}</p>
             <p>Operational credential configuration: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialConfiguration')}</p>
+            <details><summary>Credential coverage by integration</summary>
+              <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialCoverage')}</p>
+              <p>Counts include alternative settings; they do not establish provider authentication.</p>
+              <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialCustody')}</p>
+            </details>
             <p>Delegated grants: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trustMesh')}</p>
             <p>Execution readiness: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'executionReadiness')}</p>
             <p>Signing and transaction authorization checked at execution. Connected address status is not a grant or a spendable balance.</p>
