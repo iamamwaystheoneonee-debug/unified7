@@ -2,6 +2,14 @@
 
 Current status (2026-12-26 23:11 UTC): original encrypted ledger restored and existing account startup recovered; regular hosted app healthy. Current transaction/provider execution and native acceptance are not independently established. Read the dated recovery and latest milestone checkpoints below before selecting work. Historical blocked observation (superseded for ledger startup): read-only database inspection found seven application tables and zero ledger rows; Render startup then failed with POSTGRES_LEDGER_RESTORE_REQUIRED. Do not publish credentials.
 
+## Chronological continuity readback — December 27, 2026 (Toronto)
+
+This file retains the December 26 recovery history. For subsequent operational milestones, use [MASTER.md](../continuity/MASTER.md), including its December 28 00:30 UTC checkpoint. Do not treat the historical unchecked gates below as proof that ledger restoration, account startup or release deployment remain unfinished.
+
+Direct GitHub comparison against the current live Render commit `1ba241db390ee6ba2ab875237809e7db651e384a` confirmed these recorded production anchors are ancestors, with zero commits behind each: October 15 `7475db4` (1,436 ahead), December 3 vault signing `68f8090` (1,076 ahead), portable platform PR #208 `49ce56a06d0b43917f49fb30ce2b5e68c809c5be` (938 ahead), December 26 account recovery `00b7888f644250c20623e62d92317a30b5647d89` (61 ahead), and December 27 combined release `82c5e9f1a1b2a505d728be7a6ed6dfe1d1069ffd` (14 ahead). The current live deployment `dep-dcoqpl7lk1mc73fqerr0` was independently read back from Render; all ten GitHub push workflows returned success. Ancestry establishes history preservation, not that every historical feature or credential remains operational.
+
+The native checkout's previously recorded HEAD could not be resolved by the cloud comparison API (404); preserve the original native working tree and do not reset or overwrite it. The existing device bridge was listed online, but that alone does not prove command completion or browser-vault access. The original application-origin encrypted vault remains the continuation path for signer access. Reuse the established original wallet selection, PIN, ledger, asset and financial provider code; verify current authorization within each operation's scope rather than creating replacement wallets or inferring control from historical proofs. No transaction, key, account, ledger, deployment or runtime setting was changed by this documentation readback.
+
 ## Consolidation decision (proposed)
 Use the existing database with the application schema as the candidate canonical production target, subject to verifying endpoint, original encryption compatibility and owner continuity. Retain the other database unchanged. Align runtime and startup verifier connection selection; do not rotate keys or bootstrap a replacement account.
 
