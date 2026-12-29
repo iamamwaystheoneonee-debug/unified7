@@ -40,6 +40,24 @@ console.log('PASS: transaction signer must cryptographically match both configur
 const { readFileSync } = await import('node:fs');
 const { fileURLToPath } = await import('node:url');
 const walletSource = readFileSync(fileURLToPath(new URL('../src/components/BlockchainWalletComponent.tsx', import.meta.url)), 'utf8');
+// New identity navigation cannot create, reveal, replace, or persist a key.
+const appSource = readFileSync(fileURLToPath(new URL('../src/App.tsx', import.meta.url)), 'utf8');
+assert(!/localStorage\.setItem\(['"]web3_active_private_key['"]/.test(walletSource));
+assert(!walletSource.includes('Wallet.createRandom('));
+assert(!walletSource.includes('handleGenerateNewKeypair'));
+assert(walletSource.includes("localStorage.getItem('web3_active_private_key')"));
+assert(walletSource.includes('setClientPrivateKey(e.target.value)'));
+assert(walletSource.includes('disabled={!onOpenIndependentVault}'));
+assert(appSource.includes("onOpenIndependentVault={() => { if (startupScopeCurrent()) setCurrentTab('vault'); }}"));
+assert(appSource.includes("currentTab === 'vault' || currentTab === 'proof'"));
+const navigationSource = walletSource.match(/const handleOpenIndependentVault = \(\) => onOpenIndependentVault\?\.\(\);/);
+assert(navigationSource);
+let navCount = 0;
+const makeNavigation = new Function('onOpenIndependentVault', navigationSource[0] + ' return handleOpenIndependentVault;');
+makeNavigation(() => { navCount++; })();
+makeNavigation(undefined)();
+assert.equal(navCount, 1);
+console.log('PASS: independent identity action only navigates to the encrypted vault interface; existing local signer read/import is preserved.');
 const handlerStart = walletSource.indexOf('  const handleSendTransaction = async (e: React.FormEvent) => {');
 const handlerEnd = walletSource.indexOf('  const handleAvalanchePreflight', handlerStart);
 assert(handlerStart >= 0 && handlerEnd > handlerStart);

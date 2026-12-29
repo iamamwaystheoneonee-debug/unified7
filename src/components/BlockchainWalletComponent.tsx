@@ -7,7 +7,6 @@ import { getAssetLegitimacyInfo } from '../lib/assetLegitimacy';
 import { getResilientProvider } from '../lib/rpc-fallback';
 import { simulateAvalancheTransfer } from '../lib/avalanche-transfer-preflight';
 import { AVALANCHE_ERC20_ASSETS } from '../lib/avalanche-assets';
-import RecoveryKeyBackupWizard, { BackupWallet } from './RecoveryKeyBackupWizard';
 import {
   UNIVERSAL_TOKEN_REGISTRY,
   recognizeNetwork,
@@ -234,6 +233,7 @@ export interface BlockchainWalletComponentProps {
   onUnifiedAssetSnapshot?: (snapshot: any) => void;
   onAddTransaction?: (type: 'SEND' | 'RECEIVE' | 'BUY' | 'SELL' | 'CONVERT', symbol: string, amount: number, fiatAmount: number, details: string) => void;
   onAddressChange?: (address: string) => void;
+  onOpenIndependentVault?: () => void;
   className?: string;
 }
 
@@ -247,6 +247,7 @@ export default function BlockchainWalletComponent({
   onUnifiedAssetSnapshot,
   onAddTransaction,
   onAddressChange,
+  onOpenIndependentVault,
   className = ''
 }: BlockchainWalletComponentProps) {
   // Active Network State
@@ -290,8 +291,6 @@ export default function BlockchainWalletComponent({
   const [isConnectingBrowser, setIsConnectingBrowser] = useState<boolean>(false);
 
   // Key Backup Wizard
-  const [isBackupWizardOpen, setIsBackupWizardOpen] = useState<boolean>(false);
-  const [backupWalletData, setBackupWalletData] = useState<BackupWallet | null>(null);
 
   // Balances State
   const [ethBalance, setEthBalance] = useState<string>('0.0000');
@@ -674,55 +673,8 @@ export default function BlockchainWalletComponent({
     };
   }, [defaultAddress, clientPrivateKey, onAddressChange, registerConnectedWatchAddress]);
 
-  // Generate a brand new local Web3 Wallet Key pair
-  const handleGenerateNewKeypair = () => {
-    try {
-      const randomWallet = ethers.Wallet.createRandom();
-      setClientPrivateKey(randomWallet.privateKey,true);
-      setWalletAddress(randomWallet.address);
-      if (onAddressChange) onAddressChange(randomWallet.address);
-      localStorage.setItem('web3_active_private_key', randomWallet.privateKey);
-      setShowPrivateKeyInput(true);
-      setIsKeyRevealed(true);
-
-      // Persist newly generated address into Address Hub repository permanently
-      try {
-        const savedAddrs = localStorage.getItem('cb_addresses');
-        let parsedAddrs: any[] = [];
-        if (savedAddrs) {
-          try { parsedAddrs = JSON.parse(savedAddrs); } catch {}
-        }
-        if (!parsedAddrs.some((a: any) => a.address?.toLowerCase() === randomWallet.address.toLowerCase())) {
-          parsedAddrs.push({
-            id: `addr-${Date.now()}`,
-            coinSymbol: selectedNetwork.symbol || 'ETH',
-            address: randomWallet.address,
-            label: 'Web3 Self-Custody Account',
-            createdAt: Date.now(),
-            isGenerated: true,
-            balance: 0
-          });
-          localStorage.setItem('cb_addresses', JSON.stringify(parsedAddrs));
-        }
-      } catch (e) {
-        if ((import.meta as any).env?.DEV) console.warn('Address persistence notice:', e);
-      }
-
-      // Setup backup wizard
-      setBackupWalletData({
-        id: `wallet_${Date.now()}`,
-        coinSymbol: selectedNetwork.symbol,
-        address: randomWallet.address,
-        label: 'Generated Web3 Self-Custody Account',
-        privateKey: randomWallet.privateKey,
-        seedPhrase: randomWallet.mnemonic?.phrase,
-        createdAt: Date.now()
-      });
-      setIsBackupWizardOpen(true);
-    } catch (err: any) {
-      alert('Error generating keypair: ' + err.message);
-    }
-  };
+  // New identities use the encrypted independent-vault screen. Navigation only.
+  const handleOpenIndependentVault = () => onOpenIndependentVault?.();
 
   // Fetch On-Chain Balances
   const fetchBlockchainBalances = async () => {
@@ -1188,11 +1140,13 @@ export default function BlockchainWalletComponent({
               </button>
               <div className="w-1 h-1 rounded-full bg-slate-700" />
               <button
-                onClick={handleGenerateNewKeypair}
+                type="button"
+                onClick={handleOpenIndependentVault}
+                disabled={!onOpenIndependentVault}
                 className="text-[10px] text-blue-400 hover:text-blue-300 font-bold transition flex items-center gap-1 cursor-pointer"
               >
                 <PlusCircle className="h-3 w-3" />
-                <span>Generate New Secure Identity</span>
+                <span>Create independent encrypted vault</span>
               </button>
             </div>
           </div>
@@ -1719,14 +1673,7 @@ export default function BlockchainWalletComponent({
          </div>
       </div>
 
-      {/* Backup Wizard Overlay */}
-      {isBackupWizardOpen && backupWalletData && (
-        <RecoveryKeyBackupWizard
-           isOpen={isBackupWizardOpen}
-           wallet={backupWalletData}
-           onClose={() => setIsBackupWizardOpen(false)}
-        />
-      )}
+
     </div>
   );
 }

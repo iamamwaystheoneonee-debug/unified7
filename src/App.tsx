@@ -3188,6 +3188,7 @@ export default function App() {
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
                 onAddressChange={handleWalletAddressChange}
+                onOpenIndependentVault={() => { if (startupScopeCurrent()) setCurrentTab('vault'); }}
                 onTransactionSuccess={(txHash) => {
                   showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
                   syncCoinbaseBalances(); // Refresh ledger after success
