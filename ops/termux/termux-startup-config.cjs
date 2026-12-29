@@ -12,12 +12,106 @@ function configuredOrDefault(env, key, invalidProductionDefault, safePath) {
 function requireExistingFile(filePath, label, fileSystem = fs) {
   let stat;
   try {
-    stat = fileSystem.lstatSync(filePath);
+    stat = fileSystem.lstatSync(filePath, { bigint: true });
   } catch {
-    throw new Error(`TERMUX_STARTUP_${label}_MISSING: expected existing file at ${filePath}; refusing to create replacement state.`);
+    throw new Error(`TERMUX_STARTUP_${label}_MISSING: expected existing file; refusing to create replacement state.`);
   }
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0) {
-    throw new Error(`TERMUX_STARTUP_${label}_INVALID: expected a nonempty, regular file at ${filePath}.`);
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0n) {
+    throw new Error(`TERMUX_STARTUP_${label}_INVALID: expected a nonempty, regular file.`);
+  }
+  return stat;
+}
+
+// Existing ledger identity is checked both by resolved pathname and inode.
+function fileIdentity(filePath, stat, fileSystem) {
+  return { canonical: fileSystem.realpathSync(filePath), inode: `${stat.dev}:${stat.ino}`, stat };
+}
+function collide(a, b) {
+  return a.canonical === b.canonical || Boolean(a.inode && b.inode && a.inode === b.inode);
+}
+function snapshotIdentity(filePath, fileSystem) {
+  const invalid = () => new Error('TERMUX_STARTUP_SNAPSHOT_INVALID: expected a regular file or a valid new output path.');
+  function lstatOrMissing(candidate) {
+    try { return fileSystem.lstatSync(candidate, { bigint: true }); }
+    catch (error) {
+      if (error?.code === 'ENOENT') return null;
+      throw invalid();
+    }
+  }
+  const stat = lstatOrMissing(filePath);
+  if (stat) {
+    if (!stat.isFile() || stat.isSymbolicLink()) throw invalid();
+    return fileIdentity(filePath, stat, fileSystem);
+  }
+  // Resolve the nearest existing parent, including directory aliases. Never
+  // create missing directories merely to validate an output path.
+  const suffix = [path.basename(filePath)];
+  let parent = path.dirname(filePath);
+  for (;;) {
+    const ancestor = lstatOrMissing(parent);
+    if (ancestor) {
+      let canonical;
+      try {
+        if (!fileSystem.statSync(parent).isDirectory()) throw invalid();
+        canonical = fileSystem.realpathSync(parent);
+      } catch { throw invalid(); }
+      return { canonical: path.join(canonical, ...suffix), inode: null };
+    }
+    const next = path.dirname(parent);
+    if (next === parent) throw invalid();
+    suffix.unshift(path.basename(parent));
+    parent = next;
+  }
+}
+function readExistingRegularFile(filePath, fileSystem = fs) {
+  const same = (a,b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+  const before = requireExistingFile(filePath, 'PROTECTED_FILE', fileSystem);
+  const fd = fileSystem.openSync(filePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const opened = fileSystem.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || !same(before, opened)) throw new Error('TERMUX_STARTUP_PROTECTED_FILE_CHANGED');
+    const bytes = fileSystem.readFileSync(fd);
+    const after = fileSystem.lstatSync(filePath, { bigint: true });
+    if (!same(opened, fileSystem.fstatSync(fd, { bigint: true })) || !same(opened, after) || BigInt(bytes.length) !== opened.size) {
+      throw new Error('TERMUX_STARTUP_PROTECTED_FILE_CHANGED');
+    }
+    return bytes;
+  } finally { fileSystem.closeSync(fd); }
+}
+function validateNativeStorePaths(env, fileSystem) {
+  const stores = [];
+  for (const [key, label] of [
+    ['SOVEREIGN_DB_FILE_PATH', 'OWNER_LEDGER'],
+    ['LEDGER_DB_PATH', 'TRANSACTIONAL_LEDGER'],
+    ['SOVEREIGNS_INTERBANK_VAULT_DB', 'INTERBANK_VAULT']
+  ]) {
+    if (!env[key] || !path.isAbsolute(env[key])) throw new Error('TERMUX_STARTUP_' + label + '_PATH_REQUIRED');
+    const stat = requireExistingFile(env[key], label, fileSystem);
+    const store = fileIdentity(env[key], stat, fileSystem);
+    if (stores.some(existing => collide(existing, store))) throw new Error('TERMUX_STARTUP_DISTINCT_LEDGER_PATHS_REQUIRED');
+    stores.push(store);
+  }
+  const protectedPaths = [env.SOVEREIGN_CREDENTIALS_FILE, path.join(path.dirname(env.SOVEREIGN_DB_FILE_PATH), 'bootstrap.lock')];
+  for (const key of ['LEDGER_DB_PATH', 'SOVEREIGNS_INTERBANK_VAULT_DB']) {
+    for (const suffix of ['-wal', '-shm', '-journal']) protectedPaths.push(env[key] + suffix);
+  }
+  for (const name of protectedPaths.filter(Boolean)) stores.push(snapshotIdentity(name, fileSystem));
+  const snapshotPath = env.ASSET_SYNC_SNAPSHOT_PATH;
+  if (!snapshotPath || !path.isAbsolute(snapshotPath)) throw new Error('TERMUX_STARTUP_SNAPSHOT_INVALID: absolute path required.');
+  const snapshot = snapshotIdentity(snapshotPath, fileSystem);
+  if (stores.some(store => collide(store, snapshot))) throw new Error('TERMUX_STARTUP_SNAPSHOT_STORE_COLLISION');
+  if (snapshot.stat) {
+    // Recognize the original encrypted envelope without decrypting or logging it.
+    try {
+      if (snapshot.stat.nlink !== 1n || snapshot.stat.size > 64n * 1024n * 1024n) throw new Error();
+      const record = JSON.parse(readExistingRegularFile(snapshotPath, fileSystem).toString('utf8'));
+      const b64 = (v,n) => typeof v === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(v) &&
+        Buffer.from(v,'base64').toString('base64') === v &&
+        (n === undefined ? Buffer.from(v,'base64').length > 0 : Buffer.from(v,'base64').length === n);
+      if (record.version !== 1 || record.algorithm !== 'aes-256-gcm' || !b64(record.salt,16) ||
+          !b64(record.iv,12) || !b64(record.tag,16) || !b64(record.ciphertext)) throw new Error();
+    } catch { throw new Error('TERMUX_STARTUP_SNAPSHOT_INVALID: existing file is not a recognized protected snapshot.'); }
   }
 }
 
@@ -67,6 +161,7 @@ function configureTermuxRuntimePaths(env = process.env, repoRoot = __dirname, ex
   platform = process.platform, fileSystem = fs) {
   const termuxHome = nativeTermuxHome(executable, platform);
   if (!termuxHome) return { configured: false };
+  delete env.U7_NATIVE_FILE_RUNTIME_PREPARED;
   // Termux uses its app-private home. PRoot may start Node with HOME=/root,
   // which would otherwise split registration, PIN, and session lookup paths.
   env.HOME = termuxHome;
@@ -88,9 +183,6 @@ function configureTermuxRuntimePaths(env = process.env, repoRoot = __dirname, ex
   for (const key of ['SOVEREIGN_DB_FILE_PATH', 'LEDGER_DB_PATH', 'SOVEREIGNS_INTERBANK_VAULT_DB', 'ASSET_SYNC_SNAPSHOT_PATH']) {
     env[key] = path.resolve(repoRoot, env[key]);
   }
-  requireExistingFile(env.SOVEREIGN_DB_FILE_PATH, 'OWNER_LEDGER', fileSystem);
-  requireExistingFile(env.LEDGER_DB_PATH, 'TRANSACTIONAL_LEDGER', fileSystem);
-  requireExistingFile(env.SOVEREIGNS_INTERBANK_VAULT_DB, 'INTERBANK_VAULT', fileSystem);
   // Resolve the real original files before the bundled ledger is imported.
   env.SOVEREIGN_LEDGER_BACKEND = 'file';
   const bindHost = String(env.SOVEREIGN_BIND_HOST || '127.0.0.1').trim();
@@ -99,10 +191,8 @@ function configureTermuxRuntimePaths(env = process.env, repoRoot = __dirname, ex
   }
   env.SOVEREIGN_BIND_HOST = bindHost;
   env.PAYOUT_QUEUE_WORKER_ENABLED = 'false';
-  const distinctStores = new Set(['SOVEREIGN_DB_FILE_PATH', 'LEDGER_DB_PATH', 'SOVEREIGNS_INTERBANK_VAULT_DB']
-    .map(key => fileSystem.realpathSync(env[key])));
-  if (distinctStores.size !== 3) throw new Error('TERMUX_STARTUP_DISTINCT_LEDGER_PATHS_REQUIRED');
   const credentials = bindExistingTermuxCredentials(termuxHome, repoRoot, env, fileSystem);
+  validateNativeStorePaths(env, fileSystem);
   env.U7_NATIVE_FILE_RUNTIME_PREPARED = '1';
 
   return {
@@ -146,18 +236,30 @@ function preparedTermuxOwnerLedgerPath(env = process.env, executable = process.e
     throw new Error('TERMUX_STARTUP_REQUIRED: start the existing native runtime with start.cjs.');
   }
   excludeTermuxDatabaseUrl(env);
-  for (const [key, label] of [
-    ['SOVEREIGN_DB_FILE_PATH', 'OWNER_LEDGER'],
-    ['LEDGER_DB_PATH', 'TRANSACTIONAL_LEDGER'],
-    ['SOVEREIGNS_INTERBANK_VAULT_DB', 'INTERBANK_VAULT']
-  ]) {
-    if (!env[key] || !path.isAbsolute(env[key])) throw new Error('TERMUX_STARTUP_' + label + '_PATH_REQUIRED');
-    requireExistingFile(env[key], label, fileSystem);
-  }
-  const stores = new Set(['SOVEREIGN_DB_FILE_PATH', 'LEDGER_DB_PATH', 'SOVEREIGNS_INTERBANK_VAULT_DB']
-    .map(key => fileSystem.realpathSync(env[key])));
-  if (stores.size !== 3) throw new Error('TERMUX_STARTUP_DISTINCT_LEDGER_PATHS_REQUIRED');
+  validateNativeStorePaths(env, fileSystem);
   return env.SOVEREIGN_DB_FILE_PATH;
+}
+
+const nativeBindingKeys = ['HOME','SOVEREIGN_DB_FILE_PATH','LEDGER_DB_PATH','SOVEREIGNS_INTERBANK_VAULT_DB',
+  'ASSET_SYNC_SNAPSHOT_PATH','SOVEREIGN_CREDENTIALS_FILE','SOVEREIGN_LEDGER_BACKEND',
+  'SOVEREIGN_BIND_HOST','PAYOUT_QUEUE_WORKER_ENABLED','U7_NATIVE_FILE_RUNTIME_PREPARED'];
+function captureNativeRuntimeBindings(env = process.env, executable = process.execPath,
+  platform = process.platform, fileSystem = fs) {
+  if (!preparedTermuxOwnerLedgerPath(env, executable, platform, fileSystem)) return null;
+  return Object.freeze(Object.fromEntries(nativeBindingKeys.map(key => [key, env[key]])));
+}
+function assertNativeRuntimeBindings(bindings, env = process.env, executable = process.execPath,
+  platform = process.platform, fileSystem = fs) {
+  if (!bindings) return;
+  if (!isNativeTermuxRuntime(executable, platform) || nativeBindingKeys.some(key => bindings[key] !== env[key])) {
+    throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+  }
+  preparedTermuxOwnerLedgerPath(env, executable, platform, fileSystem);
+}
+async function syncHostedTerminalSecrets(bindings, sync) {
+  if (bindings) return false;
+  await sync();
+  return true;
 }
 
 // The normal Linux/hosted dotenv behavior remains unchanged. Native startup
@@ -176,4 +278,5 @@ function loadServerRuntimeConfiguration(env = process.env, repoRoot = process.cw
 }
 
 module.exports = { isNativeTermuxRuntime, configureTermuxRuntimePaths, prepareTermuxStartup,
-  preparedTermuxOwnerLedgerPath, loadServerRuntimeConfiguration, excludeTermuxDatabaseUrl };
+  preparedTermuxOwnerLedgerPath, loadServerRuntimeConfiguration, excludeTermuxDatabaseUrl, readExistingRegularFile,
+  captureNativeRuntimeBindings, assertNativeRuntimeBindings, syncHostedTerminalSecrets };

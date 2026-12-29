@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
 import { encryptTotpSecret } from '../lib/auth-security.js';
 import { publicWatchAddressIdentity } from '../lib/public-watch-address-identity.js';
-import { preparedTermuxOwnerLedgerPath } from '../../ops/termux/termux-startup-config.cjs';
+import { preparedTermuxOwnerLedgerPath, readExistingRegularFile } from '../../ops/termux/termux-startup-config.cjs';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -318,6 +318,15 @@ class RelationalLedgerDatabase {
 
   // Synchronous load to simplify initialization
   private load() {
+    if (nativeOwnerLedgerPath) {
+      // Native existing-account restore is not first-time provisioning.
+      // Never run legacy bootstrap or create an empty replacement.
+      const content = this.readLedgerFile();
+      this.state = this.normalizeState(JSON.parse(content));
+      this.lastLoadedAt = fs.statSync(DB_FILE_PATH).mtimeMs;
+      this.lastPersistedState = this.cloneState(this.state);
+      return;
+    }
     if (renderProduction && this.hasBootstrapEnvConfigured()) {
       throw new Error('RENDER_LEDGER_BOOTSTRAP_CONFIGURATION_FORBIDDEN');
     }
@@ -368,7 +377,13 @@ class RelationalLedgerDatabase {
   }
 
   private readLedgerFile(): string {
-    const content = fs.readFileSync(DB_FILE_PATH, 'utf8');
+    let content: string;
+    if (nativeOwnerLedgerPath) {
+      if (preparedTermuxOwnerLedgerPath() !== DB_FILE_PATH) throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+      content = readExistingRegularFile(DB_FILE_PATH).toString('utf8');
+    } else {
+      content = fs.readFileSync(DB_FILE_PATH, 'utf8');
+    }
     const encryptionKey = String(
       process.env.SOVEREIGN_DB_ENCRYPTION_KEY || process.env.SOVEREIGN_ENCRYPTION_KEY || ''
     ).trim();
@@ -389,6 +404,7 @@ class RelationalLedgerDatabase {
         if (Array.isArray(parsed.users) && Array.isArray(parsed.wallets) && Array.isArray(parsed.transactions)) {
           return content;
         }
+        if (nativeOwnerLedgerPath) throw new Error('TERMUX_LEDGER_INVALID_OR_EMPTY_STATE');
         return JSON.stringify({
           users: [],
           wallets: [],
@@ -558,6 +574,9 @@ class RelationalLedgerDatabase {
     }
 
     try {
+      if (nativeOwnerLedgerPath && preparedTermuxOwnerLedgerPath() !== DB_FILE_PATH) {
+        throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+      }
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
@@ -704,6 +723,21 @@ class RelationalLedgerDatabase {
   }
 
   private normalizeState(parsed: any): DatabaseState {
+    if (nativeOwnerLedgerPath) {
+      const validId = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+      const validRecord = (record: any) => record && typeof record === 'object' && !Array.isArray(record);
+      if (!Array.isArray(parsed?.users) || !parsed.users.length || !Array.isArray(parsed.wallets) ||
+          !parsed.wallets.length || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.auditLogs) ||
+          !parsed.users.every((user: any) => validRecord(user) && validId(user.id) && validId(user.email)) ||
+          !parsed.wallets.every((wallet: any) => validRecord(wallet) && validId(wallet.id) && validId(wallet.userId) &&
+            validId(wallet.assetSymbol) && typeof wallet.balance === 'number' && Number.isFinite(wallet.balance)) ||
+          new Set(parsed.users.map((user: any) => user.id)).size !== parsed.users.length ||
+          new Set(parsed.wallets.map((wallet: any) => wallet.id)).size !== parsed.wallets.length ||
+          ['yieldDestinations', 'bankAccounts', 'integrationApiKeys'].some(key =>
+            parsed[key] !== undefined && !Array.isArray(parsed[key]))) {
+        throw new Error('TERMUX_LEDGER_INVALID_OR_EMPTY_STATE');
+      }
+    }
     if (renderProduction && (!Array.isArray(parsed?.users) || !parsed.users.length ||
         !Array.isArray(parsed.wallets) || !parsed.wallets.length ||
         !Array.isArray(parsed.transactions) || !Array.isArray(parsed.auditLogs) ||
@@ -1671,7 +1705,11 @@ class RelationalLedgerDatabase {
    * Helper method: Get a transaction by ID
    */
   private reloadFromDiskIfNeeded() {
-    if (this.postgres || this.transactionSnapshot || !fs.existsSync(DB_FILE_PATH)) return;
+    if (this.postgres || this.transactionSnapshot) return;
+    if (nativeOwnerLedgerPath && preparedTermuxOwnerLedgerPath() !== DB_FILE_PATH) {
+      throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+    }
+    if (!fs.existsSync(DB_FILE_PATH)) return;
 
     const stats = fs.statSync(DB_FILE_PATH);
     if (stats.mtimeMs <= this.lastLoadedAt) return;

@@ -183,3 +183,147 @@ test('Linux runtime retains its normal dotenv configuration and database URL', (
     assert.equal(env.DATABASE_URL, 'fixture');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('native snapshot output cannot overwrite original ledgers, credentials or SQLite sidecar', () => {
+  const f = fixture();
+  try {
+    const owner = path.join(f.repo, 'src','db','database.json');
+    const transaction = path.join(f.home,'.unified7','data','ledger.sqlite');
+    const originals = [owner, transaction, path.join(f.repo,'sovereigns_interbank_vault.db'),f.primaryCredentialPath];
+    const before = originals.map(x => fs.readFileSync(x));
+    const dirAlias = path.join(f.root,'db-alias');
+    fs.symlinkSync(path.dirname(owner),dirAlias,'dir');
+    const hardlink = path.join(f.root,'owner-hardlink.enc');
+    fs.linkSync(owner,hardlink);
+    for (const snapshot of [...originals, path.join(dirAlias,path.basename(owner)),hardlink,transaction+'-wal']) {
+      assert.throws(() => configureTermuxRuntimePaths({ ASSET_SYNC_SNAPSHOT_PATH:snapshot },f.repo,f.executable,'android'),/SNAPSHOT_STORE_COLLISION/);
+    }
+    for (const [i,name] of originals.entries()) assert.deepEqual(fs.readFileSync(name),before[i]);
+    assert.equal(fs.existsSync(transaction+'-wal'),false);
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+
+test('native snapshot output rejects final symlinks, dangling links, directories and non-directory ancestors', () => {
+  const f = fixture();
+  try {
+    const owner=path.join(f.repo,'src','db','database.json');
+    const link=path.join(f.root,'snapshot-link.enc');
+    const dangling=path.join(f.root,'snapshot-dangling.enc');
+    fs.symlinkSync(owner,link);
+    fs.symlinkSync(path.join(f.root,'missing-file'),dangling);
+    for (const snapshot of [link,dangling,f.root,path.join(owner,'snapshot.enc')]) {
+      assert.throws(() => configureTermuxRuntimePaths({ASSET_SYNC_SNAPSHOT_PATH:snapshot},f.repo,f.executable,'android'),/SNAPSHOT_INVALID/);
+    }
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+
+test('native snapshot may use a valid new path, rejects repeated-boundary collisions and arbitrary existing files', () => {
+  const f=fixture();
+  try {
+    const owner=path.join(f.repo,'src','db','database.json');
+    const alias=path.join(f.root,'snapshot-parent');
+    fs.symlinkSync(path.dirname(owner),alias,'dir');
+    const snapshot=path.join(alias,'new-dir','snapshot.enc');
+    const env={ASSET_SYNC_SNAPSHOT_PATH:snapshot};
+    configureTermuxRuntimePaths(env,f.repo,f.executable,'android');
+    assert.equal(env.ASSET_SYNC_SNAPSHOT_PATH,snapshot);
+    assert.equal(fs.existsSync(path.dirname(snapshot)),false);
+    assert.equal(preparedTermuxOwnerLedgerPath(env,f.executable,'android'),owner);
+    env.ASSET_SYNC_SNAPSHOT_PATH=path.join(alias,'database.json');
+    assert.throws(() => preparedTermuxOwnerLedgerPath(env,f.executable,'android'),/SNAPSHOT_STORE_COLLISION/);
+    const env2={};
+    configureTermuxRuntimePaths(env2,f.repo,f.executable,'android');
+    fs.writeFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,'unrelated fixture');
+    assert.throws(() => preparedTermuxOwnerLedgerPath(env2,f.executable,'android'),/SNAPSHOT_INVALID/);
+    const bytes=JSON.stringify({version:1,algorithm:'aes-256-gcm',salt:Buffer.alloc(16).toString('base64'),
+      iv:Buffer.alloc(12).toString('base64'),tag:Buffer.alloc(16).toString('base64'),ciphertext:Buffer.from('fixture').toString('base64')});
+    fs.writeFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,bytes);
+    assert.equal(preparedTermuxOwnerLedgerPath(env2,f.executable,'android'),owner);
+    assert.equal(fs.readFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,'utf8'),bytes);
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+
+test('native ledger hardlink aliases are refused at both boundaries', () => {
+  const f=fixture();
+  try {
+    const owner=path.join(f.repo,'src','db','database.json');
+    const alias=path.join(f.root,'ledger-hardlink.sqlite');
+    fs.linkSync(owner,alias);
+    assert.throws(() => configureTermuxRuntimePaths({LEDGER_DB_PATH:alias},f.repo,f.executable,'android'),/DISTINCT_LEDGER_PATHS_REQUIRED/);
+    const env={};
+    configureTermuxRuntimePaths(env,f.repo,f.executable,'android');
+    env.LEDGER_DB_PATH=alias;
+    assert.throws(() => preparedTermuxOwnerLedgerPath(env,f.executable,'android'),/DISTINCT_LEDGER_PATHS_REQUIRED/);
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+
+function nativeLedgerImport(f, ownerFile, action='') {
+  const {spawnSync}=require('node:child_process');
+  const configModule=path.resolve(__dirname,'termux-startup-config.cjs');
+  const ledgerModule=require('node:url').pathToFileURL(path.resolve(__dirname,'../../src/db/ledger.ts')).href;
+  const code=`
+    import fs from 'node:fs';
+    import {createRequire} from 'node:module';
+    const require=createRequire(import.meta.url);
+    const runtime=require(${JSON.stringify(configModule)});
+    const ownerFile=${JSON.stringify(ownerFile)};
+    Object.defineProperty(process,'platform',{value:'android'});
+    Object.defineProperty(process,'execPath',{value:${JSON.stringify(f.executable)}});
+    runtime.prepareTermuxStartup(process.env,${JSON.stringify(f.repo)});
+    ${action}
+    const {db}=await import(${JSON.stringify(ledgerModule)});
+    const state=db.getState();
+    console.log(JSON.stringify({users:state.users.map(x=>[x.id,x.passwordHash,x.salt,x.twoFactorSecret]),
+      wallets:state.wallets.map(x=>[x.id,x.assetSymbol,x.balance,x.publicAddressEthereum])}));
+  `;
+  return spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',code],{
+    cwd:path.resolve(__dirname,'../..'),encoding:'utf8',
+    env:{PATH:process.env.PATH,HOME:f.home,TMPDIR:process.env.TMPDIR||os.tmpdir(),NODE_ENV:'production',
+      SOVEREIGN_DB_FILE_PATH:ownerFile,SOVEREIGN_DB_ENCRYPTION_KEY:'synthetic-key-for-test-32-characters-minimum',
+      BOOTSTRAP_ADMIN_EMAIL:'fixture@example.invalid',BOOTSTRAP_ADMIN_PASSWORD:'fixture-password-long',
+      BOOTSTRAP_ADMIN_TOTP_SECRET:'JBSWY3DPEHPK3PXP',OWNER_EMAIL:'fixture@example.invalid',
+      OWNER_OPEN_ID:'fixture-owner',MARSHALL_ADDRESS:'0x0000000000000000000000000000000000000001'}
+  });
+}
+const nativeOwnerFixture={
+  users:[{id:'fixture-owner',email:'fixture@example.invalid',name:'Fixture Owner',passwordHash:'unchanged-hash',salt:'unchanged-salt',
+    twoFactorSecret:'unchanged-totp',twoFactorEnabled:true,kycLevel:2,citizenship:'CA',identityLocked:true,productionMode:'live',
+    blockchainLinked:true,lockedToEmail:'fixture@example.invalid',lockedAt:'2026-01-01T00:00:00Z'}],
+  wallets:[{id:'fixture-wallet',userId:'fixture-owner',assetSymbol:'ETH',balance:1.25,
+    publicAddressEthereum:'0x0000000000000000000000000000000000000002',publicAddressBitcoin:'',identityLocked:true,productionMode:'live',
+    blockchainLinked:true,lockedToEmail:'fixture@example.invalid',lockedAt:'2026-01-01T00:00:00Z'}],
+  transactions:[],auditLogs:[],yieldDestinations:[],assets:[{id:'historical-fixture'}]
+};
+test('native original-shaped owner ledger loads byte-for-byte unchanged despite legacy bootstrap variables', () => {
+  const f=fixture();
+  try {
+    const owner=path.join(f.repo,'src','db','database.json');
+    const bytes=JSON.stringify(nativeOwnerFixture,null,2);
+    fs.writeFileSync(owner,bytes);
+    const child=nativeLedgerImport(f,owner);
+    assert.equal(child.status,0,child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout.trim().split('\n').at(-1)),{users:[['fixture-owner','unchanged-hash','unchanged-salt','unchanged-totp']],
+      wallets:[['fixture-wallet','ETH',1.25,'0x0000000000000000000000000000000000000002']]});
+    assert.equal(fs.readFileSync(owner,'utf8'),bytes);
+    assert.equal(fs.existsSync(path.join(path.dirname(owner),'bootstrap.lock')),false);
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+test('native malformed or empty owner state and missing-file race reject without mutation', () => {
+  const f=fixture();
+  try {
+    const owner=path.join(f.repo,'src','db','database.json');
+    for (const bytes of ['{','{}',JSON.stringify({users:[],wallets:[],transactions:[],auditLogs:[]}),
+      JSON.stringify({...nativeOwnerFixture,wallets:[null]})]) {
+      fs.writeFileSync(owner,bytes);
+      const child=nativeLedgerImport(f,owner);
+      assert.notEqual(child.status,0,child.stdout);
+      assert.equal(fs.readFileSync(owner,'utf8'),bytes);
+      assert.equal(fs.existsSync(path.join(path.dirname(owner),'bootstrap.lock')),false);
+    }
+    fs.writeFileSync(owner,JSON.stringify(nativeOwnerFixture));
+    const child=nativeLedgerImport(f,owner,'fs.rmSync(ownerFile);');
+    assert.notEqual(child.status,0,child.stdout);
+    assert.equal(fs.existsSync(owner),false);
+    assert.equal(fs.existsSync(path.join(path.dirname(owner),'bootstrap.lock')),false);
+  } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
