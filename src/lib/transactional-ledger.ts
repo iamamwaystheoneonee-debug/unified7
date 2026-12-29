@@ -57,10 +57,13 @@ export class TransactionalLedgerEngine {
       const SQL = await initSqlJs();
 
       let fileBuffer: Buffer | null = null;
+      let nativeSourceDigest: string | null = null;
       if (nativeBindings) {
         assertNativeRuntimeBindings(nativeBindings);
         if (nativeBindings.LEDGER_DB_PATH !== dbPath) throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
         fileBuffer = readExistingRegularFile(dbPath);
+        nativeSourceDigest = this.digest(fileBuffer);
+        assertNativeRuntimeBindings(nativeBindings);
       } else if (fs.existsSync(dbPath)) {
         // Read failures are fatal: preserve existing ledger and refuse empty fallback.
         fileBuffer = fs.readFileSync(dbPath);
@@ -121,7 +124,7 @@ export class TransactionalLedgerEngine {
       }
 
       this.nativeBindings = nativeBindings;
-      this.nativeFileDigest = nativeBindings && fileBuffer ? this.digest(fileBuffer) : null;
+      this.nativeFileDigest = nativeSourceDigest;
       this.initialized = true;
       // Existing native data is read-only during initialization. The in-memory
       // schema is persisted only after an explicit successful transaction.
@@ -327,6 +330,7 @@ export class TransactionalLedgerEngine {
         if (this.digest(readExistingRegularFile(dbPath)) !== this.nativeFileDigest) {
           throw new Error('TERMUX_TRANSACTIONAL_LEDGER_CHANGED');
         }
+        assertNativeRuntimeBindings(this.nativeBindings);
         fs.renameSync(tempPath, dbPath);
         ownedTemp = false;
         this.nativeFileDigest = this.digest(nextBytes);

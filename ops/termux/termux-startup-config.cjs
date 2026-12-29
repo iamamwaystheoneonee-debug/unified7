@@ -1,10 +1,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function configuredOrDefault(env, key, invalidProductionDefault, safePath) {
+function configuredOrDefault(env, key, invalidProductionDefault, safePath, repoRoot, fileSystem) {
   const current = String(env[key] || '').trim();
-  if (!current || (invalidProductionDefault &&
-      (current === invalidProductionDefault || (path.isAbsolute(current) && path.resolve(current) === invalidProductionDefault)))) {
+  if (!current) { env[key] = safePath; return; }
+  const isKnownDefault = invalidProductionDefault &&
+      (current === invalidProductionDefault || (path.isAbsolute(current) && path.resolve(current) === invalidProductionDefault));
+  if (!isKnownDefault) return;
+  // Even a normally hosted default is authoritative if explicitly selected
+  // and present. A missing copied default may map to the original native path;
+  // inaccessible or malformed existing state is not grounds for substitution.
+  try { fileSystem.lstatSync(path.resolve(repoRoot, current)); }
+  catch (error) {
+    if (error?.code !== 'ENOENT') throw new Error('TERMUX_STARTUP_CONFIGURED_PATH_UNAVAILABLE');
     env[key] = safePath;
   }
 }
@@ -96,6 +104,17 @@ function validateNativeStorePaths(env, fileSystem) {
   for (const key of ['LEDGER_DB_PATH', 'SOVEREIGNS_INTERBANK_VAULT_DB']) {
     for (const suffix of ['-wal', '-shm', '-journal']) protectedPaths.push(env[key] + suffix);
   }
+  // sql.js imports only the main database image. A nonempty SQLite WAL or
+  // rollback journal may contain state absent from that image. Never overwrite
+  // or checkpoint it automatically; refuse native startup until reconciled.
+  for (const suffix of ['-wal', '-journal']) {
+    let journal;
+    try { journal = fileSystem.lstatSync(env.LEDGER_DB_PATH + suffix, { bigint: true }); }
+    catch (error) { if (error?.code !== 'ENOENT') throw new Error('TERMUX_TRANSACTIONAL_LEDGER_JOURNAL_UNAVAILABLE'); }
+    if (journal && (!journal.isFile() || journal.isSymbolicLink() || journal.size > 0n)) {
+      throw new Error('TERMUX_TRANSACTIONAL_LEDGER_JOURNAL_RECOVERY_REQUIRED');
+    }
+  }
   for (const name of protectedPaths.filter(Boolean)) stores.push(snapshotIdentity(name, fileSystem));
   const snapshotPath = env.ASSET_SYNC_SNAPSHOT_PATH;
   if (!snapshotPath || !path.isAbsolute(snapshotPath)) throw new Error('TERMUX_STARTUP_SNAPSHOT_INVALID: absolute path required.');
@@ -173,11 +192,11 @@ function configureTermuxRuntimePaths(env = process.env, repoRoot = __dirname, ex
   const transactionalLedger = path.join(dataDirectory, 'ledger.sqlite');
   const interbankVault = path.join(repoRoot, 'sovereigns_interbank_vault.db');
 
-  configuredOrDefault(env, 'SOVEREIGN_DB_FILE_PATH', path.resolve('/data/database.json'), ownerLedger);
-  configuredOrDefault(env, 'LEDGER_DB_PATH', path.resolve('/data/ledger.sqlite'), transactionalLedger);
-  configuredOrDefault(env, 'SOVEREIGNS_INTERBANK_VAULT_DB', 'sovereigns_interbank_vault.db', interbankVault);
+  configuredOrDefault(env, 'SOVEREIGN_DB_FILE_PATH', path.resolve('/data/database.json'), ownerLedger, repoRoot, fileSystem);
+  configuredOrDefault(env, 'LEDGER_DB_PATH', path.resolve('/data/ledger.sqlite'), transactionalLedger, repoRoot, fileSystem);
+  configuredOrDefault(env, 'SOVEREIGNS_INTERBANK_VAULT_DB', 'sovereigns_interbank_vault.db', interbankVault, repoRoot, fileSystem);
   configuredOrDefault(env, 'ASSET_SYNC_SNAPSHOT_PATH', path.resolve('/data/unified7-asset-snapshots.enc'),
-    path.join(dataDirectory, 'unified7-asset-snapshots.enc'));
+    path.join(dataDirectory, 'unified7-asset-snapshots.enc'), repoRoot, fileSystem);
   // DATABASE_URL may be copied from Render. Native UNIFIED7's account ledger
   // is the existing file ledger; keep the URI in its protected .env file but
   // never expose it to this process or unrelated local providers.
@@ -221,7 +240,7 @@ function prepareTermuxStartup(env = process.env, repoRoot = __dirname, executabl
   const credentials = bindExistingTermuxCredentials(home, repoRoot, env, fileSystem);
   if (credentials.configured) {
     let settings;
-    try { settings = (dotenv || require('dotenv')).parse(fileSystem.readFileSync(credentials.source)); }
+    try { settings = (dotenv || require('dotenv')).parse(readExistingRegularFile(credentials.source, fileSystem)); }
     catch { throw new Error('CREDENTIAL_BOOTSTRAP_FAILED: existing protected configuration could not be loaded.'); }
     for (const [key, value] of Object.entries(settings)) {
       if (['DATABASE_URL', 'UNIFIED7_DATABASE_URL', 'ASSET_SYNC_REMOTE_URL', 'ASSET_SYNC_REMOTE_TOKEN', 'SOVEREIGN_LEDGER_BACKEND', 'U7_NATIVE_FILE_RUNTIME_PREPARED'].includes(key)) continue;

@@ -1,8 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { lstatSync } from 'node:fs';
 import { secretsManager } from './secrets-manager';
-import { captureNativeRuntimeBindings, assertNativeRuntimeBindings } from '../../ops/termux/termux-startup-config.cjs';
+import { captureNativeRuntimeBindings, assertNativeRuntimeBindings, readExistingRegularFile } from '../../ops/termux/termux-startup-config.cjs';
 
 const nativeSnapshotBindings = captureNativeRuntimeBindings();
 
@@ -15,11 +16,17 @@ interface EncryptedSnapshotFile {
   ciphertext: string;
 }
 
-async function getEncryptionKey(salt: Buffer): Promise<Buffer> {
+async function getSnapshotSecret(): Promise<string> {
   const secret = await secretsManager.getSecret('SOVEREIGN_ENCRYPTION_KEY') ||
     await secretsManager.getSecret('SOVEREIGN_DB_ENCRYPTION_KEY');
   if (!secret || secret.length < 16) throw new Error('ASSET_SNAPSHOT_ENCRYPTION_KEY_NOT_CONFIGURED');
+  return secret;
+}
+function deriveSnapshotKey(secret: string, salt: Buffer): Buffer {
   return scryptSync(secret, Buffer.concat([Buffer.from('UNIFIED7-ASSET-SNAPSHOT:'), salt]), 32);
+}
+async function getEncryptionKey(salt: Buffer): Promise<Buffer> {
+  return deriveSnapshotKey(await getSnapshotSecret(), salt);
 }
 
 let activeSnapshotPath: string | null = null;
@@ -61,10 +68,36 @@ async function remoteRequest(method: 'GET' | 'PUT', record?: EncryptedSnapshotFi
   }
 }
 
-async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile): Promise<void> {
+// Never replace an existing native snapshot merely because its envelope has
+// the expected structure: the original key must authenticate the ciphertext.
+// Do not expose or retain decrypted material, and do not quarantine/rename an
+// unreadable original. This check is deliberately native-only.
+function authenticateExistingNativeSnapshot(path: string, secret: string): void {
+  assertNativeRuntimeBindings(nativeSnapshotBindings);
+  try { lstatSync(path); }
+  catch (error: any) {
+    if (error?.code === 'ENOENT') return;
+    throw new Error('TERMUX_SNAPSHOT_ORIGINAL_AUTHENTICATION_REQUIRED');
+  }
+  try {
+    const record = JSON.parse(readExistingRegularFile(path).toString('utf8')) as EncryptedSnapshotFile;
+    const key = deriveSnapshotKey(secret, Buffer.from(record.salt, 'hex'));
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(record.iv, 'hex'));
+    decipher.setAuthTag(Buffer.from(record.tag, 'hex'));
+    const clear = decipher.update(Buffer.from(record.ciphertext, 'base64'));
+    try { decipher.final().fill(0); }
+    finally { clear.fill(0); }
+  } catch { throw new Error('TERMUX_SNAPSHOT_ORIGINAL_AUTHENTICATION_REQUIRED'); }
+}
+
+async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile, nativeSecret?: string): Promise<void> {
   assertNativeRuntimeBindings(nativeSnapshotBindings);
   if (nativeSnapshotBindings && path !== nativeSnapshotBindings.ASSET_SYNC_SNAPSHOT_PATH) {
     throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+  }
+  if (nativeSnapshotBindings) {
+    if (!nativeSecret) throw new Error('TERMUX_SNAPSHOT_ORIGINAL_AUTHENTICATION_REQUIRED');
+    authenticateExistingNativeSnapshot(path, nativeSecret);
   }
   const dir = dirname(path);
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -75,6 +108,7 @@ async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile)
       await writeFile(tempPath, JSON.stringify(record), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
       ownedTemp = true;
       await chmod(tempPath, 0o600);
+      authenticateExistingNativeSnapshot(path, nativeSecret!);
       assertNativeRuntimeBindings(nativeSnapshotBindings);
       await rename(tempPath, path);
       ownedTemp = false;
@@ -95,7 +129,8 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
   assertNativeRuntimeBindings(nativeSnapshotBindings);
   const salt = randomBytes(16);
   const iv = randomBytes(12);
-  const key = await getEncryptionKey(salt);
+  const secret = await getSnapshotSecret();
+  const key = deriveSnapshotKey(secret, salt);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
   const record: EncryptedSnapshotFile = {
@@ -112,7 +147,7 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
 
   const path = snapshotPath();
   try {
-    await writeEncryptedRecord(path, record);
+    await writeEncryptedRecord(path, record, nativeSnapshotBindings ? secret : undefined);
     activeSnapshotPath = path;
     return path;
   } catch (error) {

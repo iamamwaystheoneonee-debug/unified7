@@ -368,7 +368,7 @@ test('native transactional ledger inspection does not create or rewrite original
   const {spawnSync}=require('node:child_process');
   const configModule=path.resolve(__dirname,'termux-startup-config.cjs');
   const ledgerModule=require('node:url').pathToFileURL(path.resolve(__dirname,'../../src/lib/transactional-ledger.ts')).href;
-  const run=(action='')=>spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
+  const run=(action='',afterInit='')=>spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
     import fs from 'node:fs'; import {createRequire} from 'node:module';
     const require=createRequire(import.meta.url);
     Object.defineProperty(process,'platform',{value:'android'});
@@ -377,12 +377,25 @@ test('native transactional ledger inspection does not create or rewrite original
     ${action}
     const {TransactionalLedgerEngine}=await import(${JSON.stringify(ledgerModule)});
     await TransactionalLedgerEngine.init();
+    ${afterInit}
   `],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8',env:{PATH:process.env.PATH,HOME:f.home,TMPDIR:process.env.TMPDIR||os.tmpdir(),NODE_ENV:'production'}});
   try {
     fs.writeFileSync(transaction,bytes);
     const result=run();
     assert.equal(result.status,0,result.stderr);
     assert.deepEqual(fs.readFileSync(transaction),bytes);
+    const entry = "await TransactionalLedgerEngine.recordTransaction({id:'synthetic-entry',amount:1,currency:'USD',status:'SETTLED',created_at:new Date().toISOString()});";
+    const journalRace = run('', "fs.writeFileSync(process.env.LEDGER_DB_PATH+'-wal','synthetic-wal');" + entry);
+    assert.notEqual(journalRace.status,0,journalRace.stdout);
+    assert.deepEqual(fs.readFileSync(transaction),bytes);
+    assert.equal(fs.readFileSync(transaction+'-wal','utf8'),'synthetic-wal');
+    fs.rmSync(transaction+'-wal');
+    const explicitFixture=run('',entry);
+    assert.equal(explicitFixture.status,0,explicitFixture.stderr);
+    const persisted=new SQL.Database(fs.readFileSync(transaction));
+    assert.equal(persisted.exec('SELECT event_id FROM wise_processed_events')[0].values[0][0],'fixture');
+    assert.equal(persisted.exec('SELECT id FROM ledger_entries')[0].values[0][0],'synthetic-entry');
+    persisted.close();
     const missing=run('fs.rmSync(process.env.LEDGER_DB_PATH);');
     assert.notEqual(missing.status,0,missing.stdout);
     assert.equal(fs.existsSync(transaction),false);
@@ -422,5 +435,101 @@ test('native snapshot store writes encrypted local fixture only despite late rem
     assert.equal(JSON.parse(encrypted).algorithm,'aes-256-gcm');
     assert.equal(encrypted.includes('fixture-only'),false);
     assert.equal(fs.readFileSync(path.join(f.repo,'src','db','database.json'),'utf8'),'{}');
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('explicit existing /data defaults are preserved, but missing known copied defaults map to original native files', () => {
+  const f=fixture();
+  try {
+    const mount=path.join(f.root,'fixture-data-mount');
+    fs.mkdirSync(mount);
+    fs.writeFileSync(path.join(mount,'database.json'),'{}');
+    const map=name=>typeof name==='string' && (name==='/data'||name.startsWith('/data/'))?path.join(mount,name.slice(5)):name;
+    const fake={...fs};
+    for (const method of ['lstatSync','realpathSync','statSync','existsSync','openSync']) {
+      fake[method]=(name,...args)=>fs[method](map(name),...args);
+    }
+    const env={SOVEREIGN_DB_FILE_PATH:'/data/database.json'};
+    configureTermuxRuntimePaths(env,f.repo,f.executable,'android',fake);
+    assert.equal(env.SOVEREIGN_DB_FILE_PATH,'/data/database.json');
+    fs.rmSync(path.join(mount,'database.json'));
+    const missing={SOVEREIGN_DB_FILE_PATH:'/data/database.json'};
+    configureTermuxRuntimePaths(missing,f.repo,f.executable,'android',fake);
+    assert.equal(missing.SOVEREIGN_DB_FILE_PATH,path.join(f.repo,'src','db','database.json'));
+    fake.lstatSync=(name,...args)=>{if(name==='/data/database.json'){const e=new Error('unavailable');e.code='EACCES';throw e;}return fs.lstatSync(map(name),...args);};
+    assert.throws(()=>configureTermuxRuntimePaths({SOVEREIGN_DB_FILE_PATH:'/data/database.json'},f.repo,f.executable,'android',fake),/CONFIGURED_PATH_UNAVAILABLE/);
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('native nonempty WAL or rollback journal blocks load without altering SQLite or its journal', () => {
+  const f=fixture();
+  try {
+    const env={};
+    const transaction=path.join(f.home,'.unified7','data','ledger.sqlite');
+    const main=fs.readFileSync(transaction);
+    configureTermuxRuntimePaths(env,f.repo,f.executable,'android');
+    for (const suffix of ['-wal','-journal']) {
+      const sidecar=transaction+suffix;
+      const journal=Buffer.from('committed-fixture-journal');
+      fs.writeFileSync(sidecar,journal);
+      assert.throws(()=>preparedTermuxOwnerLedgerPath(env,f.executable,'android'),/JOURNAL_RECOVERY_REQUIRED/);
+      assert.throws(()=>configureTermuxRuntimePaths({},f.repo,f.executable,'android'),/JOURNAL_RECOVERY_REQUIRED/);
+      assert.deepEqual(fs.readFileSync(sidecar),journal);
+      assert.deepEqual(fs.readFileSync(transaction),main);
+      fs.rmSync(sidecar);
+    }
+    fs.writeFileSync(transaction+'-wal','');
+    assert.equal(configureTermuxRuntimePaths({},f.repo,f.executable,'android').configured,true);
+    assert.equal(fs.statSync(transaction+'-wal').size,0);
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('credential source substitution between validation and read fails closed', () => {
+  const f=fixture();
+  try {
+    const original=fs.readFileSync(f.primaryCredentialPath);
+    const moved=path.join(f.root,'original-config');
+    const replacement=path.join(f.root,'replacement-config');
+    fs.writeFileSync(replacement,'FIXTURE_REPLACEMENT=true');
+    const fake={...fs,openSync(name,...args){
+      if(name===f.primaryCredentialPath && !fs.existsSync(moved)){
+        fs.renameSync(name,moved); fs.symlinkSync(replacement,name);
+      }
+      return fs.openSync(name,...args);
+    }};
+    const env={};
+    assert.throws(()=>prepareTermuxStartup(env,f.repo,f.executable,'android',fake),/CREDENTIAL_BOOTSTRAP_FAILED/);
+    assert.equal(env.FIXTURE_REPLACEMENT,undefined);
+    assert.deepEqual(fs.readFileSync(moved),original);
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('existing native snapshot encrypted under another key is never overwritten', () => {
+  const f=fixture();
+  const {spawnSync}=require('node:child_process');
+  const configModule=path.resolve(__dirname,'termux-startup-config.cjs');
+  const snapshotModule=require('node:url').pathToFileURL(path.resolve(__dirname,'../../src/lib/unified-asset-snapshot-store.ts')).href;
+  const filename=path.join(f.home,'.unified7','data','unified7-asset-snapshots.enc');
+  const run=(key,action)=>spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
+    import {createRequire} from 'node:module';
+    const require=createRequire(import.meta.url);
+    Object.defineProperty(process,'platform',{value:'android'});
+    Object.defineProperty(process,'execPath',{value:${JSON.stringify(f.executable)}});
+    require(${JSON.stringify(configModule)}).prepareTermuxStartup(process.env,${JSON.stringify(f.repo)});
+    const snapshot=await import(${JSON.stringify(snapshotModule)});
+    ${action}
+  `],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8',env:{PATH:process.env.PATH,HOME:f.home,TMPDIR:process.env.TMPDIR||os.tmpdir(),NODE_ENV:'production',SOVEREIGN_ENCRYPTION_KEY:key}});
+  try {
+    const good='synthetic-original-key-for-fixture-32-characters';
+    const wrong='synthetic-other-key-for-fixture-32-characters-minimum';
+    const action="await snapshot.saveEncryptedUnifiedAssetSnapshots({generatedAt:new Date().toISOString(),users:{fixture:{balance:'fixture'}}});";
+    assert.equal(run(good,action).status,0);
+    const bytes=fs.readFileSync(filename);
+    const rejected=run(wrong,action);
+    assert.notEqual(rejected.status,0);
+    assert.match(rejected.stderr,/TERMUX_SNAPSHOT_ORIGINAL_AUTHENTICATION_REQUIRED/);
+    assert.deepEqual(fs.readFileSync(filename),bytes);
+    assert.equal(run(good,action).status,0);
+    assert.notDeepEqual(fs.readFileSync(filename),bytes);
   } finally {fs.rmSync(f.root,{recursive:true,force:true});}
 });
