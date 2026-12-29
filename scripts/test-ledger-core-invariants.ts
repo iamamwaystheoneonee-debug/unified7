@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -220,6 +221,46 @@ async function main() {
     const afterEncryptionGuard = EncryptedStorage.readEncryptedFile(dbPath, encryptionKey);
     assert.equal(JSON.parse(afterEncryptionGuard!).wallets.find((wallet: any) => wallet.id === 'wallet-owner-usd').balance, 150,
       'A blocked production write must leave the existing encrypted ledger bytes readable and unchanged.');
+
+    // These synthetic strings exercise storage identity only. The authenticated route
+    // separately validates network format, checksum and public-key length before calling this method.
+    const evm = '0x' + 'ab'.repeat(20);
+    const solA = 'A' + '1'.repeat(43);
+    const solB = 'a' + '1'.repeat(43);
+    const btcA = '1A' + '1'.repeat(30);
+    const btcB = '1a' + '1'.repeat(30);
+    const segwit = 'bc1q' + 'p'.repeat(38);
+    const priorBalances = db.getState().wallets.map((wallet: any) => ({ id: wallet.id, balance: wallet.balance }));
+    assert.equal(db.registerWatchAddresses('owner-1', [
+      { chain: 'ethereum', address: evm }, { chain: 'ethereum', address: evm.toUpperCase().replace('0X', '0x') },
+      { chain: 'solana', address: solA }, { chain: 'solana', address: solB },
+      { chain: 'bitcoin', address: btcA }, { chain: 'bitcoin', address: btcB },
+      { chain: 'bitcoin', address: segwit }, { chain: 'bitcoin', address: segwit.toUpperCase() }
+    ]), 6, 'Watch registration must dedupe EVM/SegWit case variants but preserve distinct case-sensitive Base58 addresses.');
+    const watchRows = db.getState().wallets.filter((wallet: any) => wallet.id.startsWith('watch-'));
+    assert.equal(new Set(watchRows.map((wallet: any) => wallet.id)).size, 6, 'Each distinct watch address has a unique record ID.');
+    assert.ok(watchRows.every((wallet: any) => wallet.balance === 0 && !wallet.blockchainLinked && wallet.identityLocked));
+    assert.deepEqual(db.getState().wallets.filter((wallet: any) => !wallet.id.startsWith('watch-')).map((wallet: any) => ({ id: wallet.id, balance: wallet.balance })), priorBalances);
+    assert.equal(db.registerWatchAddresses('owner-1', [
+      { chain: 'solana', address: solA }, { chain: 'solana', address: solB },
+      { chain: 'bitcoin', address: btcA }, { chain: 'bitcoin', address: btcB }
+    ]), 0, 'Repeating exact watch addresses must be idempotent.');
+    const persistedWatchRows = JSON.parse(EncryptedStorage.readEncryptedFile(dbPath, encryptionKey)!).wallets.filter((wallet: any) => wallet.id.startsWith('watch-'));
+    assert.equal(persistedWatchRows.length, 6, 'Case-sensitive distinct addresses remain distinct in encrypted storage.');
+
+    const legacyBtc = '1Z' + '1'.repeat(30);
+    const distinctBtc = '1z' + '1'.repeat(30);
+    const oldDigest = createHash('sha256').update('bitcoin:' + legacyBtc.toLowerCase()).digest('hex').slice(0, 16);
+    const legacyId = 'watch-owner-1-' + oldDigest;
+    db.execute('INSERT INTO wallets (id, user_id, asset_symbol, balance, public_address_ethereum, public_address_bitcoin) VALUES (?, ?, ?, ?, ?, ?)',
+      [legacyId, 'owner-1', 'WATCH_BITCOIN_' + oldDigest.slice(0, 6), 0, '', legacyBtc, true, 'live', false, 'owner@example.test']);
+    assert.equal(db.registerWatchAddresses('owner-1', [
+      { chain: 'bitcoin', address: legacyBtc }, { chain: 'bitcoin', address: distinctBtc }
+    ]), 1, 'Case-sensitive additions must coexist with the originally lowercased legacy record ID.');
+    const allRows = db.getState().wallets;
+    assert.equal(allRows.find((wallet: any) => wallet.id === legacyId)?.publicAddressBitcoin, legacyBtc);
+    assert.equal(allRows.filter((wallet: any) => wallet.publicAddressBitcoin === distinctBtc).length, 1);
+    assert.equal(new Set(allRows.map((wallet: any) => wallet.id)).size, allRows.length);
 
     console.log('PASS: ledger commit/rollback, persistence failure rollback, orphan identity preservation, KYC lock preservation, and encrypted file permissions.');
   } finally {

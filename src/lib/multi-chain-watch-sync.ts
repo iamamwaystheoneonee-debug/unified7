@@ -194,6 +194,22 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
+// This ranking is display/scan provenance only. An authenticated wallet record
+// never establishes cryptographic ownership, signing authority, or spendability.
+function watchTargetRank(target: EvmWatchTarget): number {
+  if (/^watch-/i.test(target.addressId.trim()) || target.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED') return 1;
+  return target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+    target.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY' ? 2 : 0;
+}
+
+function preferWatchTarget(existing: EvmWatchTarget, candidate: EvmWatchTarget): EvmWatchTarget {
+  const existingRank = watchTargetRank(existing);
+  const candidateRank = watchTargetRank(candidate);
+  if (existingRank !== candidateRank) return candidateRank > existingRank ? candidate : existing;
+  // Equal-provenance duplicate rows do not depend on database enumeration order.
+  return candidate.addressId < existing.addressId ? candidate : existing;
+}
+
 export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string; assetSymbol?: string; asset_symbol?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
   const unique = new Map<string, EvmWatchTarget>();
   for (const wallet of wallets) {
@@ -201,15 +217,18 @@ export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string
     if (!isAddress(address)) continue;
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
-    const isPublicWatchAddress = addressId.startsWith('watch-')
-      || String(wallet.assetSymbol || wallet.asset_symbol || '').toUpperCase().startsWith('WATCH_');
-    unique.set(address.toLowerCase(), {
+    const isPublicWatchAddress = /^watch-/i.test(addressId)
+      || String(wallet.assetSymbol || wallet.asset_symbol || '').trim().toUpperCase().startsWith('WATCH_');
+    const candidate: EvmWatchTarget = {
       addressId,
       address,
       label: isPublicWatchAddress ? 'User-submitted public watch address' : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
       addressEvidence: isPublicWatchAddress ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
-    });
+    };
+    const key = address.toLowerCase();
+    const existing = unique.get(key);
+    unique.set(key, existing ? preferWatchTarget(existing, candidate) : candidate);
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
   for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
@@ -229,21 +248,23 @@ export function mergeEvmWatchTargets(
   const merged = {} as Record<EvmChainId, EvmWatchTarget[]>;
   for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
     const byAddress = new Map<string, EvmWatchTarget>();
-    for (const target of [...(imported[chainId] || []), ...(user[chainId] || [])]) {
+    const allTargets = [...(imported[chainId] || []), ...(user[chainId] || [])];
+    const importedKeys = new Set(allTargets.filter(row => row.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED'
+      || row.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY').map(row => row.address.toLowerCase()));
+    for (const target of allTargets) {
       const key = target.address.toLowerCase();
       const previous = byAddress.get(key);
       if (!previous) {
-        byAddress.set(key, { ...target });
-      } else if (previous.addressEvidence !== target.addressEvidence) {
-        const hasUnverifiedUserWatch = previous.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-          || target.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
+        byAddress.set(key, { ...target, ...(watchTargetRank(target) === 1 ? { addressEvidence: 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' } : {}) });
+      } else {
+        const selected = preferWatchTarget(previous, target);
+        const rank = watchTargetRank(selected);
+        const hasImported = importedKeys.has(key);
         byAddress.set(key, {
-          ...previous,
-          addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
-          label: [previous.label, target.label].join(' + '),
-          addressEvidence: hasUnverifiedUserWatch
-            ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-            : 'USER_WALLET_AND_IMPORTED_REGISTRY'
+          ...selected,
+          addressEvidence: rank === 2
+            ? hasImported ? 'USER_WALLET_AND_IMPORTED_REGISTRY' : 'AUTHENTICATED_USER_WALLET_RECORD'
+            : rank === 1 ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'IMPORTED_REGISTRY_UNVERIFIED'
         });
       }
     }
