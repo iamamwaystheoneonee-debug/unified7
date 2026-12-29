@@ -9,6 +9,12 @@ on:
       - "scripts/backup-ledger.ts"
       - "scripts/test-ledger-core-invariants.ts"
       - "scripts/test-backup-ledger.ts"
+      - "scripts/broadcast-approved-live-transaction.ts"
+      - "scripts/execute-approved-live-broadcast.ts"
+      - "scripts/execute-live-enclave-broadcast.ts"
+      - "scripts/execute-real-etherscan-broadcast.ts"
+      - "scripts/verify-live-broadcast-end-to-end.ts"
+      - "scripts/test-legacy-broadcast-disabled.cjs"
       - "package.json"
       - ".github/workflows/core-ledger-safety.yml"
   push:
@@ -20,6 +26,12 @@ on:
       - "scripts/backup-ledger.ts"
       - "scripts/test-ledger-core-invariants.ts"
       - "scripts/test-backup-ledger.ts"
+      - "scripts/broadcast-approved-live-transaction.ts"
+      - "scripts/execute-approved-live-broadcast.ts"
+      - "scripts/execute-live-enclave-broadcast.ts"
+      - "scripts/execute-real-etherscan-broadcast.ts"
+      - "scripts/verify-live-broadcast-end-to-end.ts"
+      - "scripts/test-legacy-broadcast-disabled.cjs"
       - "package.json"
       - ".github/workflows/core-ledger-safety.yml"
   workflow_dispatch:
@@ -43,6 +55,8 @@ jobs:
         run: npm ci
       - name: Type-check
         run: npm run lint
+      - name: Disabled historical broadcast regression guard
+        run: node --test scripts/test-legacy-broadcast-disabled.cjs
       - name: Ledger transaction and identity invariants
         run: npm run test:ledger-core-invariants
       - name: Backup copy verification
