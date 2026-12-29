@@ -8,6 +8,7 @@
 import type { EvmChainScanResult } from './multi-chain-watch-sync';
 import type { BitcoinUtxoAuditResult } from './bitcoin-utxo-audit';
 import type { SolanaWalletScan } from './solana-wallet-scan';
+import { publicWatchAddressIdentity } from './public-watch-address-identity';
 
 export type AssetSource = 'INTERNAL_LEDGER' | 'ONCHAIN_RPC' | 'IMPORTED_REGISTRY' | 'PROVIDER_API';
 export type AssetSpendability = 'NOT_ASSERTED';
@@ -50,6 +51,45 @@ function stableId(parts: Array<string | number | null>): string {
   return parts.map((part) => String(part ?? '')).join(':').toLowerCase();
 }
 
+type ValuationObservation = { source?: unknown; addressEvidence?: unknown; walletRecordId?: unknown; amount?: unknown; priceUsd?: unknown };
+const isWatchId = (id: unknown): boolean => typeof id === 'string' && /^watch-/i.test(id.trim());
+
+/** An authenticated wallet record is not proof of ownership; public watch records are never included in this subtotal. */
+export function isAuthenticatedOnChainObservation(item: ValuationObservation): boolean {
+  return Boolean(item && item.source === 'ONCHAIN_RPC' && typeof item.walletRecordId === 'string' &&
+    item.walletRecordId.trim() && !isWatchId(item.walletRecordId) &&
+    (item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY'));
+}
+
+/** Also remove legacy cached watch quotes: clients may calculate their own displayed subtotal. */
+export function excludeUnverifiedOnChainPrices<T extends ValuationObservation>(observations: readonly T[]) {
+  return observations.map(item => item?.source === 'ONCHAIN_RPC' && !isAuthenticatedOnChainObservation(item)
+    ? { ...item, priceUsd: null, priceSource: null, priceObservedAt: null } : item);
+}
+
+/** The fresh API, cached API, and encrypted snapshot worker use the same evidence-aware calculation. */
+export function summarizeOnChainValuation(observations: readonly ValuationObservation[]) {
+  const eligible = observations.filter(isAuthenticatedOnChainObservation);
+  const priced = eligible.flatMap(item => {
+    const amount = typeof item.amount === 'number' || (typeof item.amount === 'string' && /^\d+(?:\.\d+)?$/.test(item.amount))
+      ? Number(item.amount) : NaN;
+    const price = typeof item.priceUsd === 'number' ? item.priceUsd : NaN;
+    return Number.isFinite(amount) && amount >= 0 && Number.isFinite(price) && price > 0 && Number.isFinite(amount * price)
+      ? [amount * price] : [];
+  });
+  const sum = priced.reduce((acc, value) => acc + value, 0);
+  const total = eligible.length > 0 && priced.length === eligible.length && Number.isFinite(sum) ? sum : null;
+  const status: 'PARTIAL' | 'UNAVAILABLE' | 'LIVE' = total === null ? (eligible.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE';
+  return {
+    status,
+    currency: 'USD' as const, total, scope: 'ONCHAIN_RPC_ONLY' as const,
+    pricedAssetsCount: priced.length, unpricedAssetsCount: eligible.length - priced.length,
+    excludesInternalLedger: true, excludesPublicWatchAddresses: true,
+    excludedUnverifiedAddressAssetsCount: observations.filter(item => item?.source === 'IMPORTED_REGISTRY' ||
+      (item?.source === 'ONCHAIN_RPC' && !isAuthenticatedOnChainObservation(item))).length
+  };
+}
+
 /** Build a unified inventory without conflating internal ledger entries with chain balances. */
 export function buildUnifiedAssetSnapshot(
   ledgerWallets: Array<Record<string, unknown>>,
@@ -62,17 +102,17 @@ export function buildUnifiedAssetSnapshot(
   const observations: UnifiedAssetObservation[] = [];
   const seen = new Set<string>();
   const watchOnlyWalletIds = new Set(ledgerWallets
-    .filter((wallet) => String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase().startsWith('WATCH_'))
+    .filter((wallet) => isWatchId(wallet.id) || String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase().startsWith('WATCH_'))
     .map((wallet) => String(wallet.id ?? ''))
     .filter(Boolean));
   const addressEvidenceForWallet = (walletRecordId: string): string =>
-    watchOnlyWalletIds.has(walletRecordId)
+    (isWatchId(walletRecordId) || watchOnlyWalletIds.has(walletRecordId))
       ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
       : 'AUTHENTICATED_USER_WALLET_RECORD';
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
-    if (symbol.startsWith('WATCH_')) continue; // Watch targets are not financial ledger assets.
+    if (isWatchId(wallet.id) || symbol.startsWith('WATCH_')) continue; // Watch targets are not financial ledger assets.
     const amount = String(wallet.balance ?? '0');
     const walletRecordId = String(wallet.id ?? '');
     if (!symbol || !walletRecordId || !/^-?\d+(\.\d+)?$/.test(amount)) continue;
@@ -100,7 +140,8 @@ export function buildUnifiedAssetSnapshot(
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
         blockNumber: item.blockNumber, blockHash: item.blockHash,
-        evidence: item.evidence, addressEvidence: item.addressEvidence,
+        evidence: item.evidence, addressEvidence: addressEvidenceForWallet(item.addressId) === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
+          ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
         spendability: 'NOT_ASSERTED'
       });
     }
@@ -108,7 +149,7 @@ export function buildUnifiedAssetSnapshot(
 
   for (const { walletRecordId, audit } of bitcoinAudits) {
     if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
-    const id = stableId(['bitcoin', audit.network, audit.address.toLowerCase()]);
+    const id = ['bitcoin', audit.network.toLowerCase(), publicWatchAddressIdentity('bitcoin', audit.address)].join(':');
     if (seen.has(id)) continue;
     seen.add(id);
     observations.push({
@@ -123,7 +164,7 @@ export function buildUnifiedAssetSnapshot(
 
   for (const scan of solanaScans) {
     for (const item of scan.observations) {
-      const id = stableId(['solana', item.address.toLowerCase(), item.mint || 'native']);
+      const id = ['solana', publicWatchAddressIdentity('solana', item.address), item.mint ? publicWatchAddressIdentity('solana', item.mint) : 'native'].join(':');
       if (seen.has(id)) continue;
       seen.add(id);
       observations.push({

@@ -2,7 +2,7 @@
  * Server-side market price enrichment. Missing/stale/failed prices remain null.
  * No fallback or hard-coded reference rates are ever presented as live prices.
  */
-import type { UnifiedAssetObservation } from './unified-asset-registry';
+import { isAuthenticatedOnChainObservation, type UnifiedAssetObservation } from './unified-asset-registry';
 
 const PLATFORM_BY_NETWORK: Record<string, string> = {
   ethereum: 'ethereum',
@@ -53,7 +53,8 @@ export async function enrichAssetPrices(observations: UnifiedAssetObservation[])
   const apiKey = String(process.env.COINGECKO_API_KEY || '').trim();
   let providerSucceeded = false;
   const observedAt = new Date().toISOString();
-  const nativeIds = [...new Set(observations.map((item) =>
+  const priceable = observations.filter(item => item.source !== 'ONCHAIN_RPC' || isAuthenticatedOnChainObservation(item));
+  const nativeIds = [...new Set(priceable.map((item) =>
     NATIVE_IDS[(item.network + ':' + item.symbol).toLowerCase()]
   ).filter(Boolean))];
   if (nativeIds.length) {
@@ -69,12 +70,13 @@ export async function enrichAssetPrices(observations: UnifiedAssetObservation[])
     } catch { /* report unavailable; never substitute a cached or hard-coded rate */ }
   }
   const groups = new Map<string, string[]>();
-  for (const item of observations) {
+  for (const item of priceable) {
     if (!item.contractAddress) continue;
     const platform = PLATFORM_BY_NETWORK[item.network.toLowerCase()];
     if (!platform) continue;
     const list = groups.get(platform) || [];
-    if (!list.includes(item.contractAddress.toLowerCase())) list.push(item.contractAddress.toLowerCase());
+    const address = platform === 'solana' ? item.contractAddress : item.contractAddress.toLowerCase();
+    if (!list.includes(address)) list.push(address);
     groups.set(platform, list);
   }
   for (const [platform, addresses] of groups) {
@@ -95,9 +97,10 @@ export async function enrichAssetPrices(observations: UnifiedAssetObservation[])
   const enriched = observations.map((item) => {
     const nativeId = NATIVE_IDS[(item.network + ':' + item.symbol).toLowerCase()];
     const platform = PLATFORM_BY_NETWORK[item.network.toLowerCase()];
-    const price = item.contractAddress && platform
-      ? prices.get('token:' + platform + ':' + item.contractAddress.toLowerCase()) ?? null
-      : nativeId ? prices.get('native:' + nativeId) ?? null : null;
+    const price = item.source === 'ONCHAIN_RPC' && !isAuthenticatedOnChainObservation(item) ? null
+      : item.contractAddress && platform
+        ? prices.get('token:' + platform + ':' + (platform === 'solana' ? item.contractAddress : item.contractAddress.toLowerCase())) ?? null
+        : nativeId ? prices.get('native:' + nativeId) ?? null : null;
     return {
       ...item, priceUsd: price,
       priceSource: price === null ? null : 'CoinGecko',

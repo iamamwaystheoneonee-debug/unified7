@@ -10,7 +10,7 @@ import { auditBitcoinAddressUtxos, btcBalanceToSats } from './bitcoin-utxo-audit
 import { scanSolanaWallet } from './solana-wallet-scan';
 import { getSortedEndpointsForChain } from './rpc-fallback';
 import { fetchWiseLiveBalances } from './wise-live-integration';
-import { buildUnifiedAssetSnapshot } from './unified-asset-registry';
+import { buildUnifiedAssetSnapshot, summarizeOnChainValuation } from './unified-asset-registry';
 import { enrichAssetPrices } from './unified-asset-pricing';
 
 let running = false;
@@ -109,23 +109,12 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
         wiseOwner && userId === String(wiseOwner.id) ? wiseProviderBalances : []
       );
       const pricing = await enrichAssetPrices(snapshot.observations);
-      const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-      const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-      const onChainUsdTotal = allOnChainPriced
-        ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0)
-        : null;
       snapshots[userId] = {
         success: true,
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         ...snapshot,
         observations: pricing.observations,
-        valuation: {
-          status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-          currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-          pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-          unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-          excludesInternalLedger: true
-        },
+        valuation: summarizeOnChainValuation(pricing.observations),
         pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
       };
       // Hosted logs contain operational status only, never account balances or addresses.
