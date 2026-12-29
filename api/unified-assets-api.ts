@@ -1,3 +1,4 @@
+import { createPrivateHistoricalEvidenceHandler } from './private-historical-evidence.js';
 import { isSessionRevoked } from '../src/lib/session-revocation.js';
 import { createContractPreviewHandler, createContractPreviewTargetsHandler } from './account-contract-preview.js';
 import { previewAccountContracts } from '../src/lib/account-contract-preview.js';
@@ -211,6 +212,13 @@ const contractPreviewDependencies = {
   preview: previewAccountContracts,
   isRevoked: isSessionRevoked,
 };
+// Optional read-only historical register, configured privately on the server and
+// scoped to the exact existing authenticated account (not a signer grant).
+unifiedAssetsRouter.get('/api/assets/historical-verification', requireAuthenticatedUser, createPrivateHistoricalEvidenceHandler({
+  readAccount: contractPreviewDependencies.readAccount,
+  isRevoked: isSessionRevoked,
+  readRegister: () => process.env.U7_PRIVATE_HISTORICAL_EVIDENCE_JSON,
+}));
 unifiedAssetsRouter.get('/api/assets/contract-preview/targets', requireAuthenticatedUser, createContractPreviewTargetsHandler(contractPreviewDependencies));
 unifiedAssetsRouter.post('/api/assets/contract-preview', requireAuthenticatedUser, contractPreviewLimiter, createContractPreviewHandler(contractPreviewDependencies));
 
