@@ -103,12 +103,46 @@ export function buildUnifiedAssetSnapshot(
   const seen = new Set<string>();
   const watchOnlyWalletIds = new Set(ledgerWallets
     .filter((wallet) => isWatchId(wallet.id) || String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase().startsWith('WATCH_'))
-    .map((wallet) => String(wallet.id ?? ''))
+    .map((wallet) => String(wallet.id ?? '').trim())
     .filter(Boolean));
-  const addressEvidenceForWallet = (walletRecordId: string): string =>
-    (isWatchId(walletRecordId) || watchOnlyWalletIds.has(walletRecordId))
-      ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-      : 'AUTHENTICATED_USER_WALLET_RECORD';
+  const recordsById = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of ledgerWallets) {
+    const id = String(row.id ?? '').trim();
+    if (id) recordsById.set(id, [...(recordsById.get(id) || []), row]);
+  }
+  const addressEvidenceForWallet = (walletRecordId: string, chain: 'ethereum' | 'bitcoin' | 'solana', address: string): string => {
+    if (!walletRecordId || isWatchId(walletRecordId) || watchOnlyWalletIds.has(walletRecordId)) return 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
+    const rows = recordsById.get(walletRecordId);
+    const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
+    const legacyField = 'public_address_' + chain;
+    const identity = publicWatchAddressIdentity(chain, address);
+    // Exact chain/address match and non-watch record are both required. A scan
+    // with no corresponding original record cannot promote a public observation.
+    return identity && rows?.length && rows.every(row =>
+      publicWatchAddressIdentity(chain, String(row[field] || row[legacyField] || '')) === identity)
+      ? 'AUTHENTICATED_USER_WALLET_RECORD' : 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
+  };
+  const chainObservationIndex = new Map<string, number>();
+  const observationRank = (row: UnifiedAssetObservation) =>
+    isAuthenticatedOnChainObservation(row) ? 2 : row.source === 'ONCHAIN_RPC' ? 1 : 0;
+  function addChainObservation(row: UnifiedAssetObservation) {
+    const priorIndex = chainObservationIndex.get(row.id);
+    if (priorIndex === undefined) {
+      seen.add(row.id);
+      chainObservationIndex.set(row.id, observations.length);
+      observations.push(row);
+      return;
+    }
+    const prior = observations[priorIndex];
+    const rank = observationRank(row);
+    const priorRank = observationRank(prior);
+    // Do not let an earlier watch row hide the successfully scanned original,
+    // nor replace an original with a later watch row. Equal provenance uses a
+    // deterministic record ID tie-breaker; no observation becomes spendable.
+    if (rank > priorRank || (rank === priorRank && String(row.walletRecordId) < String(prior.walletRecordId))) {
+      observations[priorIndex] = row;
+    }
+  }
 
   for (const wallet of ledgerWallets) {
     const symbol = String(wallet.assetSymbol ?? wallet.asset_symbol ?? '').trim().toUpperCase();
@@ -131,17 +165,18 @@ export function buildUnifiedAssetSnapshot(
   for (const scan of scans) {
     for (const item of scan.observations) {
       const id = stableId(['chain', item.chainId, item.address.toLowerCase(), item.contractAddress || 'native']);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      observations.push({
-        id, source: item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED' ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
+      const isImported = item.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED';
+      const claimsOriginal = item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' || item.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY';
+      const matchesOriginal = addressEvidenceForWallet(item.addressId, 'ethereum', item.address) === 'AUTHENTICATED_USER_WALLET_RECORD';
+      addChainObservation({
+        id, source: isImported ? 'IMPORTED_REGISTRY' : 'ONCHAIN_RPC',
         network: item.chainName, chainId: item.chainId,
         walletRecordId: item.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.contractAddress, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.providerObservedAt,
         blockNumber: item.blockNumber, blockHash: item.blockHash,
-        evidence: item.evidence, addressEvidence: addressEvidenceForWallet(item.addressId) === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'
-          ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : item.addressEvidence,
+        evidence: item.evidence, addressEvidence: isImported || (claimsOriginal && matchesOriginal)
+          ? item.addressEvidence : 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED',
         spendability: 'NOT_ASSERTED'
       });
     }
@@ -150,30 +185,26 @@ export function buildUnifiedAssetSnapshot(
   for (const { walletRecordId, audit } of bitcoinAudits) {
     if (audit.status === 'UNVERIFIED' || audit.confirmedBalanceSats === null) continue;
     const id = ['bitcoin', audit.network.toLowerCase(), publicWatchAddressIdentity('bitcoin', audit.address)].join(':');
-    if (seen.has(id)) continue;
-    seen.add(id);
-    observations.push({
+    addChainObservation({
       id, source: 'ONCHAIN_RPC', network: 'Bitcoin ' + audit.network, chainId: null,
       walletRecordId, address: audit.address, symbol: 'BTC', contractAddress: null, decimals: 8,
       amount: (audit.confirmedBalanceSats / 100_000_000).toFixed(8), observedAt: audit.checkedAt,
       blockNumber: audit.tipHeight, blockHash: audit.tipHash,
       evidence: 'MEMPOOL_ESPLORA_CONFIRMED_UTXO_AUDIT:' + audit.status,
-      addressEvidence: addressEvidenceForWallet(walletRecordId), spendability: 'NOT_ASSERTED'
+      addressEvidence: addressEvidenceForWallet(walletRecordId, 'bitcoin', audit.address), spendability: 'NOT_ASSERTED'
     });
   }
 
   for (const scan of solanaScans) {
     for (const item of scan.observations) {
       const id = ['solana', publicWatchAddressIdentity('solana', item.address), item.mint ? publicWatchAddressIdentity('solana', item.mint) : 'native'].join(':');
-      if (seen.has(id)) continue;
-      seen.add(id);
-      observations.push({
+      addChainObservation({
         id, source: 'ONCHAIN_RPC', network: item.network, chainId: null,
-        walletRecordId: item.addressId, address: item.address, symbol: item.asset,
+        walletRecordId: scan.addressId, address: item.address, symbol: item.asset,
         contractAddress: item.mint, decimals: item.decimals,
         amount: item.formattedAmount, observedAt: item.observedAt,
         blockNumber: item.slot, blockHash: null, evidence: item.evidence,
-        addressEvidence: addressEvidenceForWallet(scan.addressId), spendability: 'NOT_ASSERTED'
+        addressEvidence: addressEvidenceForWallet(scan.addressId, 'solana', item.address), spendability: 'NOT_ASSERTED'
       });
     }
   }

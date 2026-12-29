@@ -66,6 +66,29 @@ const mergedDuplicateTargets = mergeEvmWatchTargets(targets, duplicateWatchTarge
 assert.equal(mergedDuplicateTargets[10].length, 1, 'Imported and submitted records for the same address are deduplicated.');
 assert.equal(mergedDuplicateTargets[10][0].addressEvidence, 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED');
 
+const commonAddress = targets[1][0].address;
+const originalsAndWatches = [
+  { id: 'owner-original', assetSymbol: 'ETH', publicAddressEthereum: commonAddress },
+  { id: 'watch-duplicate', assetSymbol: 'WATCH_ETHEREUM_DUPLICATE', publicAddressEthereum: commonAddress },
+  { id: 'legacy-monitoring', assetSymbol: 'WATCH_ETHEREUM_LEGACY', publicAddressEthereum: commonAddress }
+];
+for (const ordered of [originalsAndWatches, [...originalsAndWatches].reverse()]) {
+  const selected = buildEvmWatchTargetsFromUserWallets(ordered);
+  assert.equal(selected[1].length, 1);
+  assert.equal(selected[1][0].addressId, 'owner-original', 'An authenticated original must win over duplicate watch rows regardless of storage ordering.');
+  assert.equal(selected[1][0].addressEvidence, 'AUTHENTICATED_USER_WALLET_RECORD');
+}
+const originalTarget = buildEvmWatchTargetsFromUserWallets([originalsAndWatches[0]])[1][0];
+const onlyWatch = buildEvmWatchTargetsFromUserWallets([originalsAndWatches[1], originalsAndWatches[2]])[1][0];
+for (const order of [[originalTarget, onlyWatch], [onlyWatch, originalTarget]]) {
+  const selected = mergeEvmWatchTargets(targets, { ...userTargets, 1: order })[1];
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].addressId, 'owner-original');
+  assert.equal(selected[0].addressEvidence, 'USER_WALLET_AND_IMPORTED_REGISTRY');
+}
+assert.equal(mergeEvmWatchTargets(targets, { ...userTargets, 1: [onlyWatch] })[1][0].addressEvidence,
+  'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED', 'A duplicate imported candidate must never grant authority to a watch-only record.');
+
 const camelCaseTargets = buildEvmWatchTargetsFromUserWallets([
   { id: 'legacy-db-wallet', publicAddressEthereum: '0x0000000000000000000000000000000000000002' },
 ]);

@@ -75,7 +75,8 @@ export async function runUnifiedAssetSyncOnce(): Promise<{ users: number; observ
     for (const [userId, rows] of byUser) {
       const userEvmTargets = buildEvmWatchTargetsFromUserWallets(rows.map((wallet) => ({
         id: String(wallet.id || ''),
-        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+        publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+        assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || '')
       })));
       const evmTargets = assetOwner && userId === String(assetOwner.id)
         ? mergeEvmWatchTargets(buildEvmWatchTargets(), userEvmTargets)

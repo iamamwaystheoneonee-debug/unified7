@@ -5,7 +5,7 @@ import { enrichAssetPrices } from '../src/lib/unified-asset-pricing';
 
 const snapshot = buildUnifiedAssetSnapshot(
   [
-    { id: 'ledger-eth', assetSymbol: 'ETH', balance: 3 },
+    { id: 'ledger-eth', assetSymbol: 'ETH', balance: 3, publicAddressEthereum: '0x0000000000000000000000000000000000000001' },
     { id: 'ledger-usd', asset_symbol: 'USD', balance: '120.00' },
     { id: 'bad-row', assetSymbol: '', balance: 10 },
     { id: 'watch-user-1', assetSymbol: 'WATCH_ETHEREUM_ABC123', balance: 0, publicAddressEthereum: '0x0000000000000000000000000000000000000003' }
@@ -13,7 +13,7 @@ const snapshot = buildUnifiedAssetSnapshot(
   [{
     chainId: 1, chainName: 'Ethereum', status: 'SUCCESS',
     observations: [{
-      chainId: 1, chainName: 'Ethereum', addressId: 'wallet-a',
+      chainId: 1, chainName: 'Ethereum', addressId: 'ledger-eth',
       address: '0x0000000000000000000000000000000000000001',
       asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: '1000000000000000000',
       formattedAmount: '1', blockNumber: 123, blockHash: '0xabc', blockTimestamp: 1,
@@ -128,6 +128,70 @@ const distinctSnapshot = buildUnifiedAssetSnapshot(
 assert.equal(distinctSnapshot.observations.length, 6,
   'Case-sensitive Bitcoin Base58 addresses, Solana accounts and Solana mints are distinct; equivalent SegWit and exact repeats dedupe.');
 assert.equal(new Set(distinctSnapshot.observations.map(row => row.id)).size, 6);
+
+// Historical duplicate account references can exist before watch registration was
+// deduplicated. Prefer the independently registered original result, not a watch
+// result whose record happens to be enumerated first.
+const duplicateEvm = '0x' + 'a1'.repeat(20);
+const duplicateBtc = segwit;
+const duplicateSol = solUpper;
+const duplicateRows = [
+  { id: 'owner-evm-duplicate', assetSymbol: 'ETH', balance: 0, publicAddressEthereum: duplicateEvm },
+  { id: 'owner-btc-duplicate', assetSymbol: 'BTC', balance: 0, publicAddressBitcoin: duplicateBtc },
+  { id: 'owner-sol-duplicate', assetSymbol: 'SOL', balance: 0, publicAddressSolana: duplicateSol },
+  { id: 'legacy-watch-evm', assetSymbol: 'WATCH_ETHEREUM_CASE', balance: 0, publicAddressEthereum: duplicateEvm },
+  { id: 'watch-btc-duplicate', assetSymbol: 'WATCH_BITCOIN_CASE', balance: 0, publicAddressBitcoin: duplicateBtc },
+  { id: 'watch-sol-duplicate', assetSymbol: 'WATCH_SOLANA_CASE', balance: 0, publicAddressSolana: duplicateSol }
+];
+const evmDuplicate = (id: string, amount: string, addressEvidence: any) => ({
+  chainId: 1, chainName: 'Ethereum', addressId: id, address: duplicateEvm,
+  asset: 'ETH', contractAddress: null, decimals: 18, rawAmount: amount,
+  formattedAmount: amount, blockNumber: 123, blockHash: '0xabc', blockTimestamp: 1,
+  providerObservedAt: '2026-11-26T00:00:00.000Z', evidence: 'RPC_READ_AT_BLOCK', addressEvidence
+} as any);
+const originalEvm = evmDuplicate('owner-evm-duplicate', '1', 'AUTHENTICATED_USER_WALLET_RECORD');
+const watchEvm = evmDuplicate('legacy-watch-evm', '9', 'AUTHENTICATED_USER_WALLET_RECORD');
+const originalBtc = { walletRecordId: 'owner-btc-duplicate', audit: { ...bitcoinAudit(duplicateBtc), confirmedBalanceSats: 100000000 } };
+const watchBtc = { walletRecordId: 'watch-btc-duplicate', audit: { ...bitcoinAudit(duplicateBtc.toUpperCase()), confirmedBalanceSats: 900000000 } };
+const solDuplicate = (id: string, amount: string) => {
+  const scan = solScan(duplicateSol, mintUpper);
+  return { ...scan, addressId: id, observations: scan.observations.map((item: any) => ({
+    ...item, addressId: id, formattedAmount: amount, rawAmount: amount
+  })) };
+};
+const originalSol = solDuplicate('owner-sol-duplicate', '1');
+const watchSol = solDuplicate('watch-sol-duplicate', '9');
+for (const reverse of [false, true]) {
+  const order = <T,>(arr: T[]) => reverse ? [...arr].reverse() : arr;
+  const result = buildUnifiedAssetSnapshot(order(duplicateRows), [{
+    chainId: 1, chainName: 'Ethereum', status: 'SUCCESS', observations: order([watchEvm, originalEvm]), errors: []
+  }], order([watchBtc, originalBtc]), order([watchSol, originalSol]));
+  const chain = result.observations.filter(row => row.source === 'ONCHAIN_RPC');
+  assert.equal(chain.length, 3, 'Each underlying chain identity must occur once, even when duplicate records exist.');
+  assert.deepEqual(chain.map(row => row.walletRecordId), ['owner-evm-duplicate', 'owner-btc-duplicate', 'owner-sol-duplicate']);
+  assert.ok(chain.every(row => row.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' && Number(row.amount) === 1));
+  assert.equal(summarizeOnChainValuation(chain.map(row => ({ ...row, priceUsd: 10 }))).total, 30);
+  assert.equal(result.ownership, 'NOT_ASSERTED');
+  assert.equal(result.spendability, 'NOT_ASSERTED');
+}
+const watchResult = buildUnifiedAssetSnapshot(duplicateRows.filter(row => row.id.includes('watch')), [{
+  chainId: 1, chainName: 'Ethereum', status: 'SUCCESS', observations: [watchEvm], errors: []
+}], [watchBtc], [watchSol]);
+assert.ok(watchResult.observations.every(item => item.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'));
+assert.equal(summarizeOnChainValuation(watchResult.observations.map(row => ({ ...row, priceUsd: 10 }))).total, null);
+const wrongAddressOriginal = { ...originalEvm, address: '0x' + 'bb'.repeat(20) };
+const unboundClaim = buildUnifiedAssetSnapshot(duplicateRows, [{
+  chainId: 1, chainName: 'Ethereum', status: 'SUCCESS', observations: [
+    wrongAddressOriginal, { ...originalEvm, addressId: 'nonexistent-record' }
+  ], errors: []
+}], [], []);
+assert.ok(unboundClaim.observations.filter(row => row.source === 'ONCHAIN_RPC').every(row => row.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'),
+  'An unbound or mismatched original record assertion must remain monitoring-only.');
+const failedOriginalScan = buildUnifiedAssetSnapshot(duplicateRows, [], [watchBtc, {
+  walletRecordId: originalBtc.walletRecordId, audit: { ...originalBtc.audit, status: 'UNVERIFIED', confirmedBalanceSats: null }
+}], [watchSol, { ...originalSol, status: 'FAILED', observations: [] }]);
+assert.ok(failedOriginalScan.observations.filter(row => row.source === 'ONCHAIN_RPC').every(row => row.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED'),
+  'A successful public watch observation must not be promoted to original provenance merely because the original scan failed.');
 
 const summarize = summarizeOnChainValuation;
 const authenticatedRow = snapshot.observations.find(item => item.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD')!;
