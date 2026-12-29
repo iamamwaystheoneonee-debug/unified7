@@ -3,6 +3,8 @@
  * Uses the Solana JSON-RPC getTokenAccountsByOwner parsed response to enumerate
  * every SPL token account for each configured wallet address.
  */
+import { decodeBase58, toBeArray } from 'ethers';
+
 export interface SolanaAssetObservation {
   network: string;
   addressId: string;
@@ -25,8 +27,16 @@ export interface SolanaWalletScan {
   slot: number | null;
   errors: string[];
 }
-function validAddress(address: string): boolean {
-  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
+/** Solana public keys encode exactly 32 bytes; program-derived addresses are valid too. */
+export function isSolanaPublicKey(address: string): boolean {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return false;
+  try {
+    // Ethers decodes to an integer, losing any leading zero bytes encoded as '1'.
+    const leadingZeros = address.match(/^1*/)?.[0].length ?? 0;
+    return leadingZeros + toBeArray(decodeBase58(address)).length === 32;
+  } catch {
+    return false;
+  }
 }
 function formatUnits(raw: bigint, decimals: number): string {
   const base = 10n ** BigInt(decimals);
@@ -68,9 +78,9 @@ export async function scanSolanaWallet(
     result.errors.push('SOLANA_RPC_URL is not configured');
     return result;
   }
-  if (!validAddress(wallet.address)) {
+  if (!isSolanaPublicKey(wallet.address)) {
     result.status = 'FAILED';
-    result.errors.push('Wallet address is not a valid base58-shaped Solana public key');
+    result.errors.push('Wallet address is not a valid 32-byte Solana public key');
     return result;
   }
   const observedAt = new Date().toISOString();
