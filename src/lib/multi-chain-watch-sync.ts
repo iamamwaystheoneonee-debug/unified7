@@ -8,16 +8,17 @@
  */
 import { Contract, JsonRpcProvider, isAddress } from 'ethers';
 import { getSortedEndpointsForChain } from './rpc-fallback';
+import { AVALANCHE_ERC20_ASSETS } from './avalanche-assets';
 import { GITHUB_REAL_ADDRESSES } from '../data/github-unified6-data';
 
-export type EvmChainId = 1 | 10 | 56 | 137 | 42161 | 8453;
+export type EvmChainId = 1 | 10 | 56 | 137 | 43114 | 42161 | 8453;
 
 export interface EvmWatchTarget {
   addressId: string;
   address: string;
   label: string;
   network: string;
-  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY';
+  addressEvidence: 'IMPORTED_REGISTRY_UNVERIFIED' | 'AUTHENTICATED_USER_WALLET_RECORD' | 'USER_WALLET_AND_IMPORTED_REGISTRY' | 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED';
 }
 
 export interface EvmWatchToken {
@@ -39,6 +40,7 @@ export interface EvmBalanceObservation {
   blockNumber: number;
   blockHash: string;
   blockTimestamp: number;
+  finality: 'FINALIZED' | 'LATEST';
   providerObservedAt: string; // server-side observation time, not a provider-supplied timestamp
   evidence: 'RPC_READ_AT_BLOCK';
   addressEvidence: EvmWatchTarget['addressEvidence'];
@@ -58,6 +60,7 @@ const CHAINS: Record<EvmChainId, { name: string; rpcEnv: string; nativeSymbol: s
   42161: { name: 'Arbitrum One', rpcEnv: 'EVM_RPC_URL_42161', nativeSymbol: 'ETH', fallbackName: 'Arbitrum' },
   8453: { name: 'Base', rpcEnv: 'EVM_RPC_URL_8453', nativeSymbol: 'ETH', fallbackName: 'Base' },
   137: { name: 'Polygon', rpcEnv: 'EVM_RPC_URL_137', nativeSymbol: 'POL', fallbackName: 'Polygon' },
+  43114: { name: 'Avalanche C-Chain', rpcEnv: 'EVM_RPC_URL_43114', nativeSymbol: 'AVAX', fallbackName: 'Avalanche' },
   56: { name: 'BNB Smart Chain', rpcEnv: 'EVM_RPC_URL_56', nativeSymbol: 'BNB', fallbackName: 'BNB' },
 };
 
@@ -108,6 +111,12 @@ const BUILT_IN_EVM_WATCH_TOKENS: EvmWatchToken[] = [
     address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
     symbol: 'USDC',
   },
+  // Keep native USDC, native USDT, and bridged USDC.e separately identifiable.
+  ...AVALANCHE_ERC20_ASSETS.map((asset) => ({
+    chainId: asset.chainId,
+    address: asset.address,
+    symbol: asset.symbol.toUpperCase(),
+  })),
 ];
 
 /**
@@ -134,6 +143,26 @@ export function loadTokenConfig(): EvmWatchToken[] {
     tokens.set(chainId + ':' + token.address.toLowerCase(), token);
   }
   return [...tokens.values()];
+}
+
+export async function indexedTokenPages(read: (key?: string) => Promise<any>) {
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  let key: string | undefined;
+  // Bound each scan and keep rows already received if a provider stops responding.
+  for (let page = 0; page < 20; page++) {
+    let data;
+    try { data = await read(key); } catch { break; }
+    if (!Array.isArray(data?.tokenBalances)) break;
+    const room = 2000 - rows.length;
+    rows.push(...data.tokenBalances.slice(0, room));
+    if (data.tokenBalances.length > room) break;
+    if (data.pageKey == null || data.pageKey === '') return { rows, complete: true };
+    if (typeof data.pageKey !== 'string' || seen.has(data.pageKey) || rows.length >= 2000) break;
+    key = data.pageKey;
+    seen.add(data.pageKey);
+  }
+  return { rows, complete: false };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -165,20 +194,41 @@ function formatUnits(raw: bigint, decimals: number): string {
  * Scans all supported imported watch addresses. RPC URLs are deployment secrets/config,
  * never bundled into client code. Missing or failed RPCs remain explicit and never imply 0.
  */
-export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
+// This ranking is display/scan provenance only. An authenticated wallet record
+// never establishes cryptographic ownership, signing authority, or spendability.
+function watchTargetRank(target: EvmWatchTarget): number {
+  if (/^watch-/i.test(target.addressId.trim()) || target.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED') return 1;
+  return target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ||
+    target.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY' ? 2 : 0;
+}
+
+function preferWatchTarget(existing: EvmWatchTarget, candidate: EvmWatchTarget): EvmWatchTarget {
+  const existingRank = watchTargetRank(existing);
+  const candidateRank = watchTargetRank(candidate);
+  if (existingRank !== candidateRank) return candidateRank > existingRank ? candidate : existing;
+  // Equal-provenance duplicate rows do not depend on database enumeration order.
+  return candidate.addressId < existing.addressId ? candidate : existing;
+}
+
+export function buildEvmWatchTargetsFromUserWallets(wallets: Array<{ id?: string; publicAddressEthereum?: string; public_address_ethereum?: string; assetSymbol?: string; asset_symbol?: string }>): Record<EvmChainId, EvmWatchTarget[]> {
   const unique = new Map<string, EvmWatchTarget>();
   for (const wallet of wallets) {
     const address = String(wallet?.publicAddressEthereum || wallet?.public_address_ethereum || '').trim();
     if (!isAddress(address)) continue;
     const addressId = String(wallet.id || '').trim();
     if (!addressId) continue;
-    unique.set(address.toLowerCase(), {
+    const isPublicWatchAddress = /^watch-/i.test(addressId)
+      || String(wallet.assetSymbol || wallet.asset_symbol || '').trim().toUpperCase().startsWith('WATCH_');
+    const candidate: EvmWatchTarget = {
       addressId,
       address,
-      label: 'Authenticated user wallet record',
+      label: isPublicWatchAddress ? 'User-submitted public watch address' : 'Authenticated user wallet record',
       network: 'EVM address; chain-specific balance queried separately',
-      addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD',
-    });
+      addressEvidence: isPublicWatchAddress ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'AUTHENTICATED_USER_WALLET_RECORD',
+    };
+    const key = address.toLowerCase();
+    const existing = unique.get(key);
+    unique.set(key, existing ? preferWatchTarget(existing, candidate) : candidate);
   }
   const result = {} as Record<EvmChainId, EvmWatchTarget[]>;
   for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
@@ -198,17 +248,23 @@ export function mergeEvmWatchTargets(
   const merged = {} as Record<EvmChainId, EvmWatchTarget[]>;
   for (const chainId of Object.keys(CHAINS).map(Number) as EvmChainId[]) {
     const byAddress = new Map<string, EvmWatchTarget>();
-    for (const target of [...(imported[chainId] || []), ...(user[chainId] || [])]) {
+    const allTargets = [...(imported[chainId] || []), ...(user[chainId] || [])];
+    const importedKeys = new Set(allTargets.filter(row => row.addressEvidence === 'IMPORTED_REGISTRY_UNVERIFIED'
+      || row.addressEvidence === 'USER_WALLET_AND_IMPORTED_REGISTRY').map(row => row.address.toLowerCase()));
+    for (const target of allTargets) {
       const key = target.address.toLowerCase();
       const previous = byAddress.get(key);
       if (!previous) {
-        byAddress.set(key, { ...target });
-      } else if (previous.addressEvidence !== target.addressEvidence) {
+        byAddress.set(key, { ...target, ...(watchTargetRank(target) === 1 ? { addressEvidence: 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' } : {}) });
+      } else {
+        const selected = preferWatchTarget(previous, target);
+        const rank = watchTargetRank(selected);
+        const hasImported = importedKeys.has(key);
         byAddress.set(key, {
-          ...previous,
-          addressId: target.addressEvidence === 'AUTHENTICATED_USER_WALLET_RECORD' ? target.addressId : previous.addressId,
-          label: [previous.label, target.label].join(' + '),
-          addressEvidence: 'USER_WALLET_AND_IMPORTED_REGISTRY'
+          ...selected,
+          addressEvidence: rank === 2
+            ? hasImported ? 'USER_WALLET_AND_IMPORTED_REGISTRY' : 'AUTHENTICATED_USER_WALLET_RECORD'
+            : rank === 1 ? 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED' : 'IMPORTED_REGISTRY_UNVERIFIED'
         });
       }
     }
@@ -244,21 +300,31 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
       if (Number(network.chainId) !== chainId) {
         throw new Error('RPC_CHAIN_ID_MISMATCH: expected ' + chainId + ', received ' + network.chainId);
       }
-      const blockNumber = await provider.getBlockNumber();
-      const block = await provider.getBlock(blockNumber);
+      // Avalanche C-Chain exposes finalized as the last settled block. Keep
+      // Polygon/Base/Optimism/BNB/Arbitrum explicitly at latest until a chain-
+      // specific finality policy is established for each provider.
+      const finality = chainId === 1 || chainId === 43114 ? 'FINALIZED' as const : 'LATEST' as const;
+      const block = await provider.getBlock(finality === 'FINALIZED' ? 'finalized' : 'latest');
       if (!block?.hash) throw new Error('BLOCK_METADATA_UNAVAILABLE');
+      const blockNumber = block.number;
       const observedAt = new Date().toISOString();
-      const discoveredTokens: EvmWatchToken[] = [];
+      const discoveredTokens = new Map<string, EvmWatchToken[]>();
       // Alchemy's indexed method discovers ERC-20 holdings that are not present
       // in the static token allowlist. Balance reads below are re-queried at the
       // pinned block using standard ERC-20 methods.
       for (const target of chainTargets) {
         try {
-          const indexed = await provider.send('alchemy_getTokenBalances', [target.address, 'erc20']);
-          const rows = Array.isArray(indexed?.tokenBalances) ? indexed.tokenBalances : [];
+          const { rows, complete } = await indexedTokenPages(key =>
+            provider!.send('alchemy_getTokenBalances', key
+              ? [target.address, 'erc20', { pageKey: key }] : [target.address, 'erc20']));
+          if (!complete) errors.push({
+            addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE',
+            message: 'Indexed discovery incomplete. Only returned and configured contracts were checked.'
+          });
           const metadataTokens = await mapWithConcurrency(rows, 6, async (row) => {
-            const contractAddress = String(row?.contractAddress || '');
-            const raw = String(row?.tokenBalance || '0x0');
+            if (!row || typeof row !== 'object' || !('contractAddress' in row) || !('tokenBalance' in row)) return null;
+            const contractAddress = String(row.contractAddress || '');
+            const raw = String(row.tokenBalance || '0x0');
             if (!isAddress(contractAddress) || !/^0x[0-9a-f]+$/i.test(raw) || BigInt(raw) === 0n) return null;
             try {
               const metadata = await provider!.send('alchemy_getTokenMetadata', [contractAddress]);
@@ -268,18 +334,12 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
               return { chainId, address: contractAddress, symbol: 'TOKEN_' + contractAddress.slice(2, 8).toUpperCase() };
             }
           });
-          discoveredTokens.push(...metadataTokens.filter((token): token is EvmWatchToken => token !== null));
+          discoveredTokens.set(target.address.toLowerCase(), metadataTokens.filter((token): token is EvmWatchToken => token !== null));
         } catch {
           errors.push({ addressId: target.addressId, code: 'INDEXED_TOKEN_DISCOVERY_UNAVAILABLE', message: 'This RPC does not expose Alchemy indexed token discovery; only configured token contracts can be scanned' });
         }
       }
-      const tokensForChain = [
-        ...tokens.filter((item) => item.chainId === chainId),
-        ...discoveredTokens
-      ].filter((token, index, all) =>
-        all.findIndex((candidate) => candidate.address.toLowerCase() === token.address.toLowerCase()) === index
-      );
-
+      const configured = tokens.filter(item => item.chainId === chainId);
       for (const target of chainTargets) {
         try {
           const raw = await provider.getBalance(target.address, blockNumber);
@@ -287,7 +347,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: chain.nativeSymbol, contractAddress: null, decimals: 18, rawAmount: raw.toString(),
             formattedAmount: formatUnits(raw, 18), blockNumber, blockHash: block.hash,
-            blockTimestamp: block.timestamp, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
+            blockTimestamp: block.timestamp, finality, providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });
         } catch {
@@ -295,9 +355,15 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
         }
       }
 
-      const tokenTargets = tokensForChain.flatMap((token) =>
-        chainTargets.map((target) => ({ token, target }))
-      );
+      const tokenTargets = chainTargets.flatMap(target => {
+        const discovered = discoveredTokens.get(target.address.toLowerCase()) ?? [];
+        const byContract = new Map<string, EvmWatchToken>();
+        for (const token of [...configured, ...discovered]) {
+          const key = token.address.toLowerCase();
+          if (!byContract.has(key)) byContract.set(key, token);
+        }
+        return Array.from(byContract.values(), token => ({ token, target }));
+      });
       await mapWithConcurrency(tokenTargets, 8, async ({ token, target }) => {
         try {
           const contract = new Contract(token.address, ERC20_ABI, provider);
@@ -313,7 +379,7 @@ export async function scanConfiguredEvmWatchlist(targets: Record<EvmChainId, Evm
             chainId, chainName: chain.name, addressId: target.addressId, address: target.address,
             asset: token.symbol, contractAddress: token.address, decimals,
             rawAmount: amount.toString(), formattedAmount: formatUnits(amount, decimals),
-            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp,
+            blockNumber, blockHash: block.hash, blockTimestamp: block.timestamp, finality,
             providerObservedAt: observedAt, evidence: 'RPC_READ_AT_BLOCK',
             addressEvidence: target.addressEvidence,
           });

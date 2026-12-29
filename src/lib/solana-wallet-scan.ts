@@ -3,6 +3,8 @@
  * Uses the Solana JSON-RPC getTokenAccountsByOwner parsed response to enumerate
  * every SPL token account for each configured wallet address.
  */
+import { decodeBase58, toBeArray } from 'ethers';
+
 export interface SolanaAssetObservation {
   network: string;
   addressId: string;
@@ -25,8 +27,16 @@ export interface SolanaWalletScan {
   slot: number | null;
   errors: string[];
 }
-function validAddress(address: string): boolean {
-  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address);
+/** Solana public keys encode exactly 32 bytes; program-derived addresses are valid too. */
+export function isSolanaPublicKey(address: string): boolean {
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return false;
+  try {
+    // Ethers decodes to an integer, losing any leading zero bytes encoded as '1'.
+    const leadingZeros = address.match(/^1*/)?.[0].length ?? 0;
+    return leadingZeros + toBeArray(decodeBase58(address)).length === 32;
+  } catch {
+    return false;
+  }
 }
 function formatUnits(raw: bigint, decimals: number): string {
   const base = 10n ** BigInt(decimals);
@@ -68,9 +78,9 @@ export async function scanSolanaWallet(
     result.errors.push('SOLANA_RPC_URL is not configured');
     return result;
   }
-  if (!validAddress(wallet.address)) {
+  if (!isSolanaPublicKey(wallet.address)) {
     result.status = 'FAILED';
-    result.errors.push('Wallet address is not a valid base58-shaped Solana public key');
+    result.errors.push('Wallet address is not a valid 32-byte Solana public key');
     return result;
   }
   const observedAt = new Date().toISOString();
@@ -110,27 +120,86 @@ export async function scanSolanaWallet(
       });
     }
 
-    const legacyRows = Array.isArray(legacyTokens?.value) ? legacyTokens.value : [];
-    const token2022Rows = Array.isArray(token2022?.value) ? token2022.value : [];
-    const rows = [
-      ...legacyRows.map((row: any) => ({ row, slot: legacySlot })),
-      ...token2022Rows.map((row: any) => ({ row, slot: token2022Slot }))
-    ];
-    for (const entry of rows) {
-      const row = entry.row;
-      const info = row?.account?.data?.parsed?.info;
-      const mint = String(info?.mint || '');
-      const amount = String(info?.tokenAmount?.amount || '0');
-      const decimals = Number(info?.tokenAmount?.decimals);
-      if (!mint || !/^\d+$/.test(amount) || !Number.isInteger(decimals) || decimals < 0 || decimals > 30 || !Number.isSafeInteger(entry.slot)) {
-        result.errors.push('Malformed SPL token account omitted');
+    // The registry consumes one observation per owner/mint. First deduplicate
+    // by exact token-account pubkey, then sum raw integer amounts by exact mint.
+    // Never lowercase Base58 identities or use floating-point token amounts.
+    const tokenIdentity = (value: unknown): value is string =>
+      typeof value === 'string' && isSolanaPublicKey(value);
+    const rows: Array<{ row: any; slot: number }> = [];
+    for (const [payload, slot] of [[legacyTokens, legacySlot], [token2022, token2022Slot]] as const) {
+      if (!payload) continue; // Already recorded as an RPC failure above.
+      if (!Array.isArray(payload.value) || typeof payload?.context?.slot !== 'number' ||
+          !Number.isSafeInteger(slot) || slot < 0) {
+        result.errors.push('Malformed SPL token account response omitted');
         continue;
       }
-      if (BigInt(amount) === 0n) continue;
+      for (const row of payload.value) rows.push({ row, slot });
+    }
+
+    const accounts = new Map<string, { mint: string; raw: bigint; decimals: number; slot: number }>();
+    const invalidAccounts = new Set<string>();
+    const invalidMints = new Set<string>();
+    for (const { row, slot } of rows) {
+      const pubkey = row?.pubkey;
+      const info = row?.account?.data?.parsed?.info;
+      const mint = info?.mint;
+      const amount = info?.tokenAmount?.amount;
+      const decimals = info?.tokenAmount?.decimals;
+      if (!tokenIdentity(pubkey) || !tokenIdentity(mint) || info?.owner !== wallet.address ||
+          typeof amount !== 'string' || !/^\d{1,20}$/.test(amount) ||
+          BigInt(amount) > 18446744073709551615n ||
+          typeof decimals !== 'number' || !Number.isInteger(decimals) || decimals < 0 || decimals > 30) {
+        result.errors.push('Malformed SPL token account omitted');
+        if (tokenIdentity(mint)) invalidMints.add(mint);
+        if (tokenIdentity(pubkey)) {
+          invalidAccounts.add(pubkey);
+          const previous = accounts.get(pubkey);
+          if (previous) invalidMints.add(previous.mint);
+        }
+        continue;
+      }
+      const raw = BigInt(amount);
+      if (invalidAccounts.has(pubkey)) {
+        invalidMints.add(mint);
+        continue;
+      }
+      const previous = accounts.get(pubkey);
+      if (previous) {
+        if (previous.mint !== mint || previous.raw !== raw || previous.decimals !== decimals) {
+          result.errors.push('Conflicting SPL token account omitted');
+          invalidAccounts.add(pubkey);
+          invalidMints.add(previous.mint);
+          invalidMints.add(mint);
+          accounts.delete(pubkey);
+        } else {
+          previous.slot = Math.min(previous.slot, slot);
+        }
+        continue;
+      }
+      accounts.set(pubkey, { mint, raw, decimals, slot });
+    }
+
+    const totals = new Map<string, { raw: bigint; decimals: number; slot: number }>();
+    for (const account of accounts.values()) {
+      if (invalidMints.has(account.mint)) continue;
+      const total = totals.get(account.mint);
+      if (!total) {
+        totals.set(account.mint, { raw: account.raw, decimals: account.decimals, slot: account.slot });
+      } else if (total.decimals !== account.decimals) {
+        result.errors.push('Conflicting SPL mint decimals omitted');
+        invalidMints.add(account.mint);
+      } else {
+        total.raw += account.raw;
+        total.slot = Math.min(total.slot, account.slot);
+      }
+    }
+    for (const [mint, total] of totals) {
+      if (invalidMints.has(mint) || total.raw === 0n) continue;
       result.observations.push({
         network, addressId: wallet.id, address: wallet.address, asset: 'SPL:' + mint,
-        mint, decimals, rawAmount: amount, formattedAmount: formatUnits(BigInt(amount), decimals),
-        slot: entry.slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
+        mint, decimals: total.decimals, rawAmount: total.raw.toString(),
+        formattedAmount: formatUnits(total.raw, total.decimals),
+        slot: total.slot, observedAt, evidence: 'SOLANA_JSON_RPC_TOKEN_ACCOUNT',
         addressEvidence: 'AUTHENTICATED_USER_WALLET_RECORD'
       });
     }

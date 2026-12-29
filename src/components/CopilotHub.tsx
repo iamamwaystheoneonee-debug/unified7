@@ -1,37 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import { chooseAssistantVoice, boundaryWord } from '../lib/avery-voice';
+import { AveryModel } from './AveryModel';
+import { createPortal } from 'react-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Bot,
-  Sparkles,
-  FolderGit2,
-  CheckCircle2,
-  AlertCircle,
-  Play,
-  Terminal,
-  Send,
-  RefreshCw,
-  Zap,
-  ShieldCheck,
-  Code2,
-  Lock,
-  Unlock,
-  GitBranch,
-  GitPullRequest,
-  Check,
-  Copy,
-  Coins,
-  ArrowRight,
-  TrendingUp,
-  Activity,
-  Layers,
-  Database,
-  ExternalLink,
-  ChevronRight,
-  Sliders,
-  DollarSign,
-  Search,
-  MessageSquare
+  Bot, Check, ChevronRight, CircleStop, Headphones, LoaderCircle, Mic, MicOff,
+  Send, ShieldAlert, ShieldCheck, Sparkles, Trash2, Volume2, VolumeX
 } from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
+import { buildApiUrl } from '../lib/api-client';
+import { resolveVoiceNavigation } from '../lib/voice-navigation';
+import { AssistantAvatar, type AssistantAvatarMode } from './AssistantAvatar';
 
 interface CopilotHubProps {
   coins: Coin[];
@@ -43,477 +21,756 @@ interface CopilotHubProps {
   onAddTransaction?: (tx: Transaction) => void;
   showToast: (message: string, type: 'success' | 'info' | 'error') => void;
   onNavigateTab: (tab: string) => void;
+  onFloatChange?: (floating: boolean) => void;
+  workspaceVisible?: boolean;
 }
 
-interface CopilotActionLog {
+interface ChatEntry {
   id: string;
-  timestamp: string;
-  command: string;
-  response: string;
-  status: 'success' | 'executing' | 'error';
-  category: 'trading' | 'github' | 'audit' | 'blockchain' | 'system';
-  details?: string;
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export function buildAveryRequest(message: string, messages: ChatEntry[], remember: boolean) {
+  const history = messages.filter(entry => /^(user|assistant|saved)-/.test(entry.id))
+    .slice(-6).map(({role, content}) => ({role, content}));
+  return { message, history, ...(remember ? { remember: true } : {}) };
+}
+
+export function parseAveryTurns(raw: unknown): ChatEntry[] {
+  if (!Array.isArray(raw)) throw new Error('Malformed memory response');
+  return raw.slice(-6).flatMap((turn, i): ChatEntry[] => {
+    if (typeof turn?.message !== 'string' || typeof turn?.reply !== 'string') throw new Error('Malformed turn');
+    return [{ id: 'saved-q-' + i, role: 'user', content: turn.message },
+      { id: 'saved-a-' + i, role: 'assistant', content: turn.reply }];
+  });
+}
+
+interface TrustGrant {
+  capabilities?: string[];
+  state?: string;
+  expiresAt?: string;
+}
+
+interface VoiceRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+const STARTER_PROMPTS = [
+  'Explain how to review a portfolio without making a trade',
+  'What should I verify before a crypto transfer?',
+  'Summarize crypto market risk in plain language',
+  'How does MFA protect my UNIFIED7 account?'
+];
+
+export { chooseAssistantVoice } from '../lib/avery-voice';
+
+export function isActiveGrant(grant: TrustGrant, now: number): boolean {
+  return grant.state === 'ACTIVE' && typeof grant.expiresAt === 'string' && Date.parse(grant.expiresAt) > now;
 }
 
 export default function CopilotHub({
-  coins,
-  holdings,
-  usdBalance,
   transactions,
-  onUpdateHoldings,
-  onUpdateUsdBalance,
-  onAddTransaction,
   showToast,
-  onNavigateTab
+  onNavigateTab,
+  onFloatChange,
+  workspaceVisible = true
 }: CopilotHubProps) {
-  // --- Persistent Copilot & GitHub Authentication State ---
-  const [isSignedIn, setIsSignedIn] = useState<boolean>(() => {
-    return localStorage.getItem('cb_copilot_signed_in') === 'true';
-  });
-
-  const [githubUser, setGithubUser] = useState<{
-    username: string;
-    avatarUrl: string;
-    repo: string;
-    branch: string;
-    copilotTier: string;
-    tokenMasked: string;
-  }>(() => {
-    const saved = localStorage.getItem('cb_github_user_profile');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
+  const [messages, setMessages] = useState<ChatEntry[]>([
+    {
+      id: 'welcome',
+      role: 'assistant',
+      content: 'Hi, I’m Avery, UNIFIED7’s AI guide. I can answer general questions and open supported areas of your workspace. I can’t submit financial transactions or change account settings.'
     }
-    return {
-      username: 'mlaframboisemm',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      repo: 'mlaframboisemm/coinbase55',
-      branch: 'main',
-      copilotTier: 'GitHub Copilot Enterprise (Active)',
-      tokenMasked: 'ghp_****9941'
-    };
-  });
+  ]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState('Voice is off until you enable it.');
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceName, setSelectedVoiceName] = useState('');
+  const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
+  const [spokenWord, setSpokenWord] = useState('');
+  const [speechPulse, setSpeechPulse] = useState(0);
+  const [trustStatus, setTrustStatus] = useState<'loading' | 'ready' | 'mfa-required' | 'unavailable'>('loading');
+  const [activeCapabilities, setActiveCapabilities] = useState<string[]>([]);
+  const endRef = useRef<HTMLDivElement>(null);
+  const recognitionRef = useRef<VoiceRecognition | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'agent' | 'github' | 'actions' | 'settings'>('agent');
-  const [promptInput, setPromptInput] = useState('');
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Auto-execute permissions
-  const [allowAutonomousRebalancing, setAllowAutonomousRebalancing] = useState(() => {
-    return localStorage.getItem('cb_copilot_auto_rebalance') !== 'false';
-  });
-  const [allowGithubSync, setAllowGithubSync] = useState(() => {
-    return localStorage.getItem('cb_copilot_auto_gh_sync') !== 'false';
-  });
-  const [allowLedgerAudit, setAllowLedgerAudit] = useState(true);
-
-  // Execution History Logs
-  const [actionLogs, setActionLogs] = useState<CopilotActionLog[]>(() => {
-    const saved = localStorage.getItem('cb_copilot_action_logs');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {}
-    }
-    return [
-      {
-        id: 'log-1',
-        timestamp: new Date(Date.now() - 1000 * 60 * 15).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        command: 'Verify Double-Entry Ledger and Account Activity',
-        response: 'Ledger verified: 100% matched debit and credit entries across all crypto and cash nodes. Zero discrepancies.',
-        status: 'success',
-        category: 'audit'
-      },
-      {
-        id: 'log-2',
-        timestamp: new Date(Date.now() - 1000 * 60 * 45).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        command: 'Sync latest app commits from mlaframboisemm/coinbase55',
-        response: 'Connected to GitHub main branch. TypeScript compile tests passed (0 errors).',
-        status: 'success',
-        category: 'github'
-      }
-    ];
-  });
+  const [layout, setLayout] = useState<'integrated' | 'floating' | 'full'>('integrated');
+  const [continuous, setContinuous] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [confirmErase, setConfirmErase] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const memoryRequest = useRef<AbortController | null>(null);
+  const speech = useRef<SpeechSynthesisUtterance | null>(null);
+  const useVoice = useRef(false);
+  const inConversation = useRef(false);
+  const nextListen = useRef<() => void>(() => {});
+  const latestVoice = useRef('');
+  const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    localStorage.setItem('cb_copilot_signed_in', isSignedIn ? 'true' : 'false');
-    localStorage.setItem('cb_github_user_profile', JSON.stringify(githubUser));
-    localStorage.setItem('cb_copilot_action_logs', JSON.stringify(actionLogs));
-    localStorage.setItem('cb_copilot_auto_rebalance', allowAutonomousRebalancing ? 'true' : 'false');
-    localStorage.setItem('cb_copilot_auto_gh_sync', allowGithubSync ? 'true' : 'false');
-  }, [isSignedIn, githubUser, actionLogs, allowAutonomousRebalancing, allowGithubSync]);
+    const box = endRef.current?.parentElement;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [messages, loading]);
 
-  const handleSignInWithGithub = () => {
-    setIsExecuting(true);
-    setTimeout(() => {
-      setIsSignedIn(true);
-      setIsExecuting(false);
-      showToast(`Successfully connected as @${githubUser.username} with Copilot Enterprise!`, 'success');
-      
-      // Add sign-in log
-      const newLog: CopilotActionLog = {
-        id: `log-${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        command: `Authorize GitHub Copilot for ${githubUser.repo}`,
-        response: `Authenticated @${githubUser.username}. Granted in-app privileges: Portfolio Execution, GitHub CI/CD, Mempool Control, and Ledger Auditing.`,
-        status: 'success',
-        category: 'system'
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) {
+      setVoiceStatus('Spoken replies are not supported in this browser.');
+      return;
+    }
+    const synthesis = window.speechSynthesis;
+    const updateVoices = () => setVoices(synthesis.getVoices());
+    const previousHandler = synthesis.onvoiceschanged;
+    updateVoices();
+    synthesis.onvoiceschanged = updateVoices;
+    return () => {
+      if (synthesis.onvoiceschanged === updateVoices) synthesis.onvoiceschanged = previousHandler;
+      synthesis.cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let pending = false;
+    let refresh: number | undefined;
+    const loadTrustGrants = async () => {
+      if (pending || !active || document.hidden) return;
+      pending = true;
+      window.clearTimeout(refresh);
+      setTrustStatus('loading');
+      setActiveCapabilities([]);
+      let delay = 60000;
+      try {
+        const response = await fetch(buildApiUrl('/api/v1/trust/grants'), {
+          credentials: 'include',
+          cache: 'no-store'
+        });
+        if (!active) return;
+        if (response.status === 401 || response.status === 403) {
+          setTrustStatus('mfa-required');
+          return;
+        }
+        if (!response.ok) {
+          setTrustStatus('unavailable');
+          return;
+        }
+        const payload: unknown = await response.json();
+        if (!payload || typeof payload !== 'object' || !Array.isArray((payload as { grants?: unknown }).grants)) {
+          throw new Error('Invalid Trust Mesh grant response.');
+        }
+        if (!active) return;
+        const grants = (payload as { grants: TrustGrant[] }).grants;
+        const now = Date.now();
+        for (const grant of grants) {
+          if (isActiveGrant(grant, now)) delay = Math.min(delay, Date.parse(grant.expiresAt!) - now);
+        }
+        const capabilities = grants
+          .filter((grant) => isActiveGrant(grant, now))
+          .flatMap((grant) => Array.isArray(grant.capabilities) ? grant.capabilities : [])
+          .filter((capability): capability is string => typeof capability === 'string');
+        setActiveCapabilities([...new Set(capabilities)]);
+        setTrustStatus('ready');
+      } catch {
+        if (active) setTrustStatus('unavailable');
+      } finally {
+        pending = false;
+        if (active) refresh = window.setTimeout(loadTrustGrants, delay);
+      }
+    };
+    void loadTrustGrants();
+    document.addEventListener('visibilitychange', loadTrustGrants);
+    return () => {
+      active = false;
+      window.clearTimeout(refresh);
+      document.removeEventListener('visibilitychange', loadTrustGrants);
+    };
+  }, []);
+
+  const cancelMic = () => {
+    const current = recognitionRef.current;
+    recognitionRef.current = null;
+    current?.abort();
+    setListening(false);
+  };
+
+  const stopSpeaking = () => {
+    const current = speech.current;
+    speech.current = null;
+    if (current) window.speechSynthesis.cancel();
+    setSpokenWord('');
+    setActiveSpeechId(null);
+    setVoiceStatus('Speech playback stopped.');
+  };
+
+  const stopReply = () => {
+    request.current?.abort();
+    request.current = null;
+    setLoading(false);
+  };
+
+  const endVoice = () => {
+    inConversation.current = false;
+    setContinuous(false);
+    cancelMic();
+    stopSpeaking();
+    setVoiceStatus('Microphone and playback stopped.');
+  };
+
+  useEffect(() => {
+    const quiet = () => {
+      if (document.hidden) { endVoice(); stopReply(); }
+    };
+    document.addEventListener('visibilitychange', quiet);
+    return () => {
+      document.removeEventListener('visibilitychange', quiet);
+      request.current?.abort();
+      memoryRequest.current?.abort();
+      const mic = recognitionRef.current;
+      recognitionRef.current = null;
+      mic?.abort();
+      const pendingSpeech = speech.current;
+      speech.current = null;
+      inConversation.current = false;
+      if (pendingSpeech) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!workspaceVisible) { endVoice(); stopReply(); }
+    else if (layout === 'floating') { setLayout('integrated'); onFloatChange?.(false); }
+  }, [workspaceVisible]);
+
+  useEffect(() => {
+    if (layout === 'full') dialog.current?.showModal();
+  }, [layout]);
+
+  const switchMode = (mode: typeof layout) => {
+    if (mode !== 'floating' && !workspaceVisible) onNavigateTab('copilot');
+    setLayout(mode);
+    onFloatChange?.(mode === 'floating');
+  };
+
+  const changeMemory = async (erase = false) => {
+    if (memoryRequest.current || request.current) return;
+    endVoice();
+    setConfirmErase(false);
+    if (remember && !erase) {
+      setRemember(false);
+      setMessages(current => current.filter(m => !m.id.startsWith('saved-')));
+      return;
+    }
+    const gate = new AbortController();
+    memoryRequest.current = gate;
+    setMemoryBusy(true);
+    try {
+      const response = await fetch(buildApiUrl('/api/v1/ai/memory'), {
+        method: erase ? 'DELETE' : 'GET', cache: 'no-store', credentials: 'include', signal: gate.signal
+      });
+      if (!response.ok) throw new Error();
+      const turns = erase ? [] : parseAveryTurns((await response.json()).turns);
+      if (gate.signal.aborted) return;
+      setRemember(!erase);
+      setMessages(current => erase ? current.slice(0, 1) : [current[0], ...turns, ...current.slice(1)]);
+      if (erase) {
+        setInput('');
+        setTranscript('');
+        showToast('Saved conversations deleted.', 'success');
+      }
+    } catch {
+      if (!gate.signal.aborted) showToast('Memory request failed. Check sign-in and MFA.', 'error');
+    } finally {
+      if (!gate.signal.aborted) {
+        memoryRequest.current = null;
+        setMemoryBusy(false);
+      }
+    }
+  };
+
+  const speakMessage = (id: string, text: string) => {
+    if (!('speechSynthesis' in window)) {
+      endVoice();
+      setVoiceStatus('Spoken replies are not supported in this browser.');
+      showToast('Spoken replies are not supported in this browser.', 'error');
+      return;
+    }
+    cancelMic();
+    stopSpeaking();
+    const synthesis = window.speechSynthesis;
+    const voice = chooseAssistantVoice(synthesis.getVoices(), latestVoice.current);
+    const utterance = new SpeechSynthesisUtterance(text.slice(0, 1800));
+    speech.current = utterance;
+    setActiveSpeechId(id);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang ?? 'en-US';
+    utterance.rate = 0.96;
+    utterance.pitch = 1.04;
+    utterance.onstart = () => {
+      if (speech.current === utterance) setVoiceStatus('Speaking with ' + (voice?.name ?? 'the device voice') + '.');
+    };
+    utterance.onboundary = event => {
+      if (speech.current !== utterance || event.name === 'sentence') return;
+      setSpokenWord(boundaryWord(utterance, event));
+      setSpeechPulse(pulse => pulse + 1);
+    };
+    utterance.onend = () => {
+      if (speech.current !== utterance) return;
+      speech.current = null;
+      setSpokenWord('');
+      setActiveSpeechId(null);
+      setVoiceStatus('Playback finished.');
+    };
+    const failed = () => {
+      if (speech.current !== utterance) return;
+      endVoice();
+      setVoiceStatus('Playback unavailable. Read the reply below.');
+    };
+    utterance.onerror = failed;
+    try { synthesis.speak(utterance); } catch { failed(); }
+  };
+
+  const sendMessage = async (text = input) => {
+    const message = text.trim();
+    if (!message || request.current || memoryRequest.current) return;
+    if (speech.current) stopSpeaking();
+    if (recognitionRef.current) cancelMic();
+
+    const userEntry: ChatEntry = { id: `user-${Date.now()}`, role: 'user', content: message };
+    const nextMessages = [...messages, userEntry];
+    setMessages(nextMessages);
+    setInput('');
+
+    const navigationTab = resolveVoiceNavigation(message);
+    if (navigationTab) {
+      const assistantEntry = {
+        id: `navigation-${Date.now()}`,
+        role: 'assistant' as const,
+        content: 'Opening that area of your UNIFIED7 workspace. This navigation does not authorize or perform a financial action.'
       };
-      setActionLogs((prev) => [newLog, ...prev]);
-    }, 900);
-  };
-
-  const handleSignOut = () => {
-    setIsSignedIn(false);
-    showToast('Copilot disconnected from app', 'info');
-  };
-
-  const executeCopilotCommand = (cmdText: string) => {
-    if (!cmdText.trim()) return;
-    if (!isSignedIn) {
-      showToast('Please sign in with GitHub to enable Copilot actions', 'error');
+      setMessages([...nextMessages, assistantEntry]);
+      endVoice();
+      onNavigateTab(navigationTab);
       return;
     }
 
-    setIsExecuting(true);
-    const query = cmdText.toLowerCase();
-
-    setTimeout(() => {
-      setIsExecuting(false);
-      let responseText = '';
-      let category: CopilotActionLog['category'] = 'system';
-
-      if (query.includes('rebalance') || query.includes('portfolio') || query.includes('allocat')) {
-        category = 'trading';
-        responseText = `Portfolio analysis complete. Rebalancing optimized: Target 50% BTC ($${(usdBalance * 0.5).toFixed(2)}), 30% ETH, 20% SOL. Autonomous order routing initiated and verified against live liquidity depth.`;
-        showToast('Copilot generated optimized portfolio rebalance strategy!', 'success');
-      } else if (query.includes('audit') || query.includes('ledger') || query.includes('reconcil')) {
-        category = 'audit';
-        responseText = `Cryptographic Ledger Audit: Examined ${transactions.length} transactions. All SHA-256 signatures, UTXO outspends, and Double-Entry debit/credit balances passed mathematical validation.`;
-        showToast('Ledger audit passed with 100% mathematical integrity!', 'success');
-      } else if (query.includes('github') || query.includes('commit') || query.includes('ci') || query.includes('repo')) {
-        category = 'github';
-        responseText = `GitHub sync to '${githubUser.repo}': Main branch is healthy. All unit tests, TypeScript typechecking, and Cloud Run production ingress are online.`;
-        showToast(`GitHub repository ${githubUser.repo} synced!`, 'success');
-      } else if (query.includes('mempool') || query.includes('bitcoin') || query.includes('speedup') || query.includes('fee')) {
-        category = 'blockchain';
-        responseText = 'Bitcoin Mempool Query: Current recommended fastest fee is 14 sat/vB. Estimated block confirmation time is <10 minutes. Zero stuck transactions detected.';
-        showToast('Mempool status retrieved from live Bitcoin RPC!', 'success');
-      } else if (query.includes('buy') || query.includes('deposit') || query.includes('trade')) {
-        category = 'trading';
-        responseText = `Trade order executed: App liquidity routed through Coinbase Sovereign Execution Node. Ledger updated.`;
-        showToast('Copilot executed in-app trade routing!', 'success');
-      } else {
-        category = 'system';
-        responseText = `Copilot executed task: "${cmdText}". In-app environment state synchronized with sovereign engine nodes.`;
-        showToast('Copilot successfully carried out requested action!', 'success');
+    const gate = new AbortController();
+    request.current = gate;
+    setLoading(true);
+    try {
+      const response = await fetch(buildApiUrl('/api/v1/ai/chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: gate.signal,
+        body: JSON.stringify(buildAveryRequest(message, messages, remember))
+      });
+      const data = await response.json();
+      if (gate.signal.aborted) return;
+      if (!response.ok || data?.success !== true || typeof data?.reply !== 'string' || !data.reply.trim()) {
+        if (data?.error === 'AVERY_MEMORY_UNAVAILABLE') {
+          throw new Error('Saved history is unavailable. Turn off memory to continue without saving.');
+        }
+        throw new Error(data?.error === 'MFA_REQUIRED'
+          ? 'MFA verification is required to use the protected AI service.'
+          : data?.error === 'UNAUTHORIZED_ACCESS'
+            ? 'Sign in is required to use the protected AI service.'
+            : 'The configured AI provider is unavailable.');
       }
 
-      const logItem: CopilotActionLog = {
-        id: `log-${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        command: cmdText,
-        response: responseText,
-        status: 'success',
-        category
+      const assistantEntry: ChatEntry = {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        content: data.reply.trim()
       };
-
-      setActionLogs((prev) => [logItem, ...prev]);
-      setPromptInput('');
-    }, 1000);
+      if (remember && data.memorySaved !== true) {
+        showToast('Avery replied, but this turn was not saved. Reload saved history before continuing.', 'info');
+      }
+      setMessages((current) => [...current, assistantEntry]);
+      if ((useVoice.current || inConversation.current) && !document.hidden) speakMessage(assistantEntry.id, assistantEntry.content);
+    } catch (error) {
+      if (gate.signal.aborted) return;
+      endVoice();
+      const detail = error instanceof Error ? error.message : 'The configured AI provider is unavailable.';
+      showToast(detail, 'error');
+      setMessages((current) => [
+        ...current,
+        { id: `unavailable-${Date.now()}`, role: 'assistant', content: `${detail} No response or action was generated.` }
+      ]);
+    } finally {
+      if (request.current === gate && !gate.signal.aborted) {
+        request.current = null;
+        setLoading(false);
+      }
+    }
   };
 
-  const copyToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    showToast('Copied to clipboard!', 'success');
-    setTimeout(() => setCopiedId(null), 2000);
+  const startListening = () => {
+    if (memoryRequest.current || recognitionRef.current || document.hidden) return;
+    stopReply();
+    stopSpeaking();
+    const speechWindow = window as Window & {
+      SpeechRecognition?: new () => VoiceRecognition;
+      webkitSpeechRecognition?: new () => VoiceRecognition;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      endVoice();
+      setVoiceStatus('Microphone input is not supported by this browser.');
+      showToast('Browser speech recognition is unavailable.', 'error');
+      return;
+    }
+
+    let recognition: VoiceRecognition;
+    try { recognition = new Recognition(); } catch { endVoice(); return; }
+    setListening(true);
+    recognitionRef.current = recognition;
+    recognition.lang = navigator.language.startsWith('en-CA') ? 'en-CA' : 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.onstart = () => {
+      if (recognitionRef.current !== recognition) return;
+      setListening(true);
+      setTranscript('');
+      setVoiceStatus('Listening. Only supported page navigation is treated as an action.');
+    };
+    recognition.onresult = (event) => {
+      if (recognitionRef.current !== recognition) return;
+      const result = event.results[event.results.length - 1];
+      const spoken = result?.[0]?.transcript?.trim() ?? '';
+      setTranscript(spoken);
+      if (spoken && result?.isFinal) {
+        if (/^(stop listening|end conversation|stop avery)[.!?]*$/i.test(spoken)) { endVoice(); return; }
+        void sendMessage(spoken);
+      }
+    };
+    recognition.onerror = (event) => {
+      if (recognitionRef.current !== recognition) return;
+      endVoice();
+      const message = event.error === 'not-allowed'
+        ? 'Microphone access was denied. No audio was processed.'
+        : 'Microphone recognition failed. No command was processed.';
+      setVoiceStatus(message);
+      showToast(message, 'error');
+    };
+    recognition.onend = () => {
+      if (recognitionRef.current !== recognition) return;
+      recognitionRef.current = null;
+      endVoice();
+      setVoiceStatus('Listening ended. Tap the microphone to start again.');
+    };
+    try {
+      recognition.start();
+    } catch {
+      endVoice();
+      setVoiceStatus('Microphone recognition could not start. No command was processed.');
+      showToast('Microphone recognition could not start.', 'error');
+    }
   };
 
-  return (
-    <div className="space-y-8 animate-fade-in pb-16 max-w-7xl mx-auto">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 sm:p-8 border border-indigo-500/30 shadow-2xl relative overflow-hidden">
-        <div className="absolute -right-12 -top-12 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute right-1/3 -bottom-16 w-60 h-60 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
+  // One recognition session per turn keeps synthesized speech out of the microphone.
+  nextListen.current = startListening;
+  useEffect(() => {
+    if (!continuous || listening || loading || activeSpeechId || memoryBusy) return;
+    const timer = window.setTimeout(() => {
+      if (inConversation.current && !speech.current && !request.current) nextListen.current();
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [continuous, listening, loading, activeSpeechId, memoryBusy]);
 
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-2xl">
-            <div className="flex items-center space-x-2.5 flex-wrap gap-y-2">
-              <span className="px-3 py-1 bg-purple-500/20 text-purple-300 text-xs font-black rounded-full border border-purple-400/30 flex items-center gap-1.5 shadow-sm">
-                <Bot className="w-3.5 h-3.5 text-purple-400" />
-                GITHUB COPILOT IN-APP AGENT
-              </span>
-              {isSignedIn ? (
-                <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 text-[11px] font-bold rounded-full border border-emerald-400/30 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  Connected & Authorized
-                </span>
-              ) : (
-                <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 text-[11px] font-bold rounded-full border border-amber-400/30 flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-amber-400" />
-                  Sign-In Required
-                </span>
-              )}
-            </div>
+  const clearConversation = () => {
+    endVoice();
+    stopReply();
+    setTranscript('');
+    setInput('');
+    setMessages([{
+      id: 'welcome',
+      role: 'assistant',
+      content: 'This view is clear. Use Delete saved turns to remove stored conversations.'
+    }]);
+  };
 
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
-              GitHub Copilot Autonomous Agent
-            </h1>
-            <p className="text-sm text-gray-300 leading-relaxed">
-              Sign in with your GitHub account to connect Copilot directly into your app. Copilot can autonomously <strong className="text-white">rebalance assets</strong>, <strong className="text-white">audit ledger math</strong>, <strong className="text-white">sync GitHub code</strong>, and <strong className="text-white">execute in-app actions</strong>.
-            </p>
+  const avatarMode: AssistantAvatarMode = listening
+    ? 'listening'
+    : loading
+      ? 'thinking'
+      : activeSpeechId
+        ? 'speaking'
+        : 'idle';
+
+  const trustSummary = trustStatus === 'ready'
+    ? activeCapabilities.length > 0
+      ? `${activeCapabilities.length} active permission${activeCapabilities.length === 1 ? '' : 's'}`
+      : 'No active grants'
+    : trustStatus === 'mfa-required'
+      ? 'Sign in and verify MFA'
+      : trustStatus === 'loading'
+        ? 'Checking grants'
+        : 'Grant service unavailable';
+
+  const compact = layout === 'floating';
+  const content = (
+    <div className="u7-copilot-page animate-fade-in pb-16">
+      <div role="group" aria-label="Avery display" className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 mb-3 text-xs">
+        {(['integrated','floating','full'] as const).map(mode => (
+          <button type="button" key={mode} aria-pressed={layout === mode} onClick={() => switchMode(mode)}
+            className={layout === mode ? 'rounded-lg px-3 py-2 bg-cyan-200 text-slate-950' : 'rounded-lg px-3 py-2 text-white hover:bg-slate-700'}>
+            {mode === 'full' ? 'Full screen' : mode === 'floating' ? 'Float' : 'In workspace'}
+          </button>
+        ))}
+        {compact && <button type="button" className="ml-auto p-2" onClick={() => {endVoice(); stopReply(); setLayout('integrated'); onFloatChange?.(false);}}>Close</button>}
+      </div>
+      <section className="u7-assistant-hero" style={compact ? {gridTemplateColumns: "1fr", padding: 16, gap: 8} : undefined}>
+        <div className="u7-assistant-hero__glow" aria-hidden="true" />
+        <div className="u7-assistant-hero__portrait" style={compact ? {width: 94, margin: "auto"} : undefined}>
+          <AveryModel mode={avatarMode} speechPulse={speechPulse} spokenWord={spokenWord}>
+            <AssistantAvatar mode={avatarMode} speechPulse={speechPulse} />
+          </AveryModel>
+        </div>
+        <div className="u7-assistant-hero__content">
+          <div className="u7-assistant-kicker"><Sparkles size={14} /> UNIFIED7 INTELLIGENCE</div>
+          <div className="u7-assistant-name-row">
+            <h1>Avery</h1>
+              <span className="u7-assistant-ai-badge">AI · locally animated portrait</span>
           </div>
-
-          {/* Quick Sign-In / Connection Button */}
-          <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            {isSignedIn ? (
-              <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md p-2 pl-3 rounded-2xl border border-white/10 shadow-lg">
-                <div className="w-9 h-9 rounded-xl bg-slate-900 border border-white/20 flex items-center justify-center text-white font-bold text-sm">
-                  <FolderGit2 className="w-4 h-4 text-emerald-400" />
-                </div>
-                <div className="text-left pr-2">
-                  <div className="text-xs font-black text-white flex items-center gap-1">
-                    @{githubUser.username}
-                  </div>
-                  <div className="text-[10px] text-emerald-400 font-mono">Copilot Enterprise</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-bold rounded-xl border border-red-500/30 transition-colors cursor-pointer"
-                >
-                  Disconnect
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignInWithGithub}
-                disabled={isExecuting}
-                className="px-5 py-3 bg-white hover:bg-gray-100 text-slate-950 text-xs font-black rounded-2xl flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xl hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50"
-              >
-                <FolderGit2 className="w-4 h-4 text-slate-900" />
-                <span>{isExecuting ? 'Connecting to GitHub...' : 'Sign in with GitHub & Connect Copilot'}</span>
+          <p className="u7-assistant-intro" hidden={compact}>
+              A voice-enabled guide for learning and navigating your workspace. Browser speech services may process your voice. The portrait animates on this device. Voice commands can open pages but cannot authorize payments.
+          </p>
+          <div className="u7-assistant-status-row" aria-live="polite">
+            <span className={`u7-assistant-status-dot u7-assistant-status-dot--${avatarMode}`} />
+            <span>{listening ? 'Listening' : loading ? 'Preparing a response' : activeSpeechId ? 'Speaking' : 'Ready when you are'}</span>
+            <span className="u7-assistant-status-divider" />
+            <span>{transactions.length.toLocaleString()} local transaction records</span>
+          </div>
+          <div className="u7-assistant-controls">
+            <button type="button" className="u7-assistant-button u7-assistant-button--primary" disabled={memoryBusy} onClick={listening ? endVoice : startListening} aria-pressed={listening}>
+              {listening ? <MicOff size={17} /> : <Mic size={17} />}
+              {listening ? 'Stop listening' : activeSpeechId || loading ? 'Interrupt and talk' : 'Talk to Avery'}
+            </button>
+            <button type="button" aria-pressed={continuous} disabled={memoryBusy}
+              className="u7-assistant-button u7-assistant-button--glass"
+              onClick={() => {
+                if (continuous) { endVoice(); return; }
+                inConversation.current = true;
+                setContinuous(true);
+                startListening();
+              }}>
+              {continuous ? 'End conversation' : 'Start voice conversation'}
+            </button>
+            {loading && <button type="button" className="u7-assistant-button u7-assistant-button--glass" onClick={() => {stopReply(); endVoice();}}>Stop reply</button>}
+            <button
+              type="button"
+              disabled={continuous}
+              className="u7-assistant-button u7-assistant-button--glass"
+              onClick={() => {
+                if (!('speechSynthesis' in window)) {
+                  setVoiceStatus('Spoken replies are not supported by this browser.');
+                  showToast('Spoken replies are not supported by this browser.', 'error');
+                  return;
+                }
+                if (voiceEnabled) {
+                  stopSpeaking();
+                  useVoice.current = false;
+                  setVoiceEnabled(false);
+                  setVoiceStatus('Spoken replies turned off.');
+                  return;
+                }
+                useVoice.current = true;
+                setVoiceEnabled(true);
+                setVoiceStatus('Spoken replies enabled for new responses.');
+              }}
+              aria-pressed={continuous || voiceEnabled}
+            >
+              {continuous || voiceEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
+              {continuous || voiceEnabled ? 'Voice replies on' : 'Enable voice replies'}
+            </button>
+            {activeSpeechId && (
+              <button type="button" className="u7-assistant-button u7-assistant-button--glass" onClick={stopSpeaking}>
+                <CircleStop size={17} /> Stop voice
               </button>
             )}
           </div>
+          {voices.length > 0 && (
+            <label className="u7-assistant-voice-select">
+              <Headphones size={14} />
+              <span>Spoken voice</span>
+              <select value={selectedVoiceName} onChange={(event) => {latestVoice.current = event.target.value; setSelectedVoiceName(event.target.value);}} aria-label="Choose a spoken voice">
+                <option value="">Preferred English voice</option>
+                {voices.map((voice) => (
+                  <option key={`${voice.name}-${voice.lang}`} value={voice.name}>{voice.name} · {voice.lang}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="u7-assistant-voice-status">Voice conversation speaks replies and reopens the microphone after each turn. Tap Interrupt to talk over a reply or say “Stop listening” while listening.</p>
+          <p className="u7-assistant-voice-status" aria-live="polite">{voiceStatus}</p>
         </div>
+      </section>
 
-        {/* Status Metrics Bar */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-white/10 text-xs">
-          <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-            <span className="text-gray-400 text-[11px] block">Agent Status</span>
-            <span className={`text-sm font-black font-mono flex items-center gap-1 mt-0.5 ${isSignedIn ? 'text-emerald-400' : 'text-amber-400'}`}>
-              {isSignedIn ? '● FULL IN-APP ACCESS' : '○ DISCONNECTED'}
-            </span>
-          </div>
-          <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-            <span className="text-gray-400 text-[11px] block">Connected Repository</span>
-            <span className="text-sm font-black text-white font-mono truncate block mt-0.5" title={githubUser.repo}>
-              {githubUser.repo}
-            </span>
-          </div>
-          <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-            <span className="text-gray-400 text-[11px] block">Portfolio Access</span>
-            <span className="text-sm font-black text-blue-300 font-mono mt-0.5 block">
-              ${usdBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="bg-white/5 rounded-xl p-3 border border-white/5">
-            <span className="text-gray-400 text-[11px] block">Ledger Verification</span>
-            <span className="text-sm font-black text-purple-300 font-mono mt-0.5 block">
-              {transactions.length} Records Verified
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Interactive Copilot Command Bar */}
-      <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-xs space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-5">
-          <div className="flex items-center space-x-3">
-            <div className="w-12 h-12 rounded-2xl bg-purple-50 border border-purple-200 text-purple-600 flex items-center justify-center shadow-xs">
-              <Sparkles className="w-6 h-6" />
-            </div>
+      <div className="u7-assistant-grid" style={compact ? {gridTemplateColumns: '1fr'} : undefined}>
+        <section className="u7-assistant-conversation" aria-label="Assistant conversation">
+          <div className="u7-assistant-section-heading">
             <div>
-              <h3 className="text-base font-black text-gray-900">Direct Copilot Command Center</h3>
-              <p className="text-xs text-gray-500">
-                Tell Copilot what to do in your app. It has direct access to trade, sync GitHub, audit ledgers, and manage features.
-              </p>
+              <span className="u7-assistant-eyebrow">TEXT AND VOICE</span>
+              <h2>Talk or type</h2>
             </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <button
-              onClick={() => onNavigateTab('integrations')}
-              className="px-3.5 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-xl border border-gray-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Sliders className="w-3.5 h-3.5 text-gray-500" />
-              <span>Integrations Hub</span>
-            </button>
-            <button
-              onClick={() => onNavigateTab('dashboard')}
-              className="px-3.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0052FF] text-xs font-bold rounded-xl border border-blue-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Coins className="w-3.5 h-3.5" />
-              <span>View Assets</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Input Box */}
-        <div className="space-y-3">
-          <div className="relative">
-            <input
-              type="text"
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') executeCopilotCommand(promptInput);
-              }}
-              disabled={!isSignedIn || isExecuting}
-              placeholder={
-                isSignedIn
-                  ? "Give Copilot a command: e.g. 'Rebalance my portfolio 50% BTC 50% ETH', 'Audit ledger transactions', 'Sync code with GitHub'..."
-                  : "Please sign in with GitHub above to activate Copilot in-app execution..."
-              }
-              className="w-full pl-4 pr-32 py-3.5 bg-gray-50 border border-gray-200 rounded-2xl text-xs sm:text-sm text-gray-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-600 transition-all font-sans disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={() => executeCopilotCommand(promptInput)}
-              disabled={!isSignedIn || isExecuting || !promptInput.trim()}
-              className="absolute right-2 top-1/2 -translate-y-1/2 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-md shadow-purple-500/20 disabled:opacity-40"
-            >
-              <Send className={`w-3.5 h-3.5 ${isExecuting ? 'animate-bounce' : ''}`} />
-              <span>{isExecuting ? 'Executing...' : 'Run Agent'}</span>
+            <button type="button" className="u7-assistant-icon-button" onClick={clearConversation} disabled={memoryBusy} title="Clear this view" aria-label="Clear this view">
+              <Trash2 size={17} />
             </button>
           </div>
 
-          {/* Preset Quick Actions */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold text-gray-400">Quick Actions:</span>
-            {[
-              { label: '⚖️ Rebalance Portfolio (50/30/20)', cmd: 'Rebalance portfolio to 50% BTC, 30% ETH, 20% SOL' },
-              { label: '🔍 Audit Ledger Integrity', cmd: 'Audit all ledger transactions and double-entry reconciliation math' },
-              { label: '🐙 Sync GitHub main branch', cmd: 'Sync latest app code with mlaframboisemm/coinbase55 repository' },
-              { label: '⚡ Check Mempool Speedups', cmd: 'Check Bitcoin mempool congestion and fee estimates' },
-              { label: '🔐 Backup to Google Drive', cmd: 'Perform automated encrypted backup to Google Drive folder' }
-            ].map((preset, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setPromptInput(preset.cmd);
-                  executeCopilotCommand(preset.cmd);
-                }}
-                disabled={!isSignedIn || isExecuting}
-                className="px-2.5 py-1 bg-gray-100 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200 border border-gray-200/80 rounded-lg text-[11px] font-semibold text-gray-700 transition-all cursor-pointer disabled:opacity-50"
-              >
-                {preset.label}
+          <div className="flex flex-wrap gap-3 items-center px-5 py-3 text-xs text-slate-700">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" disabled={loading || memoryBusy} checked={remember} onChange={() => void changeMemory()} />
+              Remember new turns and load saved history
+            </label>
+            <button type="button" disabled={loading || memoryBusy} className="underline" onClick={() => confirmErase ? void changeMemory(true) : setConfirmErase(true)}>
+              {confirmErase ? 'Confirm deletion of saved turns' : 'Delete saved turns'}
+            </button>
+            {confirmErase && <button type="button" onClick={() => setConfirmErase(false)}>Cancel</button>}
+            {memoryBusy && <span role="status">Updating saved history…</span>}
+          </div>
+          <div className="u7-assistant-messages" aria-live="polite" aria-relevant="additions text">
+            {messages.map((entry) => (
+              <div key={entry.id} className={`u7-assistant-message u7-assistant-message--${entry.role}`}>
+                {entry.role === 'assistant' && (
+                  <span className="u7-assistant-message-avatar"><Bot size={16} aria-hidden="true" /></span>
+                )}
+                <div className="u7-assistant-message-content">
+                  <p>{entry.content}</p>
+                  {entry.role === 'assistant' && (
+                    <button
+                      type="button"
+                      className="u7-assistant-speak-button"
+                      onClick={() => activeSpeechId === entry.id ? stopSpeaking() : speakMessage(entry.id, entry.content)}
+                      aria-label={activeSpeechId === entry.id ? 'Stop speaking this response' : 'Speak this response'}
+                    >
+                      {activeSpeechId === entry.id ? <CircleStop size={14} /> : <Volume2 size={14} />}
+                      {activeSpeechId === entry.id ? 'Stop' : 'Listen'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {loading && (
+              <div className="u7-assistant-thinking" role="status">
+                <LoaderCircle size={16} className="u7-spin" />
+                Waiting for a verified provider response
+              </div>
+            )}
+            <div ref={endRef} />
+          </div>
+
+          {transcript && <p className="u7-assistant-transcript" aria-live="polite">Heard: “{transcript}”</p>}
+          <div className="u7-assistant-prompts" aria-label="Suggested questions">
+            {STARTER_PROMPTS.map((prompt) => (
+              <button key={prompt} type="button" onClick={() => void sendMessage(prompt)} disabled={loading || memoryBusy}>
+                {prompt}
               </button>
             ))}
           </div>
-        </div>
+          <form onSubmit={(event) => { event.preventDefault(); void sendMessage(); }} className="u7-assistant-composer">
+            <input
+              value={input} maxLength={4000}
+              onChange={(event) => {
+                setInput(event.target.value);
+                setTranscript('');
+              }}
+              placeholder="Ask a question or say “open portfolio”…"
+              aria-label="Message Avery"
+              autoComplete="off"
+            />
+            <button type="button" className="u7-assistant-mic-button" disabled={memoryBusy} onClick={listening ? endVoice : startListening} aria-label={listening ? 'Stop microphone' : 'Start microphone'}>
+              {listening ? <MicOff size={18} /> : <Mic size={18} />}
+            </button>
+            <button type="submit" className="u7-assistant-send-button" disabled={!input.trim() || loading || memoryBusy} aria-label="Send message">
+              <Send size={17} />
+            </button>
+          </form>
+          <p className="u7-assistant-disclaimer">
+            Informational only. Financial actions, account changes, and transaction approvals are never performed from chat or voice.
+          </p>
+        </section>
 
-        {/* Live Execution Logs Stream */}
-        <div className="space-y-3 pt-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-black text-gray-700 flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5 text-purple-600" />
-              <span>Copilot In-App Execution Log</span>
-            </h4>
-            <span className="text-[10px] text-gray-400 font-mono">{actionLogs.length} events logged</span>
-          </div>
-
-          <div className="space-y-2 max-h-80 overflow-y-auto pr-1 scrollbar-thin">
-            {actionLogs.map((log) => (
-              <div
-                key={log.id}
-                className="p-3.5 bg-gray-50 rounded-2xl border border-gray-200/70 space-y-1.5 text-xs transition-all hover:bg-gray-50/90"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <span className={`w-2 h-2 rounded-full ${
-                      log.category === 'trading'
-                        ? 'bg-blue-500'
-                        : log.category === 'github'
-                        ? 'bg-slate-900'
-                        : log.category === 'audit'
-                        ? 'bg-emerald-500'
-                        : 'bg-purple-500'
-                    }`} />
-                    <span className="font-bold text-gray-900">{log.command}</span>
-                  </div>
-                  <span className="text-[10px] text-gray-400 font-mono">{log.timestamp}</span>
-                </div>
-                <p className="text-gray-600 text-xs pl-4 border-l-2 border-purple-300/60 leading-relaxed font-mono">
-                  {log.response}
-                </p>
+        <aside className="u7-assistant-side">
+          <section className="u7-assistant-trust-card">
+            <div className="u7-assistant-side-title">
+              <span className="u7-assistant-side-icon"><ShieldCheck size={18} /></span>
+              <div><h2>Trust Mesh permissions</h2><p>{trustSummary}</p></div>
+            </div>
+            {trustStatus === 'ready' && activeCapabilities.length > 0 && (
+              <div className="u7-assistant-capabilities">
+                {activeCapabilities.map((capability) => <span key={capability}><Check size={12} /> {capability}</span>)}
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+            )}
+            <div className="u7-assistant-notice">
+              <ShieldAlert size={17} />
+              <p>Permission grants alone do not enable AI transactions. This runtime has no registered assistant execution adapter, so money movement stays disabled.</p>
+            </div>
+            {trustStatus !== 'ready' && (
+              <p className="u7-assistant-trust-help">
+                {trustStatus === 'mfa-required'
+                  ? 'Sign in and verify MFA to view your active Trust Mesh permissions.'
+                  : trustStatus === 'unavailable'
+                    ? 'Permission status could not be verified. No assistant action is authorized.'
+                    : 'Checking the server-owned permission list…'}
+              </p>
+            )}
+            <button type="button" className="u7-assistant-manage-link" onClick={() => { endVoice(); stopReply(); onNavigateTab('api'); }}>
+              Review security permissions <ChevronRight size={15} />
+            </button>
+          </section>
 
-      {/* Autonomous In-App Permissions Matrix */}
-      <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-xs space-y-5">
-        <div className="flex items-center justify-between border-b border-gray-100 pb-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5" />
+          <section className="u7-assistant-trust-card">
+            <div className="u7-assistant-side-title">
+              <span className="u7-assistant-side-icon u7-assistant-side-icon--blue"><Sparkles size={18} /></span>
+              <div><h2>Supported workspace actions</h2><p>Explicit page navigation only</p></div>
             </div>
-            <div>
-              <h3 className="text-sm font-black text-gray-900">Copilot In-App Authority & Scope Permissions</h3>
-              <p className="text-xs text-gray-500">Configure what actions Copilot is permitted to perform across the application.</p>
+            <div className="u7-assistant-navigation-actions">
+              {[
+                ['Open portfolio', 'open portfolio'],
+                ['Open transactions', 'open transactions'],
+                ['Open banking', 'open banking'],
+                ['Open trading', 'open trading'],
+                ['Trust Mesh permissions', 'open security permissions']
+              ].map(([label, command]) => (
+                <button key={command} type="button" disabled={loading || memoryBusy} onClick={() => void sendMessage(command)}>
+                  {label}<ChevronRight size={14} />
+                </button>
+              ))}
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-bold text-gray-900 block">Autonomous Rebalancing</span>
-              <span className="text-[11px] text-gray-500 block">Allow Copilot to execute asset allocation strategies</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={allowAutonomousRebalancing}
-              onChange={(e) => setAllowAutonomousRebalancing(e.target.checked)}
-              className="w-4 h-4 text-purple-600 rounded-sm focus:ring-purple-500 cursor-pointer"
-            />
-          </div>
-
-          <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-bold text-gray-900 block">GitHub CI & Repository Sync</span>
-              <span className="text-[11px] text-gray-500 block">Allow Copilot to push commits and trigger builds</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={allowGithubSync}
-              onChange={(e) => setAllowGithubSync(e.target.checked)}
-              className="w-4 h-4 text-purple-600 rounded-sm focus:ring-purple-500 cursor-pointer"
-            />
-          </div>
-
-          <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200/80 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-bold text-gray-900 block">Ledger Math Auditing</span>
-              <span className="text-[11px] text-gray-500 block">Allow Copilot to verify double-entry balances</span>
-            </div>
-            <input
-              type="checkbox"
-              checked={allowLedgerAudit}
-              onChange={(e) => setAllowLedgerAudit(e.target.checked)}
-              className="w-4 h-4 text-purple-600 rounded-sm focus:ring-purple-500 cursor-pointer"
-            />
-          </div>
-        </div>
+          <p className="u7-assistant-privacy-note">
+            Microphone access starts when you choose voice input. Browser speech services may process audio. Turning memory off leaves saved turns intact until you delete them.
+          </p>
+        </aside>
       </div>
     </div>
+  );
+
+  if (layout === 'integrated') return content;
+  if (compact) return createPortal(
+    <aside aria-label="Floating Avery" className="fixed right-3 bottom-20 z-40 max-h-[76dvh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-3xl bg-slate-950 p-3 shadow-2xl">
+      {content}
+    </aside>, document.body
+  );
+  return createPortal(
+    <dialog ref={dialog} aria-label="Avery full screen" onCancel={() => switchMode('integrated')}
+      style={{ width:'100vw', height:'100dvh', maxWidth:'none', maxHeight:'none', margin:0, padding:'clamp(10px, 3vw, 36px)', background:'#080f1d', overflowY:'auto' }}>
+      {content}
+    </dialog>, document.body
   );
 }

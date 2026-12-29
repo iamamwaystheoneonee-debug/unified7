@@ -86,10 +86,13 @@ async function testWiseOutboundE2E() {
     console.log('  ✓ Status: pending\n');
 
     console.log('🔐 Step 3: Generating authentication session...');
-    generateSessionId();
+    const sessionId = generateSessionId();
     const authSecret =
       process.env.JWT_SECRET || process.env.SESSION_SECRET || 'local-dev-secret-please-change';
-    const sessionToken = signSessionToken({ sub: testUserId } as any, authSecret);
+    const sessionToken = signSessionToken(
+      { sub: testUserId, email: testEmail, sid: sessionId, mfa: false, name: `Outbound Test User ${uniqueSuffix}` },
+      authSecret
+    );
     console.log('  ✓ Session created');
     console.log('  ✓ Token type: Bearer\n');
 

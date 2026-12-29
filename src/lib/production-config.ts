@@ -23,9 +23,7 @@ function validateProviderSecrets(env: NodeJS.ProcessEnv, operation: ProductionSe
   }
 
   if (operation === 'wallet') {
-    return !isStrongSecret(env.MARSHALL_WALLET_PRIVATE_KEY, 32)
-      ? ['MARSHALL_WALLET_PRIVATE_KEY is required for wallet operations in production.']
-      : [];
+    return ['Hosted wallet execution is disabled; use the owner-authorized local Termux wallet.'];
   }
 
   if (operation === 'exchange') {

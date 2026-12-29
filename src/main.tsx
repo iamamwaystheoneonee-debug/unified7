@@ -2,6 +2,7 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { registerSovereignServiceWorker } from './lib/pwa-notifications';
 import './index.css';
 
 // Guard against extension listeners calling watchRouteChange on window/navigation
@@ -12,10 +13,9 @@ if (typeof window !== 'undefined') {
   }
 }
 
-// Register Service Worker smoothly
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    void registerSovereignServiceWorker();
   });
 }
 

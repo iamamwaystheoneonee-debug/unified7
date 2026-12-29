@@ -1,37 +1,40 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ethers } from 'ethers';
 import {
-  TrendingUp, TrendingDown, Wallet, Clock, Search, ListFilter, Star, ArrowUpRight, 
-  ArrowDownLeft, Sparkles, RefreshCw, ChevronRight, CheckCircle2, ShieldAlert, Award, 
+  TrendingUp, TrendingDown, Wallet, Clock, Search, ListFilter, Star, ArrowUpRight,
+  ArrowDownLeft, Sparkles, RefreshCw, ChevronRight, CheckCircle2, ShieldAlert, Award,
   BookOpen, Eye, HelpCircle, Newspaper, ThumbsUp, Plus, CreditCard, AlertCircle, Check, ShieldCheck, X, Lock,
   HardDrive, FolderGit2, Building, QrCode, Send, FileText, Smartphone, Compass, User, Scale, Download, FileSpreadsheet, Bell, Landmark
 } from 'lucide-react';
 
 import { Coin, Holding, Transaction, Quiz, TimeFrame } from './types';
 import Header from './components/Header';
-import SovereignIntelligenceView from './components/SovereignIntelligenceView';
-import { hashPin, encryptData, decryptData } from './lib/crypto';
-import TradeWidget from './components/TradeWidget';
-import SmartRebalanceWidget from './components/SmartRebalanceWidget';
-import YieldOptimizationView from './components/YieldOptimizationView';
+import { isCurrentProviderRequest, summarizeVerifiedBalances, verifiedWiseUsd } from './lib/provider-balance-display';
+const SovereignIntelligenceView = lazy(() => import('./components/SovereignIntelligenceView'));
+import { encryptData, decryptData } from './lib/crypto';
+const TradeWidget = lazy(() => import('./components/TradeWidget'));
+const SmartRebalanceWidget = lazy(() => import('./components/SmartRebalanceWidget'));
+const YieldOptimizationView = lazy(() => import('./components/YieldOptimizationView'));
+const AaveV3Panel = lazy(() => import('./components/AaveV3Panel'));
 import AssetDetailModal from './components/AssetDetailModal';
-import EarnRewards from './components/EarnRewards';
-import CoinbaseCard from './components/CoinbaseCard';
-import DeploymentDashboard from './pages/DeploymentDashboard';
+const EarnRewards = lazy(() => import('./components/EarnRewards'));
+const CoinbaseCard = lazy(() => import('./components/CoinbaseCard'));
+const DeploymentDashboard = lazy(() => import('./pages/DeploymentDashboard'));
 import SendReceiveModal from './components/SendReceiveModal';
 import CoinChart from './components/CoinChart';
 import CashTransferModal from './components/CashTransferModal';
-import AddressHub from './components/AddressHub';
-import BlockchainWalletComponent from './components/BlockchainWalletComponent';
-import DeveloperHub from './components/DeveloperHub';
-import IntegrationsHub from './components/IntegrationsHub';
-import CopilotHub from './components/CopilotHub';
+const BlockchainWalletComponent = lazy(() => import('./components/BlockchainWalletComponent'));
+const DeveloperHub = lazy(() => import('./components/DeveloperHub'));
+const IntegrationsHub = lazy(() => import('./components/IntegrationsHub'));
+const CopilotHub = lazy(() => import('./components/CopilotHub'));
 import OnboardingKyc from './components/OnboardingKyc';
 import AuthScreen from './components/AuthScreen';
-import EmailInbox, { InboxEmail } from './components/EmailInbox';
-import GooglePayAndPassHub from './components/GooglePayAndPassHub';
-import WiseCardDashboard from './components/WiseCardDashboard';
-import GoogleDriveFolderHub from './components/GoogleDriveFolderHub';
+import MfaEnrollmentPanel from './components/MfaEnrollmentPanel';
+const EmailInbox = lazy(() => import('./components/EmailInbox'));
+import type { InboxEmail } from './components/EmailInbox';
+const GooglePayAndPassHub = lazy(() => import('./components/GooglePayAndPassHub'));
+const WiseCardDashboard = lazy(() => import('./components/WiseCardDashboard'));
+const GoogleDriveFolderHub = lazy(() => import('./components/GoogleDriveFolderHub'));
 import QrPayModal from './components/QrPayModal';
 import MonthlyReportModal from './components/MonthlyReportModal';
 import AppDownloadModal from './components/AppDownloadModal';
@@ -39,23 +42,22 @@ import RealtimeProofModal from './components/RealtimeProofModal';
 import PlaidLinkModal from './components/PlaidLinkModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { AndroidInstallPromptBanner } from './components/AndroidInstallPromptBanner';
-import UserProfileHub from './components/UserProfileHub';
-import BitcoinAtmHub from './components/BitcoinAtmHub';
+const UserProfileHub = lazy(() => import('./components/UserProfileHub'));
+const BitcoinAtmHub = lazy(() => import('./components/BitcoinAtmHub'));
 import CameraQrScannerModal from './components/CameraQrScannerModal';
 import AtmOrderRecoveryModal from './components/AtmOrderRecoveryModal';
 import { parseQrOrDeepLink, ParsedQrResult } from './lib/qrProtocolParser';
-import { SettlementConfirmationDialog, SettlementConfirmationData } from './components/SettlementConfirmationDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { convertUsdToCad, DEFAULT_USD_CAD_RATE } from './lib/financial-hardening';
 import { debouncedStorageSetItem } from './lib/sync-to-storage';
-import { SecretsManagerView } from './components/SecretsManagerView';
-import ServerlessEmailHub from './components/ServerlessEmailHub';
-import { DiligenceVdrView } from './components/DiligenceVdrView';
-import { BuyerPipelineView } from './components/BuyerPipelineView';
-import { FinancialModelView } from './components/FinancialModelView';
-import { TermSheetLoiView } from './components/TermSheetLoiView';
-import CategoriesDirectory from './components/CategoriesDirectory';
-import DocumentsView from './components/DocumentsView';
+const SecretsManagerView = lazy(() => import('./components/SecretsManagerView').then((module) => ({ default: module.SecretsManagerView })));
+const ServerlessEmailHub = lazy(() => import('./components/ServerlessEmailHub'));
+const DiligenceVdrView = lazy(() => import('./components/DiligenceVdrView').then((module) => ({ default: module.DiligenceVdrView })));
+const BuyerPipelineView = lazy(() => import('./components/BuyerPipelineView').then((module) => ({ default: module.BuyerPipelineView })));
+const FinancialModelView = lazy(() => import('./components/FinancialModelView').then((module) => ({ default: module.FinancialModelView })));
+const TermSheetLoiView = lazy(() => import('./components/TermSheetLoiView').then((module) => ({ default: module.TermSheetLoiView })));
+const CategoriesDirectory = lazy(() => import('./components/CategoriesDirectory'));
+const DocumentsView = lazy(() => import('./components/DocumentsView'));
 import QuickActionBar from './components/QuickActionBar';
 import VoiceCommandModal from './components/VoiceCommandModal';
 import LiveMarketTickerBar from './components/LiveMarketTickerBar';
@@ -67,30 +69,37 @@ import { safeCopyToClipboard } from './lib/clipboard';
 import { TransactionStatusTracker } from './components/TransactionStatusTracker';
 import { AssetRow } from './components/AssetRow';
 import { CommandPalette } from './components/CommandPalette';
-import { PortfolioHistory } from './components/PortfolioHistory';
+const PortfolioHistory = lazy(() => import('./components/PortfolioHistory').then((module) => ({ default: module.PortfolioHistory })));
 import { SovereignHeirPanel } from './components/SovereignHeirPanel';
 import { SovereignSentinel } from './components/SovereignSentinel';
-import { InstitutionalProofOfBacking } from './components/InstitutionalProofOfBacking';
+const InstitutionalProofOfBacking = lazy(() => import('./components/InstitutionalProofOfBacking').then((module) => ({ default: module.InstitutionalProofOfBacking })));
 import { NotificationCenter, AppNotification } from './components/NotificationCenter';
 import TransactionQrModal from './components/TransactionQrModal';
 import { VaultSecurityPanel } from './components/VaultSecurityPanel';
+import HistoricalVerificationPanel from './components/HistoricalVerificationPanel';
 import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
-import CrossChainControlCenter from './components/CrossChainControlCenter';
+const CrossChainControlCenter = lazy(() => import('./components/CrossChainControlCenter'));
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
 import { InteracSovereignHub } from './components/InteracSovereignHub';
 import { KeystoreBackupModal } from './components/KeystoreBackupModal';
 import { SpendingPatternsVisualization } from './components/SpendingPatternsVisualization';
 import { TransactionVerifiedBanner, VerifiedTxParams } from './components/TransactionVerifiedBanner';
 import { SystemOrchestrator } from './lib/global-system-orchestrator';
-import { 
-  saveTransactionWithOfflineFallback, 
-  cacheTransactionsLocally, 
+import {
+  saveTransactionWithOfflineFallback,
+  cacheTransactionsLocally,
   getCachedTransactions,
-  syncOfflineQueueToFirestore 
+  syncOfflineQueueToFirestore
 } from './lib/indexeddb-offline-sync';
 
 import { usePortfolioStore } from './store/portfolio-store';
 import { buildApiUrl, safeJsonFetch } from './lib/api-client';
+import { PRIMARY_WEB3_AUTHORITY_ADDRESS, verifyWalletSignerForExecution } from './lib/vault-storage';
+import { useOwnerSync } from './lib/use-owner-sync';
+import UnifiedAssetInventoryPanel from './components/UnifiedAssetInventoryPanel';
+import LocalVaultStartupPanel from './components/LocalVaultStartupPanel';
+import type { StartupVaultSelection } from './lib/existing-vault-startup';
+import { initialAppTab } from './lib/u7-entry-route';
 
 function buildAuthHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
   const token = sessionStorage.getItem('cb_auth_jwt_token') || localStorage.getItem('cb_auth_jwt_token');
@@ -172,44 +181,31 @@ function buildCoinFromLive(symbol: string, usd: number, popularity: number, name
     circulatingSupply: 'N/A',
     allTimeHigh: usd,
     popularity,
-    sparkline: Array(10).fill(usd),
-    history1D: Array(24).fill(usd),
-    history1W: Array(50).fill(usd),
-    history1M: Array(100).fill(usd),
-    history1Y: Array(200).fill(usd)
+    sparkline: [],
+    history1D: [],
+    history1W: [],
+    history1M: [],
+    history1Y: []
   };
 }
 
-const PUBLISHED_BTC_BALANCE = 1280.50;
-const PUBLISHED_BTC_ADDRESS = (import.meta as any).env?.VITE_MARSHALL_BTC_ADDRESS || '';
-const DEFAULT_USD_BALANCE = 1791100.00;
+const PUBLISHED_BTC_BALANCE = 0;
+const PUBLISHED_BTC_ADDRESS = '';
+const DEFAULT_USD_BALANCE = 0;
 
 const DEFAULT_HOLDINGS: Holding[] = [];
 
-function mergePublishedBitcoinHolding(holdings: Holding[]): Holding[] {
-  const next = [...(holdings || [])];
-  const btcIdx = next.findIndex(h => h.symbol === 'BTC');
-  if (btcIdx > -1) {
-    if (next[btcIdx].amount < PUBLISHED_BTC_BALANCE) {
-      next[btcIdx] = { ...next[btcIdx], amount: PUBLISHED_BTC_BALANCE };
-    }
-  } else {
-    next.push({ symbol: 'BTC', amount: PUBLISHED_BTC_BALANCE, avgBuyPrice: 28500 });
-  }
-  return next;
-}
-
 const DEFAULT_COIN_LIST: Coin[] = [
-  buildCoinFromLive('BTC', 98450.00, 1, 'Bitcoin', '#F7931A'),
-  buildCoinFromLive('ETH', 2474.83, 2, 'Ethereum', '#627EEA'),
-  buildCoinFromLive('USDC', 1.00, 3, 'USD Coin', '#2775CA'),
-  buildCoinFromLive('SOL', 145.00, 4, 'Solana', '#14F195'),
-  buildCoinFromLive('CADC', 0.74, 5, 'CAD Coin', '#D8232A'),
-  buildCoinFromLive('XRP', 2.35, 6, 'XRP Ledger', '#23292F'),
-  buildCoinFromLive('DOGE', 0.28, 7, 'Dogecoin', '#C2A633'),
-  buildCoinFromLive('ADA', 0.85, 8, 'Cardano', '#0033AD'),
-  buildCoinFromLive('AVAX', 38.20, 9, 'Avalanche', '#E84142'),
-  buildCoinFromLive('LINK', 18.50, 10, 'Chainlink', '#375BD2'),
+  buildCoinFromLive('BTC', 0, 1, 'Bitcoin', '#F7931A'),
+  buildCoinFromLive('ETH', 0, 2, 'Ethereum', '#627EEA'),
+  buildCoinFromLive('USDC', 0, 3, 'USD Coin', '#2775CA'),
+  buildCoinFromLive('SOL', 0, 4, 'Solana', '#14F195'),
+  buildCoinFromLive('CADC', 0, 5, 'CAD Coin', '#D8232A'),
+  buildCoinFromLive('XRP', 0, 6, 'XRP Ledger', '#23292F'),
+  buildCoinFromLive('DOGE', 0, 7, 'Dogecoin', '#C2A633'),
+  buildCoinFromLive('ADA', 0, 8, 'Cardano', '#0033AD'),
+  buildCoinFromLive('AVAX', 0, 9, 'Avalanche', '#E84142'),
+  buildCoinFromLive('LINK', 0, 10, 'Chainlink', '#375BD2'),
 ];
 
 export default function App() {
@@ -240,53 +236,15 @@ export default function App() {
   };
   // --- Persistent LocalState initialization ---
   const [coins, setCoins] = useState<Coin[]>(() => {
-    const saved = localStorage.getItem('cb_coins');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((c: any) => {
-            const base = buildCoinFromLive(c?.symbol || 'BTC', c?.price || 1, c?.popularity || 1, c?.name || c?.symbol || 'Crypto', c?.color || '#0052FF');
-            return {
-              ...base,
-              ...c,
-              history1D: Array.isArray(c?.history1D) && c.history1D.length > 0 ? c.history1D : base.history1D,
-              history1W: Array.isArray(c?.history1W) && c.history1W.length > 0 ? c.history1W : base.history1W,
-              history1M: Array.isArray(c?.history1M) && c.history1M.length > 0 ? c.history1M : base.history1M,
-              history1Y: Array.isArray(c?.history1Y) && c.history1Y.length > 0 ? c.history1Y : base.history1Y,
-            };
-          });
-        }
-      } catch (e) {
-        // Fallthrough
-      }
-    }
     return DEFAULT_COIN_LIST;
   });
 
   const [unifiedAssetSnapshot, setUnifiedAssetSnapshot] = useState<any>(null);
 
-  const [holdings, setHoldings] = useState<Holding[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_holdings');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return mergePublishedBitcoinHolding(parsed);
-        }
-      }
-      return DEFAULT_HOLDINGS;
-    } catch {
-      return DEFAULT_HOLDINGS;
-    }
-  });
+  const [holdings, setHoldings] = useState<Holding[]>(DEFAULT_HOLDINGS);
 
   const [usdBalance, setUsdBalance] = useState<number>(() => {
     try {
-      const saved = localStorage.getItem('cb_usd_balance');
-      if (saved && Number.isFinite(parseFloat(saved)) && parseFloat(saved) > 0) {
-        return parseFloat(saved);
-      }
       return DEFAULT_USD_BALANCE;
     } catch {
       return DEFAULT_USD_BALANCE;
@@ -321,7 +279,7 @@ export default function App() {
   });
 
   // UI state
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTab] = useState<string>(() => initialAppTab(window.location.pathname));
   const [selectedAssetSymbol, setSelectedAssetSymbol] = useState<string>('BTC');
   const [detailCoin, setDetailCoin] = useState<Coin | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -332,16 +290,16 @@ export default function App() {
     {
       id: 'notif-1',
       type: 'system',
-      title: 'Sovereign Sync Active',
-      message: 'Your 1,245 assets are now synchronized with on-chain truth.',
+      title: 'Owner sync pending',
+      message: 'Asset observations appear after an authenticated provider sync completes.',
       timestamp: Date.now(),
       read: false
     },
     {
       id: 'notif-2',
       type: 'security',
-      title: 'Signer Authority Verified',
-      message: 'TSL-3 UWB handshake confirmed. Authority unlocked.',
+      title: 'Signer status unverified',
+      message: 'Connect the existing authorized wallet to verify signer availability.',
       timestamp: Date.now() - 3600000,
       read: true
     }
@@ -485,14 +443,6 @@ export default function App() {
   const [isProcessingStripePayout, setIsProcessingStripePayout] = useState(false);
   const [stripePayoutAmount, setStripePayoutAmount] = useState('');
   const [stripePayoutError, setStripePayoutError] = useState<string | null>(null);
-  const [stripePayoutSuccess, setStripePayoutSuccess] = useState<string | null>(null);
-  const [showStripePayoutConfirmModal, setShowStripePayoutConfirmModal] = useState<boolean>(false);
-  const [stripePayoutStep, setStripePayoutStep] = useState<'preview' | 'processing' | 'receipt'>('preview');
-  const [stripePayoutReceipt, setStripePayoutReceipt] = useState<any>(null);
-  const [payoutProgress, setPayoutProgress] = useState<number>(0);
-  const [payoutProgressStatus, setPayoutProgressStatus] = useState<string>('Initializing interbank handshake...');
-  const [showSettlementSummaryDialog, setShowSettlementSummaryDialog] = useState<boolean>(false);
-  const [settlementSummaryData, setSettlementSummaryData] = useState<SettlementConfirmationData | null>(null);
 
   const [wiseLiveBalance, setWiseLiveBalance] = useState<{
     cadBalance: number;
@@ -505,19 +455,10 @@ export default function App() {
     source?: string;
     fetchedAt?: string;
     valuationScope?: string;
-  } | null>(() => {
-    const saved = localStorage.getItem('cb_wise_live_balance');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        const ageMs = Date.now() - Date.parse(String(parsed?.fetchedAt || ''));
-        if (parsed?.source === 'wise_live_api' && Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 24 * 60 * 60 * 1000) {
-          return parsed;
-        }
-      } catch {}
-    }
-    return null;
-  });
+    success: true;
+    status: 'LIVE_PROVIDER_RESPONSE';
+    scopeEmail: string;
+  } | null>(null);
 
   // Local-First transaction persistence handler (IndexedDB + Firestore fallback)
   const recordNewTransaction = (tx: Transaction) => {
@@ -580,7 +521,7 @@ export default function App() {
       return true;
     }
   });
-  
+
   // Market search & filters
   const [marketFilter, setMarketFilter] = useState<'all' | 'gainers' | 'losers' | 'watchlist'>('all');
   const [marketSearchQuery, setMarketSearchQuery] = useState('');
@@ -600,17 +541,20 @@ export default function App() {
     return auth && hasSessionToken();
   });
   const [userEmail, setUserEmail] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_email') || 'mlaframboisemm@gmail.com';
+    return localStorage.getItem('cb_auth_email') || '';
   });
-  const [userPhone, setUserPhone] = useState<string>('+19057184275');
+  const providerScope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
+  const providerScopeRef = useRef(providerScope);
+  providerScopeRef.current = providerScope;
+  const [userPhone, setUserPhone] = useState<string>('');
   const [userName, setUserName] = useState<string>(() => {
-    return localStorage.getItem('cb_auth_name') || 'Marcel Laframboise';
+    return localStorage.getItem('cb_auth_name') || 'User';
   });
   const [citizenship, setCitizenship] = useState<string>(() => {
     return localStorage.getItem('cb_citizenship') || 'US';
   });
   const [kycLevel, setKycLevel] = useState<number>(() => {
-    return parseInt(localStorage.getItem('cb_kyc_level') || '3', 10);
+    return parseInt(localStorage.getItem('cb_kyc_level') || '0', 10);
   });
   const [isEmailInboxOpen, setIsEmailInboxOpen] = useState<boolean>(false);
   const [emails, setEmails] = useState<InboxEmail[]>(() => {
@@ -625,21 +569,7 @@ export default function App() {
 
   // Sovereign/Unified Finance State
   const [sovereignTokens, setSovereignTokens] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('cb_sovereign_tokens');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      { symbol: 'BTC', name: 'Bitcoin', balance: '1,280.50', chainType: 'Bitcoin', usdValue: '126,065,225.00' },
-      { symbol: 'ETH', name: 'Ethereum', balance: '116,998.23', chainType: 'Ethereum', usdValue: '289,550,619.29' },
-      { symbol: 'OP', name: 'Optimism', balance: '1,907,246,844.7064', chainType: 'Ethereum', usdValue: '2,708,290,519.48' },
-      { symbol: 'ARB', name: 'Arbitrum', balance: '953,623,422.3532', chainType: 'Ethereum', usdValue: '553,101,584.96' },
-      { symbol: 'USDC', name: 'USD Coin', balance: '422,611,769.18', chainType: 'Ethereum', usdValue: '422,611,769.18' },
-      { symbol: 'USDF', name: 'Falcon USD', balance: '260,668,051.49', chainType: 'Ethereum', usdValue: '260,668,051.49' },
-      { symbol: 'XAUT', name: 'Tether Gold', balance: '31,045.29', chainType: 'Ethereum', usdValue: '72,956,431.50' },
-      { symbol: 'LEO', name: 'UNUS SED LEO', balance: '8,981,561.45', chainType: 'Ethereum', usdValue: '52,542,134.48' },
-      { symbol: 'POL', name: 'Polygon', balance: '4,715,975.07', chainType: 'Polygon', usdValue: '2,452,307.03' }
-    ];
+    return [];
   });
 
   const [sovIntelState, setSovIntelState] = useState<{
@@ -660,36 +590,22 @@ export default function App() {
     clientDiversityRatio?: string;
     yieldHistory?: any[];
   }>(() => {
-    const saved = localStorage.getItem('cb_sov_intel_state');
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return {
-          ...parsed,
-          autoYieldEnabled: false,
-          targetYieldAddress: undefined,
-          yieldHistory: []
-        };
-      } catch {
-        // Fall through to the live-only empty state below.
-      }
-    }
     return {
-      stakedEth: 116998.23,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 72,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 17,
-      autoYieldEnabled: true,
+      stakedEth: 0,
+      stakingProvider: 'Unverified',
+      rwaAllocated: 0,
+      rwaInstrument: 'Unverified',
+      multiSigStatus: 'UNVERIFIED',
+      timelockDelay: 0,
+      lastAuditDate: '',
+      nodesOnline: 0,
+      autoYieldEnabled: false,
       targetYieldAddress: undefined,
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '99.8% Verified',
+      delegationPepeStatus: 'PENDING',
+      delegationBlockdaemonStatus: 'PENDING',
+      delegationMpcStatus: 'PENDING',
+      delegationGoldStatus: 'PENDING',
+      clientDiversityRatio: 'Unverified',
       yieldHistory: []
     };
   });
@@ -697,48 +613,33 @@ export default function App() {
   const [activeReconTab, setActiveReconTab] = useState<'unified' | 'exchanges' | 'yield' | 'wise' | 'gold' | 'delegation' | 'osc-insurance' | 'kyc-passport'>('unified');
 
   const [marshallConfig, setMarshallConfig] = useState<any>(() => {
-    const override = localStorage.getItem('cb_marshall_address_override');
-    // Check for user-generated addresses in the Web3 wallet to prioritize active user identity
-    let generatedAddr = '';
-    try {
-      const savedAddrs = localStorage.getItem('cb_addresses');
-      if (savedAddrs) {
-        const parsed = JSON.parse(savedAddrs);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Get the latest generated address if available
-          const latest = parsed.filter((a: any) => a.isGenerated).sort((a: any, b: any) => b.createdAt - a.createdAt)[0] || {};
-          if (latest) generatedAddr = latest.address;
-        }
-      }
-    } catch {}
-
     return {
-      address: override || generatedAddr || (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '0x742d35Cc6634C0532925a3b844Bc454e4438f44e',
-      ledgerBalance: 4135384937.92,
-      baseline: 4135384937.92,
-      hasPrivateKey: true,
-      lastUpdate: new Date().toISOString(),
-      status: 'STABLE'
+      address: (import.meta as any).env?.VITE_MARSHALL_ADDRESS || '',
+      ledgerBalance: 0,
+      baseline: 0,
+      hasPrivateKey: false,
+      lastUpdate: '',
+      status: 'UNVERIFIED'
     };
   });
 
   const [sovereignIntel, setSovereignIntel] = useState<any>(() => {
     return {
-      stakedEth: 10000,
-      stakingProvider: 'Kiln/Figment',
-      rwaAllocated: 45000000,
-      rwaInstrument: 'BlackRock BUIDL',
-      multiSigStatus: 'SECURED',
-      timelockDelay: 48,
-      lastAuditDate: new Date().toISOString(),
-      nodesOnline: 5,
-      autoYieldEnabled: true,
-      targetYieldAddress: '0x0364981E458b8C6960B49994b1087e466Ef2c412',
-      delegationPepeStatus: 'EXECUTED',
-      delegationBlockdaemonStatus: 'EXECUTED',
-      delegationMpcStatus: 'EXECUTED',
-      delegationGoldStatus: 'EXECUTED',
-      clientDiversityRatio: '100% Verified',
+      stakedEth: 0,
+      stakingProvider: 'Unverified',
+      rwaAllocated: 0,
+      rwaInstrument: 'Unverified',
+      multiSigStatus: 'UNVERIFIED',
+      timelockDelay: 0,
+      lastAuditDate: '',
+      nodesOnline: 0,
+      autoYieldEnabled: false,
+      targetYieldAddress: undefined,
+      delegationPepeStatus: 'PENDING',
+      delegationBlockdaemonStatus: 'PENDING',
+      delegationMpcStatus: 'PENDING',
+      delegationGoldStatus: 'PENDING',
+      clientDiversityRatio: 'Unverified',
       yieldHistory: []
     };
   });
@@ -747,7 +648,65 @@ export default function App() {
 
   // --- Global Portfolio Store Synchronization ---
   // Connects the universal background data pipeline to the App's local state
-  const { balances: storeBalances } = usePortfolioStore();
+  const { balances: storeBalances, activeAddresses } = usePortfolioStore();
+  const handleWalletAddressChange = useCallback((newAddr: string) => {
+    setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
+  }, []);
+
+  // Exact scoped handoff from the existing locked-vault discovery panel.
+  const [startupVaultRoute, setStartupVaultRoute] = useState<{ scope: typeof providerScope; vault: StartupVaultSelection } | null>(null);
+  const startupScopeGeneration = useRef(0);
+  const startupScopeCurrent = useMemo(() => {
+    const scope = providerScope;
+    const generation = startupScopeGeneration.current;
+    const authorization = buildAuthHeaders().Authorization;
+    return () => {
+      try { return startupScopeGeneration.current === generation && scope.authenticated && hasSessionToken()
+        && providerScopeRef.current === scope && buildAuthHeaders().Authorization === authorization; }
+      catch { return false; }
+    };
+  }, [providerScope]);
+  useEffect(() => {
+    setStartupVaultRoute(null);
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || ['cb_auth_jwt_token', 'cb_auth_authenticated', 'cb_auth_email'].includes(event.key)) {
+        // Invalidate in-flight operations synchronously, before React renders.
+        startupScopeGeneration.current++;
+        setStartupVaultRoute(null);
+      }
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [providerScope]);
+  const visibleStartupRoute = startupVaultRoute?.scope === providerScope && startupScopeCurrent() ? startupVaultRoute : null;
+
+  // The connected-wallet indicator represents EIP-1193 account access only.
+  // Public registry/watch addresses never become a signer or a login credential.
+  useEffect(() => {
+    const setConnected = (address: string | null) => usePortfolioStore.getState().setActiveAddresses({ connectedWallet: address });
+    if (!isAuthenticated) { setConnected(null); return; }
+    const provider = (window as any).ethereum;
+    if (!provider?.request) { setConnected(null); return; }
+    let disposed = false;
+    const apply = (accounts: unknown) => {
+      if (disposed) return;
+      const first = Array.isArray(accounts) && typeof accounts[0] === 'string' ? accounts[0] : '';
+      setConnected(/^0x[0-9a-f]{40}$/i.test(first) ? first : null);
+    };
+    const reload = () => provider.request({ method: 'eth_accounts' }).then(apply, () => apply([]));
+    const disconnect = () => apply([]);
+    void reload();
+    provider.on?.('accountsChanged', apply);
+    provider.on?.('disconnect', disconnect);
+    window.addEventListener('u7:connection-changed', reload);
+    return () => {
+      disposed = true;
+      provider.removeListener?.('accountsChanged', apply);
+      provider.removeListener?.('disconnect', disconnect);
+      window.removeEventListener('u7:connection-changed', reload);
+      setConnected(null);
+    };
+  }, [isAuthenticated, userEmail]);
 
   useEffect(() => {
     if (storeBalances && Object.keys(storeBalances).length > 0) {
@@ -895,35 +854,10 @@ export default function App() {
 
     const read = (key: string) => localStorage.getItem(getUserScopedStorageKey(normalizedEmail, key));
 
-    try {
-      const scopedCoins = read('cb_coins');
-      if (scopedCoins) setCoins(JSON.parse(scopedCoins));
-    } catch {
-      // keep existing state on parse failure
-    }
-
-    try {
-      const scopedHoldings = read('cb_holdings');
-      if (scopedHoldings) {
-        const parsed = JSON.parse(scopedHoldings);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setHoldings(mergePublishedBitcoinHolding(parsed));
-        } else {
-          setHoldings(DEFAULT_HOLDINGS);
-        }
-      } else {
-        setHoldings(DEFAULT_HOLDINGS);
-      }
-    } catch {
-      setHoldings(DEFAULT_HOLDINGS);
-    }
-
-    const scopedUsdBalance = read('cb_usd_balance');
-    if (scopedUsdBalance && Number.isFinite(Number(scopedUsdBalance)) && Number(scopedUsdBalance) > 0) {
-      setUsdBalance(Number(scopedUsdBalance));
-    } else {
-      setUsdBalance((prev) => (prev > 0 ? prev : DEFAULT_USD_BALANCE));
-    }
+    // Browser storage is not a source of current balances, prices, or signer authority.
+    setHoldings(DEFAULT_HOLDINGS);
+    setUsdBalance(DEFAULT_USD_BALANCE);
+    setWiseLiveBalance(null);
 
     try {
       const scopedTransactions = read('cb_transactions');
@@ -953,20 +887,6 @@ export default function App() {
       // keep existing state on parse failure
     }
 
-    try {
-      const scopedSovState = read('cb_sov_intel_state');
-      if (scopedSovState) setSovIntelState(JSON.parse(scopedSovState));
-    } catch {
-      // keep existing state on parse failure
-    }
-
-    try {
-      const scopedSovTokens = read('cb_sovereign_tokens');
-      if (scopedSovTokens) setSovereignTokens(JSON.parse(scopedSovTokens));
-    } catch {
-      // keep existing state on parse failure
-    }
-
     // Do not restore wallet balances, addresses, or key claims from browser storage; authoritative state must come from live providers.
 
     const scopedKyc = read('cb_kyc_level');
@@ -985,23 +905,7 @@ export default function App() {
       showToast('Email verified successfully! Interac e-Transfers are now fully unlocked.', 'success');
       setKycLevel(2);
     } else if (actionType === 'approve_transfer') {
-      showToast('Interac e-transfer deposit approved securely. Funds have been credited!', 'success');
-      if (payload && payload.amount) {
-        setUsdBalance(prev => prev + parseFloat(payload.amount));
-        const tx: Transaction = {
-          id: `tx-etransfer-${Date.now()}`,
-          type: 'RECEIVE',
-          assetSymbol: 'USD',
-          amount: parseFloat(payload.amount),
-          fiatAmount: parseFloat(payload.amount),
-          timestamp: Date.now(),
-          details: 'Interac e-Transfer Deposit Cleared & Confirmed',
-          status: 'completed',
-          ledgerDebit: 'Cash Operational Reserve (CAD Clearing)',
-          ledgerCredit: 'Interac Settlement Ledger'
-        };
-        setTransactions(prev => [tx, ...prev]);
-      }
+      showToast('Transfer status is not independently confirmed by the payment provider. No funds were credited.', 'info');
     } else if (actionType === 'confirm_2fa') {
       showToast('Two-factor authentication approved. Device is now whitelisted.', 'success');
     }
@@ -1013,58 +917,20 @@ export default function App() {
     return null;
   };
 
-  const requestSovereignAuthorization = async (title: string, description: string, callback: () => void) => {
-    setSovVerifyInput('');
-    setSovVerifyError('');
-    setSovVerifyAction({ callback, title, description });
-    setShowSovVerifyModal(true);
+  const requestSovereignAuthorization = async (_title: string, _description: string, _callback: () => void) => {
+    showToast('A local confirmation PIN is not signer authorization. Use the connected wallet approval flow.', 'info');
   };
 
   const handleSovereignPinVerifyAndExecute = async () => {
-    if (!sovVerifyAction) return;
-    if (sovVerifyInput.length !== 6) {
-      setSovVerifyError('PIN must be exactly 6 digits');
-      return;
-    }
-
-    try {
-      const hashedInput = await hashPin(sovVerifyInput);
-      let isValid = false;
-
-      const storedPinHash = localStorage.getItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'));
-      if (storedPinHash) {
-        if (hashedInput === storedPinHash) {
-          isValid = true;
-        }
-      } else {
-        // If not set, initialize it with this input
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'), hashedInput);
-        localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_raw'), sovVerifyInput);
-        isValid = true;
-        showToast('Your Sovereign Treasury Security PIN has been initialized successfully!', 'success');
-      }
-
-      if (!isValid) {
-        setSovVerifyError('Invalid security PIN');
-        return;
-      }
-
-      // Execute action
-      setShowSovVerifyModal(false);
-      const cb = sovVerifyAction.callback;
-      setSovVerifyAction(null);
-      setSovVerifyInput('');
-      setSovVerifyError('');
-      
-      // Run callback
-      if (cb) await cb();
-    } catch (e) {
-      console.error(e);
-      setSovVerifyError('Verification failed');
-    }
+    // A local confirmation PIN must never become transaction authorization.
+    setSovVerifyInput('');
+    setSovVerifyAction(null);
+    setShowSovVerifyModal(false);
+    showToast('Use the connected wallet approval flow. A PIN does not authorize transactions.', 'info');
   };
 
   const handleLogout = () => {
+    setWiseLiveBalance(null);
     fetch(buildApiUrl('/api/auth/logout'), {
       method: 'POST',
       headers: buildAuthHeaders(),
@@ -1084,10 +950,11 @@ export default function App() {
     setCitizenship('US');
     setKycLevel(1);
     setRealCoinbaseMode(false); // Reset real mode
-    showToast('Signed out of Coinbase successfully.', 'info');
+    showToast('Signed out of UNIFIED7.', 'info');
   };
 
   const handleAuthExpired = () => {
+    setWiseLiveBalance(null);
     localStorage.removeItem('cb_auth_authenticated');
     localStorage.removeItem('cb_auth_email');
     localStorage.removeItem('cb_auth_name');
@@ -1098,60 +965,60 @@ export default function App() {
     showToast('Session expired. Please sign in again.', 'info');
   };
 
+  const confirmAuthExpired = async () => {
+    const headers = buildAuthHeaders();
+    if (!headers.Authorization) return;
+    try {
+      const response = await fetch(buildApiUrl('/api/auth/session'), {
+        headers,
+        credentials: 'include',
+        cache: 'no-store'
+      });
+      if (response.status === 401 && buildAuthHeaders().Authorization === headers.Authorization) {
+        handleAuthExpired();
+      }
+    } catch {
+      // A network failure cannot confirm expiry.
+    }
+  };
+
   const syncWiseLiveBalance = async () => {
+    const headers = buildAuthHeaders();
+    const requestScope = providerScopeRef.current;
+    const sameSession = () => isCurrentProviderRequest(requestScope, providerScopeRef.current, headers.Authorization, buildAuthHeaders().Authorization);
     try {
       const res = await fetch(buildApiUrl('/api/wise/balances'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include'
+        headers, credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(10000)
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && typeof data.totalUSD === 'number') {
-          const wiseObj = {
-            cadBalance: data.cadBalance || 0,
-            usdBalance: data.usdBalance || 0,
-            totalUSD: data.totalUSD || 0,
-            profileName: data.profileName || '',
-            accountNumber: data.accountNumber || '',
-            routingNumber: data.routingNumber || '',
-            bankName: data.bankName || '',
-            source: data.source,
-            fetchedAt: data.fetchedAt || data.generatedAt,
-            valuationScope: data.valuationScope
-          };
-          setWiseLiveBalance(wiseObj);
-          localStorage.setItem('cb_wise_live_balance', JSON.stringify(wiseObj));
-        }
-      }
+      const data = res.ok ? await res.json() : null;
+      if (!sameSession()) return;
+      if (verifiedWiseUsd(data) === null) { setWiseLiveBalance(null); return; }
+      if (typeof data.cadBalance !== 'number' || !Number.isFinite(data.cadBalance)) { setWiseLiveBalance(null); return; }
+      setWiseLiveBalance({
+        cadBalance: data.cadBalance,
+        usdBalance: data.usdBalance,
+        totalUSD: data.usdBalance,
+        profileName: data.profileName || '',
+        accountNumber: data.accountNumber || '',
+        routingNumber: data.routingNumber || '',
+        bankName: data.bankName || '',
+        source: data.source,
+        fetchedAt: data.fetchedAt || data.generatedAt,
+        valuationScope: data.valuationScope,
+        success: true, status: 'LIVE_PROVIDER_RESPONSE', scopeEmail: requestScope.email
+      });
     } catch (e) {
+      if (sameSession()) setWiseLiveBalance(null);
       console.warn('Failed to sync Wise live balance:', e);
     }
   };
 
-  const syncUnifiedAssetSnapshot = async () => {
-    if (!isAuthenticated || !hasSessionToken()) return;
-    try {
-      const res = await fetch(buildApiUrl('/api/assets/unified'), {
-        headers: buildAuthHeaders(),
-        credentials: 'include',
-        cache: 'no-store'
-      });
-      if (res.status === 401) {
-        handleAuthExpired();
-        return;
-      }
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.success && Array.isArray(data.observations)) {
-        setUnifiedAssetSnapshot(data);
-      }
-    } catch {
-      // Preserve the last successful snapshot during transient network/provider outages.
-    }
-  };
+  const ownerSyncScope = useMemo(() => ({ authenticated: isAuthenticated, email: userEmail }), [isAuthenticated, userEmail]);
+  const ownerSync = useOwnerSync(ownerSyncScope, buildAuthHeaders, hasSessionToken, confirmAuthExpired,
+    setUnifiedAssetSnapshot, () => setUnifiedAssetSnapshot(null));
 
   const syncCoinbaseBalances = async () => {
-    if (!hasSessionToken()) {
+    if (!isAuthenticated || !hasSessionToken()) {
       return;
     }
 
@@ -1162,7 +1029,7 @@ export default function App() {
         credentials: 'include'
       });
       if (configRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
       if (!configRes.ok) return;
@@ -1172,7 +1039,7 @@ export default function App() {
 
       hasLoggedBalanceSyncError.current = false;
       const config = await configRes.json();
-      
+
       const isReal = config.mode === 'real';
       setRealCoinbaseMode(isReal);
       setIsStripeConfigured(!!config.stripeConfigured);
@@ -1183,7 +1050,7 @@ export default function App() {
         credentials: 'include'
       });
       if (balRes.status === 401) {
-        handleAuthExpired();
+        void confirmAuthExpired();
         return;
       }
 
@@ -1192,32 +1059,13 @@ export default function App() {
         const balData = await balRes.json();
         const activeEmail = userEmail || localStorage.getItem('cb_auth_email') || '';
 
-        // Truth-Preserving Merger: Only update if holdings are found in the live scan
-        if (balData.holdings && balData.holdings.length > 0) {
-          setHoldings(prev => {
-            const next = [...prev];
-            balData.holdings.forEach((h: Holding) => {
-              const idx = next.findIndex(p => p.symbol === h.symbol);
-              if (idx > -1) {
-                // If live is 0, but previous is large, preserve previous (Ground Truth)
-                if (h.amount > 0 || next[idx].amount < 1) {
-                  next[idx] = { ...next[idx], amount: h.amount };
-                }
-              } else if (h.amount > 0) {
-                next.push(h);
-              }
-            });
-            return mergePublishedBitcoinHolding(next);
-          });
+        // Replace cached UI state with the latest provider response, including explicit zeroes.
+        if (balData.success === true && Array.isArray(balData.holdings)) {
+          setHoldings(balData.holdings.filter((h: Holding) => h && typeof h.symbol === 'string' && Number.isFinite(Number(h.amount))));
         }
 
         if (!config.stripeConfigured && typeof balData.usdBalance === 'number') {
-          if (balData.usdBalance > 0) {
-            setUsdBalance(balData.usdBalance);
-          } else {
-            // Guard: Preserve existing non-zero cash balance
-            setUsdBalance((prev) => (prev > 0 ? prev : balData.usdBalance));
-          }
+          setUsdBalance(balData.usdBalance);
         }
         if (balData.transactions) {
           setTransactions((prev) => {
@@ -1336,21 +1184,12 @@ export default function App() {
           handleAuthExpired();
           return;
         }
-        await syncUnifiedAssetSnapshot();
         await syncCoinbaseBalances();
         await fetchStripeBalance(true);
       }
     };
     initTokenAndSync();
   }, [isAuthenticated, userEmail, userName]);
-
-  // Unified cross-network asset snapshot is refreshed independently of the active tab.
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    void syncUnifiedAssetSnapshot();
-    const interval = setInterval(() => { void syncUnifiedAssetSnapshot(); }, 15 * 60 * 1000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, userEmail]);
 
   // Increased frequency polling for balances (10s interval for active responsiveness)
   useEffect(() => {
@@ -1443,28 +1282,7 @@ export default function App() {
 
   const handleTriggerStripePayout = async (amountNum: number) => {
     setStripePayoutError(null);
-    setStripePayoutSuccess(null);
     setIsProcessingStripePayout(true);
-    setStripePayoutStep('processing');
-    setPayoutProgress(15);
-    setPayoutProgressStatus('Securing cryptographic ledger lock & verifying funds...');
-
-    const intervalId = setInterval(() => {
-      setPayoutProgress((prev) => {
-        if (prev < 40) {
-          setPayoutProgressStatus('Routing interbank transfer via Stripe ACH Express...');
-          return prev + 12;
-        } else if (prev < 80) {
-          setPayoutProgressStatus('Executing ACH dispatch & submitting bank clearing queue...');
-          return prev + 10;
-        } else if (prev < 95) {
-          setPayoutProgressStatus('Finalizing interbank settlement queue & generating receipt...');
-          return prev + 3;
-        }
-        return prev;
-      });
-    }, 250);
-
     try {
       const res = await fetch(buildApiUrl('/api/stripe/payout'), {
         method: 'POST',
@@ -1472,59 +1290,12 @@ export default function App() {
         body: JSON.stringify({ amount: amountNum })
       });
       const data = await res.json();
-      clearInterval(intervalId);
-
-      if (res.ok) {
-        setPayoutProgress(100);
-        setPayoutProgressStatus('Funds successfully queued for interbank settlement!');
-
-        const receiptObj = {
-          payoutId: data.payoutId || data.id || `po_stripe_ach_${Date.now().toString(36)}`,
-          amountCad: amountNum,
-          amountUsd: amountNum / DEFAULT_USD_CAD_RATE,
-          bankName: 'TD Canada Trust / Connected Checking',
-          accountMask: '•••••••• 6812',
-          beneficiary: userName || 'Marcel Laframboise',
-          timestamp: new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-          status: 'QUEUED_FOR_INTERBANK_SETTLEMENT',
-          clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-          auditHash: `audit_${(typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Math.random().toString(36).substring(2)}`,
-          message: data.message || 'Payout reserved from ledger and queued for interbank settlement.'
-        };
-        setStripePayoutReceipt(receiptObj);
-
-        if (data.status === 'syncing') {
-          setStripePayoutSuccess(data.message || 'Liquidity buffer replenishing. Payout will execute automatically.');
-        } else if (data.status === 'PENDING_EXTERNAL_SETTLEMENT' || data.status === 'PENDING_MANUAL_SETTLEMENT') {
-          setStripePayoutSuccess(data.message || 'Payout reserved from ledger and queued for external settlement.');
-        } else {
-          setStripePayoutSuccess(`Payout of CA$${amountNum.toFixed(2)} initiated successfully to your connected bank account!`);
-        }
-        showToast(`Stripe payout of CA$${amountNum.toFixed(2)} queued for interbank settlement!`, 'success');
-
-        const paidUsd = amountNum / DEFAULT_USD_CAD_RATE;
-        setStripeAvailable((prev) => Math.max(0, prev - paidUsd));
-        setStripeTotal((prev) => Math.max(0, prev - paidUsd));
-        setUsdBalance((prev) => Math.max(0, prev - paidUsd));
-
-        setStripePayoutAmount('');
-        fetchStripeBalance(true);
-        syncCoinbaseBalances();
-
-        setTimeout(() => {
-          setStripePayoutStep('receipt');
-        }, 600);
-      } else {
-        const errorMsg = typeof data.error === 'object' && data.error !== null
-          ? (data.error.message || data.error.code || JSON.stringify(data.error))
-          : (data.message || data.error || 'Failed to dispatch Stripe payout.');
-        setStripePayoutError(errorMsg);
-        setStripePayoutStep('preview');
-      }
+      const message = typeof data.error === 'object' && data.error !== null
+        ? (data.error.message || data.error.code || 'Bank withdrawal is unavailable.')
+        : (data.message || data.error || 'Bank withdrawal is unavailable.');
+      setStripePayoutError(message);
     } catch (err: any) {
-      clearInterval(intervalId);
-      setStripePayoutError(err.message || 'Payout request failed.');
-      setStripePayoutStep('preview');
+      setStripePayoutError(err.message || 'Bank withdrawal is unavailable.');
     } finally {
       setIsProcessingStripePayout(false);
     }
@@ -1639,7 +1410,7 @@ export default function App() {
           credentials: 'include'
         });
         if (res.status === 401) {
-          handleAuthExpired();
+          void confirmAuthExpired();
           return;
         }
         if (res.status === 403) {
@@ -1708,7 +1479,7 @@ export default function App() {
             sessionStorage.setItem('cb_auth_jwt_token', data.token);
             localStorage.setItem('cb_auth_jwt_token', data.token);
             localStorage.setItem('cb_auth_authenticated', 'true');
-            
+
             if (data.user) {
               migrateGlobalStateToUserScope(data.user.email);
               hydrateStateFromUserScope(data.user.email);
@@ -1717,10 +1488,10 @@ export default function App() {
               setCitizenship(data.user.region || 'CA');
               setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 2);
             }
-            
+
             setIsAuthenticated(true);
             showToast('Secure session handshake established successfully with backend gateway!', 'success');
-            
+
             // If there's a transfer ID, open the Cash Modal automatically to let the finalize effect process
             if (transferId) {
               setCashModalAction('deposit');
@@ -1737,63 +1508,8 @@ export default function App() {
     }
   }, []);
 
-  // Auto-login to mlaframboisemm@gmail.com on startup
-  useEffect(() => {
-    let cancelled = false;
-    const autoLogin = async (attempt = 1) => {
-      const hasToken = hasSessionToken();
-      const explicitLogout = localStorage.getItem('cb_explicit_logout') === 'true';
+  // Require explicit sign-in after session expiry; never automatically re-enter a rejected session.
 
-      if (!isAuthenticated && !hasToken && !explicitLogout && !isAutoLoggingIn.current) {
-        isAutoLoggingIn.current = true;
-        try {
-          const response = await fetch(buildApiUrl('/api/auth/auto-login'), {
-            method: 'POST',
-            headers: buildAuthHeaders({ 'Content-Type': 'application/json' })
-          });
-          if (cancelled) return;
-          if (response.ok) {
-            const data = await response.json();
-            if (data.success && data.token) {
-              sessionStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_jwt_token', data.token);
-              localStorage.setItem('cb_auth_authenticated', 'true');
-              localStorage.setItem('cb_auth_email', data.user.email);
-              localStorage.setItem('cb_auth_name', data.user.name);
-
-              migrateGlobalStateToUserScope(data.user.email);
-              hydrateStateFromUserScope(data.user.email);
-              setUserName(data.user.name);
-              setUserEmail(data.user.email);
-              setCitizenship(data.user.region || 'CA');
-              setKycLevel(data.user.kycLevel !== undefined ? data.user.kycLevel : 3);
-              setIsAuthenticated(true);
-              showToast('Successfully signed in to your live profile & account!', 'success');
-            }
-          } else if (attempt < 3) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } catch (error) {
-          if ((import.meta as any).env?.DEV) {
-            console.debug(`[Auto Login Mount Notice] Attempt ${attempt} failed:`, error);
-          }
-          if (attempt < 3 && !cancelled) {
-            setTimeout(() => {
-              if (!cancelled) autoLogin(attempt + 1);
-            }, 1000 * attempt);
-          }
-        } finally {
-          isAutoLoggingIn.current = false;
-        }
-      }
-    };
-    autoLogin();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated]);
 
   // Capture PWA installation prompts
   useEffect(() => {
@@ -1975,11 +1691,10 @@ export default function App() {
 
   // --- Calculations for Portfolio Sums ---
   const cryptoTotalValue = useMemo(() => {
-    const activeHoldings = mergePublishedBitcoinHolding(holdings);
-    return activeHoldings.reduce((sum, hold) => {
+    return holdings.reduce((sum, hold) => {
       const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c.symbol === hold.symbol);
-      const coinPrice = (coin && coin.price > 0) ? coin.price : 1.00;
+      const coinPrice = (coin && coin.price > 0) ? coin.price : 0;
       return sum + (hold.amount * coinPrice);
     }, 0);
   }, [holdings, coins]);
@@ -1987,6 +1702,13 @@ export default function App() {
   const liveCashBalance = usdBalance;
 
   const netWorth = cryptoTotalValue + liveCashBalance;
+  // Read-only provider display is separate from legacy transaction controls and watch observations.
+  const verifiedWiseBalance = isAuthenticated && wiseLiveBalance?.scopeEmail === userEmail ? verifiedWiseUsd(wiseLiveBalance) : null;
+  const verifiedPortfolio = summarizeVerifiedBalances(
+    isAuthenticated && ownerSync.state?.status === 'Refreshed' && ownerSync.state.scope.email === userEmail ? unifiedAssetSnapshot : null,
+    verifiedWiseBalance
+  );
+  const providerAmountText = (value: number | null) => value === null ? 'Unavailable' : `$${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   // Unified asset list organized from Best to Least (Highest USD Value to Lowest USD Value)
   const allAssetRows = useMemo(() => {
@@ -2022,7 +1744,7 @@ export default function App() {
     });
 
     // 2. Crypto Assets (deduplicated & filtered to exclude fiat USD)
-    const rawActiveHoldings = mergePublishedBitcoinHolding(holdings);
+    const rawActiveHoldings = holdings;
     const consolidatedMap = new Map<string, { symbol: string; amount: number }>();
     rawActiveHoldings.forEach((h) => {
       if (!h) return;
@@ -2038,12 +1760,12 @@ export default function App() {
     });
 
     Array.from(consolidatedMap.values()).forEach((hold) => {
-      const coin = coins.find((c) => c && c.symbol === hold.symbol) || 
+      const coin = coins.find((c) => c && c.symbol === hold.symbol) ||
         DEFAULT_COIN_LIST.find((c) => c && c.symbol === hold.symbol) ||
-        buildCoinFromLive(hold.symbol, 1.00, 1, hold.symbol, '#F7931A');
-      
+        buildCoinFromLive(hold.symbol, 0, 1, hold.symbol, '#F7931A');
+
       const assetAmount = Number.isFinite(Number(hold.amount)) ? Number(hold.amount) : 0;
-      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 1.00;
+      const coinPrice = (coin && Number.isFinite(Number(coin.price)) && coin.price > 0) ? Number(coin.price) : 0;
       const assetVal = assetAmount * coinPrice;
       const allocation = (netWorth === 0 || isNaN(netWorth)) ? 0 : (assetVal / netWorth) * 100;
       list.push({
@@ -2200,56 +1922,19 @@ export default function App() {
       });
 
       const data = await response.json();
-      if (response.ok && data.success) {
+      if (response.ok && data.success === true && data.settlementVerified === true && data.transaction) {
         backendSuccess = true;
-        
-        // Optimistically apply state changes immediately
-        if (type === 'BUY') {
-          setUsdBalance((prev) => Math.max(0, prev - params.fiatAmount));
-          setHoldings((prev) => {
-            const exists = prev.find((h) => h.symbol === params.symbol);
-            if (exists) {
-              return prev.map((h) =>
-                h.symbol === params.symbol ? { ...h, amount: h.amount + params.amount } : h
-              );
-            } else {
-              return [...prev, { symbol: params.symbol, amount: params.amount, avgBuyPrice: coin.price || 0 }];
-            }
-          });
-        } else if (type === 'SELL') {
-          setHoldings((prev) =>
-            prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0)
-          );
-          setUsdBalance((prev) => prev + params.fiatAmount);
-        } else if (type === 'CONVERT') {
-          setHoldings((prev) => {
-            let updated = prev
-              .map((h) => (h.symbol === params.symbol ? { ...h, amount: Math.max(0, h.amount - params.amount) } : h))
-              .filter((h) => h.amount > 0);
-
-            const targetExists = updated.find((h) => h.symbol === targetSym);
-            if (targetExists) {
-              return updated.map((h) => (h.symbol === targetSym ? { ...h, amount: h.amount + computedTargetAmount } : h));
-            } else {
-              return [...updated, { symbol: targetSym, amount: computedTargetAmount, avgBuyPrice: targetCoin?.price || 0 }];
-            }
-          });
-        }
-
-        if (data.transaction) {
-          recordNewTransaction(data.transaction);
-        } else {
-          console.warn('[Trade] Backend returned success but no transaction record.');
-        }
-
-        showToast(data.message || `Successfully executed ${type} trade!`, 'success');
-        syncCoinbaseBalances();
+        recordNewTransaction(data.transaction);
+        showToast(data.message || `${type} trade settlement verified.`, 'success');
+        await syncCoinbaseBalances();
+        return;
+      }
+      if (response.ok && data.success === true) {
+        showToast('Trade request was accepted, but settlement is not independently verified. Balances were not changed.', 'info');
         return;
       }
     } catch (e: any) {
-      // Fallthrough to local trade state execution
+      // No local trade simulation or optimistic balance mutation.
     }
 
     if (!backendSuccess) {
@@ -2264,7 +1949,8 @@ export default function App() {
     amount: number,
     fiatAmount: number,
     details: string,
-    recipientAddress?: string
+    recipientAddress?: string,
+    exactAmountInput?: string | null
   ) => {
     const coin = coins.find((c) => c && c.symbol === symbol);
     if (!coin) return false;
@@ -2274,104 +1960,170 @@ export default function App() {
 
     if (type === 'SEND') {
       if (symbol !== 'BTC') {
-        // Attempt Direct Client-Side Signing if Private Key or Browser Wallet is available AND user has gas
+        // EVM sends must be signed by the user's connected wallet on-device.
+        // Never read a private key from localStorage or silently fall back to
+        // the server's treasury signer for an ordinary user send.
+        const recipient = String(recipientAddress || details || '').trim();
+        if (!['ETH', 'USDC'].includes(symbol)) {
+          showToast(`Sending ${symbol} is not enabled on this Ethereum-only wallet path. No transaction was submitted.`, 'error');
+          return false;
+        }
+        if (!ethers.isAddress(recipient)) {
+          showToast('Enter a valid Ethereum recipient address.', 'error');
+          return false;
+        }
+        const win = window as any;
+        if (!win.ethereum) {
+          showToast('Connect your wallet to sign this transfer locally. No server-side private-key fallback is used.', 'error');
+          return false;
+        }
+
         try {
-          const clientPrivKey = localStorage.getItem('web3_active_private_key');
-          const win = window as any;
-          const gasBalance = holdings.find(h => h.symbol === 'ETH' || h.symbol === 'POL' || h.symbol === 'BNB')?.amount || 0;
+          const provider = new ethers.BrowserProvider(win.ethereum);
+          const network = await provider.getNetwork();
+          if (network.chainId !== 1n) {
+            showToast('Switch your connected wallet to Ethereum mainnet before sending.', 'error');
+            return false;
+          }
+          const signer = await provider.getSigner();
+          const signerAddress = await signer.getAddress();
+          if (!exactAmountInput || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(exactAmountInput)) {
+            throw new Error('EXACT_CRYPTO_AMOUNT_REQUIRED: enter the asset amount directly; fiat conversion is not accepted for signing.');
+          }
+          const feeData = await provider.getFeeData();
+          const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
+          if (feePerGas === null) throw new Error('NETWORK_FEE_DATA_UNAVAILABLE');
+          const feeOverrides = feeData.maxFeePerGas !== null
+            ? {
+                maxFeePerGas: feeData.maxFeePerGas,
+                ...(feeData.maxPriorityFeePerGas !== null ? { maxPriorityFeePerGas: feeData.maxPriorityFeePerGas } : {})
+              }
+            : { gasPrice: feeData.gasPrice! };
+          let txResponse: ethers.TransactionResponse;
+          let expectedValue = 0n;
+          let expectedTokenAmount = 0n;
+          let expectedTo = recipient;
+          let expectedData = '0x';
+          const usdcInterface = new ethers.Interface([
+            'function transfer(address to, uint256 amount) returns (bool)',
+            'function balanceOf(address owner) view returns (uint256)',
+            'function decimals() view returns (uint8)',
+            'event Transfer(address indexed from, address indexed to, uint256 value)'
+          ]);
 
-          // If user has 0 gas, we skip client-side signing and use the Sovereign Sponsored (Server-Side) path
-          const hasGas = gasBalance > 0.0001;
-
-          if (hasGas && win.ethereum) {
-            const browserProvider = new ethers.BrowserProvider(win.ethereum);
-            const accounts = await browserProvider.listAccounts();
-            if (accounts.length > 0) {
-              showToast(`Preparing to sign ${amount} ${symbol} via connected browser wallet...`, 'info');
-              const signer = await browserProvider.getSigner();
-              const txResponse = await signer.sendTransaction({
-                to: String(recipientAddress || details || '').trim(),
-                value: ethers.parseEther(amount.toString())
-              });
-              broadcastSuccess = true;
-              txHash = txResponse.hash;
-              showToast(`Successfully broadcast ${amount} ${symbol} via browser wallet!`, 'success');
-            }
+          if (symbol === 'ETH') {
+            expectedValue = ethers.parseUnits(exactAmountInput, 18);
+            if (expectedValue <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
+            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: recipient, value: expectedValue });
+            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
+            const maximumFee = gasLimit * feePerGas;
+            const balance = await provider.getBalance(signerAddress);
+            if (balance < expectedValue + maximumFee) throw new Error('INSUFFICIENT_ONCHAIN_BALANCE_AFTER_GAS');
+            await verifyWalletSignerForExecution(signer, {
+              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
+              connectedWalletAddress: activeAddresses.connectedWallet,
+              operationContext: `UNIFIED7_SEND:${network.chainId}:ETH:${recipient}:${exactAmountInput}`
+            });
+            txResponse = await signer.sendTransaction({ to: recipient, value: expectedValue, gasLimit, ...feeOverrides });
+          } else {
+            const tokenAddress = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
+            const usdc = new ethers.Contract(tokenAddress, usdcInterface, provider);
+            const [decimalsRaw, tokenBalance] = await Promise.all([
+              usdc.decimals(),
+              usdc.balanceOf(signerAddress)
+            ]);
+            const decimals = Number(decimalsRaw);
+            if (decimals !== 6) throw new Error('UNEXPECTED_USDC_DECIMALS');
+            expectedTokenAmount = ethers.parseUnits(exactAmountInput, decimals);
+            if (expectedTokenAmount <= 0n) throw new Error('TRANSFER_AMOUNT_MUST_BE_POSITIVE');
+            if (BigInt(tokenBalance.toString()) < expectedTokenAmount) throw new Error('INSUFFICIENT_ONCHAIN_USDC_BALANCE');
+            expectedTo = tokenAddress;
+            expectedData = usdcInterface.encodeFunctionData('transfer', [recipient, expectedTokenAmount]);
+            const simulationResult = await provider.call({ from: signerAddress, to: tokenAddress, data: expectedData });
+            const [simulationSuccess] = usdcInterface.decodeFunctionResult('transfer', simulationResult);
+            if (simulationSuccess !== true) throw new Error('USDC_TRANSFER_SIMULATION_FAILED');
+            const estimatedGas = await provider.estimateGas({ from: signerAddress, to: tokenAddress, data: expectedData });
+            const gasLimit = (estimatedGas * 120n + 99n) / 100n;
+            const maximumFee = gasLimit * feePerGas;
+            if (await provider.getBalance(signerAddress) < maximumFee) throw new Error('INSUFFICIENT_ETH_FOR_GAS');
+            await verifyWalletSignerForExecution(signer, {
+              expectedAuthority: PRIMARY_WEB3_AUTHORITY_ADDRESS,
+              connectedWalletAddress: activeAddresses.connectedWallet,
+              operationContext: `UNIFIED7_SEND:${network.chainId}:USDC:${recipient}:${exactAmountInput}`
+            });
+            txResponse = await signer.sendTransaction({ to: tokenAddress, data: expectedData, gasLimit, ...feeOverrides });
           }
 
-          if (!broadcastSuccess && hasGas && clientPrivKey && clientPrivKey.startsWith('0x')) {
-            showToast(`Signing ${amount} ${symbol} with self-custody private key...`, 'info');
-            const providerUrl = (import.meta as any).env?.VITE_RPC_ETHEREUM || 'https://ethereum-rpc.publicnode.com';
-            const provider = new ethers.JsonRpcProvider(providerUrl);
-            const wallet = new ethers.Wallet(clientPrivKey, provider);
-            const txResponse = await wallet.sendTransaction({
-              to: String(recipientAddress || details || '').trim(),
-              value: ethers.parseEther(amount.toString())
+          if (txResponse.from.toLowerCase() !== signerAddress.toLowerCase() ||
+              !txResponse.to || txResponse.to.toLowerCase() !== expectedTo.toLowerCase() ||
+              txResponse.value !== expectedValue || txResponse.data.toLowerCase() !== expectedData.toLowerCase()) {
+            throw new Error('SUBMITTED_TRANSACTION_MISMATCH');
+          }
+          txHash = txResponse.hash;
+          showToast(`Review and approve ${symbol} transfer in your wallet (${txHash.slice(0, 12)}…).`, 'info');
+          const receipt = await txResponse.wait(1);
+          if (!receipt || receipt.status !== 1 || receipt.hash.toLowerCase() !== txResponse.hash.toLowerCase() ||
+              receipt.from.toLowerCase() !== signerAddress.toLowerCase() || !receipt.to ||
+              receipt.to.toLowerCase() !== expectedTo.toLowerCase()) {
+            throw new Error('TRANSACTION_RECEIPT_VERIFICATION_FAILED');
+          }
+          const minedBlock = await provider.getBlock(receipt.blockNumber);
+          if (!minedBlock?.hash || minedBlock.hash.toLowerCase() !== receipt.blockHash.toLowerCase()) {
+            throw new Error('MINED_BLOCK_HASH_VERIFICATION_FAILED');
+          }
+          if (symbol === 'ETH') {
+            if (!receipt.to || receipt.to.toLowerCase() !== recipient.toLowerCase() || txResponse.value !== expectedValue) {
+              throw new Error('NATIVE_TRANSFER_RECEIPT_MISMATCH');
+            }
+          } else {
+            const transferTopic = usdcInterface.getEvent('Transfer')!.topicHash.toLowerCase();
+            const matchingTransfer = receipt.logs.some((log) => {
+              if (log.address.toLowerCase() !== expectedTo.toLowerCase() || log.topics[0]?.toLowerCase() !== transferTopic) return false;
+              try {
+                const parsed = usdcInterface.parseLog({ topics: log.topics, data: log.data });
+                return parsed?.args.from.toLowerCase() === signerAddress.toLowerCase() &&
+                  parsed.args.to.toLowerCase() === recipient.toLowerCase() &&
+                  BigInt(parsed.args.value.toString()) === expectedTokenAmount;
+              } catch {
+                return false;
+              }
             });
+            if (!matchingTransfer) throw new Error('USDC_TRANSFER_EVENT_VERIFICATION_FAILED');
+          }
+          broadcastSuccess = true;
+          showToast(`Confirmed ${exactAmountInput} ${symbol} on Ethereum. Tx: ${txHash}`, 'success');
+        } catch (err: any) {
+          console.error('[Local wallet send failed]:', err);
+          showToast(`Wallet send failed: ${err?.shortMessage || err?.message || 'Transaction was not confirmed'}`, 'error');
+          return false;
+        }
+      } else {
+        // Bitcoin continues through its existing dedicated UTXO signer route.
+        try {
+          showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
+          const response = await fetch(buildApiUrl('/api/wallet/send'), {
+            method: 'POST',
+            headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'include',
+            body: JSON.stringify({
+              assetSymbol: 'BTC',
+              amount,
+              recipientAddress: String(recipientAddress || '').trim()
+            })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (response.ok && data.success) {
             broadcastSuccess = true;
-            txHash = txResponse.hash;
-            showToast(`Successfully broadcast ${amount} ${symbol} with private key authority!`, 'success');
+            txHash = data.txHash || data.hash;
+            showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
+            syncCoinbaseBalances();
+          } else {
+            showToast(`Bitcoin send failed: ${data.message || data.error || 'No broadcast was confirmed'}`, 'error');
+            return false;
           }
         } catch (err: any) {
-          console.error('[Web3 Direct Sign Error]:', err);
-          // Fall through to server-side signing if client-side fails or is not configured
-        }
-      }
-
-      if (!broadcastSuccess) {
-        // Sovereign Sponsored Path (Server pays gas)
-        if (symbol === 'BTC') {
-          try {
-            showToast(`Preparing native Bitcoin transfer of ${amount} BTC...`, 'info');
-            const response = await fetch(buildApiUrl('/api/wallet/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-              credentials: 'include',
-              body: JSON.stringify({
-                assetSymbol: 'BTC',
-                amount,
-                recipientAddress: String(recipientAddress || '').trim()
-              })
-            });
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.txHash || data.hash;
-              showToast(`Successfully broadcast ${amount.toFixed(8)} BTC! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            }
-          } catch {
-            // Error handled below
-          }
-        } else {
-          try {
-            showToast(`Broadcasting transfer of ${amount} ${symbol} to blockchain via server...`, 'info');
-            const response = await fetch(buildApiUrl('/api/coinbase/send'), {
-              method: 'POST',
-              headers: buildAuthHeaders({
-                'Content-Type': 'application/json'
-              }),
-              credentials: 'include',
-              body: JSON.stringify({
-                symbol,
-                amount,
-                toAddress: String(recipientAddress || details || '').trim()
-              })
-            });
-
-            const data = await response.json().catch(() => ({}));
-            if (response.ok && data.success) {
-              broadcastSuccess = true;
-              txHash = data.hash || 'pending';
-              showToast(`Successfully sent ${amount.toFixed(5)} ${symbol}! Tx Hash: ${txHash}`, 'success');
-              syncCoinbaseBalances();
-            } else if (data.error) {
-              showToast(`Server Broadcast Failed: ${data.message || data.error}`, 'error');
-              return false;
-            }
-          } catch (err: any) {
-            console.error('[Server Broadcast Error]:', err);
-          }
+          showToast(`Bitcoin send failed: ${err?.message || 'No broadcast was confirmed'}`, 'error');
+          return false;
         }
       }
 
@@ -2390,9 +2142,9 @@ export default function App() {
         timestamp: Date.now(),
         status: 'pending',
         stage: 'INITIATED',
-        stageLabel: 'Mempool Broadcast Confirmed',
+        stageLabel: 'One On-Chain Confirmation Received',
         progressPercent: 33,
-        confirmations: 0,
+        confirmations: 1,
         requiredConfirmations: 3,
         hash: txHash,
         details: recipientAddress ? `Sent ${amount} ${symbol} to ${recipientAddress}` : `Sent to ${details}`,
@@ -2404,7 +2156,7 @@ export default function App() {
       return true;
     } else if (type === 'RECEIVE') {
       showToast('Manual deposit recording is disabled. Incoming transfers are detected automatically on-chain.', 'info');
-      return true;
+      return false;
     }
     return false;
   };
@@ -2414,26 +2166,9 @@ export default function App() {
     orderId?: string,
     address?: string
   ) => {
-    const btcAmount = Number(amountReceived || 0);
-    if (!Number.isFinite(btcAmount) || btcAmount <= 0) {
-      return false;
-    }
-
-    const btcPrice = coins.find((coin) => coin.symbol === 'BTC')?.price || 0;
-    const success = await handleExecuteSendReceive(
-      'RECEIVE',
-      'BTC',
-      btcAmount,
-      btcAmount * btcPrice,
-      `BTC invoice payment received${address ? ` from ${address}` : ''}${orderId ? ` (order ${orderId})` : ''}`,
-      address
-    );
-
-    if (success) {
-      showToast(`Confirmed BTC invoice credit: ${btcAmount.toFixed(8)} BTC added to spendable balance.`, 'success');
-    }
-
-    return success;
+    console.warn('BTC invoice credit requires an independently verified settlement event.', { orderId, address });
+    showToast('BTC invoice credit is pending independent chain verification. No balance was changed.', 'info');
+    return false;
   };
 
   // --- QR Pay direct settlement handler ---
@@ -2444,30 +2179,22 @@ export default function App() {
     note: string
   ): Promise<boolean> => {
     if (assetSymbol === 'USD' || assetSymbol === 'CAD') {
-      if (liveCashBalance < amount) {
-        showToast(`Insufficient cash balance for QR payment of $${amount.toFixed(2)} ${assetSymbol}`, 'error');
+      if (!Number.isFinite(amount) || amount <= 0 || !recipient.trim()) {
+        showToast('Enter a valid cash amount and recipient.', 'error');
         return false;
       }
-      setUsdBalance((prev) => Math.max(0, prev - amount));
-      if (isStripeConfigured) {
-        setStripeAvailable((prev) => Math.max(0, prev - amount));
+      if (liveCashBalance < amount) {
+        showToast(`Insufficient cash balance for QR payment of ${amount.toFixed(2)} ${assetSymbol}`, 'error');
+        return false;
       }
-      const newTx: Transaction = {
-        id: `tx-qr-${Date.now()}`,
-        type: 'SEND',
-        assetSymbol: assetSymbol,
-        amount: amount,
-        fiatAmount: amount,
-        timestamp: Date.now(),
-        status: 'completed',
-        details: `QR Payment to ${recipient} (${note})`
-      };
-      recordNewTransaction(newTx);
-      showToast(`QR Cash Payment of $${amount.toFixed(2)} ${assetSymbol} sent to ${recipient}!`, 'success');
-      return true;
+      // No authenticated merchant/acquirer settlement adapter is connected to
+      // this QR path. Never debit a displayed balance or mark a cash payment
+      // complete without an independent provider authorization/settlement.
+      showToast('QR cash payments are unavailable until a live payment provider confirms authorization. No balance was changed and no payment was sent.', 'error');
+      return false;
     } else {
-      await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * 10, recipient);
-      return true;
+      const assetPrice = coins.find((coin) => coin.symbol === assetSymbol)?.price || 0;
+      return await handleExecuteSendReceive('SEND', assetSymbol, amount, amount * assetPrice, recipient);
     }
   };
 
@@ -2504,61 +2231,9 @@ export default function App() {
     cashbackSymbol: string,
     cashbackPercent: number
   ): boolean => {
-    const cbCoin = coins.find((c) => c && c.symbol === cashbackSymbol);
-    if (!cbCoin) return false;
-
-    if (backingSymbol === 'USD') {
-      if (fiatAmount > liveCashBalance) return false;
-
-      // Deduct USD cash
-      setUsdBalance((prev) => prev - fiatAmount);
-      if (isStripeConfigured && hasStripeBalanceSnapshot) {
-        setStripeAvailable((prev) => Math.max(0, prev - fiatAmount));
-      }
-    } else {
-      const backingHolding = holdings.find((h) => h.symbol === backingSymbol);
-      if (!backingHolding) return false;
-
-      const coinPrice = coins.find((c) => c && c.symbol === backingSymbol)?.price || 1;
-      const cryptoNeeded = fiatAmount / coinPrice;
-
-      if (cryptoNeeded > backingHolding.amount) return false;
-
-      // Deduct crypto
-      setHoldings((prev) =>
-        prev.map((h) => (h.symbol === backingSymbol ? { ...h, amount: h.amount - cryptoNeeded } : h)).filter((h) => h.amount > 0.000001)
-      );
-    }
-
-    // Allocate cashback reward in chosen token
-    const rewardFiat = fiatAmount * (cashbackPercent / 100);
-    const rewardCryptoAmount = rewardFiat / cbCoin.price;
-
-    setHoldings((prev) => {
-      const existing = prev.find((h) => h.symbol === cashbackSymbol);
-      if (existing) {
-        return prev.map((h) =>
-          h.symbol === cashbackSymbol
-            ? { ...h, amount: h.amount + rewardCryptoAmount }
-            : h
-        );
-      } else {
-        return [...prev, { symbol: cashbackSymbol, amount: rewardCryptoAmount, avgBuyPrice: cbCoin.price }];
-      }
-    });
-
-    // Write card transaction
-    const tx: Transaction = {
-      id: `tx-visa-${Date.now()}`,
-      type: 'SELL',
-      assetSymbol: backingSymbol,
-      amount: backingSymbol === 'USD' ? fiatAmount : fiatAmount / (coins.find((c) => c && c.symbol === backingSymbol)?.price || 1),
-      fiatAmount: fiatAmount,
-      timestamp: Date.now(),
-      details: `Coinbase Visa Card Spend. Earned +$${rewardFiat.toFixed(2)} cashback`
-    };
-    recordNewTransaction(tx);
-    return true;
+    void fiatAmount; void backingSymbol; void cashbackSymbol; void cashbackPercent;
+    showToast('Card authorization and settlement are not connected here. No balance or rewards were changed.', 'info');
+    return false;
   };
 
   const handleSyncBlockchainBalances = useCallback((_scannedBalances: any[], _ethBal: string, assetSnapshot?: any) => {
@@ -2579,7 +2254,7 @@ export default function App() {
       const matchesSearch =
         coin.name.toLowerCase().includes(marketSearchQuery.toLowerCase()) ||
         coin.symbol.toLowerCase().includes(marketSearchQuery.toLowerCase());
-      
+
       if (!matchesSearch) return false;
 
       if (marketFilter === 'watchlist') {
@@ -2600,7 +2275,7 @@ export default function App() {
       if (ledgerFilter === 'PENDING' && !(tx.status === 'pending' || tx.status === 'processing')) {
         return false;
       }
-      if (ledgerFilter === 'COMPLETED' && (tx.status === 'pending' || tx.status === 'processing' || tx.status === 'failed')) {
+      if (ledgerFilter === 'COMPLETED' && tx.settlementVerified !== true) {
         return false;
       }
       if (ledgerFilter === 'CRYPTO') {
@@ -2635,6 +2310,7 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
+      <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
       <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col justify-between">
         {/* Header containing placeholder and title */}
         <header className="border-b border-gray-100 bg-white h-16 flex items-center px-6 shrink-0">
@@ -2642,7 +2318,7 @@ export default function App() {
             <svg className="w-8 h-8 text-[#0052FF]" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="12" cy="12" r="10" />
             </svg>
-            <span className="text-xl font-bold text-[#0052FF] tracking-tight">coinbase</span>
+            <span className="text-xl font-bold text-[#0052FF] tracking-tight">UNIFIED7</span>
           </div>
         </header>
 
@@ -2655,8 +2331,8 @@ export default function App() {
               setUserEmail(userData.email);
               setCitizenship(userData.region);
               setIsAuthenticated(true);
-              setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : (userData.isNewUser ? 1 : 2));
-              showToast(`Welcome to Coinbase, ${userData.name}!`, 'success');
+              setKycLevel(userData.kycLevel !== undefined ? userData.kycLevel : 0);
+              showToast(`Welcome to UNIFIED7, ${userData.name}!`, 'success');
             }}
             showToast={showToast}
             onTriggerEmail={(subject, sender, senderEmail, bodyHtml, actionType, actionPayload) => {
@@ -2678,20 +2354,6 @@ export default function App() {
           />
         </main>
 
-        {/* Global secure email client drawer */}
-        <EmailInbox
-          emails={emails}
-          onReadEmail={(id) => {
-            setEmails((prev) =>
-              prev.map((e) => (e.id === id ? { ...e, isRead: true } : e))
-            );
-          }}
-          onConfirmAction={handleConfirmEmailAction}
-          userEmail={userEmail}
-          isOpen={isEmailInboxOpen}
-          setIsOpen={setIsEmailInboxOpen}
-        />
-
         {showInstallBanner && (
           <div className="fixed bottom-6 left-6 z-50 bg-white border border-gray-250 rounded-2xl p-4 shadow-2xl space-y-3 max-w-xs animate-bounce flex flex-col animate-fade-in">
             <div className="flex items-start justify-between">
@@ -2704,7 +2366,7 @@ export default function App() {
                   <p className="text-[10px] text-gray-500 mt-0.5">Download PWA or direct Android app package</p>
                 </div>
               </div>
-              <button 
+              <button
                 onClick={() => {
                   localStorage.setItem('sovereign_pwa_dismissed', 'true');
                   setShowInstallBanner(false);
@@ -2741,10 +2403,12 @@ export default function App() {
           </div>
         )}
       </div>
+      </Suspense>
     );
   }
 
   return (
+    <Suspense fallback={<div className="min-h-screen p-8 text-sm text-gray-500">Loading application…</div>}>
     <div className="min-h-screen bg-gray-50/50 text-gray-900 font-sans flex flex-col">
       {/* Dynamic Toast Notifications */}
       {toast && (
@@ -2766,7 +2430,8 @@ export default function App() {
         holdings={holdings}
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
-        portfolioValue={netWorth}
+        portfolioValue={verifiedPortfolio.netWorthUsd}
+        wiseUsdBalance={verifiedWiseBalance}
         onOpenSendReceive={(act) => {
           setSendReceiveAction(act);
           setIsSendReceiveOpen(true);
@@ -2792,6 +2457,8 @@ export default function App() {
         onClearAllNotifs={() => setNotifications([])}
       />
 
+      <MfaEnrollmentPanel showToast={showToast} />
+
       {/* Real-Time Live Market Tickers & Gas Fee Bar */}
       <LiveMarketTickerBar />
 
@@ -2815,10 +2482,10 @@ export default function App() {
           {currentTab === 'deployment-dashboard' && <DeploymentDashboard />}
           {currentTab === 'dashboard' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
+
             {/* Left wide content: Portfolio details & market tickers */}
             <div className="lg:col-span-8 space-y-8">
-              
+
               {/* Balanced Portfolio Summary Hero Grid */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
                 {/* Primary Net Worth & Daily Change Card - Spans 12 cols for modern consumer aesthetic */}
@@ -2829,15 +2496,15 @@ export default function App() {
                         <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
                           Total Net Worth ({getCurrencySymbol(citizenship)})
                         </span>
-                        <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-full border border-emerald-200 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          LIVE PORTFOLIO
+                        <span className="px-2.5 py-0.5 bg-gray-50 text-gray-600 text-[10px] font-black rounded-full border border-gray-200 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400" />
+                          TOTAL NOT VERIFIED
                         </span>
                       </div>
                       {/* Main Net Worth Display */}
                       <div className="mt-2 flex items-baseline space-x-3 select-none">
                         <span className="text-3xl sm:text-5xl font-black text-gray-900 tracking-tight font-mono">
-                          ${formatBalanceByCurrency(netWorth, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {verifiedPortfolio.netWorthUsd === null ? 'Unavailable' : providerAmountText(formatBalanceByCurrency(verifiedPortfolio.netWorthUsd, citizenship))}
                         </span>
                       </div>
 
@@ -2916,9 +2583,8 @@ export default function App() {
                       netWorthChangeUSD >= 0 ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-rose-700 bg-rose-50 border border-rose-200'
                     }`}>
                       {netWorthChangeUSD >= 0 ? <TrendingUp className="w-4 h-4 mr-1 text-emerald-600" /> : <TrendingDown className="w-4 h-4 mr-1 text-rose-600" />}
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}${formatBalanceByCurrency(netWorthChangeUSD, citizenship).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                      <span className="mx-1 text-gray-400">|</span>
-                      <span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span>
+                      <span>{verifiedPortfolio.netWorthUsd === null ? '24h change unavailable' : `${netWorthChangeUSD >= 0 ? '+' : ''}${providerAmountText(formatBalanceByCurrency(netWorthChangeUSD, citizenship))}`}</span>
+                      {verifiedPortfolio.netWorthUsd !== null && <><span className="mx-1 text-gray-400">|</span><span>{netWorthChangeUSD >= 0 ? '+' : ''}{netWorthChangePercent.toFixed(2)}% (24h)</span></>}
                     </div>
                     <span className="text-xs text-gray-400 font-semibold">
                       All-Time Yield: <strong className="text-emerald-600">+14.2%</strong>
@@ -2931,9 +2597,7 @@ export default function App() {
                     <div className="flex justify-between items-center text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                       <span>24h Range Indicator</span>
                       <span className="text-gray-700 font-mono">
-                        Low: ${formatBalanceByCurrency(netWorth * 0.982, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                        {' — '}
-                        High: ${formatBalanceByCurrency(netWorth * 1.018, citizenship).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                        {verifiedPortfolio.netWorthUsd === null ? 'Unavailable' : `${providerAmountText(formatBalanceByCurrency(netWorth * 0.982, citizenship))} — ${providerAmountText(formatBalanceByCurrency(netWorth * 1.018, citizenship))}`}
                       </span>
                     </div>
                     <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden relative">
@@ -2951,14 +2615,14 @@ export default function App() {
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Fiat Cash & Payouts</span>
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className={`w-2 h-2 rounded-full ${verifiedPortfolio.cashUsd === null ? 'bg-gray-400' : 'bg-emerald-500'}`} />
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        ${liveCashBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {providerAmountText(verifiedPortfolio.cashUsd)} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium">
-                        Synced with Stripe & Bank Direct
+                        {verifiedPortfolio.cashSources.length ? `Provider USD subtotal: ${verifiedPortfolio.cashSources.join(', ')} (not payout authority)` : 'No verified provider cash balance'}
                       </p>
                     </div>
                     <button
@@ -2973,17 +2637,17 @@ export default function App() {
                   {/* Card 2: Active Crypto Portfolio */}
                   <div className="bg-white rounded-3xl border border-gray-100 p-5 shadow-xs flex flex-col justify-between space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Crypto Backing</span>
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Exchange Holdings</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-md border border-emerald-200">
-                        {holdings.length} Assets
+                        {verifiedPortfolio.brokerageSources.length ? `${verifiedPortfolio.brokerageAssetCount} non-USD positions` : 'Unverified'}
                       </span>
                     </div>
                     <div>
                       <div className="text-xl sm:text-2xl font-black text-gray-900 font-mono">
-                        ${(netWorth - liveCashBalance).toLocaleString(undefined, { minimumFractionDigits: 2 })} <span className="text-xs font-bold text-gray-400">USD</span>
+                        {providerAmountText(verifiedPortfolio.brokerageUsd)} <span className="text-xs font-bold text-gray-400">USD</span>
                       </div>
                       <p className="text-[11px] text-gray-400 mt-0.5 font-medium truncate">
-                        Top Holding: <strong className="text-gray-700">{selectedAssetSymbol}</strong>
+                        {verifiedPortfolio.brokerageSources.length ? `Provider non-USD subtotal: ${verifiedPortfolio.brokerageSources.join(', ')}` : 'No verified exchange response'}
                       </p>
                     </div>
                     <button
@@ -3002,9 +2666,9 @@ export default function App() {
                         <Wallet className="h-4 w-4 text-blue-400" />
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">Web3 Wallet</span>
                       </div>
-                      <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Live RPC
+                        <span className="text-[9px] bg-slate-700/60 text-slate-300 border border-slate-600 font-extrabold px-1.5 py-0.5 rounded flex items-center gap-1">
+                        <span className={`w-1.5 h-1.5 rounded-full ${activeAddresses.connectedWallet ? 'bg-emerald-400' : 'bg-slate-500'}`}></span>
+                        {activeAddresses.connectedWallet ? 'Wallet connected' : 'Signer unverified'}
                       </span>
                     </div>
                     <div>
@@ -3033,13 +2697,13 @@ export default function App() {
                     <CoinChart
                       data={Array.isArray(currentCoin.history1D) && currentCoin.history1D.length > 0
                         ? currentCoin.history1D.map(p => (Number.isFinite(p) ? p : 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1))
-                        : [currentCoin.price || 100, currentCoin.price || 100]}
+                        : (currentCoin.price > 0 ? [currentCoin.price, currentCoin.price] : [])}
                       title={`${currentCoin.name || currentCoin.symbol} Portfolio Backing`}
                       change24h={currentCoin.change24h || 0}
                       symbol={currentCoin.symbol || 'BTC'}
                       selectedTimeframe="1D"
                       setSelectedTimeframe={() => {}}
-                      basePrice={(currentCoin.price || 1) * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 1)}
+                      basePrice={currentCoin.price * (holdings.find(h => h && h.symbol === currentCoin.symbol)?.amount || 0)}
                     />
                   ) : (
                     <div className="text-xs text-gray-500 font-semibold py-8 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50">
@@ -3076,7 +2740,7 @@ export default function App() {
                 <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-2 bg-gray-50/50">
                   <div className="flex items-center space-x-2">
                     <Wallet className="h-4.5 w-4.5 text-gray-500" />
-                    <h3 className="text-sm font-bold text-gray-900">Your Balances</h3>
+                    <h3 className="text-sm font-bold text-gray-900">Legacy Balance Controls (Unverified)</h3>
                     <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2.5 py-0.5 rounded-full border border-blue-200/60">
                       Best to Least
                     </span>
@@ -3105,6 +2769,7 @@ export default function App() {
                           key={row.id}
                           row={row}
                           liveCashBalance={liveCashBalance}
+                          displayCashBalance={verifiedPortfolio.cashUsd}
                           onOpenCashModal={handleOpenCashModal}
                           onSelectCoin={handleSelectCoin}
                           onQuickBacking={handleQuickBacking}
@@ -3151,7 +2816,7 @@ export default function App() {
                     <p className="text-xs font-medium text-gray-800">Learn about blockchain scaling and oracles to claim free token rewards.</p>
                   </div>
 
-                  
+
                 </div>
                 <button
                   onClick={() => setCurrentTab('learn')}
@@ -3165,7 +2830,7 @@ export default function App() {
 
             {/* Right Side Column: Onboarding, Trade widget, tips & static news */}
             <div className="lg:col-span-4 space-y-6">
-              
+
               {/* Clean Consumer Profile & KYC Status Card */}
               <div className="bg-white border border-gray-100 rounded-3xl p-5 shadow-xs flex items-center justify-between">
                 <div className="flex items-center space-x-3.5">
@@ -3173,22 +2838,22 @@ export default function App() {
                     {userName ? userName.charAt(0).toUpperCase() : 'M'}
                   </div>
 
-                  
+
                   <div>
                     <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-sm text-gray-900">{userName || 'Marcel Laframboise'}</span>
+                      <span className="font-extrabold text-sm text-gray-900">{userName || 'User'}</span>
                       <span className="text-[10px] bg-emerald-50 text-emerald-700 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
                         Tier {kycLevel} Verified
                       </span>
                     </div>
 
-                  
+
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {userEmail || 'mlaframboisemm@gmail.com'}
+                      {userEmail}
                     </p>
                   </div>
 
-                  
+
                 </div>
                 <button
                   onClick={() => setCurrentTab('profile')}
@@ -3218,7 +2883,7 @@ export default function App() {
                   <Newspaper className="h-4 w-4 text-gray-400" />
                   <span>Coinbase Insights</span>
                 </h4>
-                
+
                 <div className="space-y-4">
                   <div className="space-y-1 group cursor-pointer">
                     <span className="text-[10px] text-[#0052FF] font-semibold tracking-wider font-mono uppercase">VITALIK EXPLAINER</span>
@@ -3230,7 +2895,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  
+
 
                   <div className="w-full h-px bg-gray-100" />
 
@@ -3244,7 +2909,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  
+
                 </div>
               </div>
 
@@ -3255,6 +2920,8 @@ export default function App() {
 
         {/* --- Tab: Yield Optimization & Staking APY --- */}
         {currentTab === 'yield' && (
+          <div className="mx-auto max-w-7xl space-y-6">
+          <ErrorBoundary name="AaveV3EarnPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
           <YieldOptimizationView
             coins={coins}
             holdings={holdings}
@@ -3274,18 +2941,19 @@ export default function App() {
               setCurrentTab('trade');
             }}
           />
+          </div>
         )}
 
         {/* --- Tab 2: Trade marketplace --- */}
         {currentTab === 'trade' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
+
             {/* Wide Marketplace Table */}
             <div className="lg:col-span-8 space-y-6">
-              
+
               {/* Markets Header Controls */}
               <div className="bg-white rounded-2xl border border-gray-100 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
-                
+
                 {/* Search input */}
                 <div className="relative w-full sm:max-w-xs">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
@@ -3355,13 +3023,13 @@ export default function App() {
                                   {coin.symbol.slice(0, 2)}
                                 </div>
 
-                  
+
                                 <div>
                                   <div className="text-sm font-bold text-gray-900">{coin.name}</div>
                                   <div className="text-xs text-gray-400 font-mono font-medium">{coin.symbol}</div>
                                 </div>
 
-                  
+
                               </td>
 
                               {/* Price */}
@@ -3475,6 +3143,7 @@ export default function App() {
                 btcBalance={holdings.find(h => h.symbol === 'BTC')?.amount || 0}
                 marshallConfig={marshallConfig}
                 wiseLiveBalance={wiseLiveBalance}
+                unifiedAssetSnapshot={unifiedAssetSnapshot}
               />
             </ErrorBoundary>
           </div>
@@ -3496,14 +3165,32 @@ export default function App() {
         {/* --- Tab: Standalone Web3 On-Chain Wallet --- */}
         {currentTab === 'wallet' && (
           <div className="max-w-7xl mx-auto space-y-6">
+            <section className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm text-slate-200">
+              <div className="flex items-center justify-between gap-3">
+                <span>Owner sync: {ownerSync.state?.status || 'Waiting for an authenticated owner session'}</span>
+                <button type="button" onClick={ownerSync.request} className="rounded-lg border border-slate-600 px-3 py-1.5 hover:bg-slate-800">Refresh owner data</button>
+              </div>
+              {ownerSync.state?.updated && <p className="mt-1 text-xs text-slate-400">Updated {ownerSync.state.updated.toLocaleTimeString()}</p>}
+            </section>
+            {isAuthenticated && <LocalVaultStartupPanel key={userEmail} scopeEmail={userEmail} sessionCurrent={startupScopeCurrent}
+              onOpenVault={vault => {
+                if (!startupScopeCurrent()) return;
+                setStartupVaultRoute({ scope: providerScope, vault });
+                setCurrentTab('existing-vault');
+              }} />}
+            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
+              connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              previewScope={isAuthenticated ? { scopeEmail: userEmail, sessionCurrent: startupScopeCurrent } : undefined}
+              authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
+            {isAuthenticated && <HistoricalVerificationPanel key={userEmail} scopeEmail={userEmail} sessionCurrent={startupScopeCurrent} />}
+            <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent
                 customAddress={marshallConfig.address}
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
-                onAddressChange={(newAddr) => {
-                  setMarshallConfig((prev: any) => ({ ...prev, address: newAddr, lastUpdate: new Date().toISOString() }));
-                }}
+                onAddressChange={handleWalletAddressChange}
+                onOpenIndependentVault={() => { if (startupScopeCurrent()) setCurrentTab('vault'); }}
                 onTransactionSuccess={(txHash) => {
                   showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
                   syncCoinbaseBalances(); // Refresh ledger after success
@@ -3513,19 +3200,27 @@ export default function App() {
           </div>
         )}
 
+        {/* --- Exact existing encrypted vault; never fall back to another local record --- */}
+        {currentTab === 'existing-vault' && (
+          <div className="max-w-7xl mx-auto space-y-4">
+            <button type="button" className="rounded-lg border border-slate-600 px-3 py-1.5 text-slate-200" onClick={() => { setStartupVaultRoute(null); setCurrentTab('wallet'); }}>Back to wallet</button>
+            {visibleStartupRoute ? (
+              <ErrorBoundary name="ExistingVaultStartup">
+                <VaultSecurityPanel key={visibleStartupRoute.vault.id} startupSelection={visibleStartupRoute.vault} startupSessionCurrent={startupScopeCurrent} />
+              </ErrorBoundary>
+            ) : <p className="text-slate-300">The selected existing vault reference is no longer available for this session. Return to the wallet to check again.</p>}
+          </div>
+        )}
+
         {/* --- Tab: Address Hub --- */}
         {currentTab === 'address' && (
-          <div className="max-w-7xl mx-auto">
-            <ErrorBoundary name="AddressHubTab">
-              <AddressHub
-                coins={coins}
-                holdings={holdings}
-                onAddTransaction={(type, symbol, amount, fiat, details) => {
-                  showToast('Manual transaction recording is disabled in production mode. Use a live provider to sync on-chain events.', 'info');
-                }}
-                showToast={showToast}
-              />
-            </ErrorBoundary>
+          <div className="max-w-7xl mx-auto space-y-4">
+            <section className="rounded-xl border border-amber-300/30 bg-slate-900 p-4 text-sm text-slate-200">
+              Address creation and key import require a verified custody signer. This browser view will only show provider-confirmed registered accounts.
+            </section>
+            <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
+              connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
           </div>
         )}
 
@@ -3612,7 +3307,7 @@ export default function App() {
         {currentTab === 'history' && (
           <div className="space-y-4 max-w-4xl mx-auto">
             {/* Local-First IndexedDB Offline Sync Status */}
-            <OfflineSyncStatusBar 
+            <OfflineSyncStatusBar
               showToast={showToast}
             />
 
@@ -3725,6 +3420,7 @@ export default function App() {
                   const isConvert = tx.type === 'CONVERT';
                   const isPending = tx.status === 'pending' || tx.status === 'processing';
                   const isFailed = tx.status === 'failed';
+                  const isSettlementVerified = tx.settlementVerified === true;
                   const txDate = new Date(tx.timestamp).toLocaleString(undefined, {
                     month: 'short',
                     day: 'numeric',
@@ -3771,7 +3467,7 @@ export default function App() {
                             )}
                           </div>
 
-                  
+
                           <div>
                             <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                               <span className="text-sm font-bold text-gray-900">
@@ -3788,10 +3484,14 @@ export default function App() {
                                 <span className="text-[10px] bg-red-100 text-red-700 font-bold px-2 py-0.5 rounded-full border border-red-200">
                                   Failed / Rejected
                                 </span>
-                              ) : (
+                              ) : isSettlementVerified ? (
                                 <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                  <span>Settled (3/3)</span>
+                                  <span>Settled & Reconciled</span>
+                                </span>
+                              ) : (
+                                <span className="text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded-full border border-slate-200">
+                                  Ledger Entry · Settlement Unverified
                                 </span>
                               )}
 
@@ -3800,14 +3500,14 @@ export default function App() {
                               </span>
                             </div>
 
-                  
+
                             <p className="text-xs text-gray-500 mt-0.5 font-medium">{tx.details}</p>
                           </div>
 
-                  
+
                         </div>
 
-                  
+
 
                         <div className="flex items-center space-x-2 sm:space-x-3">
                           <button
@@ -3836,7 +3536,7 @@ export default function App() {
                             )}
                           </div>
 
-                  
+
                           <ChevronRight className={`h-4 w-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
                         </div>
                       </div>
@@ -3847,159 +3547,115 @@ export default function App() {
                           {/* In-Flight Real-Time Confirmation Progress Block */}
                           {isPending && (
                             <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-2">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-amber-900 flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-amber-600 animate-spin" />
-                                  Real-Time Settlement Progress: {tx.progressPercent || 25}%
-                                </span>
-                                <span className="font-mono text-[11px] text-amber-700 font-bold">
-                                  Stage: {tx.stageLabel || 'Mempool Relay'}
-                                </span>
-                              </div>
-
-                  
-                              <div className="w-full bg-amber-200/60 rounded-full h-2 overflow-hidden">
-                                <div 
-                                  className="bg-amber-500 h-full rounded-full transition-all duration-500" 
-                                  style={{ width: `${tx.progressPercent || 25}%` }} 
-                                />
-                              </div>
-
-                  
-                              <div className="flex items-center justify-between text-[10px] text-amber-700 font-mono">
-                                <span>Confirmations: {tx.confirmations || 0}/{tx.requiredConfirmations || 3} Blocks</span>
-                                <span>{tx.estimatedCompletionTime ? `Estimated Time: ~${tx.estimatedCompletionTime}s` : 'Settlement in progress...'}</span>
-                              </div>
-
-                  
+                              <span className="font-bold text-amber-900 flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                {tx.stageLabel || 'Awaiting broadcast and external receipt verification'}
+                              </span>
+                              <p className="text-[11px] text-amber-800">No progress or completion estimate is available until a network observer verifies the transaction.</p>
                             </div>
 
-                  
+
                           )}
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            
+
                             {/* Blockchain section */}
                             <div className="bg-white p-3.5 rounded-xl border border-gray-150 space-y-2">
-                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">On-Chain Broadcast Details</span>
-                              
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Network Evidence</span>
+
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Status:</span>
                                 <span className="col-span-2 font-bold flex items-center text-[11px]">
-                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${isPending ? 'bg-amber-500 animate-ping' : isFailed ? 'bg-red-500' : 'bg-green-500'}`} />
-                                  <span className={isPending ? 'text-amber-700' : isFailed ? 'text-red-700' : 'text-gray-800'}>
-                                    {isPending ? `Pending Confirmation (${tx.confirmations || 0}/3 Blocks)` : isFailed ? 'Transaction Rejected' : 'Broadcasted & Settled'}
+                                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${isPending ? 'bg-amber-500' : isFailed ? 'bg-red-500' : isSettlementVerified ? 'bg-green-500' : 'bg-slate-500'}`} />
+                                  <span className={isPending ? 'text-amber-700' : isFailed ? 'text-red-700' : isSettlementVerified ? 'text-emerald-700' : 'text-slate-600'}>
+                                    {isPending ? 'Pending · receipt not verified' : isFailed ? 'Transaction Rejected' : isSettlementVerified ? 'Settled & Reconciled' : 'Ledger entry · settlement unverified'}
                                   </span>
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Block Height:</span>
                                 <span className="col-span-2 text-gray-700 font-mono font-semibold text-[11px]">
-                                  #{tx.blockHeight || (841029 + Math.floor(Math.random() * 500))}
+                                  {tx.blockHeight ?? 'Not observed'}
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Transaction Hash:</span>
-                                <span className="col-span-2 text-gray-700 font-mono text-[10px] truncate select-all" title={tx.hash || (() => {
-                                  const id = tx.id || '';
-                                  let hashVal = 0;
-                                  for (let i = 0; i < id.length; i++) {
-                                    hashVal = (hashVal << 5) - hashVal + id.charCodeAt(i);
-                                    hashVal |= 0;
-                                  }
-                                  const hex = Math.abs(hashVal).toString(16).padEnd(8, 'a') + 
-                                              Math.abs(hashVal * 31).toString(16).padEnd(8, 'b') + 
-                                              Math.abs(hashVal * 97).toString(16).padEnd(8, 'c') + 
-                                              Math.abs(hashVal * 157).toString(16).padEnd(8, 'd');
-                                  return '0x' + hex.substring(0, 40);
-                                })()}>
-                                  {tx.hash || (() => {
-                                    const id = tx.id || '';
-                                    let hashVal = 0;
-                                    for (let i = 0; i < id.length; i++) {
-                                      hashVal = (hashVal << 5) - hashVal + id.charCodeAt(i);
-                                      hashVal |= 0;
-                                    }
-                                    const hex = Math.abs(hashVal).toString(16).padEnd(8, 'a') + 
-                                                Math.abs(hashVal * 31).toString(16).padEnd(8, 'b') + 
-                                                Math.abs(hashVal * 97).toString(16).padEnd(8, 'c') + 
-                                                Math.abs(hashVal * 157).toString(16).padEnd(8, 'd');
-                                    return '0x' + hex.substring(0, 40);
-                                  })()}
+                                <span className="col-span-2 text-gray-700 font-mono text-[10px] truncate select-all" title={tx.hash || 'No transaction hash recorded'}>
+                                  {tx.hash || 'Not recorded'}
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">On-Chain Path:</span>
                                 <span className="col-span-2 text-gray-500 font-mono text-[10px] truncate">
-                                  {tx.fromAddress ? `${tx.fromAddress.slice(0, 8)}...` : 'Coinbase Hot Vault'} ➔ {tx.toAddress ? `${tx.toAddress.slice(0, 8)}...` : 'User Ledger Wallet'}
+                                  {tx.fromAddress ? `${tx.fromAddress.slice(0, 8)}…` : 'Unknown source'} ➔ {tx.toAddress ? `${tx.toAddress.slice(0, 8)}…` : 'Unknown destination'}
                                 </span>
                               </div>
 
-                  
+
                             </div>
 
-                  
+
 
                             {/* Financial Accounting section */}
                             <div className="bg-white p-3.5 rounded-xl border border-gray-150 space-y-2">
-                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Double-Entry Audit Ledger</span>
-                              
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Accounting Reconciliation</span>
+
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Ledger Debit (Dr):</span>
                                 <span className="col-span-2 text-blue-700 font-bold text-[11px]">
-                                  {tx.ledgerDebit || `${tx.type === 'BUY' ? 'Asset Inventory Account' : 'Fiat Cash Ledger'} (${tx.assetSymbol})`}
+                                  {tx.ledgerDebit || 'Not reconciled'}
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Ledger Credit (Cr):</span>
                                 <span className="col-span-2 text-emerald-700 font-bold text-[11px]">
-                                  {tx.ledgerCredit || `${tx.type === 'BUY' ? 'Cash Operational Reserve' : 'Asset Inventory Account'} (${tx.assetSymbol})`}
+                                  {tx.ledgerCredit || 'Not reconciled'}
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
                                 <span className="text-[10px] text-gray-400 font-bold">Clearing Method:</span>
                                 <span className="col-span-2 text-gray-700 font-semibold text-[11px]">
-                                  {tx.type === 'SEND' || tx.type === 'RECEIVE' ? 'Blockchain Settlement Layer' : 'Instant Internal Settlement Engine'}
+                                  {tx.network || 'Not recorded'}
                                 </span>
                               </div>
 
-                  
+
 
                               <div className="grid grid-cols-3 gap-1">
-                                <span className="text-[10px] text-gray-400 font-bold">Compliance Log:</span>
+                                <span className="text-[10px] text-gray-400 font-bold">Compliance Evidence:</span>
                                 <span className="col-span-2 text-gray-500 text-[10px]">
-                                  Authorized under FinCEN and FINTRAC regional regulations.
+                                  {tx.settlementVerified ? 'Compliance evidence is attached to this settlement.' : 'No compliance evidence is attached to this transaction.'}
                                 </span>
                               </div>
 
-                  
+
                             </div>
 
-                  
+
 
                           </div>
 
-                  
+
 
                           {/* Action footer in expanded transaction */}
                           <div className="flex items-center justify-between pt-2 border-t border-gray-200/80 flex-wrap gap-2">
                             <span className="text-[10px] text-gray-400 font-mono">
-                              Tx Audit Checksum: Validated & Signed
+                              {tx.settlementVerified ? 'Settlement evidence verified.' : 'Settlement evidence not verified.'}
                             </span>
                             <button
                               type="button"
@@ -4011,7 +3667,7 @@ export default function App() {
                               className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                             >
                               <QrCode className="w-3.5 h-3.5 text-blue-400" />
-                              <span>Share Verification QR</span>
+                              <span>{tx.settlementVerified ? 'Share Settlement Proof' : 'Share Transaction Record'}</span>
                             </button>
                           </div>
                         </div>
@@ -4021,8 +3677,8 @@ export default function App() {
                 })
               ) : (
                 <div className="p-12 text-center text-sm text-gray-500">
-                  {ledgerSearchQuery || ledgerFilter !== 'ALL' 
-                    ? 'No transactions match the selected filter criteria.' 
+                  {ledgerSearchQuery || ledgerFilter !== 'ALL'
+                    ? 'No transactions match the selected filter criteria.'
                     : 'No account transaction Activity recorded yet.'}
                 </div>
               )}
@@ -4090,7 +3746,7 @@ export default function App() {
                     <span className={`absolute w-1.5 h-1.5 rounded-full ${isFetchingStripeBalance ? 'bg-[#635BFF]' : 'bg-emerald-500'}`}></span>
                   </div>
 
-                  
+
                   <div className="flex flex-col">
                     <div className="flex items-center space-x-1.5">
                       <span className="text-gray-500 font-medium text-[11px]">Last Synced:</span>
@@ -4101,13 +3757,13 @@ export default function App() {
                       </span>
                     </div>
 
-                  
+
                     <span className="text-[9px] text-gray-400 font-mono">
                       {isFetchingStripeBalance ? 'Refreshing live data...' : '10s auto-refresh interval'}
                     </span>
                   </div>
 
-                  
+
                 </div>
                 <button
                   id="stripe-sync-balance-btn"
@@ -4129,7 +3785,7 @@ export default function App() {
                     <ShieldAlert className="h-5 w-5" />
                   </div>
 
-                  
+
                   <div>
                     <h4 className="text-xs font-bold text-rose-900">Low Balance Alert Triggered</h4>
                     <p className="text-[11px] text-rose-700 font-medium mt-0.5">
@@ -4137,7 +3793,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  
+
                 </div>
                 <button
                   onClick={() => setStripeThresholdAlertDismissed(true)}
@@ -4217,7 +3873,7 @@ export default function App() {
                     </label>
                   </div>
 
-                  
+
 
                   <p className="text-[11px] text-gray-500 font-medium leading-relaxed">
                     Set a minimum balance threshold for your Stripe account. If live polling detects your available USD balance drops below this amount, you will immediately receive an in-app visual alert.
@@ -4245,10 +3901,10 @@ export default function App() {
                         />
                       </div>
 
-                  
+
                     </div>
 
-                  
+
 
                     <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 flex flex-col justify-center">
                       <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Current Alert Status</span>
@@ -4259,27 +3915,27 @@ export default function App() {
                         </span>
                       </div>
 
-                  
+
                     </div>
 
-                  
+
                   </div>
 
-                  
+
                 </div>
 
                 <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-xs space-y-4">
                   <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-2">
                     🔄 Live Synchronization Rules
                   </h4>
-                  
+
                   <div className="space-y-4">
                     <div className="flex items-start space-x-3">
                       <div className="w-5 h-5 rounded-full bg-blue-50 text-[#0052FF] flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                         1
                       </div>
 
-                  
+
                       <div>
                         <h5 className="text-xs font-bold text-gray-900">USD Cash Balance Sync</h5>
                         <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed font-medium">
@@ -4287,17 +3943,17 @@ export default function App() {
                         </p>
                       </div>
 
-                  
+
                     </div>
 
-                  
+
 
                     <div className="flex items-start space-x-3">
                       <div className="w-5 h-5 rounded-full bg-blue-50 text-[#0052FF] flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                         2
                       </div>
 
-                  
+
                       <div>
                         <h5 className="text-xs font-bold text-gray-900">Buy/Sell Trading Power</h5>
                         <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed font-medium">
@@ -4305,17 +3961,17 @@ export default function App() {
                         </p>
                       </div>
 
-                  
+
                     </div>
 
-                  
+
 
                     <div className="flex items-start space-x-3">
                       <div className="w-5 h-5 rounded-full bg-blue-50 text-[#0052FF] flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
                         3
                       </div>
 
-                  
+
                       <div>
                         <h5 className="text-xs font-bold text-gray-900">Total Net Worth Calculation</h5>
                         <p className="text-[11px] text-gray-500 mt-0.5 leading-relaxed font-medium">
@@ -4323,13 +3979,13 @@ export default function App() {
                         </p>
                       </div>
 
-                  
+
                     </div>
 
-                  
+
                   </div>
 
-                  
+
                 </div>
               </div>
 
@@ -4339,7 +3995,7 @@ export default function App() {
                   <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider border-b border-gray-100 pb-2">
                     💸 Connected Payout Portal
                   </h4>
-                  
+
                   <div className="space-y-4">
                     <div>
                       <label className="text-[10px] font-bold text-gray-400 uppercase block mb-1">
@@ -4356,10 +4012,10 @@ export default function App() {
                         />
                       </div>
 
-                  
+
                     </div>
 
-                  
+
 
                     {stripePayoutError && (
                       <div className="p-2.5 bg-red-50 border border-red-100 rounded-xl text-red-600 text-xs font-semibold flex items-center space-x-2">
@@ -4367,17 +4023,9 @@ export default function App() {
                         <span>{stripePayoutError}</span>
                       </div>
 
-                  
+
                     )}
 
-                    {stripePayoutSuccess && (
-                      <div className="p-2.5 bg-green-50 border border-green-100 rounded-xl text-green-700 text-xs font-semibold flex items-center space-x-2">
-                        <Check className="h-4 w-4 shrink-0" />
-                        <span>{stripePayoutSuccess}</span>
-                      </div>
-
-                  
-                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                       <button
@@ -4388,8 +4036,7 @@ export default function App() {
                             setStripePayoutError('Please enter a valid payout amount.');
                             return;
                           }
-                          setStripePayoutError(null);
-                          setShowStripePayoutConfirmModal(true);
+                          handleTriggerStripePayout(amt);
                         }}
                         disabled={isProcessingStripePayout || !stripePayoutAmount || parseFloat(stripePayoutAmount) <= 0}
                         className="w-full bg-[#635BFF] hover:bg-[#4E46E5] text-white py-3 rounded-xl text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer flex items-center justify-center space-x-2 shadow-md shadow-indigo-500/10"
@@ -4400,40 +4047,17 @@ export default function App() {
                             <span>Dispatching...</span>
                           </>
                         ) : (
-                          <span>Initiate Payout</span>
+                          <span>Request Bank Withdrawal</span>
                         )}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const amtCad = parseFloat(stripePayoutAmount) > 0 ? parseFloat(stripePayoutAmount) : (convertUsdToCad(usdBalance, DEFAULT_USD_CAD_RATE));
-                          setSettlementSummaryData({
-                            requestedAmountCad: amtCad,
-                            requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
-                            exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                            status: 'preview'
-                          });
-                          setShowSettlementSummaryDialog(true);
-                        }}
-                        className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-3 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center space-x-1.5 border border-slate-200"
-                      >
-                        <Scale className="h-3.5 w-3.5 text-[#635BFF]" />
-                        <span>Balance Breakdown</span>
-                      </button>
+
                     </div>
 
-                  
+
                   </div>
 
-                  
+
                 </div>
               </div>
             </div>
@@ -4457,8 +4081,8 @@ export default function App() {
             </ErrorBoundary>
 
             <ErrorBoundary name="SovereignIntelligenceView">
-            <SovereignIntelligenceView 
-              user={{ uid: userEmail || 'cb_user_id', email: userEmail || 'user@secure.local', displayName: userName }}
+            <SovereignIntelligenceView
+              user={{ uid: userEmail, email: userEmail, displayName: userName }}
               sovIntelState={sovIntelState}
               onSaveIntel={async (newIntel) => {
                 setSovIntelState(newIntel);
@@ -4480,11 +4104,7 @@ export default function App() {
               onUpdateTokens={async (newTokens) => {
                 setSovereignTokens(newTokens);
               }}
-              wallets={[
-                { walletId: 'sovereign-hub-cash', name: 'Sovereign Hub USD Deposit Account', address: '', chainType: 'Wise live account (provider connection required)' },
-                { walletId: 'marshall-main', name: 'Marshall Sovereign Treasury', address: marshallConfig?.address || '', chainType: 'Ethereum provider connection required' },
-                { walletId: 'yield-vault', name: 'Sovereign Yield Destination', address: marshallConfig?.address || '0x0364981E458b8C6960B49994b1087e466Ef2c412', chainType: 'Primary Reward Sink' }
-              ]}
+              wallets={[]}
               marshallConfig={marshallConfig}
               onCreateYieldWallet={handleCreateYieldWallet}
               onAddTransaction={(tx) => recordNewTransaction(tx)}
@@ -4587,8 +4207,8 @@ export default function App() {
         {/* --- Serverless Email Dispatch Hub --- */}
         {currentTab === 'email-hub' && (
           <ServerlessEmailHub
-            userEmail={userEmail || 'mlaframboisemm@gmail.com'}
-            userName={userName || 'Marcel Laframboise'}
+            userEmail={userEmail}
+            userName={userName}
             showToast={showToast}
           />
         )}
@@ -4796,7 +4416,7 @@ export default function App() {
                 <p className="text-[10px] text-gray-500 mt-0.5">Download PWA or direct Android app package</p>
               </div>
             </div>
-            <button 
+            <button
               onClick={() => {
                 localStorage.setItem('sovereign_pwa_dismissed', 'true');
                 setShowInstallBanner(false);
@@ -4840,7 +4460,7 @@ export default function App() {
 
             <div className="space-y-2">
               <label className="block text-[10px] font-mono text-slate-400 uppercase tracking-widest">Sovereign Treasury PIN</label>
-              <input 
+              <input
                 id="sov-verify-pin-input"
                 type="password"
                 maxLength={6}
@@ -4859,7 +4479,7 @@ export default function App() {
                     {sovVerifyError}
                   </p>
                 )}
-                <button 
+                <button
                   id="sov-forgot-pin-link"
                   onClick={() => setShowSovereignRecoveryModal(true)}
                   className="text-amber-500/80 hover:text-amber-400 text-[10px] font-mono uppercase tracking-wider hover:underline transition bg-transparent border-none p-0 cursor-pointer block mx-auto font-semibold"
@@ -4870,7 +4490,7 @@ export default function App() {
             </div>
 
             <div className="flex gap-3">
-              <button 
+              <button
                 id="sov-confirm-pin-btn"
                 onClick={handleSovereignPinVerifyAndExecute}
                 className="flex-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider transition cursor-pointer flex items-center justify-center gap-1"
@@ -4878,7 +4498,7 @@ export default function App() {
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Sign Tx
               </button>
-              <button 
+              <button
                 onClick={() => {
                   setShowSovVerifyModal(false);
                   setSovVerifyAction(null);
@@ -4901,9 +4521,9 @@ export default function App() {
             <div className="flex items-start justify-between border-b border-slate-800 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-white">Emergency PIN Recovery</h3>
-                <p className="text-xs text-slate-400 mt-1 leading-normal">Recover your Sovereign PIN by confirming control of custody shards.</p>
+                <p className="text-xs text-slate-400 mt-1 leading-normal">Secure PIN changes require the original device recovery flow.</p>
               </div>
-              <button 
+              <button
                 onClick={() => setShowSovereignRecoveryModal(false)}
                 className="text-slate-400 hover:text-white"
               >
@@ -4912,473 +4532,24 @@ export default function App() {
             </div>
             <div className="space-y-4">
               <p className="text-xs text-slate-300 leading-normal">
-                To reset your Sovereign PIN, please enter your new 6-digit PIN below. For security, your recovery keys will be re-anchored on-chain.
+                This legacy screen cannot reset a PIN or re-anchor custody keys. Use the secure enrollment screen after sign-in; existing PINs are preserved.
               </p>
-              <div className="space-y-2">
-                <label className="block text-[10px] font-mono text-slate-400 uppercase tracking-widest">New Sovereign PIN</label>
-                <input 
-                  type="password"
-                  maxLength={6}
-                  value={sovVerifyInput}
-                  onChange={(e) => setSovVerifyInput(e.target.value.replace(/\D/g, ''))}
-                  placeholder="••••••"
-                  className="w-full bg-slate-950 border border-slate-800 text-white rounded-xl py-2.5 px-4 text-center tracking-[1em] text-lg font-mono focus:outline-none"
-                />
-              </div>
               <button
-                onClick={async () => {
-                  if (sovVerifyInput.length !== 6) {
-                    showToast('PIN must be exactly 6 digits', 'error');
-                    return;
-                  }
-                  const hashed = await hashPin(sovVerifyInput);
-                  localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_hash'), hashed);
-                  localStorage.setItem(getUserScopedStorageKey(userEmail || 'cb_user', 'cb_sov_pin_raw'), sovVerifyInput);
+                onClick={() => {
                   setShowSovereignRecoveryModal(false);
                   setShowSovVerifyModal(false);
                   setSovVerifyInput('');
-                  showToast('Your Sovereign PIN has been reset successfully!', 'success');
+                  showToast('Use the secure local PIN enrollment screen after sign-in. Existing PINs cannot be replaced here.', 'info');
                 }}
                 className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold py-2.5 rounded-xl text-xs font-mono uppercase tracking-wider transition cursor-pointer"
               >
-                Complete Recovery & Reset PIN
+                Close legacy PIN recovery
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* --- STRIPE PAYOUT CONFIRMATION, PROGRESS & RECEIPT MODAL --- */}
-      {showStripePayoutConfirmModal && (
-        <div id="stripe-payout-confirm-modal" className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-7 shadow-2xl border border-gray-100 space-y-5 relative animate-in zoom-in-95 duration-150 max-h-[90dvh] overflow-y-auto">
-            <button
-              onClick={() => {
-                setShowStripePayoutConfirmModal(false);
-                setStripePayoutStep('preview');
-              }}
-              className="absolute top-5 right-5 text-gray-400 hover:text-gray-600 p-1.5 rounded-full hover:bg-gray-100 transition-colors cursor-pointer z-10"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {/* STEP 1: PREVIEW SUMMARY */}
-            {stripePayoutStep === 'preview' && (
-              <>
-                <div className="flex items-center space-x-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-[#635BFF]/10 text-[#635BFF] flex items-center justify-center shrink-0 border border-[#635BFF]/20">
-                    <CreditCard className="h-6 w-6" />
-                  </div>
-
-                  
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h3 className="text-base font-black text-gray-900">Verify Connected Account Payout</h3>
-                      <span className="bg-indigo-50 text-[#635BFF] text-[10px] font-black px-2 py-0.5 rounded-full border border-indigo-100">
-                        STEP 1 OF 2
-                      </span>
-                    </div>
-
-                  
-                    <p className="text-xs text-gray-500 font-medium">Stripe Connected Express Settlement Preview</p>
-                  </div>
-
-                  
-                </div>
-
-                {/* Payout Summary Breakdown Table */}
-                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
-                  <div className="flex justify-between items-baseline pb-3 border-b border-slate-200/60">
-                    <div>
-                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider block">Requested Payout</span>
-                      <span className="text-[11px] text-gray-400">Direct Express Transfer</span>
-                    </div>
-
-                  
-                    <span className="text-2xl font-black text-gray-900 font-mono">
-                      CA${(parseFloat(stripePayoutAmount) || 0).toFixed(2)} CAD
-                    </span>
-                  </div>
-
-                  
-
-                  <div className="grid grid-cols-2 gap-2 text-xs py-1 border-b border-slate-200/60">
-                    <div>
-                      <span className="text-gray-400 font-medium block text-[10px] uppercase">Net USD Debit</span>
-                      <span className="font-bold text-gray-800 font-mono text-sm">
-                        US${((parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE).toFixed(2)} USD
-                      </span>
-                    </div>
-
-                  
-                    <div>
-                      <span className="text-gray-400 font-medium block text-[10px] uppercase">FX Settlement Rate</span>
-                      <span className="font-bold text-gray-700 font-mono">
-                        1.00 USD = {DEFAULT_USD_CAD_RATE} CAD
-                      </span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  {/* Destination Account Verification Details */}
-                  <div className="pt-1 space-y-2">
-                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Destination Account Details</span>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-1.5 text-xs">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Bank Institution:</span>
-                        <span className="font-bold text-gray-900 flex items-center space-x-1">
-                          <Building className="h-3.5 w-3.5 text-[#635BFF]" />
-                          <span>Tangerine Bank / Chequing Account (Connected)</span>
-                        </span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Routing / Transit:</span>
-                        <span className="font-mono text-gray-800 font-semibold">•••••••• 6812</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Account Beneficiary:</span>
-                        <span className="font-bold text-gray-800">{userName || 'Marcel Laframboise'}</span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500 font-medium">Transfer Speed / Fee:</span>
-                        <span className="font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/60 text-[10px]">
-                          Instant Settlement (CA$ 0.00 Fee)
-                        </span>
-                      </div>
-
-                  
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  {/* Visual Stripe Balance Allocation Card */}
-                  <div className="pt-1 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
-                        Stripe Balance Fulfillment Breakdown
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const amtCad = parseFloat(stripePayoutAmount) || 0;
-                          setSettlementSummaryData({
-                            requestedAmountCad: amtCad,
-                            requestedAmountUsd: amtCad / DEFAULT_USD_CAD_RATE,
-                            exchangeRate: DEFAULT_USD_CAD_RATE,
-                            bankName: 'Tangerine Bank / Chequing Account (Connected)',
-                            accountMask: '•••••••• 6812',
-                            accountHolder: userName || 'Marcel Laframboise',
-                            clearingMethod: 'Stripe ACH Express (Same-Day Clearing)',
-                            stripePrimaryAvailableUsd: stripeAvailable,
-                            stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                            treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                            status: 'preview'
-                          });
-                          setShowSettlementSummaryDialog(true);
-                        }}
-                        className="text-[10px] font-bold text-[#635BFF] hover:text-[#4E46E5] underline cursor-pointer"
-                      >
-                        Detailed Summary Dialog →
-                      </button>
-                    </div>
-
-                  
-
-                    <div className="bg-indigo-50/60 p-3 rounded-xl border border-indigo-100/80 space-y-2 text-xs">
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-[#635BFF]" />
-                          Primary Stripe Available:
-                        </span>
-                        <span className="font-mono font-bold text-slate-900">
-                          US${Math.min(stripeAvailable, (parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-
-                  
-                      <div className="flex justify-between items-center text-[11px]">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          Sovereign Vault Reserve Lock:
-                        </span>
-                        <span className="font-mono font-bold text-emerald-700">
-                          US${Math.max(0, ((parseFloat(stripePayoutAmount) || 0) / DEFAULT_USD_CAD_RATE) - stripeAvailable).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                        </span>
-                      </div>
-
-                  
-                      <div className="pt-1 border-t border-indigo-100 flex justify-between items-center text-[10px] text-indigo-700 font-semibold">
-                        <span>Total Fulfillment Coverage:</span>
-                        <span className="bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-extrabold">100% Backed</span>
-                      </div>
-
-                  
-                    </div>
-
-                  
-                  </div>
-
-                  
-                </div>
-
-                <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-2xl flex items-start space-x-2.5">
-                  <ShieldAlert className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
-                    Please verify that the amount and destination account details above are accurate. Upon confirmation, funds will be immediately dispatched from your live Stripe balance.
-                  </p>
-                </div>
-
-                <div className="flex items-center space-x-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowStripePayoutConfirmModal(false)}
-                    className="w-1/2 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-all cursor-pointer"
-                  >
-                    Edit Amount
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleTriggerStripePayout(parseFloat(stripePayoutAmount));
-                    }}
-                    disabled={isProcessingStripePayout}
-                    className="w-1/2 py-3 bg-[#635BFF] hover:bg-[#4E46E5] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-indigo-500/20 cursor-pointer flex items-center justify-center space-x-1.5"
-                  >
-                    <Check className="h-4 w-4" />
-                    <span>Confirm & Dispatch Payout</span>
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* STEP 2: INTERBANK SETTLEMENT PROGRESS BAR */}
-            {stripePayoutStep === 'processing' && (
-              <div className="py-6 space-y-6 text-center animate-in fade-in duration-200">
-                <div className="relative w-16 h-16 mx-auto flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full bg-indigo-100 animate-ping opacity-75" />
-                  <div className="w-16 h-16 rounded-full bg-indigo-50 border-2 border-[#635BFF] flex items-center justify-center relative z-10 text-[#635BFF]">
-                    <RefreshCw className="h-7 w-7 animate-spin" />
-                  </div>
-
-                  
-                </div>
-
-                <div>
-                  <h3 className="text-lg font-black text-gray-900">Executing Interbank Settlement</h3>
-                  <p className="text-xs text-gray-500 font-medium mt-1">{payoutProgressStatus}</p>
-                </div>
-
-                {/* VISUAL PROGRESS BAR */}
-                <div className="space-y-2 text-left">
-                  <div className="flex justify-between items-center text-xs font-bold text-gray-700 font-mono">
-                    <span className="flex items-center space-x-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#635BFF] animate-pulse" />
-                      <span>ACH Express Clearance</span>
-                    </span>
-                    <span className="text-[#635BFF] font-extrabold">{payoutProgress}%</span>
-                  </div>
-
-                  
-                  <div className="w-full bg-slate-100 rounded-full h-4 p-0.5 border border-slate-200 overflow-hidden relative shadow-inner">
-                    <div
-                      className="bg-gradient-to-r from-blue-600 via-[#635BFF] to-emerald-500 h-full rounded-full transition-all duration-300 ease-out shadow-sm"
-                      style={{ width: `${payoutProgress}%` }}
-                    />
-                  </div>
-
-                  
-                </div>
-
-                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 text-left space-y-2 text-xs">
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <ShieldCheck className={`h-4 w-4 ${payoutProgress > 30 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Cryptographic Ledger Verification</span>
-                  </div>
-
-                  
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <Building className={`h-4 w-4 ${payoutProgress > 60 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Stripe Express Bank Handshake</span>
-                  </div>
-
-                  
-                  <div className="flex items-center space-x-2 text-gray-700 font-semibold">
-                    <Check className={`h-4 w-4 ${payoutProgress >= 100 ? 'text-emerald-500' : 'text-gray-400'}`} />
-                    <span>Interbank Settlement Queue Confirmation</span>
-                  </div>
-
-                  
-                </div>
-              </div>
-            )}
-
-            {/* STEP 3: OFFICIAL INTERBANK SETTLEMENT RECEIPT */}
-            {stripePayoutStep === 'receipt' && stripePayoutReceipt && (
-              <div className="space-y-5 animate-in zoom-in-95 duration-200">
-                <div className="text-center space-y-2">
-                  <div className="w-14 h-14 rounded-full bg-emerald-50 border-2 border-emerald-400 text-emerald-600 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/10">
-                    <Check className="h-8 w-8 stroke-[3]" />
-                  </div>
-
-                  
-                  <h3 className="text-lg font-black text-gray-900">Interbank Settlement Confirmed</h3>
-                  <p className="text-xs text-emerald-700 font-extrabold bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 inline-block">
-                    QUEUED FOR INTERBANK CLEARING
-                  </p>
-                </div>
-
-                {/* ANIMATED RECEIPT CARD */}
-                <div className="bg-slate-900 text-slate-100 rounded-2xl p-5 border border-slate-800 space-y-3 font-mono text-xs shadow-2xl relative overflow-hidden">
-                  <div className="absolute -top-10 -right-10 w-28 h-28 bg-[#635BFF]/20 rounded-full blur-2xl pointer-events-none" />
-
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">OFFICIAL RECEIPT</span>
-                    <span className="text-[10px] text-slate-400">{stripePayoutReceipt.timestamp}</span>
-                  </div>
-
-                  
-
-                  <div className="space-y-1">
-                    <span className="text-[10px] text-slate-400 uppercase block">Settlement Ref ID</span>
-                    <span className="text-xs font-bold text-emerald-400 font-mono tracking-wide">{stripePayoutReceipt.payoutId}</span>
-                  </div>
-
-                  
-
-                  <div className="grid grid-cols-2 gap-2 py-2 border-y border-slate-800/80">
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase block">Amount Settled</span>
-                      <span className="text-base font-black text-white">CA${stripePayoutReceipt.amountCad?.toFixed(2)} CAD</span>
-                    </div>
-
-                  
-                    <div>
-                      <span className="text-[10px] text-slate-400 uppercase block">Net USD Debit</span>
-                      <span className="text-base font-black text-slate-300">US${stripePayoutReceipt.amountUsd?.toFixed(2)} USD</span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  <div className="space-y-1.5 text-[11px] pt-1">
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Destination:</span>
-                      <span className="font-bold text-white">{stripePayoutReceipt.bankName}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Account Transit:</span>
-                      <span className="font-mono text-slate-200">{stripePayoutReceipt.accountMask}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Beneficiary:</span>
-                      <span className="font-bold text-white">{stripePayoutReceipt.beneficiary}</span>
-                    </div>
-
-                  
-                    <div className="flex justify-between text-slate-300">
-                      <span className="text-slate-400">Clearing Method:</span>
-                      <span className="text-emerald-400 font-bold">{stripePayoutReceipt.clearingMethod}</span>
-                    </div>
-
-                  
-                  </div>
-
-                  
-
-                  <div className="pt-2 border-t border-slate-800/80 space-y-1">
-                    <span className="text-[9px] text-slate-500 uppercase block">Cryptographic Audit Hash</span>
-                    <p className="text-[9px] font-mono text-slate-400 break-all bg-slate-950 p-2 rounded border border-slate-800">
-                      {stripePayoutReceipt.auditHash}
-                    </p>
-                  </div>
-
-                  
-                </div>
-
-                <div className="flex items-center space-x-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const textToCopy = `OFFICIAL INTERBANK PAYOUT RECEIPT\nRef ID: ${stripePayoutReceipt.payoutId}\nAmount: CA$${stripePayoutReceipt.amountCad.toFixed(2)} CAD (US$${stripePayoutReceipt.amountUsd.toFixed(2)} USD)\nDestination: ${stripePayoutReceipt.bankName} (${stripePayoutReceipt.accountMask})\nBeneficiary: ${stripePayoutReceipt.beneficiary}\nStatus: QUEUED_FOR_INTERBANK_SETTLEMENT\nAudit Hash: ${stripePayoutReceipt.auditHash}`;
-                      const success = await safeCopyToClipboard(textToCopy);
-                      if (success) {
-                        showToast('Settlement receipt copied to clipboard!', 'success');
-                      }
-                    }}
-                    className="w-1/2 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center justify-center space-x-1"
-                  >
-                    <Check className="h-4 w-4" />
-                    <span>Copy Receipt</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettlementSummaryData({
-                        requestedAmountCad: stripePayoutReceipt.amountCad,
-                        requestedAmountUsd: stripePayoutReceipt.amountUsd,
-                        exchangeRate: DEFAULT_USD_CAD_RATE,
-                        bankName: stripePayoutReceipt.bankName,
-                        accountMask: stripePayoutReceipt.accountMask,
-                        accountHolder: stripePayoutReceipt.beneficiary,
-                        clearingMethod: stripePayoutReceipt.clearingMethod,
-                        stripePrimaryAvailableUsd: stripeAvailable,
-                        stripeConnectedAvailableUsd: Math.max(0, stripeTotal - stripeAvailable),
-                        treasuryReserveUsd: Math.max(0, usdBalance - stripeTotal),
-                        payoutId: stripePayoutReceipt.payoutId,
-                        auditHash: stripePayoutReceipt.auditHash,
-                        timestamp: stripePayoutReceipt.timestamp,
-                        status: 'confirmed'
-                      });
-                      setShowSettlementSummaryDialog(true);
-                    }}
-                    className="w-1/2 py-3 bg-indigo-50 hover:bg-indigo-100 text-[#635BFF] font-bold text-xs rounded-xl transition-all border border-indigo-200 cursor-pointer"
-                  >
-                    View Balance Proof
-                  </button>
-                </div>
-                
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowStripePayoutConfirmModal(false);
-                    setStripePayoutStep('preview');
-                  }}
-                  className="w-full py-3 bg-[#635BFF] hover:bg-[#4E46E5] text-white font-bold text-xs rounded-xl transition-all shadow-md shadow-indigo-500/20 cursor-pointer text-center"
-                >
-                  Done & Return to Dashboard
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* --- SETTLEMENT CONFIRMATION & STRIPE BALANCE BREAKDOWN DIALOG --- */}
-      {showSettlementSummaryDialog && settlementSummaryData && (
-        <SettlementConfirmationDialog
-          isOpen={showSettlementSummaryDialog}
-          onClose={() => setShowSettlementSummaryDialog(false)}
-          data={settlementSummaryData}
-        />
-      )}
 
       {/* --- QR PAY DIRECT SETTLEMENT MODAL --- */}
       <QrPayModal
@@ -5517,5 +4688,6 @@ export default function App() {
         showToast={showToast}
       />
     </div>
+    </Suspense>
   );
 }

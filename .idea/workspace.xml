@@ -5,7 +5,48 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="ed0ae423-4f3d-4db1-b6ae-1451314d4acb" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/scripts/comprehensive-8-step-treasury-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/comprehensive-live-treasury-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/export-raw-chat-transcript.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/find-master-signer-key.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/generate-sovereign-proof-registry.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/production-5-step-safe-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/production-7-step-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-all-chains-detailed-assets.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-all-chains-live-balances.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-all-chains-live-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-block-tx-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-btc-blockchain.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-btc-spendable-utxos.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-btc-utxo.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-complete-btc-diagnostic.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-complete-master-system-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-deep-btc-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-detailed-btc-info.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-explicit-unspent-utxos.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-live-utxo-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-master-consolidated-report.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-master-deep-dive-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-safe-onchain-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-safe-owners.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-sample-btc-utxo.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-sovereign-btc-vault.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-ultimate-btc-deep-dive.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-ultimate-master-diagnostic.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/query-wise-live-endpoints.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/run-complete-proof-audit.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/run-complete-verification-proof.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/test-signing-key-pairing.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/lib/multichain-wallet-engine.ts" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/lib/sovereign-proof-ledger.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.gradle/9.5.0/checksums/checksums.lock" beforeDir="false" afterPath="$PROJECT_DIR$/.gradle/9.5.0/checksums/checksums.lock" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.gradle/9.5.0/fileHashes/fileHashes.lock" beforeDir="false" afterPath="$PROJECT_DIR$/.gradle/9.5.0/fileHashes/fileHashes.lock" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.gradle/buildOutputCleanup/buildOutputCleanup.lock" beforeDir="false" afterPath="$PROJECT_DIR$/.gradle/buildOutputCleanup/buildOutputCleanup.lock" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/caches/deviceStreaming.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/generate-complete-chat-history-pdf.ts" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/generate-complete-chat-history-pdf.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/server.ts" beforeDir="false" afterPath="$PROJECT_DIR$/server.ts" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/db/bootstrap.lock" beforeDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

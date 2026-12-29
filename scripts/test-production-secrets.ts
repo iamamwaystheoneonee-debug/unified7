@@ -38,7 +38,7 @@ function run() {
     SOVEREIGN_ADMIN_EMAILS: 'ops@example.com'
   }, 'wallet');
   assert.equal(walletMissing.ok, false);
-  assert.match(walletMissing.errors.join('\n'), /MARSHALL_WALLET_PRIVATE_KEY/i);
+  assert.match(walletMissing.errors.join('\n'), /Hosted wallet execution is disabled/i);
 
   const walletOk = validateLiveOperationConfig({
     NODE_ENV: 'production',
@@ -47,7 +47,8 @@ function run() {
     SOVEREIGN_ADMIN_EMAILS: 'ops@example.com',
     MARSHALL_WALLET_PRIVATE_KEY: 'c'.repeat(64)
   }, 'wallet');
-  assert.equal(walletOk.ok, true);
+  assert.equal(walletOk.ok, false, 'A server-held key must never enable hosted wallet execution.');
+  assert.match(walletOk.errors.join('\n'), /local Termux wallet/i);
 
   console.log('production secret validation tests passed');
 }

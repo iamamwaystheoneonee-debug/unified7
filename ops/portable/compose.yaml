@@ -1,0 +1,72 @@
+name: unified7-portable
+x-ledger-env: &ledger-env
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGDATABASE: unified7
+  PGUSER: unified7
+  PGPASSWORD: ${PORTABLE_DB_PASSWORD:?Run the portable installer first}
+  SOVEREIGN_DB_ENCRYPTION_KEY: ${PORTABLE_LEDGER_KEY:?Run the portable installer first}
+  SOVEREIGN_LEDGER_BACKEND: postgres
+services:
+  postgres:
+    image: postgres:16-bookworm
+    environment:
+      POSTGRES_DB: unified7
+      POSTGRES_USER: unified7
+      POSTGRES_PASSWORD: ${PORTABLE_DB_PASSWORD:?Run the portable installer first}
+    volumes:
+      - ledger_db:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "unified7", "-d", "unified7"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  app:
+    image: unified7-portable:local
+    build:
+      context: ../..
+      dockerfile: ops/portable/Dockerfile
+    environment:
+      <<: *ledger-env
+      JWT_SECRET: ${PORTABLE_SESSION_KEY:?Run the portable installer first}
+      U7_TRUST_SIGNING_PRIVATE_KEY_BASE64: ${U7_TRUST_SIGNING_PRIVATE_KEY_BASE64:?Run the portable installer first}
+      COINBASE_READONLY_API_KEY_ID: ${COINBASE_READONLY_API_KEY_ID:-}
+      COINBASE_READONLY_API_SECRET_RAW: ${COINBASE_READONLY_API_SECRET_RAW:-}
+      SOVEREIGN_ENCRYPTION_KEY: ${PORTABLE_LEDGER_KEY:?Run the portable installer first}
+      SOVEREIGN_ADMIN_EMAILS: ${PORTABLE_ADMIN_EMAIL:?Set PORTABLE_ADMIN_EMAIL to the owner account}
+      SOVEREIGN_DISABLE_SCHEDULERS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PORTABLE_PORT:-10000}:10000"
+    restart: unless-stopped
+  ledger:
+    profiles: [maintenance]
+    image: unified7-portable:local
+    entrypoint: ["node", "dist/ledger-tool.cjs"]
+    environment:
+      <<: *ledger-env
+      PORTABLE_SYNTHETIC_INIT: ${PORTABLE_SYNTHETIC_INIT:-no}
+    volumes:
+      - ./archives:/archives
+    depends_on:
+      postgres:
+        condition: service_healthy
+  backup:
+    image: unified7-portable:local
+    entrypoint: ["node", "ops/portable/backup-worker.mjs"]
+    environment:
+      <<: *ledger-env
+      PORTABLE_BACKUP_INTERVAL_MS: ${PORTABLE_BACKUP_INTERVAL_MS:-21600000}
+    user: "${PORTABLE_UID:-1000}:${PORTABLE_GID:-1000}"
+    volumes:
+      - ./archives:/archives
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  ledger_db:

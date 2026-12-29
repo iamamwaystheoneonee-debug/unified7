@@ -24,6 +24,13 @@ View your Coinbase app locally in the browser after starting the dev server.
 4. Run the app:
    `npm run dev`
 
+## Local AI interface
+
+- The Copilot Intelligence tab uses the server-side `/api/v1/ai/chat` route. It is available only to an authenticated session with MFA verification.
+- `GEMINI_API_KEY` enables the provider; if it is missing or the provider fails, the API fails closed and the UI shows no fabricated response.
+- AI responses are informational only. The local interface never executes trades, moves funds, pushes commits, or claims live market data.
+- Keep provider keys in `.env.local` or the configured credentials file. Never place a credential in source, UI copy, logs, or screenshots.
+
 ## Security Verification
 
 - Run full security checks (verification + auth + bootstrap + auth API integration):

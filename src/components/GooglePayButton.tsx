@@ -23,30 +23,6 @@ interface GooglePayButtonProps {
   disabled?: boolean;
 }
 
-const DEFAULT_GOOGLE_PAY_CONFIG = {
-  apiVersion: 2,
-  apiVersionMinor: 0,
-  allowedPaymentMethods: [{
-    type: 'CARD',
-    parameters: {
-      allowedAuthMethods: ['PAN_ONLY', 'CRYPTOGRAM_3DS'],
-      allowedCardNetworks: ['MASTERCARD', 'VISA', 'INTERAC', 'AMEX', 'DISCOVER', 'JCB']
-    },
-    tokenizationSpecification: {
-      type: 'PAYMENT_GATEWAY',
-      parameters: {
-        gateway: 'stripe',
-        'stripe:version': '2024-06-20',
-        'stripe:publishableKey': (import.meta as any).env?.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_live_51TYDUPI8MQ7TKrX3'
-      }
-    }
-  }],
-  merchantInfo: {
-    merchantId: 'BCR2DN5T43O5JIZE',
-    merchantName: 'Aegis Sovereign Protocol'
-  }
-};
-
 export function GooglePayButton({
   amount,
   currency = 'CAD',
@@ -58,28 +34,30 @@ export function GooglePayButton({
 }: GooglePayButtonProps) {
   const buttonRef = useRef<HTMLDivElement>(null);
   const [isReady, setIsReady] = useState(false);
+  const [configurationChecked, setConfigurationChecked] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentsClient, setPaymentsClient] = useState<any>(null);
-  const [gpayConfig, setGpayConfig] = useState(DEFAULT_GOOGLE_PAY_CONFIG);
+  const [gpayConfig, setGpayConfig] = useState<any>(null);
 
   useEffect(() => {
-    // Attempt to load server-provided Google Pay config
-    fetch('/api/googlepay/config')
-      .then(res => res.json())
-      .then(cfg => {
-        if (cfg && cfg.success) {
-          setGpayConfig(prev => ({
-            ...prev,
-            merchantInfo: {
-              merchantId: cfg.merchantInfo?.merchantId || prev.merchantInfo.merchantId,
-              merchantName: cfg.merchantInfo?.merchantName || prev.merchantInfo.merchantName
-            }
-          }));
+    let active = true;
+    fetch('/api/googlepay/config', { credentials: 'include', cache: 'no-store' })
+      .then(async res => {
+        if (!res.ok) throw new Error('GOOGLE_PAY_PROVIDER_UNAVAILABLE');
+        const cfg = await res.json();
+        if (cfg?.success !== true || cfg?.status !== 'ACTIVE_CONFIGURED' ||
+            !cfg?.merchantInfo?.merchantId || !Array.isArray(cfg?.allowedPaymentMethods)) {
+          throw new Error('GOOGLE_PAY_PROVIDER_UNAVAILABLE');
         }
+        if (active) setGpayConfig(cfg);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setGpayConfig(null); })
+      .finally(() => { if (active) setConfigurationChecked(true); });
+    return () => { active = false; };
+  }, []);
 
-    // Load Google Pay script
+  useEffect(() => {
+    if (!configurationChecked || !gpayConfig) return;
     if (!(window as any).google?.payments?.api) {
       const script = document.createElement('script');
       script.src = 'https://pay.google.com/gp/p/js/pay.js';
@@ -89,7 +67,7 @@ export function GooglePayButton({
     } else {
       initGooglePay();
     }
-  }, []);
+  }, [configurationChecked, gpayConfig]);
 
   function getAuthHeaders(): Record<string, string> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -104,10 +82,10 @@ export function GooglePayButton({
 
   function initGooglePay() {
     try {
-      const gpayEnv = (import.meta as any).env?.VITE_GOOGLE_PAY_ENV || 'PRODUCTION';
+      const gpayEnv = gpayConfig.environment || 'PRODUCTION';
       const client = new (window as any).google.payments.api.PaymentsClient({
         environment: gpayEnv,
-        merchantInfo: { merchantId: 'BCR2DN5T43O5JIZE', merchantName: 'Aegis Sovereign Protocol' },
+        merchantInfo: gpayConfig.merchantInfo,
         paymentDataCallbacks: {
           onPaymentAuthorized: onPaymentAuthorized
         }
@@ -116,7 +94,7 @@ export function GooglePayButton({
       client.isReadyToPay({
         apiVersion: 2,
         apiVersionMinor: 0,
-        allowedPaymentMethods: DEFAULT_GOOGLE_PAY_CONFIG.allowedPaymentMethods
+        allowedPaymentMethods: gpayConfig.allowedPaymentMethods
       }).then((response: any) => {
         setIsReady(true);
         setPaymentsClient(client);
@@ -140,7 +118,7 @@ export function GooglePayButton({
         headers: getAuthHeaders(),
         credentials: 'include',
         body: JSON.stringify({
-          paymentToken: paymentData.paymentMethodData?.tokenizationData?.token || 'test_gpay_sovereign_token',
+          paymentToken: paymentData.paymentMethodData?.tokenizationData?.token,
           amount,
           currency,
           label,
@@ -150,8 +128,8 @@ export function GooglePayButton({
       });
 
       const result = await response.json();
-      if (result.success) {
-        onSuccess?.(result);
+      if (result.success && result.settlementVerified === true && result.txId) {
+        (paymentData as any).serverResult = result;
         return { transactionState: 'SUCCESS' };
       } else {
         onError?.(result.message || 'Payment failed');
@@ -185,41 +163,21 @@ export function GooglePayButton({
       if (paymentsClient) {
         const paymentData = await paymentsClient.loadPaymentData(paymentDataRequest);
         const authResult = await onPaymentAuthorized(paymentData);
-        if (authResult.transactionState === 'SUCCESS') {
-          onSuccess?.(paymentData);
+        if (authResult.transactionState === 'SUCCESS' && paymentData?.serverResult?.settlementVerified === true) {
+          onSuccess?.(paymentData.serverResult);
           return;
         }
       }
     } catch (err: any) {
       console.warn('[GooglePay] loadPaymentData notice:', err);
-      // Fallback: If Google Pay UI is blocked by browser/OR_BIBED_11 or canceled, process directly via Sovereign PayDirect ledger
-      if (err.statusCode !== 'CANCELED') {
-        try {
-          const fallbackRes = await fetch('/api/sovereign/googlepay/process', {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            credentials: 'include',
-            body: JSON.stringify({
-              paymentToken: 'gpay_sovereign_direct_token_' + Date.now(),
-              amount,
-              currency,
-              label,
-              isTopUp
-            })
-          });
-          const result = await fallbackRes.json();
-          if (result.success) {
-            onSuccess?.(result);
-            return;
-          }
-        } catch (fallbackErr: any) {
-          onError?.(fallbackErr.message || 'Google Pay payment processing failed');
-          return;
-        }
-      }
+      if (err.statusCode !== 'CANCELED') onError?.('No verified Google Pay processor settlement was returned. No balance was added.');
     } finally {
       setIsProcessing(false);
     }
+  }
+
+  if (!configurationChecked || !gpayConfig) {
+    return <button disabled className="w-full rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs font-bold text-slate-500 cursor-not-allowed">Google Pay provider not connected</button>;
   }
 
   if (!isReady) {

@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>U7 · Send</title><style>
+*{box-sizing:border-box}body{background:#101b24;color:#e7f7f1;font:16px/1.5 system-ui;max-width:500px;margin:auto;padding:24px;overflow-wrap:anywhere}
+small{color:#74e8c5;letter-spacing:2px}h1{margin:10px 0}label{display:block;margin-top:14px}
+select,input,button{display:block;width:100%;font:inherit;padding:13px;border-radius:10px;border:1px solid #475966;background:#182933;color:inherit;margin:6px 0}
+button{background:#74e8c5;color:#082321;font-weight:700;margin-top:20px}button:disabled{opacity:.45}
+p{color:#bfd3d6;white-space:pre-line}output{display:block;margin-top:15px}code{font-size:14px}
+</style>
+<small>U7 / ETHEREUM MAINNET</small><h1>Send</h1>
+<label>Asset<select id="asset"><option>USDC</option><option>ETH</option><option>DAI</option><option>USDT</option></select></label>
+<label>Recipient<select id="saved"></select></label>
+<input aria-label="Destination address" id="to" autocomplete="off" placeholder="0x…"><code id="full"></code>
+<label>Amount<input id="amount" inputmode="decimal" autocomplete="off"></label>
+<p id="info">Fees are paid in ETH by your wallet. Check the full address before approving.</p>
+<button id="action" disabled>Connect and check fees</button><output id="status" role="status"></output>
+<script src="ethers.js"></script><script src="wallet.js"></script></html>

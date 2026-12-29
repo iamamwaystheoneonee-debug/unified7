@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Download, 
   Upload, 
@@ -18,6 +18,7 @@ import {
   exportEncryptedKeystore, 
   importEncryptedKeystore, 
   decryptSecrets, 
+  listVaultMetadata,
   VaultMetadata,
   EncryptedVaultRecord
 } from '../lib/vault-storage';
@@ -43,7 +44,11 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'export' | 'import'>('export');
   
-  const safeVaults = Array.isArray(vaults) ? vaults : [];
+  const [localVaults, setLocalVaults] = useState<VaultMetadata[]>([]);
+  const [localMetadataStatus, setLocalMetadataStatus] = useState<'pending' | 'ready' | 'unavailable'>('pending');
+  const [localMetadataRevision, setLocalMetadataRevision] = useState(0);
+  const suppliedVaults = Array.isArray(vaults);
+  const safeVaults = suppliedVaults ? vaults : localVaults;
   // Export State
   const [exportVaultId, setExportVaultId] = useState<string>(selectedVaultId || (safeVaults.length > 0 ? safeVaults[0]?.id || '' : ''));
   const [exportedJson, setExportedJson] = useState<string | null>(null);
@@ -60,10 +65,45 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const selectExisting = (records: VaultMetadata[]) => {
+      setExportVaultId(current => records.some(vault => vault.id === current)
+        ? current
+        : records.some(vault => vault.id === selectedVaultId)
+          ? selectedVaultId!
+          : records[0]?.id || '');
+    };
+    if (Array.isArray(vaults)) {
+      selectExisting(vaults);
+      return;
+    }
+    // The Profile menu opens this standalone modal without a parent inventory.
+    // Read existing local metadata only; do not decrypt, export or create vaults.
+    let active = true;
+    setLocalVaults([]);
+    setLocalMetadataStatus('pending');
+    void listVaultMetadata().then(records => {
+      if (!active) return;
+      const metadata = Array.isArray(records)
+        ? records.filter(vault => vault && typeof vault.id === 'string' && vault.id)
+        : [];
+      setLocalVaults(metadata);
+      selectExisting(metadata);
+      setLocalMetadataStatus('ready');
+    }).catch(() => {
+      if (!active) return;
+      setLocalVaults([]);
+      setExportVaultId('');
+      setLocalMetadataStatus('unavailable');
+    });
+    return () => { active = false; };
+  }, [isOpen, vaults, selectedVaultId, localMetadataRevision]);
+
   if (!isOpen) return null;
 
   const handleExportKeystore = async () => {
-    if (!exportVaultId) {
+    if (!exportVaultId || !safeVaults.some(vault => vault.id === exportVaultId)) {
       setExportError('Please select a vault to export.');
       return;
     }
@@ -146,7 +186,8 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
 
       const importedMetadata = await importEncryptedKeystore(importJsonText);
       setImportSuccess(`Keystore "${importedMetadata.label}" (${importedMetadata.address?.slice(0, 8)}...) successfully imported and persisted to encrypted storage.`);
-      onVaultImported();
+      onVaultImported?.();
+      if (!suppliedVaults) setLocalMetadataRevision(revision => revision + 1);
     } catch (err: any) {
       setImportError(err?.message || 'Failed to import keystore. Ensure the file is a valid encrypted keystore.');
     } finally {
@@ -208,7 +249,8 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
                 onChange={(e) => setExportVaultId(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
               >
-                {vaults.map((v) => (
+                {safeVaults.length === 0 && <option value="">{!suppliedVaults && localMetadataStatus === 'pending' ? 'Loading existing local vault metadata…' : !suppliedVaults && localMetadataStatus === 'unavailable' ? 'Local vault metadata unavailable' : 'No existing local vault records'}</option>}
+                {safeVaults.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label} ({v.address ? `${v.address.slice(0, 6)}...${v.address.slice(-4)}` : v.id})
                   </option>
@@ -264,7 +306,7 @@ export const KeystoreBackupModal: React.FC<KeystoreBackupModalProps> = ({
 
             <button
               onClick={handleExportKeystore}
-              disabled={isExporting || vaults.length === 0}
+              disabled={isExporting || !safeVaults.some(vault => vault.id === exportVaultId)}
               className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition flex items-center justify-center space-x-2 shadow-lg shadow-indigo-600/25 cursor-pointer"
             >
               {isExporting ? (

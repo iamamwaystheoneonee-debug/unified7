@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNIFIED7 · Encrypted wallet export</title>
+<style>
+body{background:#10141c;color:#ebf1fa;font:17px/1.5 system-ui;margin:10vh auto;padding:0 6vw;max-width:34rem}
+h1{font-size:1.65rem;line-height:1.2}strong,code{color:#8ee6cf}
+button{width:100%;padding:1rem;margin:.4rem 0;background:#8ee6cf;color:#172331;border:0;border-radius:.6rem;overflow-wrap:anywhere;font:600 1rem monospace}
+</style>
+<main>
+<strong>UNIFIED7 / TERMUX</strong>
+<h1>Export an encrypted wallet</h1>
+<p>Choose your registered Ethereum address. The encrypted backup and public recipient list stay on this device. This page never asks for keys, a seed phrase or a PIN.</p>
+<div id="choices"></div>
+<p id="status" role="status">Checking this browser’s local vault…</p>
+<p>Save <code>u7-vault.json</code> to Downloads. Run <code>u7</code> in Termux to verify the signer and enroll your PIN. Keep your original vault and remove the Downloads copy after setup.</p>
+</main>
+<script src="/u7.js"></script>
+</html>

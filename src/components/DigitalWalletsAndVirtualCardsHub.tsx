@@ -159,33 +159,7 @@ export default function DigitalWalletsAndVirtualCardsHub({
     fetchCards();
   }, [fetchCards]);
 
-  const DEFAULT_FALLBACK_CARD = {
-    id: 'card_fresh_visa_01',
-    brand: 'VISA',
-    cardholderName: 'MARCEL WILLIAM JOEY LAFRAMBOISE',
-    last4: '8842',
-    expiryMonth: '10',
-    expiryYear: '29',
-    cvv: '849',
-    status: 'active',
-    cardType: 'digital_debit',
-    issuerProgram: 'wise_sovereign',
-    cardDesign: 'gradient-blue',
-    dailySpendLimit: 10000,
-    dailySpent: 120,
-    monthlySpendLimit: 50000,
-    monthlySpent: 1450,
-    perTransactionLimit: 5000,
-    allowOnline: true,
-    allowContactless: true,
-    allowInternational: true,
-    fundingSource: 'Manulife Bank Primary Chequing (*5740)',
-    googleWalletProvisioned: true,
-    samsungWalletProvisioned: false,
-    appleWalletProvisioned: true
-  };
-
-  const activeCard = cards.find((c) => c.id === selectedCardId) || cards[0] || DEFAULT_FALLBACK_CARD;
+  const activeCard = (cards.find((c) => c.id === selectedCardId) || cards[0]) as RealVirtualCard;
 
   // Fetch Transactions for Active Card
   const fetchTransactions = useCallback(async (cardId: string) => {
@@ -533,17 +507,17 @@ export default function DigitalWalletsAndVirtualCardsHub({
               <div className="flex items-center space-x-2">
                 <span className="px-3 py-0.5 bg-gradient-to-r from-blue-500/30 to-indigo-500/30 text-cyan-300 text-[10px] font-black rounded-full border border-cyan-400/40 uppercase tracking-widest flex items-center gap-1.5 shadow-sm">
                   <Smartphone className="w-3 h-3 text-cyan-400" />
-                  Hardware-Bound Rails
+                  Issuer status: unconnected
                 </span>
                 <span className="px-2.5 py-0.5 bg-emerald-500/20 text-emerald-300 text-[10px] font-bold rounded-full border border-emerald-400/30 font-mono">
-                  PCI-DSS Level 1 & Knox CC EAL6+
+                  Provider confirmation required
                 </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Digital Wallets & Real Virtual Cards Studio
+                Virtual Card Issuing
               </h2>
               <p className="text-xs sm:text-sm text-indigo-200/80 max-w-2xl">
-                Issue real, programmatic virtual Visa & Mastercard debit cards. Push directly to <strong className="text-white">Google Wallet</strong>, <strong className="text-white">Samsung Wallet (Knox)</strong>, and <strong className="text-white">Apple Wallet</strong> with zero mock data.
+                Card issuing, funding, and wallet provisioning are unavailable until a verified issuer adapter and network tokenization approval are connected.
               </p>
             </div>
 
@@ -551,18 +525,22 @@ export default function DigitalWalletsAndVirtualCardsHub({
               <button
                 type="button"
                 onClick={() => setIsIssueModalOpen(true)}
-                className="px-4 py-2.5 bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white rounded-xl text-xs font-black flex items-center gap-2 shadow-lg shadow-indigo-500/25 transition-all cursor-pointer hover:scale-[1.02]"
+                disabled
+                title="A verified issuer adapter is required"
+                className="px-4 py-2.5 bg-slate-600 text-white/70 rounded-xl text-xs font-black flex items-center gap-2 cursor-not-allowed"
               >
                 <Plus className="w-4 h-4" />
-                <span>Issue Real Virtual Card</span>
+                <span>Request Card Issuance</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsSwipeModalOpen(true)}
-                className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer"
+                disabled
+                title="Card network authorization is not connected"
+                className="px-4 py-2.5 bg-white/5 text-white/50 border border-white/10 rounded-xl text-xs font-bold flex items-center gap-2 cursor-not-allowed"
               >
                 <Play className="w-3.5 h-3.5 text-cyan-300" />
-                <span>Process Real POS Auth</span>
+                <span>Card Processing Unavailable</span>
               </button>
             </div>
           </div>
@@ -851,12 +829,13 @@ export default function DigitalWalletsAndVirtualCardsHub({
           ) : (
             <div className="bg-white rounded-3xl border border-gray-200 p-8 text-center space-y-3">
               <CreditCard className="w-10 h-10 text-gray-400 mx-auto" />
-              <h4 className="text-sm font-bold text-gray-800">No Virtual Cards Issued Yet</h4>
-              <p className="text-xs text-gray-500">Create your first programmatic virtual card funded by your sovereign balances.</p>
+              <h4 className="text-sm font-bold text-gray-800">No Verified Issuer Cards Connected</h4>
+              <p className="text-xs text-gray-500">No card balance or card-network authorization is available until an issuer confirms it.</p>
               <button
                 type="button"
-                onClick={() => setIsIssueModalOpen(true)}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                disabled
+                title="A verified issuer adapter is required"
+                className="px-4 py-2 bg-gray-300 text-gray-500 rounded-xl text-xs font-bold cursor-not-allowed"
               >
                 Issue Card
               </button>

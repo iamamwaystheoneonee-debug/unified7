@@ -138,7 +138,7 @@ async function buildCompleteHistoryPdf() {
   // Save PDF in Documents directory & project root
   const docPath1 = path.join('C:', 'Users', 'mybes', 'Documents', 'SOVEREIGN_COMPLETE_CHAT_HISTORY_SEP_NOV_2026.pdf');
   const docPath2 = path.join(process.cwd(), 'SOVEREIGN_COMPLETE_CHAT_HISTORY_SEP_NOV_2026.pdf');
-
+do a
   const buffer = Buffer.from(doc.output('arraybuffer'));
   try {
     fs.writeFileSync(docPath1, buffer);
@@ -151,3 +151,4 @@ async function buildCompleteHistoryPdf() {
 }
 
 buildCompleteHistoryPdf().catch(console.error);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ,,,,,

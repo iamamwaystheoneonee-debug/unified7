@@ -3,8 +3,6 @@ import {
   AssetBalance, 
   PortfolioState, 
   computeUnifiedPortfolioState, 
-  DEFAULT_ORACLE_PRICES,
-  OracleMeta
 } from '../lib/portfolio-sync';
 
 export interface InFlightBridgeTx {
@@ -54,26 +52,8 @@ export interface OptimizedStore extends PortfolioState {
   clearBridgeTransaction: (txHash: string) => void;
 }
 
-// Initial baseline holdings (Live data will override these on first sync)
-const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {
-  BTC: { amount: 1280.50, depositAddress: 'bc1qz8w9j7k6m5n4p3r2t1v0x9y8z7w6v5u' },
-  ETH: { amount: 109094.2859, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  OP: { amount: 1907246844.7064, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  ARB: { amount: 953623422.3532, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  SOL: { amount: 0, depositAddress: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' },
-  USDC: { amount: 422611769.18, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  USDF: { amount: 260668051.49, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  XAUT: { amount: 31045.29, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  LEO: { amount: 8981561.45, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  POL: { amount: 4715975.07, depositAddress: '0x742d35Cc6634C0532925a3b844Bc454e4438f44e' },
-  WISE_CAD: { amount: 0, depositAddress: 'Wise Balance (CAD)' },
-  WISE_USD: { amount: 1791100.00, depositAddress: 'Wise Cash (USD)' },
-};
-
-const initialPrices: Record<string, number> = Object.fromEntries(
-  Object.entries(DEFAULT_ORACLE_PRICES).map(([k, v]: [string, OracleMeta]) => [k, v.priceUsd])
-);
-
+const INITIAL_HOLDINGS: Record<string, { amount: number | string; depositAddress?: string }> = {};
+const initialPrices: Record<string, number> = {};
 const initialUnified = computeUnifiedPortfolioState(
   INITIAL_HOLDINGS,
   { connectedWallet: null, selectedVault: null, monitoredAddresses: [] },
@@ -111,39 +91,9 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
     inFlightBridges: [],
     optimisticBridges: {},
 
-    bootFromLocalDiskCache: async () => {
-      if (typeof window === 'undefined' || typeof indexedDB === 'undefined') return;
-
-      try {
-        const request = indexedDB.open('core_portfolio_cache', 1);
-        request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains('state_history')) {
-            request.result.createObjectStore('state_history');
-          }
-        };
-        request.onsuccess = () => {
-          const db = request.result;
-          if (!db.objectStoreNames.contains('state_history')) return;
-
-          const tx = db.transaction('state_history', 'readonly');
-          const getReq = tx.objectStore('state_history').get('latest_portfolio');
-          getReq.onsuccess = () => {
-            if (getReq.result) {
-              // Instant display layer mounting from disk cache in <15ms
-              const cached = getReq.result as PortfolioState;
-              set({
-                balances: cached.balances || get().balances,
-                totalNetWorthFiat: cached.totalNetWorthFiat ?? get().totalNetWorthFiat,
-                lastSyncedTimestamp: cached.lastSyncedTimestamp || get().lastSyncedTimestamp,
-                activeAddresses: cached.activeAddresses || get().activeAddresses
-              });
-            }
-          };
-        };
-      } catch (err) {
-        console.warn('[PortfolioStore] SWR disk cache boot error:', err);
-      }
-    },
+    // Unscoped legacy cache is not safe to hydrate across authenticated sessions.
+    // Preserve existing disk records; do not read or delete them.
+    bootFromLocalDiskCache: async () => {},
 
     getSyncWorkerInstance: () => syncWorker,
 
@@ -151,26 +101,21 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       if (!payloads) return;
       set((state) => {
         const nextHoldings = { ...state.rawHoldings };
-        if (payloads.stripe?.balanceUsd !== undefined) {
-          nextHoldings.STRIPE_USD = { amount: Number(payloads.stripe.balanceUsd) || 0 };
-        }
-        if (payloads.wise?.cadBalance !== undefined) {
-          nextHoldings.WISE_CAD = { amount: Number(payloads.wise.cadBalance) || 0 };
-        }
-        if (payloads.wise?.usdBalance !== undefined) {
-          const wiseUsdAmt = Number(payloads.wise.usdBalance) || 0;
-          // Guard: Preserve massive baseline if live returns 0
-          if (wiseUsdAmt > 0 || (nextHoldings.WISE_USD && Number(nextHoldings.WISE_USD.amount) < 1)) {
-            nextHoldings.WISE_USD = { amount: wiseUsdAmt };
+        const accept = (symbol: string, amount: unknown, depositAddress?: string) => {
+          if (typeof amount !== 'number' && typeof amount !== 'string') return;
+          try {
+            computeUnifiedPortfolioState({ [symbol]: { amount } }, state.activeAddresses, state.oraclePrices);
+            nextHoldings[symbol] = { amount, depositAddress };
+          } catch {
+            // Invalid provider data must not be converted into a zero holding.
           }
-        }
-        if (payloads.coinbase) {
+        };
+        accept('STRIPE_USD', payloads.stripe?.balanceUsd);
+        accept('WISE_CAD', payloads.wise?.cadBalance);
+        accept('WISE_USD', payloads.wise?.usdBalance);
+        if (payloads.coinbase && typeof payloads.coinbase === 'object') {
           Object.entries(payloads.coinbase).forEach(([sym, data]: [string, any]) => {
-            const liveAmt = Number(data.amount) || 0;
-            // Truth-Preserving Merger
-            if (liveAmt > 0 || (nextHoldings[sym] && Number(nextHoldings[sym].amount) < 1)) {
-              nextHoldings[sym] = data;
-            }
+            accept(sym, data?.amount, data?.depositAddress);
           });
         }
 
@@ -191,16 +136,6 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
       set((state) => {
         const updatedOptimistic = { ...state.optimisticBridges, [bridgeTx.txHash]: bridgeTx };
 
-        // Optimistically update matching balance row immediately for crisp UI feedback
-        const updatedBalances = { ...state.balances };
-        if (updatedBalances[bridgeTx.symbol]) {
-          const target = { ...updatedBalances[bridgeTx.symbol] };
-          const newAmount = Math.max(0, parseFloat(target.balanceFormatted) - bridgeTx.amount);
-          target.balanceFormatted = newAmount.toFixed(4);
-          target.fiatValue = newAmount * target.priceUsd;
-          updatedBalances[bridgeTx.symbol] = target;
-        }
-
         // Also track in inFlightBridges for pipeline visibility
         const inFlightEntry: InFlightBridgeTx = {
           txHash: bridgeTx.txHash,
@@ -214,34 +149,15 @@ export const usePortfolioStore = create<OptimizedStore>((set, get) => {
 
         return {
           optimisticBridges: updatedOptimistic,
-          balances: updatedBalances,
           inFlightBridges: [...state.inFlightBridges, inFlightEntry]
         };
       });
     },
 
     ingestWorkerPayload: (computedState: PortfolioState) => {
-      set((state) => {
-        const finalBalances = { ...computedState.balances };
-
-        // Re-apply unresolved optimistic adjustments cleanly over the top of live incoming server updates
-        for (const [txHash, opt] of Object.entries(state.optimisticBridges)) {
-          if (finalBalances[opt.symbol]) {
-            const target = { ...finalBalances[opt.symbol] };
-            const adjusted = Math.max(0, parseFloat(target.balanceFormatted) - opt.amount);
-            target.balanceFormatted = adjusted.toFixed(4);
-            target.fiatValue = adjusted * target.priceUsd;
-            finalBalances[opt.symbol] = target;
-          }
-        }
-
-        return {
-          ...computedState,
-          balances: finalBalances,
-          isFetchingInBackground: false,
-          isSyncing: false
-        };
-      });
+      // Synchronous computation is authoritative; asynchronous results may be stale.
+      // Do not allow an earlier worker response to overwrite current holdings.
+      void computedState;
     },
 
     setActiveAddresses: (addresses) => {

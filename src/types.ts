@@ -49,6 +49,7 @@ export interface Transaction {
   details: string;
   hash?: string;
   status?: 'pending' | 'completed' | 'failed' | 'processing' | 'settled';
+  settlementVerified?: boolean;
   blockHeight?: number;
   fromAddress?: string;
   toAddress?: string;
@@ -191,9 +192,20 @@ export interface ProofOfReserves {
   verifiedStatus?: string;
   assetBreakdown?: any[];
 }
+export interface LedgerLine {
+  accountCode: string;
+  accountName: string;
+  accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+  debit: number;
+  credit: number;
+  currency: string;
+}
+
 export interface JournalEntry {
   id: string;
   timestamp: number;
+  transactionId?: string;
+  balanced?: boolean;
   accountDebit?: string;
   accountCredit?: string;
   amountUsd?: number;

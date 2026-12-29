@@ -356,8 +356,16 @@ export async function executeSovereignPayoutPipeline(params: {
   if (splitWise && proceedsUSD > 1) {
     const wiseUSD = wiseAmount || Math.min(proceedsUSD * 0.3, proceedsUSD); // 30% to Wise by default
     try {
-      const profileId = Number(process.env.WISE_PERSONAL_PROFILE_ID || 101924057);
-      const recipientId = Number(process.env.WISE_RECIPIENT_CAD_ID || 1504627763);
+      // Never route funds to historical fallback profile/recipient IDs.
+      // Wise auto-payouts require an explicit deployment opt-in and exact IDs.
+      if (process.env.WISE_AUTO_PAYOUT_ENABLED !== 'true') {
+        throw new Error('WISE_AUTO_PAYOUT_NOT_EXPLICITLY_ENABLED');
+      }
+      const profileId = Number(String(process.env.WISE_PERSONAL_PROFILE_ID || '').trim());
+      const recipientId = Number(String(process.env.WISE_RECIPIENT_CAD_ID || '').trim());
+      if (!Number.isSafeInteger(profileId) || profileId <= 0 || !Number.isSafeInteger(recipientId) || recipientId <= 0) {
+        throw new Error('WISE_PROFILE_OR_RECIPIENT_ID_NOT_CONFIGURED');
+      }
 
       // Create quote
       const quote = await wisePost(`/v3/profiles/${profileId}/quotes`, {

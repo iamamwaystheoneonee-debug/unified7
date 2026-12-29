@@ -3,6 +3,16 @@ import * as bitcoin from 'bitcoinjs-lib';
 export type BitcoinAuditStatus = 'MATCHED' | 'CHAIN_CONSISTENT' | 'DISCREPANCY' | 'UNVERIFIED';
 export type BitcoinAuditNetwork = 'mainnet' | 'testnet';
 
+/** Offline address checksum, script and network validation; does not assert ownership. */
+export function isBitcoinAddress(address: string, network: BitcoinAuditNetwork = 'mainnet'): boolean {
+  try {
+    bitcoin.address.toOutputScript(address, network === 'testnet' ? bitcoin.networks.testnet : bitcoin.networks.bitcoin);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface BitcoinUtxoAuditOptions {
   address: string;
   expectedLedgerSats: number | null;
@@ -132,9 +142,9 @@ export async function auditBitcoinAddressUtxos(
     if (options.expectedLedgerSats !== null && (!Number.isSafeInteger(options.expectedLedgerSats) || options.expectedLedgerSats < 0)) {
       throw new Error('expectedLedgerSats must be null or a non-negative safe integer.');
     }
-    const bitcoinNetwork = network === 'testnet' ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
-    // Address parsing checks the actual network and checksum, not just a prefix regex.
-    bitcoin.address.toOutputScript(options.address, bitcoinNetwork);
+    if (!isBitcoinAddress(options.address, network)) {
+      throw new Error(`Invalid Bitcoin address for ${network}.`);
+    }
 
     const [heightResponse, hashResponse, utxoResponse, addressResponse] = await Promise.all([
       safeFetch(fetcher, `${baseUrl}/blocks/tip/height`, options.signal),

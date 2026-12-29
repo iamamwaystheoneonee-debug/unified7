@@ -48,7 +48,8 @@ interface HeaderProps {
   onOpenAppDownload?: () => void;
   onOpenProof?: () => void;
   onOpenKeystore?: () => void;
-  portfolioValue: number;
+  portfolioValue: number | null;
+  wiseUsdBalance?: number | null;
   userName: string;
   userEmail: string;
   citizenship: string;
@@ -74,6 +75,7 @@ export default function Header({
   onOpenProof,
   onOpenKeystore,
   portfolioValue,
+  wiseUsdBalance = null,
   userName,
   userEmail,
   citizenship,
@@ -193,7 +195,7 @@ export default function Header({
               <circle cx="12" cy="12" r="10" />
             </svg>
             <span className="text-xl font-bold text-[#0052FF] tracking-tight font-sans select-none hidden sm:inline-block">
-              coinbase
+              UNIFIED7
             </span>
           </button>
 
@@ -216,8 +218,8 @@ export default function Header({
             onClick={() => setCurrentTab('google-pay')}
             className="hidden xl:flex items-center space-x-1.5 px-3 py-1 bg-emerald-900/90 text-emerald-300 hover:bg-emerald-800 text-[11px] font-black rounded-full border border-emerald-500/40 cursor-pointer shadow-xs transition-all shrink-0"
           >
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse" />
-            <span>WISE USD: $2,478,350.00</span>
+            <span className={`w-2 h-2 rounded-full ${wiseUsdBalance === null ? 'bg-slate-400' : 'bg-emerald-400'}`} />
+            <span>WISE USD: {wiseUsdBalance === null ? 'Unavailable' : `$${wiseUsdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span>
           </button>
 
           <span className={`hidden sm:flex items-center space-x-1 px-2.5 py-0.5 text-[10px] font-black rounded-full border select-none shrink-0 ${
@@ -408,7 +410,7 @@ export default function Header({
           <div className="hidden xl:flex flex-col items-end px-3 py-1 bg-gray-50 rounded-xl border border-gray-200/60 select-none">
             <span className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">NET WORTH</span>
             <span className="text-xs font-black text-gray-900 font-mono">
-              {citizenship === 'Canada' || citizenship === 'CA'
+              {portfolioValue === null ? 'Unavailable' : citizenship === 'Canada' || citizenship === 'CA'
                 ? `CA$${(portfolioValue * 1.36).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
                 : `$${portfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
             </span>
@@ -711,9 +713,9 @@ export default function Header({
             <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-slate-900 text-white">
               <div className="flex items-center space-x-2">
                 <div className="w-7 h-7 rounded-full bg-[#0052FF] flex items-center justify-center font-bold text-xs">
-                  CB
+                  U7
                 </div>
-                <span className="font-black text-sm">Coinbase Navigation</span>
+                <span className="font-black text-sm">UNIFIED7 Navigation</span>
               </div>
               <button
                 onClick={() => setShowMobileDrawer(false)}
@@ -727,10 +729,10 @@ export default function Header({
             <div className="p-4 bg-slate-50 border-b border-gray-100">
               <div className="flex items-center space-x-3">
                 <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0052FF] to-indigo-600 flex items-center justify-center text-white font-bold text-xs select-none">
-                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'ML'}
+                  {userName ? userName.trim().split(/\s+/).filter(Boolean).map(n => n?.[0] || '').join('').toUpperCase().slice(0, 2) : 'U7'}
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'Jane Doe'}</p>
+                  <p className="text-xs font-bold text-gray-900 truncate">{userName || 'User'}</p>
                   <p className="text-[10px] text-gray-500 font-mono truncate">{userEmail}</p>
                 </div>
               </div>

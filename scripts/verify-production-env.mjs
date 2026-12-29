@@ -84,6 +84,17 @@ for (const check of requiredChecks) {
   }
 }
 
+const mailerSendConfigured = getValue('MAILERSEND_API_KEY').trim().length >= 8;
+const smtpConfigured =
+  getValue('SMTP_HOST').trim().length > 0 &&
+  getValue('SMTP_USER').trim().length > 0 &&
+  getValue('SMTP_PASS').trim().length > 0 &&
+  getValue('SMTP_FROM').trim().length > 0;
+
+if (!mailerSendConfigured && !smtpConfigured) {
+  errors.push('Configure either MAILERSEND_API_KEY or a complete SMTP_HOST, SMTP_USER, SMTP_PASS, and SMTP_FROM set.');
+}
+
 if (errors.length > 0) {
   console.error('Production environment validation failed:');
   for (const error of errors) {

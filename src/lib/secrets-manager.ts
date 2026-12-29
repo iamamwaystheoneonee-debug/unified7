@@ -5,9 +5,52 @@
  */
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 
+export const KNOWN_SECRET_KEYS = [
+  'SOVEREIGN_ENCRYPTION_KEY',
+  'JWT_SECRET',
+  'SOVEREIGN_ADMIN_EMAILS',
+  'SOVEREIGN_DB_ENCRYPTION_KEY',
+  'MAILERSEND_API_KEY',
+  'SMTP_PASS',
+  'WISE_API_TOKEN',
+  'COINBASE_READONLY_API_KEY_ID',
+  'COINBASE_READONLY_API_SECRET_RAW',
+  'COINBASE_API_KEY_ID',
+  'COINBASE_API_SECRET_RAW',
+  'CDP_API_KEY_NAME',
+  'CDP_API_KEY_PRIVATE_KEY',
+  'COINBASE_OWNER_USER_ID',
+  'COINBASE_OWNER_EMAIL',
+  'KRAKEN_OWNER_USER_ID',
+  'KRAKEN_OWNER_EMAIL',
+  'CIRCLE_OWNER_USER_ID',
+  'CIRCLE_OWNER_EMAIL',
+  'SOVEREIGN_OWNER_USER_ID',
+  'SOVEREIGN_OWNER_EMAIL',
+  'KRAKEN_READONLY_API_KEY',
+  'KRAKEN_READONLY_API_SECRET',
+  'CIRCLE_PRODUCTION_API_KEY',
+  'CIRCLE_PRODUCTION_WALLET_ID',
+  'STRIPE_SECRET_KEY',
+  'TWILIO_AUTH_TOKEN',
+  'PLAID_SECRET',
+  'FEDNOW_MTLS_CERTIFICATE_B64',
+  'BOC_LYNX_PARTICIPANT_SECRET',
+  'SWIFT_SAG_PRIVATE_SIGNER_KEY',
+  'INTERAC_BULK_HMAC_SECRET',
+  'FIPS_HSM_PARTITION_PIN',
+  'TAPROOT_MUSIG2_MASTER_XPRV',
+  'SERVERLESS_EMAIL_API_KEY',
+  'DEALROOM_WEBHOOK_SECRET',
+  'NITRO_ENCLAVE_ROLE_ARN',
+  'FINTRAC_LVTR_REPORTING_SECRET',
+  'RUNNER_CONTROL_TOKEN',
+  'RUNNER_GITHUB_TOKEN'
+] as const;
+
 export interface SecretMetadata {
   name: string;
-  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'missing';
+  source: 'gcp_secret_manager' | 'local_encrypted_vault' | 'environment' | 'in_memory_override' | 'missing';
   lastRefreshedAt: string;
   isMasked: boolean;
   valuePreview?: string;
@@ -19,6 +62,7 @@ class SovereignSecretsManager {
   private cacheTtlMs = 15 * 60 * 1000; // 15 minute TTL
   private projectId: string;
   private isInitialized = false;
+  private hasWarnedAboutMissingGcpCredentials = false;
 
   constructor() {
     this.projectId =
@@ -60,6 +104,14 @@ class SovereignSecretsManager {
     const useAdc = process.env.GOOGLE_CLOUD_USE_ADC === 'true' ||
       Boolean(process.env.GCP_WORKLOAD_IDENTITY_PROVIDER?.trim());
 
+    if (!credentialsJson && !credentialsPath && !useAdc) {
+      if (!this.hasWarnedAboutMissingGcpCredentials) {
+        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
+        this.hasWarnedAboutMissingGcpCredentials = true;
+      }
+      return;
+    }
+
     try {
       if (credentialsJson) {
         const credentials = JSON.parse(credentialsJson);
@@ -74,8 +126,6 @@ class SovereignSecretsManager {
         });
       } else if (useAdc) {
         this.gcpClient = new SecretManagerServiceClient({ projectId: configuredProjectId });
-      } else {
-        console.warn('[SECRETS-MANAGER] GCP client not initialized: no explicit credential source configured.');
       }
     } catch (err: any) {
       console.warn('[SECRETS-MANAGER] GCP Secret Manager client initialization notice:', err?.message || err);
@@ -88,34 +138,8 @@ class SovereignSecretsManager {
   async initializeOnStartup(): Promise<void> {
     if (this.isInitialized) return;
 
-    const knownKeys = [
-      'SOVEREIGN_ENCRYPTION_KEY',
-      'JWT_SECRET',
-      'SOVEREIGN_ADMIN_EMAILS',
-      'SOVEREIGN_DB_ENCRYPTION_KEY',
-      'MARSHALL_WALLET_PRIVATE_KEY',
-      'MAILERSEND_API_KEY',
-      'SMTP_PASS',
-      'WISE_API_TOKEN',
-      'STRIPE_SECRET_KEY',
-      'TWILIO_AUTH_TOKEN',
-      'PLAID_SECRET',
-      'FEDNOW_MTLS_CERTIFICATE_B64',
-      'BOC_LYNX_PARTICIPANT_SECRET',
-      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
-      'INTERAC_BULK_HMAC_SECRET',
-      'FIPS_HSM_PARTITION_PIN',
-      'TAPROOT_MUSIG2_MASTER_XPRV',
-      'SERVERLESS_EMAIL_API_KEY',
-      'DEALROOM_WEBHOOK_SECRET',
-      'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET',
-      'RUNNER_CONTROL_TOKEN',
-      'RUNNER_GITHUB_TOKEN'
-    ];
-
     let loadedCount = 0;
-    for (const key of knownKeys) {
+    for (const key of KNOWN_SECRET_KEYS) {
       const val = await this.getSecret(key);
       if (val) {
         loadedCount++;
@@ -126,7 +150,7 @@ class SovereignSecretsManager {
     }
 
     this.isInitialized = true;
-    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${knownKeys.length} configured operational secrets.`);
+    console.log(`[SECRETS-MANAGER] Startup initialization complete. Loaded ${loadedCount}/${KNOWN_SECRET_KEYS.length} configured operational secrets.`);
   }
 
   /**
@@ -168,11 +192,21 @@ class SovereignSecretsManager {
     return defaultValue;
   }
 
+  /** Presence only for a fixed caller's operational catalog. No provider
+   * request, initialization, cache refresh, raw value or environment write.
+   * A fresh cached value may be usable even if it is not loaded into env.
+   */
+  hasLoadedOperationalSetting(key: string): boolean {
+    const cached = this.cache.get(key);
+    return Boolean(cached && Date.now() - cached.fetchedAt < this.cacheTtlMs && cached.value.trim())
+      || Boolean(process.env[key]?.trim());
+  }
+
   /**
    * Manually sets or overrides a secret in the in-memory cache and environment.
    */
   setSecretInMemory(key: string, value: string): void {
-    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'local_encrypted_vault' });
+    this.cache.set(key, { value, fetchedAt: Date.now(), source: 'in_memory_override' });
     process.env[key] = value;
   }
 
@@ -180,9 +214,8 @@ class SovereignSecretsManager {
    * Mask sensitive keys for secure UI/API output.
    */
   maskSecret(val: string): string {
-    if (!val || val.length === 0) return '••••••••';
-    if (val.length <= 8) return '••••' + val.slice(-2);
-    return val.slice(0, 4) + '••••••••' + val.slice(-4);
+    // Never reveal prefixes or suffixes: even partial credential disclosure is sensitive.
+    return val && val.length > 0 ? '••••••••' : 'NOT_CONFIGURED';
   }
 
   /**
@@ -191,35 +224,14 @@ class SovereignSecretsManager {
   async getSecretsInventory(): Promise<SecretMetadata[]> {
     await this.initializeOnStartup();
 
-    const knownKeys = [
-      'SOVEREIGN_DB_ENCRYPTION_KEY',
-      'MARSHALL_WALLET_PRIVATE_KEY',
-      'MAILERSEND_API_KEY',
-      'SMTP_PASS',
-      'WISE_API_TOKEN',
-      'STRIPE_SECRET_KEY',
-      'TWILIO_AUTH_TOKEN',
-      'PLAID_SECRET',
-      'FEDNOW_MTLS_CERTIFICATE_B64',
-      'BOC_LYNX_PARTICIPANT_SECRET',
-      'SWIFT_SAG_PRIVATE_SIGNER_KEY',
-      'INTERAC_BULK_HMAC_SECRET',
-      'FIPS_HSM_PARTITION_PIN',
-      'TAPROOT_MUSIG2_MASTER_XPRV',
-      'SERVERLESS_EMAIL_API_KEY',
-      'DEALROOM_WEBHOOK_SECRET',
-      'NITRO_ENCLAVE_ROLE_ARN',
-      'FINTRAC_LVTR_REPORTING_SECRET'
-    ];
-
     const inventory: SecretMetadata[] = [];
-    for (const key of knownKeys) {
+    for (const key of KNOWN_SECRET_KEYS) {
       const val = await this.getSecret(key);
       const cached = this.cache.get(key);
       inventory.push({
         name: key,
         source: cached?.source || (val ? 'environment' : 'missing'),
-        lastRefreshedAt: new Date(cached?.fetchedAt || Date.now()).toISOString(),
+        lastRefreshedAt: cached?.fetchedAt ? new Date(cached.fetchedAt).toISOString() : 'Unknown',
         isMasked: Boolean(val && val.length > 0),
         valuePreview: val ? this.maskSecret(val) : 'NOT_CONFIGURED'
       });

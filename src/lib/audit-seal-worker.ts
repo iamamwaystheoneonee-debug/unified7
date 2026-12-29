@@ -10,7 +10,10 @@ self.onmessage = async (event: MessageEvent) => {
   if (type === 'COMPUTE_HMAC_SEAL') {
     try {
       const { txId, clearingReference, lynxPcrn, swiftUetr, amountCad, timestamp } = payload;
-      const hmacSecret = masterKey || 'sov_db_enc_key_998822110099887766554433221100';
+      if (typeof masterKey !== 'string' || masterKey.trim().length < 32) {
+        throw new Error('HMAC_MASTER_KEY_REQUIRED');
+      }
+      const hmacSecret = masterKey.trim();
 
       const signaturePayload = [
         String(txId || ''),
