@@ -500,6 +500,47 @@ async function main(recoveryOnly = false) {
     const inventory = await assets.json();
     assert(assets.ok && inventory.page.base === null && Array.isArray(inventory.page.rows), 'Expected a revisioned inventory.');
 
+    // These synthetic public fixtures are generated from arbitrary bytes, not wallet keys.
+    const btcFixture = 'bc1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5fcj4z3';
+    const btcLegacyFixture = '16L5yRNPTuciSgXGHqYwn9N6NeoKqopAu';
+    const solFixture = '4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw';
+    const uncommitted = { chain: 'ethereum', address: '0x' + 'ab'.repeat(20) };
+    const postBatch = (addresses: Array<{ chain: string; address: string }>, expected = registeredBody.scopeEmail) =>
+      fetch(base + '/api/assets/wallet-addresses', {
+        method: 'POST',
+        headers: { ...browserHeaders, 'Content-Type': 'application/json', 'X-U7-Expected-Account': expected },
+        body: JSON.stringify({ addresses })
+      });
+    const malformed = [
+      { chain: 'bitcoin', address: btcFixture.slice(0, -1) + 'q' },
+      { chain: 'bitcoin', address: btcLegacyFixture.slice(0, -1) + 'v' },
+      { chain: 'bitcoin', address: 'tb1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc5r7fxez' },
+      { chain: 'bitcoin', address: 'mfcHP2WMCVLsVZA8yrovmhMgxNFW9r98xw' },
+      { chain: 'bitcoin', address: 'BC1' + btcFixture.slice(3) },
+      { chain: 'solana', address: 'z'.repeat(32) },
+      { chain: 'solana', address: '1'.repeat(33) },
+      { chain: 'solana', address: 'JNArUumxYJcSQpbuxuroRZtcSMVLcy5WbYGt14SRm1Fv' }
+    ];
+    for (const entry of malformed) {
+      const rejected = await postBatch([uncommitted, entry]);
+      assert(rejected.status === 400 && (await rejected.json()).error === 'INVALID_PUBLIC_WALLET_ADDRESS',
+        'Malformed, wrong-network or non-32-byte public address must reject the entire watch batch.');
+    }
+    const validBatch = [uncommitted, { chain: 'bitcoin', address: btcFixture.toUpperCase() },
+      { chain: 'bitcoin', address: btcLegacyFixture }, { chain: 'solana', address: solFixture }];
+    const stale = await postBatch(validBatch, 'other@example.test');
+    assert(stale.status === 409, 'Valid mixed-chain registration must reject a mismatched account.');
+    const validRegistration = await postBatch(validBatch);
+    const receipt = await validRegistration.json();
+    assert(validRegistration.status === 200 && receipt.scopeEmail === registeredBody.scopeEmail &&
+      receipt.registered === 4 && receipt.added === 4 && receipt.ownership === 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' &&
+      receipt.balancesChanged === false,
+      'Valid mixed-chain watch batch must be atomic, account-scoped and not change balances.');
+    const replay = await postBatch([uncommitted, { chain: 'bitcoin', address: btcFixture },
+      { chain: 'bitcoin', address: btcLegacyFixture }, { chain: 'solana', address: solFixture }]);
+    assert(replay.status === 200 && (await replay.json()).added === 0,
+      'Replaying a batch with canonical Bech32 spelling must be idempotent.');
+
     const session = await fetch(`${base}/api/auth/session`, { headers: browserHeaders });
     assert(session.status === 204, `Expected an active browser session, got ${session.status}.`);
 
