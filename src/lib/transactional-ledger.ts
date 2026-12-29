@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { LedgerMutex } from './ledger-mutex.js';
+import { captureNativeRuntimeBindings, assertNativeRuntimeBindings, readExistingRegularFile } from '../../ops/termux/termux-startup-config.cjs';
 
 export interface LedgerEntryRecord {
   id: string;
@@ -27,6 +28,9 @@ export interface LedgerEntryRecord {
 export class TransactionalLedgerEngine {
   private static db: Database | null = null;
   private static initialized: boolean = false;
+  private static nativeBindings: ReturnType<typeof captureNativeRuntimeBindings> = null;
+  private static nativeFileDigest: string | null = null;
+  private static digest(bytes: Buffer): string { return crypto.createHash('sha256').update(bytes).digest('hex'); }
   private static getDbFilePath(): string {
     if (process.env.LEDGER_DB_PATH) {
       return process.env.LEDGER_DB_PATH;
@@ -42,16 +46,22 @@ export class TransactionalLedgerEngine {
    */
   public static async init(): Promise<Database> {
     if (this.db && this.initialized) {
+      assertNativeRuntimeBindings(this.nativeBindings);
       return this.db;
     }
 
     const dbPath = this.getDbFilePath();
 
     return await LedgerMutex.runLocked(async () => {
+      const nativeBindings = captureNativeRuntimeBindings();
       const SQL = await initSqlJs();
-      
+
       let fileBuffer: Buffer | null = null;
-      if (fs.existsSync(dbPath)) {
+      if (nativeBindings) {
+        assertNativeRuntimeBindings(nativeBindings);
+        if (nativeBindings.LEDGER_DB_PATH !== dbPath) throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+        fileBuffer = readExistingRegularFile(dbPath);
+      } else if (fs.existsSync(dbPath)) {
         // Read failures are fatal: preserve existing ledger and refuse empty fallback.
         fileBuffer = fs.readFileSync(dbPath);
       }
@@ -110,8 +120,12 @@ export class TransactionalLedgerEngine {
         initSchema(this.db);
       }
 
+      this.nativeBindings = nativeBindings;
+      this.nativeFileDigest = nativeBindings && fileBuffer ? this.digest(fileBuffer) : null;
       this.initialized = true;
-      this.persistToDisk();
+      // Existing native data is read-only during initialization. The in-memory
+      // schema is persisted only after an explicit successful transaction.
+      if (!nativeBindings) this.persistToDisk();
       return this.db;
     });
   }
@@ -230,6 +244,14 @@ export class TransactionalLedgerEngine {
         };
       } catch (err: any) {
         try { db.run('ROLLBACK'); } catch (e) {}
+        if (this.nativeBindings) {
+          // A failed durable write must not leave a committed in-memory result
+          // that a retry could incorrectly report as already persisted.
+          try { db.close(); } catch {}
+          this.db = null;
+          this.initialized = false;
+          this.nativeFileDigest = null;
+        }
         throw new Error(`[TransactionalLedgerEngine] Transaction rolled back: ${err.message}`);
       }
     });
@@ -287,6 +309,32 @@ export class TransactionalLedgerEngine {
    */
   private static persistToDisk(): void {
     if (!this.db) return;
+    if (this.nativeBindings) {
+      assertNativeRuntimeBindings(this.nativeBindings);
+      const dbPath = this.getDbFilePath();
+      if (this.nativeBindings.LEDGER_DB_PATH !== dbPath ||
+          this.digest(readExistingRegularFile(dbPath)) !== this.nativeFileDigest) {
+        throw new Error('TERMUX_TRANSACTIONAL_LEDGER_CHANGED');
+      }
+      const nextBytes = Buffer.from(this.db.export());
+      const tempPath = dbPath + '.' + crypto.randomUUID() + '.tmp';
+      let ownedTemp = false;
+      try {
+        const fd = fs.openSync(tempPath, 'wx', 0o600);
+        ownedTemp = true;
+        try { fs.writeFileSync(fd, nextBytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        assertNativeRuntimeBindings(this.nativeBindings);
+        if (this.digest(readExistingRegularFile(dbPath)) !== this.nativeFileDigest) {
+          throw new Error('TERMUX_TRANSACTIONAL_LEDGER_CHANGED');
+        }
+        fs.renameSync(tempPath, dbPath);
+        ownedTemp = false;
+        this.nativeFileDigest = this.digest(nextBytes);
+      } finally {
+        if (ownedTemp) fs.unlinkSync(tempPath);
+      }
+      return;
+    }
     try {
       const dbPath = this.getDbFilePath();
       const dbDir = path.dirname(dbPath);

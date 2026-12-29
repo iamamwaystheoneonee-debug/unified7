@@ -106,11 +106,11 @@ function validateNativeStorePaths(env, fileSystem) {
     try {
       if (snapshot.stat.nlink !== 1n || snapshot.stat.size > 64n * 1024n * 1024n) throw new Error();
       const record = JSON.parse(readExistingRegularFile(snapshotPath, fileSystem).toString('utf8'));
-      const b64 = (v,n) => typeof v === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(v) &&
-        Buffer.from(v,'base64').toString('base64') === v &&
-        (n === undefined ? Buffer.from(v,'base64').length > 0 : Buffer.from(v,'base64').length === n);
-      if (record.version !== 1 || record.algorithm !== 'aes-256-gcm' || !b64(record.salt,16) ||
-          !b64(record.iv,12) || !b64(record.tag,16) || !b64(record.ciphertext)) throw new Error();
+      const hex = (v,n) => typeof v === 'string' && v.length === n * 2 && /^[a-f0-9]+$/i.test(v);
+      const b64 = v => typeof v === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(v) &&
+        Buffer.from(v,'base64').toString('base64') === v && Buffer.from(v,'base64').length > 0;
+      if (record.version !== 1 || record.algorithm !== 'aes-256-gcm' || !hex(record.salt,16) ||
+          !hex(record.iv,12) || !hex(record.tag,16) || !b64(record.ciphertext)) throw new Error();
     } catch { throw new Error('TERMUX_STARTUP_SNAPSHOT_INVALID: existing file is not a recognized protected snapshot.'); }
   }
 }
@@ -139,6 +139,9 @@ function bindExistingTermuxCredentials(termuxHome, repoRoot, env, fileSystem = f
 function excludeTermuxDatabaseUrl(env = process.env) {
   delete env.DATABASE_URL;
   delete env.UNIFIED7_DATABASE_URL;
+  // Native snapshot storage is file-only. Do not inherit a hosted D1 endpoint.
+  delete env.ASSET_SYNC_REMOTE_URL;
+  delete env.ASSET_SYNC_REMOTE_TOKEN;
 }
 
 function nativeTermuxHome(executable = process.execPath, platform = process.platform) {
@@ -221,7 +224,7 @@ function prepareTermuxStartup(env = process.env, repoRoot = __dirname, executabl
     try { settings = (dotenv || require('dotenv')).parse(fileSystem.readFileSync(credentials.source)); }
     catch { throw new Error('CREDENTIAL_BOOTSTRAP_FAILED: existing protected configuration could not be loaded.'); }
     for (const [key, value] of Object.entries(settings)) {
-      if (['DATABASE_URL', 'UNIFIED7_DATABASE_URL', 'SOVEREIGN_LEDGER_BACKEND', 'U7_NATIVE_FILE_RUNTIME_PREPARED'].includes(key)) continue;
+      if (['DATABASE_URL', 'UNIFIED7_DATABASE_URL', 'ASSET_SYNC_REMOTE_URL', 'ASSET_SYNC_REMOTE_TOKEN', 'SOVEREIGN_LEDGER_BACKEND', 'U7_NATIVE_FILE_RUNTIME_PREPARED'].includes(key)) continue;
       if (env[key] === undefined) env[key] = value;
     }
   }
@@ -230,8 +233,11 @@ function prepareTermuxStartup(env = process.env, repoRoot = __dirname, executabl
 
 function preparedTermuxOwnerLedgerPath(env = process.env, executable = process.execPath,
   platform = process.platform, fileSystem = fs) {
-  if (!isNativeTermuxRuntime(executable, platform)) return null;
-  if (env.U7_NATIVE_FILE_RUNTIME_PREPARED !== '1' || env.SOVEREIGN_LEDGER_BACKEND !== 'file' ||
+  if (!isNativeTermuxRuntime(executable, platform)) {
+    if (platform === 'android') throw new Error('TERMUX_STARTUP_UNSUPPORTED_ANDROID_RUNTIME');
+    return null;
+  }
+  if (env.U7_NATIVE_FILE_RUNTIME_PREPARED !== '1' || env.SOVEREIGN_LEDGER_BACKEND !== 'file' || env.PAYOUT_QUEUE_WORKER_ENABLED !== 'false' ||
       !['127.0.0.1', 'localhost', '::1'].includes(env.SOVEREIGN_BIND_HOST)) {
     throw new Error('TERMUX_STARTUP_REQUIRED: start the existing native runtime with start.cjs.');
   }
@@ -242,7 +248,7 @@ function preparedTermuxOwnerLedgerPath(env = process.env, executable = process.e
 
 const nativeBindingKeys = ['HOME','SOVEREIGN_DB_FILE_PATH','LEDGER_DB_PATH','SOVEREIGNS_INTERBANK_VAULT_DB',
   'ASSET_SYNC_SNAPSHOT_PATH','SOVEREIGN_CREDENTIALS_FILE','SOVEREIGN_LEDGER_BACKEND',
-  'SOVEREIGN_BIND_HOST','PAYOUT_QUEUE_WORKER_ENABLED','U7_NATIVE_FILE_RUNTIME_PREPARED'];
+  'SOVEREIGN_BIND_HOST','PORT','PAYOUT_QUEUE_WORKER_ENABLED','U7_NATIVE_FILE_RUNTIME_PREPARED'];
 function captureNativeRuntimeBindings(env = process.env, executable = process.execPath,
   platform = process.platform, fileSystem = fs) {
   if (!preparedTermuxOwnerLedgerPath(env, executable, platform, fileSystem)) return null;
@@ -266,7 +272,7 @@ async function syncHostedTerminalSecrets(bindings, sync) {
 // already loaded its selected file; repeating dotenv would reintroduce hosted URLs.
 function loadServerRuntimeConfiguration(env = process.env, repoRoot = process.cwd(),
   executable = process.execPath, platform = process.platform, fileSystem = fs, dotenv = require('dotenv')) {
-  if (isNativeTermuxRuntime(executable, platform)) {
+  if (platform === 'android') {
     preparedTermuxOwnerLedgerPath(env, executable, platform, fileSystem);
     return { credentialFile: String(env.SOVEREIGN_CREDENTIALS_FILE || '').trim() || null };
   }

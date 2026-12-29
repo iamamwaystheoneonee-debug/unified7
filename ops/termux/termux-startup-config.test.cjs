@@ -235,8 +235,8 @@ test('native snapshot may use a valid new path, rejects repeated-boundary collis
     configureTermuxRuntimePaths(env2,f.repo,f.executable,'android');
     fs.writeFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,'unrelated fixture');
     assert.throws(() => preparedTermuxOwnerLedgerPath(env2,f.executable,'android'),/SNAPSHOT_INVALID/);
-    const bytes=JSON.stringify({version:1,algorithm:'aes-256-gcm',salt:Buffer.alloc(16).toString('base64'),
-      iv:Buffer.alloc(12).toString('base64'),tag:Buffer.alloc(16).toString('base64'),ciphertext:Buffer.from('fixture').toString('base64')});
+    const bytes=JSON.stringify({version:1,algorithm:'aes-256-gcm',salt:Buffer.alloc(16).toString('hex'),
+      iv:Buffer.alloc(12).toString('hex'),tag:Buffer.alloc(16).toString('hex'),ciphertext:Buffer.from('fixture').toString('base64')});
     fs.writeFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,bytes);
     assert.equal(preparedTermuxOwnerLedgerPath(env2,f.executable,'android'),owner);
     assert.equal(fs.readFileSync(env2.ASSET_SYNC_SNAPSHOT_PATH,'utf8'),bytes);
@@ -326,4 +326,101 @@ test('native malformed or empty owner state and missing-file race reject without
     assert.equal(fs.existsSync(owner),false);
     assert.equal(fs.existsSync(path.join(path.dirname(owner),'bootstrap.lock')),false);
   } finally { fs.rmSync(f.root,{recursive:true,force:true}); }
+});
+
+test('native secret initialization never invokes remote PIN export and rejects changed protected bindings', async () => {
+  const f=fixture();
+  const {captureNativeRuntimeBindings,assertNativeRuntimeBindings,syncHostedTerminalSecrets}=require('./termux-startup-config.cjs');
+  try {
+    const env={SOV_PIN:'synthetic-pin',DATABASE_URL:'fixture',ASSET_SYNC_REMOTE_URL:'https://fixture.invalid',ASSET_SYNC_REMOTE_TOKEN:'fixture'};
+    prepareTermuxStartup(env,f.repo,f.executable,'android');
+    assert.equal(env.DATABASE_URL,undefined);
+    assert.equal(env.ASSET_SYNC_REMOTE_URL,undefined);
+    assert.equal(env.ASSET_SYNC_REMOTE_TOKEN,undefined);
+    const bindings=captureNativeRuntimeBindings(env,f.executable,'android');
+    let calls=0;
+    assert.equal(await syncHostedTerminalSecrets(bindings,()=>{calls++;}),false);
+    assert.equal(calls,0);
+    env.DATABASE_URL='late-fixture';
+    env.ASSET_SYNC_REMOTE_URL='https://late-fixture.invalid';
+    env.ASSET_SYNC_REMOTE_TOKEN='late-fixture';
+    assertNativeRuntimeBindings(bindings,env,f.executable,'android');
+    assert.equal(env.DATABASE_URL,undefined);
+    assert.equal(env.ASSET_SYNC_REMOTE_URL,undefined);
+    assert.equal(env.ASSET_SYNC_REMOTE_TOKEN,undefined);
+    env.PAYOUT_QUEUE_WORKER_ENABLED='true';
+    assert.throws(()=>assertNativeRuntimeBindings(bindings,env,f.executable,'android'),/PROTECTED_BINDINGS_CHANGED/);
+    assert.equal(await syncHostedTerminalSecrets(null,()=>{calls++;}),true);
+    assert.equal(calls,1);
+    assert.throws(()=>preparedTermuxOwnerLedgerPath({},'/unrecognized/android/node','android'),/UNSUPPORTED_ANDROID_RUNTIME/);
+    assert.equal(captureNativeRuntimeBindings({},'/usr/bin/node','linux'),null);
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('native transactional ledger inspection does not create or rewrite original SQLite bytes', async () => {
+  const f=fixture();
+  const SQL=await require('sql.js')();
+  const initial=new SQL.Database();
+  initial.run('CREATE TABLE wise_processed_events(event_id TEXT PRIMARY KEY); INSERT INTO wise_processed_events VALUES (\'fixture\');');
+  const bytes=Buffer.from(initial.export());
+  initial.close();
+  const transaction=path.join(f.home,'.unified7','data','ledger.sqlite');
+  const {spawnSync}=require('node:child_process');
+  const configModule=path.resolve(__dirname,'termux-startup-config.cjs');
+  const ledgerModule=require('node:url').pathToFileURL(path.resolve(__dirname,'../../src/lib/transactional-ledger.ts')).href;
+  const run=(action='')=>spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
+    import fs from 'node:fs'; import {createRequire} from 'node:module';
+    const require=createRequire(import.meta.url);
+    Object.defineProperty(process,'platform',{value:'android'});
+    Object.defineProperty(process,'execPath',{value:${JSON.stringify(f.executable)}});
+    require(${JSON.stringify(configModule)}).prepareTermuxStartup(process.env,${JSON.stringify(f.repo)});
+    ${action}
+    const {TransactionalLedgerEngine}=await import(${JSON.stringify(ledgerModule)});
+    await TransactionalLedgerEngine.init();
+  `],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8',env:{PATH:process.env.PATH,HOME:f.home,TMPDIR:process.env.TMPDIR||os.tmpdir(),NODE_ENV:'production'}});
+  try {
+    fs.writeFileSync(transaction,bytes);
+    const result=run();
+    assert.equal(result.status,0,result.stderr);
+    assert.deepEqual(fs.readFileSync(transaction),bytes);
+    const missing=run('fs.rmSync(process.env.LEDGER_DB_PATH);');
+    assert.notEqual(missing.status,0,missing.stdout);
+    assert.equal(fs.existsSync(transaction),false);
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
+});
+
+test('native snapshot store writes encrypted local fixture only despite late remote aliases', () => {
+  const f=fixture();
+  const {spawnSync}=require('node:child_process');
+  const configModule=path.resolve(__dirname,'termux-startup-config.cjs');
+  const snapshotModule=require('node:url').pathToFileURL(path.resolve(__dirname,'../../src/lib/unified-asset-snapshot-store.ts')).href;
+  const snapshot=path.join(f.home,'.unified7','data','unified7-asset-snapshots.enc');
+  try {
+    const result=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
+      import fs from 'node:fs'; import {createRequire} from 'node:module';
+      const require=createRequire(import.meta.url);
+      Object.defineProperty(process,'platform',{value:'android'});
+      Object.defineProperty(process,'execPath',{value:${JSON.stringify(f.executable)}});
+      require(${JSON.stringify(configModule)}).prepareTermuxStartup(process.env,${JSON.stringify(f.repo)});
+      const snapshot=await import(${JSON.stringify(snapshotModule)});
+      let remoteCalls=0;
+      globalThis.fetch=async()=>{remoteCalls++; throw new Error('unexpected remote request');};
+      process.env.ASSET_SYNC_REMOTE_URL='https://fixture.invalid';
+      process.env.ASSET_SYNC_REMOTE_TOKEN='fixture-token';
+      const output=await snapshot.saveEncryptedUnifiedAssetSnapshots({generatedAt:new Date().toISOString(),users:{fixture:{label:'fixture-only'}}});
+      if(output!==process.env.ASSET_SYNC_SNAPSHOT_PATH || remoteCalls!==0) throw new Error('wrong output destination');
+      require(${JSON.stringify(configModule)}).preparedTermuxOwnerLedgerPath();
+      const found=await snapshot.readEncryptedUnifiedAssetSnapshot('fixture');
+      if(found?.snapshot?.label!=='fixture-only' || remoteCalls!==0) throw new Error('readback failure');
+      process.env.ASSET_SYNC_SNAPSHOT_PATH=process.env.SOVEREIGN_DB_FILE_PATH;
+      try {await snapshot.saveEncryptedUnifiedAssetSnapshots({}); throw new Error('unguarded overwrite');}
+      catch(e) {if(!String(e.message).includes('PROTECTED_BINDINGS_CHANGED')) throw e;}
+    `],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8',env:{PATH:process.env.PATH,HOME:f.home,
+      TMPDIR:process.env.TMPDIR||os.tmpdir(),NODE_ENV:'production',SOVEREIGN_ENCRYPTION_KEY:'synthetic-key-for-test-32-characters-minimum'}});
+    assert.equal(result.status,0,result.stderr);
+    const encrypted=fs.readFileSync(snapshot,'utf8');
+    assert.equal(JSON.parse(encrypted).algorithm,'aes-256-gcm');
+    assert.equal(encrypted.includes('fixture-only'),false);
+    assert.equal(fs.readFileSync(path.join(f.repo,'src','db','database.json'),'utf8'),'{}');
+  } finally {fs.rmSync(f.root,{recursive:true,force:true});}
 });

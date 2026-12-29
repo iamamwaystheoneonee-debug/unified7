@@ -113,14 +113,17 @@ import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/mars
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
 import { aiRouter } from './api/routes/aiRoutes.js';
-import { loadServerRuntimeConfiguration } from './ops/termux/termux-startup-config.cjs';
+import { loadServerRuntimeConfiguration, captureNativeRuntimeBindings, assertNativeRuntimeBindings, syncHostedTerminalSecrets } from './ops/termux/termux-startup-config.cjs';
 
 const { credentialFile: credentialsEnvPath } = loadServerRuntimeConfiguration(process.env, process.cwd(), process.execPath, process.platform, fs, dotenv);
+
+const nativeRuntimeBindings = captureNativeRuntimeBindings();
 
 const pendingOtps = new Map<string, { code: string, expires: number }>();
 
 if (credentialsEnvPath) {
-  console.log(`[Config] Loaded credentials file from ${credentialsEnvPath}`);
+  if (nativeRuntimeBindings) console.log('[Config] Existing native credentials configuration loaded.');
+  else console.log(`[Config] Loaded credentials file from ${credentialsEnvPath}`);
   initializeWiseEngine();
 }
 
@@ -1180,11 +1183,12 @@ async function initializeRuntimeSecrets() {
   }
 
   try {
-    await syncSecretsFromSovereignTerminal();
+    await syncHostedTerminalSecrets(nativeRuntimeBindings, syncSecretsFromSovereignTerminal);
   } catch (error: any) {
     logSystemEvent('WARNING', { message: 'Sovereign terminal secret sync skipped/failed', error: error?.message || 'unknown error' });
   }
 
+  assertNativeRuntimeBindings(nativeRuntimeBindings);
   SOVEREIGN_ENCRYPTION_KEY = requireStrongSecret('SOVEREIGN_ENCRYPTION_KEY');
   JWT_SECRET = requireStrongSecret('JWT_SECRET');
 
@@ -1215,7 +1219,7 @@ function requireStrongSecret(name: string, minLength = 32): string {
 
   const workspaceConfigKey = `${name}_WORKSPACE_CONFIG`;
   const workspaceConfigPath = path.join(process.cwd(), `${name.toLowerCase()}.txt`);
-  if (fs.existsSync(workspaceConfigPath)) {
+  if (!nativeRuntimeBindings && fs.existsSync(workspaceConfigPath)) {
     const fileValue = fs.readFileSync(workspaceConfigPath, 'utf8').trim();
     if (fileValue && fileValue.length >= minLength) {
       process.env[name] = fileValue;
@@ -11647,6 +11651,18 @@ function trustedInteracFrontendRedirect(candidate?: unknown): string {
 
 // Initialize local SQLite database for White-Label Gateway audit trailing
 function initializeInterbankVault() {
+  if (nativeRuntimeBindings) {
+    assertNativeRuntimeBindings(nativeRuntimeBindings);
+    const onOpen = (err: Error | null) => {
+      if (err) console.error('[Interbank] Native existing database unavailable.');
+      else console.log('[Interbank] Existing native database opened; no schema bootstrap.');
+    };
+    // The unavailable adapter cannot create files. The real driver must open
+    // with READWRITE only, never OPEN_CREATE, to preserve the existing store.
+    return typeof sqlite3.OPEN_READWRITE === 'number'
+      ? new sqlite3.Database(GATEWAY_DB_FILE, sqlite3.OPEN_READWRITE, onOpen)
+      : new sqlite3.Database(GATEWAY_DB_FILE, onOpen);
+  }
   const dbInstance = new sqlite3.Database(GATEWAY_DB_FILE, (err: Error | null) => {
     if (err) {
       console.error("Failed to connect to Sovereigns Interbank Vault SQLite:", err.message);
@@ -13441,6 +13457,7 @@ async function createAutomatedLedgerBackup(): Promise<void> {
 async function startServer() {
   await initializeRuntimeSecrets();
   await enforceProductionReadiness();
+  assertNativeRuntimeBindings(nativeRuntimeBindings);
 
   // =========================================================================
   // PRODUCTION WATCHDOGS & BACKGROUND WORKERS
@@ -15324,11 +15341,11 @@ async function startServer() {
             console.warn('[UNIFIED-ASSET-SYNC] Worker startup skipped', error instanceof Error ? error.message : 'unknown');
           }
         })();
-        startReconciliationEngine();
+        if (!nativeRuntimeBindings) startReconciliationEngine();
         startManualPayoutQueueWorker();
 
-        // Start deduplication pruning worker (every 24h)
-        (async () => {
+        // Hosted-only automatic deduplication pruning; do not delete from the original native ledger at startup.
+        if (!nativeRuntimeBindings) (async () => {
           try {
             const { pruneWebhookDeduplicationCache } = await import('./src/lib/prune-dedup-cache.js');
             const dbPath = process.env.LEDGER_DB_PATH || (fs.existsSync('/data') ? '/data/ledger.sqlite' : path.join(process.cwd(), 'ledger_atomic.sqlite'));
@@ -15353,7 +15370,7 @@ async function startServer() {
           : path.join(process.cwd(), 'sovereigns-banking-hub', 'backend', 'venv', 'bin', 'python');
         const scriptPath = path.join(process.cwd(), 'sovereigns-banking-hub', 'backend', 'app.py');
         
-        if (fs.existsSync(venvPython) && fs.existsSync(scriptPath)) {
+        if (!nativeRuntimeBindings && fs.existsSync(venvPython) && fs.existsSync(scriptPath)) {
           console.log(`[Interbank] Launching Python FastAPI sidecar from venv: ${venvPython}`);
           const child = spawn(venvPython, [scriptPath], { stdio: 'inherit' });
           child.on('error', (err) => {

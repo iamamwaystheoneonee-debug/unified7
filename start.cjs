@@ -20,7 +20,7 @@ if (missingArtifacts.length > 0) {
 
 if (process.platform === 'android') {
   const { prepareTermuxStartup } = require('./ops/termux/termux-startup-config.cjs');
-  prepareTermuxStartup(process.env, __dirname);
+  if (!prepareTermuxStartup(process.env, __dirname).configured) throw new Error('TERMUX_STARTUP_UNSUPPORTED_ANDROID_RUNTIME');
 }
 
 console.log('[Deploy Engine] Production artifacts verified. Launching dist/server.cjs...');

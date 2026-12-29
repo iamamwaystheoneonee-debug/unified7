@@ -1,7 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, writeFile, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { secretsManager } from './secrets-manager';
+import { captureNativeRuntimeBindings, assertNativeRuntimeBindings } from '../../ops/termux/termux-startup-config.cjs';
+
+const nativeSnapshotBindings = captureNativeRuntimeBindings();
 
 interface EncryptedSnapshotFile {
   version: 1;
@@ -30,6 +33,7 @@ function ephemeralSnapshotPath(): string {
 }
 
 function remoteSnapshotConfig(): { url: string; token: string } | null {
+  if (nativeSnapshotBindings) return null;
   const url = String(process.env.ASSET_SYNC_REMOTE_URL || '').trim().replace(/\/$/, '');
   const token = String(process.env.ASSET_SYNC_REMOTE_TOKEN || '').trim();
   if (!url && !token) return null;
@@ -58,9 +62,28 @@ async function remoteRequest(method: 'GET' | 'PUT', record?: EncryptedSnapshotFi
 }
 
 async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile): Promise<void> {
+  assertNativeRuntimeBindings(nativeSnapshotBindings);
+  if (nativeSnapshotBindings && path !== nativeSnapshotBindings.ASSET_SYNC_SNAPSHOT_PATH) {
+    throw new Error('TERMUX_STARTUP_PROTECTED_BINDINGS_CHANGED');
+  }
   const dir = dirname(path);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const tempPath = path + '.' + randomBytes(8).toString('hex') + '.tmp';
+  if (nativeSnapshotBindings) {
+    let ownedTemp = false;
+    try {
+      await writeFile(tempPath, JSON.stringify(record), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      ownedTemp = true;
+      await chmod(tempPath, 0o600);
+      assertNativeRuntimeBindings(nativeSnapshotBindings);
+      await rename(tempPath, path);
+      ownedTemp = false;
+      await chmod(path, 0o600);
+    } finally {
+      if (ownedTemp) await unlink(tempPath);
+    }
+    return;
+  }
   await writeFile(tempPath, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
   await chmod(tempPath, 0o600);
   await rename(tempPath, path);
@@ -69,6 +92,7 @@ async function writeEncryptedRecord(path: string, record: EncryptedSnapshotFile)
 
 /** Encrypts the per-user snapshot map before it leaves the application process. */
 export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Promise<string> {
+  assertNativeRuntimeBindings(nativeSnapshotBindings);
   const salt = randomBytes(16);
   const iv = randomBytes(12);
   const key = await getEncryptionKey(salt);
@@ -104,6 +128,7 @@ export async function saveEncryptedUnifiedAssetSnapshots(payload: unknown): Prom
 /** Returns null for absent/expired snapshots; authentication failures never return plaintext. */
 export async function readEncryptedUnifiedAssetSnapshot<T = any>(userId: string, maxAgeMs = 20 * 60 * 1000): Promise<{ snapshot: T; generatedAt: string; ageMs: number } | null> {
   try {
+    assertNativeRuntimeBindings(nativeSnapshotBindings);
     let record: EncryptedSnapshotFile | undefined;
     if (remoteSnapshotConfig()) {
       record = await remoteRequest('GET') as EncryptedSnapshotFile | undefined;
