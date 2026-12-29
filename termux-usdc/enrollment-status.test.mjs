@@ -1,16 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, unlinkSync, symlinkSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, unlinkSync, symlinkSync, linkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {classifyEnrollment, classifySignerConfiguration, enrollmentStatus, inspectEnrollment} from './enrollment-status.mjs'
 
-const fixture={from:'0x'+'12'.repeat(20),binding:{alias:'synthetic',challenge:'synthetic'},box:{salt:'s',ciphertextHex:'never-return',saltHex:'x',ivHex:'x'},contacts:[]}
+const fixture={from:'0x'+'12'.repeat(20),binding:{alias:'u7-'+'ab'.repeat(16),challenge:'cd'.repeat(32)},box:{salt:'ef'.repeat(32),ciphertextHex:'10'.repeat(32),saltHex:'20'.repeat(16),ivHex:'30'.repeat(12)},contacts:[]}
 test('legacy and sealed V2 format are distinguished, but source remains unverified',()=>{
   assert.equal(classifyEnrollment(fixture),'LEGACY_ENCRYPTED_ENVELOPE_UNVERIFIED')
   assert.equal(classifyEnrollment({...fixture,version:2}),'SEALED_V2_SOURCE_UNVERIFIED')
   assert.equal(classifyEnrollment({...fixture,version:99}),'UNRECOGNIZED_ENVELOPE')
   assert.equal(classifyEnrollment({version:2}),'UNRECOGNIZED_ENVELOPE')
+  for (const [key,bad] of [['salt','00'],['salt','aa'.repeat(31)+'a\n'],['saltHex','ff'.repeat(15)],['ivHex','00'.repeat(13)],['ciphertextHex','ab1'],['ciphertextHex','dd'.repeat(16)+'d\n'],['ciphertextHex','dd'.repeat(15)]])
+    assert.equal(classifyEnrollment({...fixture,box:{...fixture.box,[key]:bad}}),'UNRECOGNIZED_ENVELOPE')
+  for (const [key,bad] of [['alias','fake'],['challenge','abc']])
+    assert.equal(classifyEnrollment({...fixture,binding:{...fixture.binding,[key]:bad}}),'UNRECOGNIZED_ENVELOPE')
 })
 test('only an explicitly configured exact loopback URL receives an unverified configuration label',()=>{
   assert.equal(classifySignerConfiguration(undefined),'UNSET')
@@ -47,6 +51,28 @@ test('bounded read-only inspection of synthetic files preserves envelope and rej
     symlinkSync(target,file)
     assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
     unlinkSync(file)
+    linkSync(target,file)
+    assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
+    unlinkSync(file)
+    mkdirSync(file,{mode:0o700})
+    assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
+    rmSync(file,{recursive:true})
+    writeFileSync(file,contents,{mode:0o600})
+    chmodSync(dir,0o777)
+    assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
+    chmodSync(dir,0o755)
+    assert.equal(inspectEnrollment(root),'SEALED_V2_SOURCE_UNVERIFIED')
+    chmodSync(base,0o777)
+    assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
+    chmodSync(base,0o700)
+    rmSync(dir,{recursive:true})
+    const alias=join(root,'synthetic-dir')
+    mkdirSync(alias,{mode:0o700})
+    writeFileSync(join(alias,'wallet.json'),contents,{mode:0o600})
+    symlinkSync(alias,dir)
+    assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
+    unlinkSync(dir)
+    mkdirSync(dir,{mode:0o700})
     writeFileSync(file,Buffer.alloc(1024*1024+1),{mode:0o600})
     assert.equal(inspectEnrollment(root),'UNAVAILABLE_OR_UNSAFE')
   } finally { rmSync(root,{recursive:true,force:true}) }
