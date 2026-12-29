@@ -8,8 +8,8 @@ import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
 import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
-import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
-import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
+import { auditBitcoinAddressUtxos, btcBalanceToSats, isBitcoinAddress } from '../src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaWallet, isSolanaPublicKey } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
@@ -176,10 +176,13 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
       const chain = String(entry?.chain || '').toLowerCase();
       const address = String(entry?.address || '').trim();
       const ok = chain === 'ethereum' ? /^0x[a-fA-F0-9]{40}$/.test(address)
-        : chain === 'bitcoin' ? (/^(bc1|tb1)[ac-hj-np-z02-9]{11,71}$/i.test(address) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(address))
-        : chain === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) : false;
+        : chain === 'bitcoin' ? isBitcoinAddress(address, process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet')
+        : chain === 'solana' ? isSolanaPublicKey(address) : false;
       if (!ok) return res.status(400).json({ success: false, error: 'INVALID_PUBLIC_WALLET_ADDRESS', message: 'One or more addresses failed network-format validation.' });
-      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address });
+      // Bech32 accepts either all upper- or all lower-case; validation rejects mixed case.
+      // Base58 Bitcoin and Solana public keys are case-sensitive; preserve their spelling.
+      const canonical = chain === 'bitcoin' && /^(bc1|tb1)/i.test(address) ? address.toLowerCase() : address;
+      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address: canonical });
     }
     const inserted = db.registerWatchAddresses(String(req.user.id), valid);
     console.info('[U7_SYNC] authenticated public watch registration', { requested: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' });
