@@ -280,7 +280,7 @@ async function main(recoveryOnly = false) {
     assert(restricted.ok && restricted.headers.get('cache-control')?.includes('no-store'),
       'Connection metadata must remain available and uncached before MFA.');
     const restrictedPage = await restricted.json();
-    for (const id of ['encryptedMemory', 'ledgerHistory', 'trustMesh', 'providerReferences']) {
+    for (const id of ['encryptedMemory', 'ledgerHistory', 'trustMesh', 'providerReferences', 'ownerBinding', 'credentialConfiguration', 'credentialCoverage', 'credentialCustody', 'executionReadiness']) {
       assert(restrictedPage.rows.some((r:any) => r.id === id && r.status === 'MFA required'),
         'Password-only sessions must not read restricted metadata.');
     }

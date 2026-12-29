@@ -4,6 +4,10 @@ import { mergeSync, type SyncPage } from './merge-sync';
 import { startOwnerSync } from './owner-sync-scheduler';
 import { registeredEvmAddresses } from './local-vault-startup';
 
+import { readExistingVaultStartup } from './existing-vault-startup';
+import { listVaultMetadata } from './vault-storage';
+import { projectOwnershipEvidence, projectSpendabilityEvidence } from './ownership-signing-readiness';
+
 type Scope = { authenticated: boolean; email: string };
 type State = { scope: Scope; status: string; connections?: SyncPage; updated?: Date; registeredAddresses?: string[] };
 export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, valid: () => boolean,
@@ -27,12 +31,13 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
         return;
       }
       const active = () => !signal.aborted && current();
+      let evidenceRows: Array<{id:string; status:string}> = [];
       const show = (status: string) => {
         let deviceVoice = 'Browser settings inaccessible';
         try { deviceVoice = localStorage.getItem('u7_avery_voice_settings') ? 'Saved on device' : 'Device defaults'; }
         catch { /* Browser privacy mode can disable storage. */ }
         set({ scope, status, updated, registeredAddresses: status === 'Refreshed' ? registeredAddresses : undefined, connections: connections && {
-          ...connections, rows: [...connections.rows, {id:'deviceVoice', status:deviceVoice}]
+          ...connections, rows: [...connections.rows, {id:'deviceVoice', status:deviceVoice}, ...(status === 'Refreshed' ? evidenceRows : [])]
         } });
       };
       show('Refreshing');
@@ -64,6 +69,7 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
         if (active()) show('Session check required');
         return;
       }
+      let publishedSnapshot: unknown;
       let failed = false;
       let conflict = false;
       try {
@@ -81,11 +87,13 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
         if (!page && Array.isArray(metadata.observations)) {
           inventory = undefined;
           registeredAddresses = registeredEvmAddresses(metadata);
+          publishedSnapshot = metadata;
           publish(metadata);
         } else {
           inventory = mergeSync(inventory, page);
           const snapshot = {...metadata, observations:inventory.rows};
           registeredAddresses = registeredEvmAddresses(snapshot);
+          publishedSnapshot = snapshot;
           publish(snapshot);
         }
       } catch (error) {
@@ -96,6 +104,35 @@ export function useOwnerSync(scope: Scope, auth: () => Record<string,string>, va
       if (failed) {
         show(conflict ? 'Revision conflict · retry scheduled' : 'Partial refresh · retry scheduled');
         throw Error('SYNC_INCOMPLETE');
+      }
+      // Supplemental account-scoped reads never retrieve credentials or issue signing requests.
+      // Require the current MFA session and configured principal match before inspecting vault metadata.
+      const principalMatches = connections?.rows.some(row => row.id === 'ownerBinding' &&
+        row.status === 'Authenticated account matches configured principal; asset ownership not asserted');
+      const mfaVerified = connections?.rows.some(row => row.id === 'sessionMfa' && row.status === 'verified');
+      if (principalMatches && mfaVerified) {
+        async function readEvidence(path: string) {
+          const response = await fetch(buildApiUrl(path), {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]), headers: auth(),
+            credentials: 'include', cache: 'no-store', redirect: 'error'
+          });
+          if (!active() || !response.ok) throw Error('EVIDENCE_UNAVAILABLE');
+          return response.json();
+        }
+        const [vault, rails] = await Promise.allSettled([
+          readExistingVaultStartup({
+            scopeEmail: scope.email, isCurrent: active,
+            readRegistered: () => readEvidence('/api/assets/registered-wallets'),
+            listMetadata: () => listVaultMetadata({requireRecordIdentity:true})
+          }),
+          readEvidence('/api/transactions/spendability')
+        ]);
+        if (!active()) return;
+        const values = {
+          ...projectOwnershipEvidence(vault.status === 'fulfilled' ? vault.value : null, publishedSnapshot),
+          ...projectSpendabilityEvidence(rails.status === 'fulfilled' ? rails.value : null)
+        };
+        evidenceRows = Object.entries(values).map(([id,status]) => ({id,status}));
       }
       updated = new Date();
       show('Refreshed');
