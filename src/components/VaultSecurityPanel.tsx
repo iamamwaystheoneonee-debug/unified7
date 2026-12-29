@@ -26,6 +26,7 @@ import {
   Fingerprint
 } from 'lucide-react';
 import { ethers } from 'ethers';
+import { quoteEvmTransfer, requireReviewedEvmQuote, type EvmTransferIntent, type EvmTransferQuote } from '../lib/evm-transfer-quote';
 import { 
   generateAndVaultBip39Wallet, 
   exportEncryptedKeystore,
@@ -49,6 +50,7 @@ import {
 } from '../lib/wormhole-bridge';
 import { KeystoreBackupModal } from './KeystoreBackupModal';
 
+const CANONICAL_VAULT_USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
 const VAULT_PROOF_SIGNER = '0x4d88CBF1dcBc0eC58799EE7C3eDB3F554B52cfB7';
 const VAULT_PROOF_HASH = '0x4c31a83fab6fb2d96993477a551d92482658adf81d4b56eed3df17854cb58f4c';
 
@@ -91,8 +93,10 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
   const [vaultSendRecipient, setVaultSendRecipient] = useState<string>('');
   const [vaultSendAmount, setVaultSendAmount] = useState<string>('');
   const [vaultSendAsset, setVaultSendAsset] = useState<'ETH' | 'USDC'>('ETH');
-  const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC' } | null>(null);
+  const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC'; draftKey: string; quote: EvmTransferQuote } | null>(null);
+  const [isVaultQuotePending, setIsVaultQuotePending] = useState(false);
   const [isVaultSendPending, setIsVaultSendPending] = useState<boolean>(false);
+  const vaultSendInFlight = useRef(false);
   const [isRegisteringWatchAddress, setIsRegisteringWatchAddress] = useState<boolean>(false);
 
   // Wormhole Cross-Chain Bridging State
@@ -107,6 +111,11 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
   const selectedVault = vaults.find((v) => v.id === selectedVaultId);
   const selectedVaultRef = useRef(selectedVault);
   selectedVaultRef.current = selectedVault;
+  const vaultSendDraftKey = JSON.stringify([selectedVaultId, selectedVault?.address, vaultSendAsset, vaultSendAmount, vaultSendRecipient]);
+  const vaultSendDraftRef = useRef(vaultSendDraftKey);
+  vaultSendDraftRef.current = vaultSendDraftKey;
+  const makeVaultIntent = (asset: 'ETH' | 'USDC', from: string, recipient: string, amount: string): EvmTransferIntent =>
+    ({chainId: 1, from, recipient, amount, token:asset === 'USDC' ? {address:CANONICAL_VAULT_USDC, decimals:6}:null});
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const currentScopedSelection = () => scopedVaultIsCurrent(startupSelection, selectedVaultRef.current,
@@ -507,7 +516,13 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
 
   // Sign directly from the already-unlocked IndexedDB vault. The private key
   // remains in this browser tab and is never posted to the application server.
-  const handleReviewVaultSend = () => {
+  const handleReviewVaultSend = async () => {
+    const draftKey = vaultSendDraftKey;
+    setIsVaultQuotePending(true);
+    setVaultSendReview(null);
+    setError(null);
+    setSuccessMessage(null);
+    const current = () => mounted.current && currentScopedSelection() && vaultSendDraftRef.current === draftKey;
     try {
       requireCurrentScope();
       if (!decryptedSecrets || !selectedVault?.address) {
@@ -515,21 +530,23 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
       }
       const recipient = ethers.getAddress(vaultSendRecipient.trim());
       const amount = vaultSendAmount.trim();
-      if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-        throw new Error('Enter a valid amount greater than zero.');
-      }
-      setVaultSendReview({ recipient, amount, asset: vaultSendAsset });
-      setError(null);
-      setSuccessMessage('Review the recipient, amount, and network below. Nothing has been signed or sent yet.');
+      const rpc = new ethers.JsonRpcProvider('https://ethereum-rpc.publicnode.com');
+      const quote = await quoteEvmTransfer(rpc,makeVaultIntent(vaultSendAsset,selectedVault.address,recipient,amount));
+      if (!current()) return;
+      setVaultSendReview({ recipient, amount, asset: vaultSendAsset, draftKey, quote });
+      if (!quote.sufficient) setError('Vault ETH balance is insufficient for the amount and maximum network fee.');
+      else setSuccessMessage('Review the recipient, amount, and maximum network fee below. Nothing has been signed or sent yet.');
     } catch (err: any) {
-      setVaultSendReview(null);
-      setError(err?.message || 'Unable to prepare vault transfer.');
+      if (current()) setError(err?.shortMessage || err?.message || 'Unable to prepare vault transfer.');
+    } finally {
+      if (mounted.current) setIsVaultQuotePending(false);
     }
   };
 
   const handleConfirmVaultSend = async () => {
-    if (!vaultSendReview || !decryptedSecrets || !selectedVault?.address) return;
-    if (!currentScopedSelection()) { setVaultSendReview(null); return; }
+    if (vaultSendInFlight.current || !vaultSendReview || !decryptedSecrets || !selectedVault?.address) return;
+    if (!currentScopedSelection() || vaultSendDraftRef.current !== vaultSendReview.draftKey) { setVaultSendReview(null); return; }
+    vaultSendInFlight.current = true;
     setIsVaultSendPending(true);
     setError(null);
     setSuccessMessage(null);
@@ -552,47 +569,31 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
 
       const recipient = ethers.getAddress(vaultSendReview.recipient);
       const expectedSigner = ethers.getAddress(signerAddress);
+      const intent = makeVaultIntent(vaultSendReview.asset, signerAddress, recipient, vaultSendReview.amount);
+      const fresh = await quoteEvmTransfer(rpc, intent);
+      requireCurrentScope();
+      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey) throw new Error('Transfer changed. Review it again before signing.');
+      // Never sign a more expensive or expired quote; leave the fresh review
+      // visible so the user can make the same confirmation on the new terms.
+      if (fresh.maxFeeWei > vaultSendReview.quote.maxFeeWei || vaultSendReview.quote.expiresAt <= Date.now()) {
+        setVaultSendReview({ ...vaultSendReview, quote:fresh });
+        throw new Error('Network fee review updated. Confirm the new maximum fee before signing.');
+      }
+      const overrides = requireReviewedEvmQuote(vaultSendReview.quote,fresh,intent);
+      requireCurrentScope();
+      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey) throw new Error('Transfer changed. Review it again before signing.');
       let expectedTarget = recipient;
       let nativeAmount: bigint | undefined;
       let tx: ethers.TransactionResponse;
       if (vaultSendReview.asset === 'ETH') {
-        const value = ethers.parseEther(vaultSendReview.amount);
-        nativeAmount = value;
-        const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice ?? 0n;
-        const gasLimit = await rpc.estimateGas({ from: signerAddress, to: vaultSendReview.recipient, value });
-        const balance = await rpc.getBalance(signerAddress);
-        if (balance < value + gasLimit * gasPrice) {
-          throw new Error('Vault ETH balance is insufficient for the amount plus estimated network fee.');
-        }
-        requireCurrentScope(); // Recheck after network awaits, before any broadcast.
-        tx = await signer.sendTransaction({ to: vaultSendReview.recipient, value, gasLimit });
+        nativeAmount = fresh.amountRaw;
+        tx = await signer.sendTransaction({ to: recipient, value: nativeAmount, ...overrides });
       } else {
-        const tokenAddress = ethers.getAddress('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
-        const token = new ethers.Contract(
-          tokenAddress,
-          ['function decimals() view returns (uint8)', 'function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)'],
-          signer
-        );
+        const tokenAddress = ethers.getAddress(CANONICAL_VAULT_USDC);
+        const token = new ethers.Contract(tokenAddress,
+          ['function transfer(address,uint256) returns (bool)'],signer);
         expectedTarget = tokenAddress;
-        if (!(await rpc.getCode(tokenAddress)).length || (await rpc.getCode(tokenAddress)) === '0x') {
-          throw new Error('The canonical USDC contract is not present on the selected network.');
-        }
-        const decimals = Number(await token.decimals());
-        if (decimals !== 6) throw new Error('Unexpected USDC contract decimals; refusing to submit.');
-        const value = ethers.parseUnits(vaultSendReview.amount, decimals);
-        const tokenBalance = await token.balanceOf(signerAddress);
-        if (tokenBalance < value) throw new Error('Vault USDC balance is insufficient.');
-        const fee = await rpc.getFeeData();
-        const gasPrice = fee.maxFeePerGas ?? fee.gasPrice;
-        if (!gasPrice || gasPrice <= 0n) throw new Error('Ethereum fee data is unavailable; refusing to estimate an unsafe fee.');
-        const gasLimit = await token.transfer.estimateGas(vaultSendReview.recipient, value);
-        const nativeBalance = await rpc.getBalance(signerAddress);
-        if (nativeBalance < gasLimit * gasPrice) {
-          throw new Error('Vault ETH balance is insufficient to pay the USDC transfer network fee.');
-        }
-        requireCurrentScope();
-        tx = await token.transfer(vaultSendReview.recipient, value, { gasLimit });
+        tx = await token.transfer(recipient,fresh.amountRaw,overrides);
       }
 
       submittedHash = tx.hash;
@@ -647,6 +648,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
         }
       }
     } finally {
+      vaultSendInFlight.current = false;
       if (currentScopedSelection()) setIsVaultSendPending(false);
     }
   };
@@ -1263,18 +1265,18 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
             {!vaultSendReview ? (
               <button
                 onClick={handleReviewVaultSend}
-                disabled={isVaultSendPending || !vaultSendAmount || !vaultSendRecipient}
+                disabled={isVaultSendPending || isVaultQuotePending || !vaultSendAmount || !vaultSendRecipient}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs font-medium rounded-lg"
               >
-                Review transfer
+                {isVaultQuotePending ? 'Checking live fee…' : 'Review transfer'}
               </button>
             ) : (
               <div className="rounded-lg border border-amber-700/50 bg-amber-950/20 p-3 space-y-3">
-                <p className="text-xs text-amber-100">Confirm on Ethereum mainnet: send <strong>{vaultSendReview.amount} {vaultSendReview.asset}</strong> from <span className="font-mono">{selectedVault.address}</span> to <span className="font-mono break-all">{vaultSendReview.recipient}</span>. Network fees are additional.</p>
+                <p className="text-xs text-amber-100">Confirm on Ethereum mainnet: send <strong>{vaultSendReview.amount} {vaultSendReview.asset}</strong> from <span className="font-mono">{selectedVault.address}</span> to <span className="font-mono break-all">{vaultSendReview.recipient}</span>. Maximum network fee: <strong>{ethers.formatEther(vaultSendReview.quote.maxFeeWei)} ETH</strong>. {vaultSendReview.asset === 'ETH' ? `Maximum total: ${ethers.formatEther(vaultSendReview.quote.nativeTotalWei)} ETH.` : `Total: ${vaultSendReview.amount} USDC + up to ${ethers.formatEther(vaultSendReview.quote.maxFeeWei)} ETH.`} Actual mined fee can be lower; no fee sponsorship is assumed.</p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={handleConfirmVaultSend}
-                    disabled={isVaultSendPending}
+                    disabled={isVaultSendPending || !vaultSendReview.quote.sufficient}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold rounded-lg"
                   >
                     {isVaultSendPending ? 'Signing / confirming…' : 'Confirm and sign transfer'}
