@@ -45,7 +45,7 @@ const handlerEnd = walletSource.indexOf('  const handleAvalanchePreflight', hand
 assert(handlerStart >= 0 && handlerEnd > handlerStart);
 const ts = await import('typescript');
 const handler = ts.transpileModule(walletSource.slice(handlerStart, handlerEnd), { compilerOptions: {target: ts.ScriptTarget.ES2022} }).outputText;
-const makeHandler = new Function('fixture', `const {recipientAddress,sendAmount,selectedNetwork,selectedToken,getResilientProvider,activeRpc,isBrowserWalletConnected,browserWalletAccount,window,ethers,walletAddress,clientPrivateKey,localStorage,COMMON_ERC20_TOKENS,userImportedTokens,setIsSending,setTxError,setTxSuccessHash,onTransactionSuccess,onAddTransaction,getTokenUnitPrice,fetchBlockchainBalances,sendIntent,reviewedFee,sendDraftKey,sendDraftRef,sendMounted,sendInFlight,sendQuoteDraftRef,setSendQuote,quoteEvmTransfer,requireReviewedEvmQuote}=fixture; ${handler} return handleSendTransaction;`);
+const makeHandler = new Function('fixture', `const {recipientAddress,sendAmount,selectedNetwork,selectedToken,getResilientProvider,activeRpc,isBrowserWalletConnected,browserWalletAccount,window,ethers,walletAddress,clientPrivateKey,localStorage,COMMON_ERC20_TOKENS,userImportedTokens,setIsSending,setTxError,setTxSuccessHash,onTransactionSuccess,onAddTransaction,getTokenUnitPrice,fetchBlockchainBalances,sendIntent,reviewedFee,sendDraftKey,sendDraftRef,sendMounted,sendInFlight,sendQuoteDraftRef,setSendQuote,quoteEvmTransfer,requireReviewedEvmQuote,extraL2FeePossible,l2AcknowledgedQuoteRef,localKeyGeneration,localKeyStorageBound,localKeyInitialPropBound,initialKeyPropRef}=fixture; ${handler} return handleSendTransaction;`);
 const from = '0x' + '11'.repeat(20);
 const recipient = '0x' + '22'.repeat(20);
 const tokenAddress = '0x' + '33'.repeat(20);
@@ -70,16 +70,21 @@ function mockQuoteRpc(chainId = 1, fee = 2n, balance = ethers.parseEther('100'))
 async function reviewFixture(intent:EvmTransferIntent, fee=2n) {
   return quoteEvmTransfer(mockQuoteRpc(intent.chainId,fee) as any,intent);
 }
-async function runSendFixture({displayed=from, token=false, receipt, chainId=1, mined=minedNative, liveFee=2n, stale=false, draftChanged=false, concurrent=false}: {displayed?: string; token?: boolean; receipt: any; chainId?: number; mined?: any; liveFee?:bigint; stale?:boolean; draftChanged?:boolean; concurrent?:boolean}) {
+async function runSendFixture({displayed=from, token=false, receipt, chainId=1, mined=minedNative, liveFee=2n, stale=false, draftChanged=false, concurrent=false,ackL2=false,expireDuringAccountCheck=false,local=false,localRevoked=false,legacyRemoved=false}: {displayed?: string; token?: boolean; receipt: any; chainId?: number; mined?: any; liveFee?:bigint; stale?:boolean; draftChanged?:boolean; concurrent?:boolean;ackL2?:boolean;expireDuringAccountCheck?:boolean;local?:boolean;localRevoked?:boolean;legacyRemoved?:boolean}) {
   const result = {submitted: 0, success: 0, error: ''};
   const transaction = { hash, wait: async () => receipt };
-  const signer = {getAddress: async () => from, sendTransaction: async () => {result.submitted++; return transaction;}};
-  const rpc = {...mockQuoteRpc(chainId,liveFee), getTransaction: async (requestedHash: string) => {assert.equal(requestedHash, hash); return mined;}};
+  const localKeyGeneration={current:1}, localKeyStorageBound={current:legacyRemoved}, localKeyInitialPropBound={current:false}, initialKeyPropRef={current:undefined};
+  const localFixtureKey='synthetic local fixture';
+  let storedKey:string|null=localFixtureKey;
+  const signer = {getAddress: async () => from, sendTransaction: async (tx:any) => {assert.equal(tx.chainId,BigInt(chainId));result.submitted++; return transaction;}};
+  const rpc = {...mockQuoteRpc(chainId,liveFee), estimateGas:async(req:any)=>{if(localRevoked) localKeyGeneration.current++; if(legacyRemoved) storedKey=null; return mockQuoteRpc(chainId,liveFee).estimateGas(req);}, getTransaction: async (requestedHash: string) => {assert.equal(requestedHash, hash); return mined;}};
   class BrowserProvider { getSigner = async () => signer; getNetwork = rpc.getNetwork; }
-  class Contract { transfer = async () => {result.submitted++; return transaction;}; }
+  class Contract { transfer = async (_recipient:any,_amount:any,overrides:any) => {assert.equal(overrides.chainId,BigInt(chainId));result.submitted++; return transaction;}; }
+  class LocalWallet { address=from; getAddress=signer.getAddress; sendTransaction=signer.sendTransaction; }
   const sendIntent:EvmTransferIntent={chainId,from:displayed,recipient,amount:'1',token:token?{address:tokenAddress,decimals:6}:null};
   const reviewedFee=await reviewFixture(sendIntent); if(stale) reviewedFee.expiresAt=0;
-  const send = makeHandler({sendIntent,reviewedFee,sendDraftKey:'fixture',sendDraftRef:{current:draftChanged?'changed':'fixture'},sendMounted:{current:true},sendInFlight:{current:false},sendQuoteDraftRef:{current:'fixture'},setSendQuote:()=>{},quoteEvmTransfer,requireReviewedEvmQuote,recipientAddress: recipient,sendAmount:'1',selectedNetwork:{chainId,name:'Synthetic fixture',symbol:'ETH'},selectedToken:token?'TOKEN':'ETH',getResilientProvider:async () => ({provider:rpc}),activeRpc:null,isBrowserWalletConnected:true,browserWalletAccount:from,window:{ethereum:{request:async({method}:any)=>method==='eth_accounts'?[from]:'0x'+chainId.toString(16)}},ethers:{...ethers,BrowserProvider,Contract},walletAddress:displayed,clientPrivateKey:null,localStorage:{getItem:()=>null},COMMON_ERC20_TOKENS:[{chainId,symbol:'TOKEN',address:tokenAddress,decimals:6}],userImportedTokens:[],setIsSending:()=>{},setTxError:(error:string|null)=>{result.error=error||'';},setTxSuccessHash:()=>{},onTransactionSuccess:()=>{result.success++;},onAddTransaction:()=>{},getTokenUnitPrice:()=>0,fetchBlockchainBalances:()=>{}});
+  const extraL2FeePossible=[10,8453,42161].includes(chainId);
+  const send = makeHandler({extraL2FeePossible,l2AcknowledgedQuoteRef:{current:ackL2?reviewedFee:null},localKeyGeneration,localKeyStorageBound,localKeyInitialPropBound,initialKeyPropRef,sendIntent,reviewedFee,sendDraftKey:'fixture',sendDraftRef:{current:draftChanged?'changed':'fixture'},sendMounted:{current:true},sendInFlight:{current:false},sendQuoteDraftRef:{current:'fixture'},setSendQuote:()=>{},quoteEvmTransfer,requireReviewedEvmQuote,recipientAddress: recipient,sendAmount:'1',selectedNetwork:{chainId,name:'Synthetic fixture',symbol:'ETH'},selectedToken:token?'TOKEN':'ETH',getResilientProvider:async () => ({provider:rpc}),activeRpc:null,isBrowserWalletConnected:!local,browserWalletAccount:local?null:from,window:{ethereum:{request:async({method}:any)=>{if(expireDuringAccountCheck) reviewedFee.expiresAt=0;return method==='eth_accounts'?[from]:'0x'+chainId.toString(16);}}},ethers:{...ethers,BrowserProvider,Contract,Wallet:LocalWallet},walletAddress:displayed,clientPrivateKey:local?localFixtureKey:null,localStorage:{getItem:()=>storedKey},COMMON_ERC20_TOKENS:[{chainId,symbol:'TOKEN',address:tokenAddress,decimals:6}],userImportedTokens:[],setIsSending:()=>{},setTxError:(error:string|null)=>{result.error=error||'';},setTxSuccessHash:()=>{},onTransactionSuccess:()=>{result.success++;},onAddTransaction:()=>{},getTokenUnitPrice:()=>0,fetchBlockchainBalances:()=>{}});
   if(concurrent) await Promise.all([send({preventDefault:()=>{}}),send({preventDefault:()=>{}})]);
   else await send({preventDefault:()=>{}});
   return result;
@@ -106,7 +111,9 @@ for (const candidate of [{...tokenReceipt,logs:[]},{...tokenReceipt,logs:[transf
 }
 assert.equal((await runSendFixture({token:true,receipt:tokenReceipt})).success,1,'A matching token receipt should report success');
 assert.equal((await runSendFixture({chainId:43114,receipt:nativeReceipt})).submitted,0,'Avalanche remains behind its existing preflight gate');
-for (const options of [{liveFee:3n},{stale:true},{draftChanged:true}]) assert.equal((await runSendFixture({receipt:nativeReceipt,...options})).submitted,0,'No submission after increased or stale quote or draft change');
+for (const options of [{liveFee:3n},{stale:true},{draftChanged:true},{expireDuringAccountCheck:true},{local:true,localRevoked:true},{local:true,legacyRemoved:true},{chainId:10}]) assert.equal((await runSendFixture({receipt:nativeReceipt,...options})).submitted,0,'No submission after increased/stale quote, authorization removal, or missing L2 acknowledgement');
+assert.equal((await runSendFixture({receipt:nativeReceipt,local:true})).submitted,1,'Unchanged explicit local signer still submits');
+assert.equal((await runSendFixture({receipt:{...nativeReceipt},chainId:10,ackL2:true,mined:{...minedNative,chainId:10n}})).success,1,'Explicitly acknowledged L2 execution fee preserves existing exact receipt flow');
 console.log('PASS: generic EVM send checks displayed signer and mined receipts without widening supported networks.');
 
 // Exercise the original local-vault handler using synthetic provider, signer and
@@ -117,20 +124,21 @@ const vaultStart = vaultSource.indexOf('  const handleConfirmVaultSend = async (
 const vaultEnd = vaultSource.indexOf('  // Register only the public address', vaultStart);
 assert(vaultStart >= 0 && vaultEnd > vaultStart);
 const vaultHandler = ts.transpileModule(vaultSource.slice(vaultStart, vaultEnd), {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
-const makeVaultHandler = new Function('fixture', `const {vaultSendReview,decryptedSecrets,selectedVault,currentScopedSelection,setVaultSendReview,setIsVaultSendPending,setError,setSuccessMessage,setTxHash,ethers,requireCurrentScope,STANDARD_HD_DERIVATION_PATH,createDeterministicSigner,setVaultSendAmount,fetchLiveBalances,vaultSendDraftRef,mounted,vaultSendInFlight,makeVaultIntent,quoteEvmTransfer,requireReviewedEvmQuote,CANONICAL_VAULT_USDC}=fixture; ${vaultHandler} return handleConfirmVaultSend;`);
+const makeVaultHandler = new Function('fixture', `const {vaultSendReview,decryptedSecrets,selectedVault,currentScopedSelection,setVaultSendReview,setIsVaultSendPending,setError,setSuccessMessage,setTxHash,ethers,requireCurrentScope,STANDARD_HD_DERIVATION_PATH,createDeterministicSigner,setVaultSendAmount,fetchLiveBalances,vaultSendDraftRef,mounted,vaultSendInFlight,vaultUnlockGeneration,makeVaultIntent,quoteEvmTransfer,requireReviewedEvmQuote,CANONICAL_VAULT_USDC}=fixture; ${vaultHandler} return handleConfirmVaultSend;`);
 const canonicalUsdc = ethers.getAddress('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
 const vaultTokenLog = (value: bigint) => ({address:canonicalUsdc,...transferInterface.encodeEventLog(transferInterface.getEvent('Transfer')!, [from,recipient,value])});
 const vaultTokenReceipt = {...nativeReceipt,to:canonicalUsdc,logs:[vaultTokenLog(1_000_000n)]};
-async function runVaultFixture({asset='ETH',receipt, mined=minedNative, scope=true, signerAddress=from, scopeAfterRead=true,liveFee=2n,stale=false,draftChanged=false,concurrent=false}: {asset?:'ETH'|'USDC';receipt:any;mined?:any;scope?:boolean;signerAddress?:string;scopeAfterRead?:boolean;liveFee?:bigint;stale?:boolean;draftChanged?:boolean;concurrent?:boolean}) {
+async function runVaultFixture({asset='ETH',receipt, mined=minedNative, scope=true, signerAddress=from, scopeAfterRead=true,liveFee=2n,stale=false,draftChanged=false,concurrent=false,lockDuringQuote=false}: {asset?:'ETH'|'USDC';receipt:any;mined?:any;scope?:boolean;signerAddress?:string;scopeAfterRead?:boolean;liveFee?:bigint;stale?:boolean;draftChanged?:boolean;concurrent?:boolean;lockDuringQuote?:boolean}) {
   const result = {submitted:0,confirmed:false,error:'',hash:'',refreshed:0};
   let selectionCurrent=scope;
   const transaction={hash,wait:async()=>receipt};
-  const submit=async()=>{result.submitted++;return transaction;};
+  const vaultUnlockGeneration={current:1};
+  const submit=async(tx:any)=>{assert.equal(tx.chainId,1n);result.submitted++;return transaction;};
   class JsonRpcProvider {
     getNetwork=async()=>({chainId:1n});
     getFeeData=mockQuoteRpc(1,liveFee).getFeeData;
     call=mockQuoteRpc().call;
-    estimateGas=async()=>21000n;
+    estimateGas=async()=>{if(lockDuringQuote) vaultUnlockGeneration.current+=2; return 21000n;};
     getBalance=async()=>ethers.parseEther('100');
     getCode=async()=>'0x01';
     getTransaction=async(requestedHash:string)=>{assert.equal(requestedHash,hash);selectionCurrent=scopeAfterRead;return mined;};
@@ -138,11 +146,11 @@ async function runVaultFixture({asset='ETH',receipt, mined=minedNative, scope=tr
   class Contract {
     decimals=async()=>6n;
     balanceOf=async()=>100_000_000n;
-    transfer=Object.assign(submit,{estimateGas:async()=>65000n});
+    transfer=async(_recipient:any,_amount:any,overrides:any)=>submit(overrides);
   }
   const makeVaultIntent=(asset:'ETH'|'USDC',from:string,recipient:string,amount:string):EvmTransferIntent=>({chainId:1,from,recipient,amount,token:asset==='USDC'?{address:canonicalUsdc,decimals:6}:null});
   const quote=await reviewFixture(makeVaultIntent(asset,from,recipient,'1')); if(stale) quote.expiresAt=0;
-  const execute = makeVaultHandler({vaultSendDraftRef:{current:draftChanged?'changed':'fixture'},mounted:{current:true},vaultSendInFlight:{current:false},makeVaultIntent,quoteEvmTransfer,requireReviewedEvmQuote,CANONICAL_VAULT_USDC:canonicalUsdc,vaultSendReview:{asset,amount:'1',recipient,draftKey:'fixture',quote},decryptedSecrets:{privateKey:'non-secret synthetic fixture'},selectedVault:{address:from},currentScopedSelection:()=>selectionCurrent,setVaultSendReview:()=>{},setIsVaultSendPending:()=>{},setError:(error:string|null)=>{result.error=error||'';},setSuccessMessage:(message:string|null)=>{result.confirmed=Boolean(message?.startsWith('Confirmed on Ethereum'));},setTxHash:(next:string|null)=>{result.hash=next||'';},ethers:{...ethers,JsonRpcProvider,Contract},requireCurrentScope:()=>{assert(selectionCurrent);},STANDARD_HD_DERIVATION_PATH:'fixture',createDeterministicSigner:()=>({getAddress:async()=>signerAddress,sendTransaction:submit}),setVaultSendAmount:()=>{},fetchLiveBalances:async()=>{result.refreshed++;}});
+  const execute = makeVaultHandler({vaultSendDraftRef:{current:draftChanged?'changed':'fixture'},mounted:{current:true},vaultSendInFlight:{current:false},vaultUnlockGeneration,makeVaultIntent,quoteEvmTransfer,requireReviewedEvmQuote,CANONICAL_VAULT_USDC:canonicalUsdc,vaultSendReview:{asset,amount:'1',recipient,draftKey:'fixture',unlockGeneration:1,quote},decryptedSecrets:{privateKey:'non-secret synthetic fixture'},selectedVault:{address:from},currentScopedSelection:()=>selectionCurrent,setVaultSendReview:()=>{},setIsVaultSendPending:()=>{},setError:(error:string|null)=>{result.error=error||'';},setSuccessMessage:(message:string|null)=>{result.confirmed=Boolean(message?.startsWith('Confirmed on Ethereum'));},setTxHash:(next:string|null)=>{result.hash=next||'';},ethers:{...ethers,JsonRpcProvider,Contract},requireCurrentScope:()=>{assert(selectionCurrent);},STANDARD_HD_DERIVATION_PATH:'fixture',createDeterministicSigner:()=>({getAddress:async()=>signerAddress,sendTransaction:submit}),setVaultSendAmount:()=>{},fetchLiveBalances:async()=>{result.refreshed++;}});
   if(concurrent) await Promise.all([execute(),execute()]); else await execute();
   return result;
 }
@@ -170,7 +178,7 @@ assert.equal((await runVaultFixture({asset:'USDC',receipt:vaultTokenReceipt})).c
 assert.equal((await runVaultFixture({receipt:nativeReceipt,scope:false})).submitted,0);
 assert.equal((await runVaultFixture({receipt:nativeReceipt,signerAddress:different})).submitted,0);
 assert.equal((await runVaultFixture({receipt:nativeReceipt,scopeAfterRead:false})).confirmed,false,'Scope changes during chain readback must not be reported to a different selected vault');
-for(const options of [{liveFee:3n},{stale:true},{draftChanged:true}]) assert.equal((await runVaultFixture({receipt:nativeReceipt,...options})).submitted,0,'Original vault never submits stale, changed or costlier fee reviews');
+for(const options of [{liveFee:3n},{stale:true},{draftChanged:true},{lockDuringQuote:true}]) assert.equal((await runVaultFixture({receipt:nativeReceipt,...options})).submitted,0,'Original vault never submits stale, changed or costlier fee reviews');
 const nativeIntent:EvmTransferIntent={chainId:1,from,recipient,amount:'1',token:null};
 const nativeQuote=await reviewFixture(nativeIntent);
 assert.equal(nativeQuote.nativeTotalWei,ethers.parseEther('1')+42_000n);

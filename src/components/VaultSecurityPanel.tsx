@@ -58,7 +58,14 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
   const [vaults, setVaults] = useState<VaultMetadata[]>([]);
   const [selectedVaultId, setSelectedVaultId] = useState<string>('');
   const [passphrase, setPassphrase] = useState<string>('');
-  const [decryptedSecrets, setDecryptedSecrets] = useState<VaultSecrets | null>(null);
+  const [decryptedSecrets, setDecryptedSecretsState] = useState<VaultSecrets | null>(null);
+  // A non-secret generation invalidates every pending review when the vault
+  // is locked, unlock is attempted again, or decrypted material is replaced.
+  const vaultUnlockGeneration = useRef(0);
+  const setDecryptedSecrets = useCallback((next:VaultSecrets | null) => {
+    vaultUnlockGeneration.current += 1;
+    setDecryptedSecretsState(next);
+  },[]);
   const [showPhrase, setShowPhrase] = useState<boolean>(false);
   const [revealedPrivateKey, setRevealedPrivateKey] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -93,7 +100,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
   const [vaultSendRecipient, setVaultSendRecipient] = useState<string>('');
   const [vaultSendAmount, setVaultSendAmount] = useState<string>('');
   const [vaultSendAsset, setVaultSendAsset] = useState<'ETH' | 'USDC'>('ETH');
-  const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC'; draftKey: string; quote: EvmTransferQuote } | null>(null);
+  const [vaultSendReview, setVaultSendReview] = useState<{ recipient: string; amount: string; asset: 'ETH' | 'USDC'; draftKey: string; unlockGeneration: number; quote: EvmTransferQuote } | null>(null);
   const [isVaultQuotePending, setIsVaultQuotePending] = useState(false);
   const [isVaultSendPending, setIsVaultSendPending] = useState<boolean>(false);
   const vaultSendInFlight = useRef(false);
@@ -242,7 +249,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
     setError(null);
     try {
       const result = await generateAndVaultBip39Wallet(
-        `Primary Vault (${new Date().toLocaleDateString()})`,
+        `Independent Vault (${new Date().toLocaleDateString()})`,
         passphrase,
         { coinSymbol: 'ETH', network: 'Ethereum' }
       );
@@ -394,7 +401,10 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
       return;
     }
 
-    // Clear any previously revealed key before attempting another unlock.
+    // Invalidate prior unlocked authority before any asynchronous unlock.
+    setDecryptedSecrets(null);
+    setVaultSendReview(null);
+    const attemptGeneration = vaultUnlockGeneration.current;
     setRevealedPrivateKey(null);
     setIsLoading(true);
     setError(null);
@@ -406,16 +416,18 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
         // deterministic signer loader; no challenge, proof, or signature is produced.
         const unlockGeneration = refreshSequence.current;
         const { secrets, metadata } = await getVaultDeterministicSigner(selectedVaultId, passphrase);
-        if (refreshSequence.current !== unlockGeneration || !currentScopedSelection() || !scopeSelectedVaultMetadata(startupSelection, [metadata]).length)
+        if (vaultUnlockGeneration.current !== attemptGeneration || refreshSequence.current !== unlockGeneration || !currentScopedSelection() || !scopeSelectedVaultMetadata(startupSelection, [metadata]).length)
           throw new Error('Existing vault selection changed');
         setDecryptedSecrets(secrets);
       } else {
         const { secrets } = await loadAndDecryptVault(selectedVaultId, passphrase);
+        if (!mounted.current || vaultUnlockGeneration.current !== attemptGeneration || selectedVaultRef.current?.id !== selectedVaultId) return;
         setDecryptedSecrets(secrets);
       }
       setShowPhrase(false);
       setSuccessMessage('Vault successfully unlocked and decrypted in memory.');
     } catch (err: any) {
+      if (!mounted.current || vaultUnlockGeneration.current !== attemptGeneration) return;
       setRevealedPrivateKey(null);
       setError('Incorrect passphrase or corrupted vault record.');
       setDecryptedSecrets(null);
@@ -518,11 +530,12 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
   // remains in this browser tab and is never posted to the application server.
   const handleReviewVaultSend = async () => {
     const draftKey = vaultSendDraftKey;
+    const unlockGeneration = vaultUnlockGeneration.current;
     setIsVaultQuotePending(true);
     setVaultSendReview(null);
     setError(null);
     setSuccessMessage(null);
-    const current = () => mounted.current && currentScopedSelection() && vaultSendDraftRef.current === draftKey;
+    const current = () => mounted.current && currentScopedSelection() && vaultSendDraftRef.current === draftKey && vaultUnlockGeneration.current === unlockGeneration;
     try {
       requireCurrentScope();
       if (!decryptedSecrets || !selectedVault?.address) {
@@ -533,7 +546,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
       const rpc = new ethers.JsonRpcProvider('https://ethereum-rpc.publicnode.com');
       const quote = await quoteEvmTransfer(rpc,makeVaultIntent(vaultSendAsset,selectedVault.address,recipient,amount));
       if (!current()) return;
-      setVaultSendReview({ recipient, amount, asset: vaultSendAsset, draftKey, quote });
+      setVaultSendReview({ recipient, amount, asset: vaultSendAsset, draftKey, unlockGeneration, quote });
       if (!quote.sufficient) setError('Vault ETH balance is insufficient for the amount and maximum network fee.');
       else setSuccessMessage('Review the recipient, amount, and maximum network fee below. Nothing has been signed or sent yet.');
     } catch (err: any) {
@@ -545,7 +558,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
 
   const handleConfirmVaultSend = async () => {
     if (vaultSendInFlight.current || !vaultSendReview || !decryptedSecrets || !selectedVault?.address) return;
-    if (!currentScopedSelection() || vaultSendDraftRef.current !== vaultSendReview.draftKey) { setVaultSendReview(null); return; }
+    if (!currentScopedSelection() || vaultSendDraftRef.current !== vaultSendReview.draftKey || vaultUnlockGeneration.current !== vaultSendReview.unlockGeneration) { setVaultSendReview(null); return; }
     vaultSendInFlight.current = true;
     setIsVaultSendPending(true);
     setError(null);
@@ -572,7 +585,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
       const intent = makeVaultIntent(vaultSendReview.asset, signerAddress, recipient, vaultSendReview.amount);
       const fresh = await quoteEvmTransfer(rpc, intent);
       requireCurrentScope();
-      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey) throw new Error('Transfer changed. Review it again before signing.');
+      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey || vaultUnlockGeneration.current !== vaultSendReview.unlockGeneration) throw new Error('Transfer or unlocked vault changed. Review it again before signing.');
       // Never sign a more expensive or expired quote; leave the fresh review
       // visible so the user can make the same confirmation on the new terms.
       if (fresh.maxFeeWei > vaultSendReview.quote.maxFeeWei || vaultSendReview.quote.expiresAt <= Date.now()) {
@@ -581,7 +594,7 @@ export const VaultSecurityPanel: React.FC<{ startupSelection?: StartupVaultSelec
       }
       const overrides = requireReviewedEvmQuote(vaultSendReview.quote,fresh,intent);
       requireCurrentScope();
-      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey) throw new Error('Transfer changed. Review it again before signing.');
+      if (!mounted.current || vaultSendDraftRef.current !== vaultSendReview.draftKey || vaultUnlockGeneration.current !== vaultSendReview.unlockGeneration) throw new Error('Transfer or unlocked vault changed. Review it again before signing.');
       let expectedTarget = recipient;
       let nativeAmount: bigint | undefined;
       let tx: ethers.TransactionResponse;

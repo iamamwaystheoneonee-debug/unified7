@@ -259,10 +259,23 @@ export default function BlockchainWalletComponent({
   const [activeRpc, setActiveRpc] = useState<string>(selectedNetwork.rpcUrl);
 
   // Signing is opt-in: use a supplied key or legacy local value, never a seeded development key.
-  const [clientPrivateKey, setClientPrivateKey] = useState<string>(() => {
+  const [clientPrivateKey, setClientPrivateKeyState] = useState<string>(() => {
     const existing = initialPrivateKey || localStorage.getItem('web3_active_private_key');
     return existing || '';
   });
+  // No key is added to a draft or quote. Track only authorization generation
+  // and whether an existing legacy storage entry is the active source.
+  const localKeyGeneration = useRef(0);
+  const localKeyStorageBound = useRef(!initialPrivateKey);
+  const localKeyInitialPropBound = useRef(Boolean(initialPrivateKey));
+  const initialKeyPropRef = useRef(initialPrivateKey);
+  initialKeyPropRef.current = initialPrivateKey;
+  const setClientPrivateKey = (value:string, storageBound = false) => {
+    localKeyGeneration.current += 1;
+    localKeyStorageBound.current = storageBound;
+    localKeyInitialPropBound.current = false;
+    setClientPrivateKeyState(value);
+  };
   const [showPrivateKeyInput, setShowPrivateKeyInput] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<boolean>(false);
@@ -319,6 +332,9 @@ export default function BlockchainWalletComponent({
   const [sendQuote, setSendQuote] = useState<EvmTransferQuote | null>(null);
   const [sendQuoteError, setSendQuoteError] = useState<string | null>(null);
   const [isSendQuoting, setIsSendQuoting] = useState(false);
+  const [l2AcknowledgedQuote,setL2AcknowledgedQuoteState] = useState<EvmTransferQuote | null>(null);
+  const l2AcknowledgedQuoteRef = useRef<EvmTransferQuote | null>(null);
+  const setL2AcknowledgedQuote = (quote:EvmTransferQuote | null) => { l2AcknowledgedQuoteRef.current=quote; setL2AcknowledgedQuoteState(quote); };
   const [recipientAddress, setRecipientAddress] = useState<string>('');
   const [sendAmount, setSendAmount] = useState<string>('');
   const [memoNote, setMemoNote] = useState<string>('');
@@ -662,7 +678,7 @@ export default function BlockchainWalletComponent({
   const handleGenerateNewKeypair = () => {
     try {
       const randomWallet = ethers.Wallet.createRandom();
-      setClientPrivateKey(randomWallet.privateKey);
+      setClientPrivateKey(randomWallet.privateKey,true);
       setWalletAddress(randomWallet.address);
       if (onAddressChange) onAddressChange(randomWallet.address);
       localStorage.setItem('web3_active_private_key', randomWallet.privateKey);
@@ -875,7 +891,13 @@ export default function BlockchainWalletComponent({
     }
 
     if (!sendIntent || !reviewedFee || !reviewedFee.sufficient) { setTxError('Review the live fee and available balances before signing.'); return; }
+    if (extraL2FeePossible && l2AcknowledgedQuoteRef.current !== reviewedFee) { setTxError('Acknowledge the additional chain data fees before signing.'); return; }
     const submittedDraftKey = sendDraftKey;
+    const submittedKeyGeneration = localKeyGeneration.current;
+    const submittedStorageBound = localKeyStorageBound.current;
+    const submittedInitialPropBound = localKeyInitialPropBound.current;
+    const submittedInitialKey = initialKeyPropRef.current;
+    let localKeyUsed: string | null = null;
     sendInFlight.current = true;
     setIsSending(true);
     setTxError(null);
@@ -905,10 +927,18 @@ export default function BlockchainWalletComponent({
           throw new Error(`Wallet network mismatch: connected chain ${network.chainId}, expected ${selectedNetwork.chainId} (${selectedNetwork.name}). Switch the wallet network and retry.`);
         }
       } else {
-        const keyToUse = clientPrivateKey || localStorage.getItem('web3_active_private_key');
+        // The initial state already loads the existing opt-in legacy entry.
+        // Do not fall back to it after the user clears the current key.
+        const keyToUse = clientPrivateKey;
+        if (localKeyGeneration.current !== submittedKeyGeneration || initialKeyPropRef.current !== submittedInitialKey ||
+            (submittedInitialPropBound && initialKeyPropRef.current !== keyToUse) ||
+            (submittedStorageBound && localStorage.getItem('web3_active_private_key') !== keyToUse)) {
+          throw new Error('Local signing authorization changed. Review again before signing.');
+        }
         if (!keyToUse) {
           throw new Error('No signer available. Connect an external wallet or explicitly provide an authorized signing key. No fallback key is used.');
         }
+        localKeyUsed = keyToUse;
         const explicitSigner = new ethers.Wallet(keyToUse, provider);
         if (explicitSigner.address.toLowerCase() !== walletAddress.toLowerCase()) {
           throw new Error('The supplied signing key does not match the displayed wallet address. Transaction blocked.');
@@ -931,7 +961,6 @@ export default function BlockchainWalletComponent({
         sendQuoteDraftRef.current = submittedDraftKey; setSendQuote(fresh);
         throw new Error('Network fee review updated. Confirm the new maximum fee before signing.');
       }
-      const overrides = requireReviewedEvmQuote(reviewedFee,fresh,intent);
       if (isBrowserWalletConnected) {
         const injected = (window as any).ethereum;
         const [accounts,chainHex] = await Promise.all([
@@ -942,6 +971,15 @@ export default function BlockchainWalletComponent({
           throw new Error('Wallet account or network changed. Review again before signing.');
       }
       if (!sendMounted.current || sendDraftRef.current !== submittedDraftKey) throw new Error('Transfer changed. Review it again before signing.');
+      if (localKeyUsed !== null && (localKeyGeneration.current !== submittedKeyGeneration ||
+          initialKeyPropRef.current !== submittedInitialKey ||
+          (submittedInitialPropBound && initialKeyPropRef.current !== localKeyUsed) ||
+          (submittedStorageBound && localStorage.getItem('web3_active_private_key') !== localKeyUsed)))
+        throw new Error('Local signing authorization changed. Review again before signing.');
+      if (extraL2FeePossible && l2AcknowledgedQuoteRef.current !== reviewedFee)
+        throw new Error('Acknowledge the additional chain data fees before signing.');
+      // Final quote check after all asynchronous account/network rechecks.
+      const overrides = requireReviewedEvmQuote(reviewedFee,fresh,intent);
       let txHash = '';
       let receipt: ethers.TransactionReceipt | null;
       let expectedTarget = recipient;
@@ -1473,7 +1511,7 @@ export default function BlockchainWalletComponent({
                     {isSendQuoting ? 'Checking live network fee…' : reviewedFee ? <>
                       <div>Maximum execution fee: {ethers.formatEther(reviewedFee.maxFeeWei)} {selectedNetwork.symbol}</div>
                       <div>{reviewedFee.tokenAddress ? `Total: ${sendAmount} ${selectedToken} + up to ${ethers.formatEther(reviewedFee.maxFeeWei)} ${selectedNetwork.symbol}` : `Execution total: up to ${ethers.formatEther(reviewedFee.nativeTotalWei)} ${selectedNetwork.symbol}`}</div>
-                      {extraL2FeePossible && <div>Additional chain data fees may apply; this is not an all-in fee cap.</div>}
+                      {extraL2FeePossible && <label className="flex gap-2 items-start"><input type="checkbox" checked={l2AcknowledgedQuote === reviewedFee} disabled={isSending} onChange={e => setL2AcknowledgedQuote(e.target.checked ? reviewedFee : null)} /><span>I understand additional chain data fees may apply and are not included in this execution-fee cap.</span></label>}
                       <div>{reviewedFee.sufficient ? 'Asset and execution gas balances sufficient for this estimate.' : 'Insufficient native gas balance.'} No sponsorship is assumed.</div>
                     </> : (sendQuoteError || 'Enter recipient and amount for a live fee preview.')}
                   </div>
@@ -1508,7 +1546,7 @@ export default function BlockchainWalletComponent({
               </div>
 
               <button
-                disabled={isSending || isSendQuoting || !reviewedFee?.sufficient || !sendAmount || !recipientAddress || selectedNetwork.chainId === 43114}
+                disabled={isSending || isSendQuoting || !reviewedFee?.sufficient || (extraL2FeePossible && l2AcknowledgedQuote !== reviewedFee) || !sendAmount || !recipientAddress || selectedNetwork.chainId === 43114}
                 className="w-full py-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black uppercase tracking-widest transition shadow-lg shadow-blue-900/20 disabled:opacity-50 cursor-pointer"
               >
                 {isSending ? (

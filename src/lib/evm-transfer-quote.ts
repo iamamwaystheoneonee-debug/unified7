@@ -103,5 +103,5 @@ export function requireReviewedEvmQuote(reviewed: EvmTransferQuote, fresh: EvmTr
   if (!fresh.sufficient) throw new Error('Insufficient native currency for the amount and network fee.');
   if (fresh.maxFeeWei > reviewed.maxFeeWei)
     throw new Error('Network fee increased. Review the updated transfer before signing.');
-  return {gasLimit:fresh.gasLimit,...fresh.fee};
+  return {chainId:BigInt(fresh.chainId),gasLimit:fresh.gasLimit,...fresh.fee};
 }
