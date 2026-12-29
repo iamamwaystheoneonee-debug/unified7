@@ -76,6 +76,7 @@ const InstitutionalProofOfBacking = lazy(() => import('./components/Institutiona
 import { NotificationCenter, AppNotification } from './components/NotificationCenter';
 import TransactionQrModal from './components/TransactionQrModal';
 import { VaultSecurityPanel } from './components/VaultSecurityPanel';
+import HistoricalVerificationPanel from './components/HistoricalVerificationPanel';
 import { WormholeL2BridgePanel } from './components/WormholeL2BridgePanel';
 const CrossChainControlCenter = lazy(() => import('./components/CrossChainControlCenter'));
 import { StripeDirectGatewayPanel } from './components/StripeDirectGatewayPanel';
@@ -3181,6 +3182,7 @@ export default function App() {
               connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
               previewScope={isAuthenticated ? { scopeEmail: userEmail, sessionCurrent: startupScopeCurrent } : undefined}
               authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
+            {isAuthenticated && <HistoricalVerificationPanel key={userEmail} scopeEmail={userEmail} sessionCurrent={startupScopeCurrent} />}
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
               <BlockchainWalletComponent

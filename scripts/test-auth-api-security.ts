@@ -399,7 +399,7 @@ async function main(recoveryOnly = false) {
     const orphanToken = signSessionToken({
       sub: 'missing-fixture-user', email: 'admin@secure.local', sid: 'missing-fixture-session', mfa: false
     }, '12345678901234567890123456789012');
-    for (const endpoint of [...ownerReadRoutes, integrationRegistry, '/api/assets/registered-wallets', '/api/assets/contract-preview/targets']) {
+    for (const endpoint of [...ownerReadRoutes, integrationRegistry, '/api/assets/registered-wallets', '/api/assets/contract-preview/targets', '/api/assets/historical-verification']) {
       const anonymous = await fetch(base + endpoint);
       assert(anonymous.status === 401, `${endpoint} must reject anonymous requests.`);
       const invalid = await fetch(base + endpoint, { headers: { cookie: 'cb_session=invalid-fixture-token' } });
@@ -480,6 +480,14 @@ async function main(recoveryOnly = false) {
       'Contract target selection rejects stale account scope.');
     assert((await fetch(base + targetsEndpoint, { headers: { cookie: passwordOnlyCookie, 'X-U7-Expected-Account': passwordOnlyEmail } })).status === 403,
       'Contract target listing requires MFA.');
+    const evidenceEndpoint = '/api/assets/historical-verification';
+    const evidenceResponse = await fetch(base + evidenceEndpoint, { headers: targetHeaders });
+    assert(evidenceResponse.status === 404 && evidenceResponse.headers.get('cache-control')?.includes('no-store'),
+      'Absent private register must be unavailable, with no cached evidence or implicit account activation.');
+    assert((await fetch(base + evidenceEndpoint, { headers: { ...targetHeaders, 'X-U7-Expected-Account': 'other@example.test' } })).status === 409,
+      'Historical evidence must not disclose data on stale scope.');
+    assert((await fetch(base + evidenceEndpoint, { headers: { cookie: passwordOnlyCookie, 'X-U7-Expected-Account': passwordOnlyEmail } })).status === 403,
+      'Historical evidence requires MFA even when its private configuration is absent.');
     const invalidPreview = await fetch(base + '/api/assets/contract-preview', { method:'POST',headers:{ ...targetHeaders, 'Content-Type':'application/json' },
       body:JSON.stringify({walletId:'invalid-reference',chainId:1,contracts:[submitted]}) });
     assert(invalidPreview.status===404,'Unknown account target must be rejected without RPC.');
@@ -577,7 +585,7 @@ async function main(recoveryOnly = false) {
     assert((await fetch(bridgeStatusUrl, { headers: bridgeDeviceHeaders })).status === 200,
       'Logging out an owner must not revoke the existing scoped device token.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', '/api/assets/contract-preview/targets', ...ownerReadRoutes, integrationRegistry]) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', '/api/assets/contract-preview/targets', '/api/assets/historical-verification', ...ownerReadRoutes, integrationRegistry]) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }
@@ -668,7 +676,55 @@ async function main(recoveryOnly = false) {
   }
 }
 
-main(true).then(() => main()).then(() => {
+
+/** Configured-register test uses an isolated process and explicit synthetic immutable IDs. */
+async function checkConfiguredHistoricalEvidence() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'unified7-private-evidence-'));
+  const dbPath = path.join(directory, 'database.json');
+  const user = {id:'fixture-evidence-owner',email:'owner@example.test',name:'Fixture Owner',twoFactorEnabled:true,mfaVersion:1};
+  const other = {id:'fixture-evidence-other',email:'other@example.test',name:'Fixture Other',twoFactorEnabled:true,mfaVersion:1};
+  const secret = 'synthetic-historical-evidence-session-secret-not-real';
+  const register = {schema:'UNIFIED7_HISTORICAL_VERIFICATION_V1',asOf:'2026-12-27',sections:[
+    {title:'Example historical record',entries:[{date:'2026-12-27',classification:'RECORDED_STATUS',record:'Synthetic historical status',source:'Synthetic fixture source'}]}
+  ]};
+  let proc:ReturnType<typeof spawn>|null=null;
+  try {
+    fs.writeFileSync(dbPath,JSON.stringify({users:[user,other],wallets:[],transactions:[],auditLogs:[]}),{mode:0o600});
+    const port=await getAvailablePort();
+    proc=spawn(process.execPath,[path.join(repoRoot,'dist','server.cjs')],{cwd:directory,stdio:['ignore','pipe','pipe'],
+      env:{
+        PATH:process.env.PATH||'',NODE_ENV:'test',PORT:String(port),SOVEREIGN_BIND_HOST:'127.0.0.1',
+        TEMP:directory,TMP:directory,SOVEREIGN_DB_FILE_PATH:dbPath,SOVEREIGN_LEDGER_PATH:path.join(directory,'ledger.json'),
+        LEDGER_DB_PATH:path.join(directory,'ledger.sqlite'),AVERY_TERMUX_STATE_DIR:path.join(directory,'avery-termux'),
+        JWT_SECRET:secret,SOVEREIGN_ENCRYPTION_KEY:'abcdefghijklmnopqrstuvwxyzABCDEF',SOVEREIGN_DB_ENCRYPTION_KEY:'abcdefghijklmnopqrstuvwxyzABCDEF',
+        DISABLE_DEFAULT_OWNER_BOOTSTRAP:'true',PAYOUT_QUEUE_WORKER_ENABLED:'false',
+        U7_PRIVATE_HISTORICAL_EVIDENCE_JSON:JSON.stringify({ownerUserId:user.id,register})
+      }});
+    await waitForServerReady(proc);
+    const url=`http://127.0.0.1:${port}/api/assets/historical-verification`;
+    const token=(account:typeof user)=>signSessionToken({sub:account.id,email:account.email,sid:account.id+'-session',mfa:true,mfaVersion:1},secret);
+    const ownerCookie='cb_session='+token(user);
+    const otherCookie='cb_session='+token(other);
+    const response=await fetch(url,{headers:{cookie:ownerCookie,'X-U7-Expected-Account':user.email}});
+    const body=await response.json();
+    assert(response.status===200 && response.headers.get('cache-control')==='private, no-store' &&
+      body.scopeEmail===user.email && body.historicalOnly===true && body.authorizationChanged===false &&
+      body.spendability==='NOT_ASSERTED' && JSON.stringify(body.register)===JSON.stringify(register) &&
+      !Object.hasOwn(body,'ownerUserId'),'Configured historical register must return only owner-scoped display data without a grant.');
+    const unrelated=await fetch(url,{headers:{cookie:otherCookie,authorization:'Bearer '+token(user),'X-U7-Expected-Account':other.email}});
+    assert(unrelated.status===404 && !(await unrelated.text()).includes('Synthetic historical status'),
+      'Another valid MFA account cannot obtain register content even when a stale owner bearer is present.');
+    const stale=await fetch(url,{headers:{cookie:otherCookie,'X-U7-Expected-Account':user.email}});
+    assert(stale.status===409 && !(await stale.text()).includes('Synthetic historical status'),
+      'A stale expected owner scope cannot select a different private register.');
+    console.log('Configured private historical evidence HTTP owner isolation passed.');
+  }finally{
+    if(proc && proc.exitCode===null){const running=proc;await new Promise<void>(resolve=>{running.once('exit',()=>resolve());running.kill();});}
+    fs.rmSync(directory,{recursive:true,force:true});
+  }
+}
+
+main(true).then(() => main()).then(() => checkConfiguredHistoricalEvidence()).then(() => {
   process.exit(0);
 }).catch((err) => {
   console.error(err);
