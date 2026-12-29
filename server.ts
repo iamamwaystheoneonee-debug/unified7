@@ -113,14 +113,13 @@ import { deriveMarshallAddress, getMarshallConfigSnapshot } from './src/lib/mars
 import { sendSmsOtp, generateOtpCode, isValidPhoneNumber } from './src/lib/sms-service.js';
 import { mapTransakEventToInternal } from './src/lib/transak-service.js';
 import { aiRouter } from './api/routes/aiRoutes.js';
+import { loadServerRuntimeConfiguration } from './ops/termux/termux-startup-config.cjs';
 
-dotenv.config();
+const { credentialFile: credentialsEnvPath } = loadServerRuntimeConfiguration(process.env, process.cwd(), process.execPath, process.platform, fs, dotenv);
 
 const pendingOtps = new Map<string, { code: string, expires: number }>();
 
-const credentialsEnvPath = String(process.env.SOVEREIGN_CREDENTIALS_FILE || path.join(process.cwd(), 'config', '.env.credentials')).trim();
-if (credentialsEnvPath && fs.existsSync(credentialsEnvPath)) {
-  dotenv.config({ path: credentialsEnvPath, override: false });
+if (credentialsEnvPath) {
   console.log(`[Config] Loaded credentials file from ${credentialsEnvPath}`);
   initializeWiseEngine();
 }

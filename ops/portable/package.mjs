@@ -14,6 +14,7 @@ const paths = [
   'README.md', 'package.json', 'package-lock.json', 'server.ts', 'start.cjs', 'tsconfig.json',
   'vite.config.ts', 'index.html', 'firebase-applet-config.json', 'api/*.ts', 'server/*.ts', 'public',
   'src/*.ts', 'src/*.tsx', 'src/*.mjs', 'src/*.js', 'src/*.css', 'src/*.html',
+  'ops/build-server.cjs', 'ops/build-server.test.cjs', 'ops/termux/termux-startup-config.cjs', 'ops/termux/termux-startup-config.test.cjs',
   'ops/termux/*.mjs', 'ops/termux/*.sh', 'ops/termux/wallet.js', 'ops/termux/wallet.html', 'ops/termux/package.json', 'ops/termux/package-lock.json', 'ops/termux/README.md',
   'migrations/*.sql', 'ops/agents/u7.mjs', 'ops/agents/u7.test.mjs',
   'config/BankRegistry.json', 'ops/portable',
@@ -37,6 +38,7 @@ for (const record of listing.stdout.split('\0').filter(Boolean)) {
   files.add(name);
 }
 for (const name of ['api/unified-assets-api.ts', 'src/db/ledger.ts', 'ops/agents/u7.mjs',
+  'ops/build-server.cjs', 'ops/termux/termux-startup-config.cjs',
   'ops/termux/install.sh', 'ops/termux/runtime.mjs', 'ops/termux/wallet.js',
   'ops/termux/wallet.html', 'ops/windows/start.ps1', 'ops/portable/manage.sh']) {
   if (!files.has(name)) throw new Error('PORTABLE_REQUIRED_SOURCE_MISSING: ' + name);

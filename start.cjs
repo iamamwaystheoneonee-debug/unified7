@@ -18,6 +18,11 @@ if (missingArtifacts.length > 0) {
   process.exit(1);
 }
 
+if (process.platform === 'android') {
+  const { prepareTermuxStartup } = require('./ops/termux/termux-startup-config.cjs');
+  prepareTermuxStartup(process.env, __dirname);
+}
+
 console.log('[Deploy Engine] Production artifacts verified. Launching dist/server.cjs...');
 require(serverCjsPath);
 

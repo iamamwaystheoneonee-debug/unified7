@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
 import { encryptTotpSecret } from '../lib/auth-security.js';
 import { publicWatchAddressIdentity } from '../lib/public-watch-address-identity.js';
+import { preparedTermuxOwnerLedgerPath } from '../../ops/termux/termux-startup-config.cjs';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -185,19 +186,20 @@ export interface LedgerIntegrityReport {
   warnings: LedgerIntegrityFinding[];
 }
 
+const nativeOwnerLedgerPath = preparedTermuxOwnerLedgerPath();
 const configuredDbFilePath = String(process.env.SOVEREIGN_DB_FILE_PATH || '').trim();
 const defaultDbFilePath = path.join(process.cwd(), 'src', 'db', 'database.json');
 const usePostgresLedger = process.env.SOVEREIGN_LEDGER_BACKEND === 'postgres';
-const renderProduction = process.env.NODE_ENV === 'production' && process.env.RENDER === 'true';
+const renderProduction = !nativeOwnerLedgerPath && process.env.NODE_ENV === 'production' && process.env.RENDER === 'true';
 const persistentMountAvailable = fs.existsSync('/data') && fs.statSync('/data').isDirectory();
 const configuredPath = configuredDbFilePath ? path.resolve(process.cwd(), configuredDbFilePath) : '';
 // Do not point the active ledger at an unmounted /data directory: on Render Free
 // this may be an ephemeral directory and startup must remain available in standby.
 const canUseConfiguredPath = process.env.NODE_ENV === 'test' ||
   (configuredPath.startsWith('/data/') && persistentMountAvailable);
-const DB_FILE_PATH = configuredPath && canUseConfiguredPath
+const DB_FILE_PATH = nativeOwnerLedgerPath || (configuredPath && canUseConfiguredPath
   ? configuredPath
-  : defaultDbFilePath;
+  : defaultDbFilePath);
 const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstrap.lock');
 
 /**
@@ -205,7 +207,7 @@ const BOOTSTRAP_LOCK_FILE_PATH = path.join(path.dirname(DB_FILE_PATH), 'bootstra
  * Never overwrite an existing persistent target; leave the original untouched.
  */
 function preserveLegacyLedgerOnPersistentMount() {
-  if (usePostgresLedger || process.env.NODE_ENV === 'test') return;
+  if (nativeOwnerLedgerPath || usePostgresLedger || process.env.NODE_ENV === 'test') return;
   if (!configuredPath || DB_FILE_PATH === defaultDbFilePath || fs.existsSync(DB_FILE_PATH)) return;
   if (!fs.existsSync(defaultDbFilePath)) return;
   const legacyBytes = fs.readFileSync(defaultDbFilePath);
