@@ -71,7 +71,7 @@ export default function AuthScreen({
     }
     const token = sessionStorage.getItem('cb_auth_jwt_token');
     const response = await fetch(target.href, {
-      method: payload ? 'POST' : 'GET', credentials: 'include', cache: 'no-store',
+      method: payload ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       headers: { Accept: 'application/json', ...(payload ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       ...(payload ? { body: JSON.stringify(payload) } : {})
