@@ -7,9 +7,9 @@ import express from 'express';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
-import { buildUnifiedAssetSnapshot } from '../src/lib/unified-asset-registry.js';
-import { auditBitcoinAddressUtxos, btcBalanceToSats } from '../src/lib/bitcoin-utxo-audit.js';
-import { scanSolanaWallet } from '../src/lib/solana-wallet-scan.js';
+import { buildUnifiedAssetSnapshot, excludeUnverifiedOnChainPrices, summarizeOnChainValuation } from '../src/lib/unified-asset-registry.js';
+import { auditBitcoinAddressUtxos, btcBalanceToSats, isBitcoinAddress } from '../src/lib/bitcoin-utxo-audit.js';
+import { scanSolanaWallet, isSolanaPublicKey } from '../src/lib/solana-wallet-scan.js';
 import { enrichAssetPrices } from '../src/lib/unified-asset-pricing.js';
 import { readEncryptedUnifiedAssetSnapshot } from '../src/lib/unified-asset-snapshot-store.js';
 import { fetchWiseLiveBalances } from '../src/lib/wise-live-integration.js';
@@ -102,7 +102,7 @@ function withProviderObservations(snapshot: any, providerBalances: Array<Coinbas
   const observations = (Array.isArray(snapshot?.observations) ? snapshot.observations : [])
     .filter((item: any) => !providerEvidence.has(item?.evidence));
   const live = buildUnifiedAssetSnapshot([], [], [], [], providerBalances).observations;
-  const merged = [...observations, ...live];
+  const merged = excludeUnverifiedOnChainPrices([...observations, ...live]);
   const sourceCounts = {
     ...(snapshot?.sourceCounts || {}),
     PROVIDER_API: merged.filter((item) => item.source === 'PROVIDER_API').length
@@ -117,7 +117,7 @@ function withProviderObservations(snapshot: any, providerBalances: Array<Coinbas
       networks.push({ network: `${provider[0].toUpperCase()}${provider.slice(1)} ${profile}`, status, observationCount: balances.length, errors: status === 'LIVE_PROVIDER_RESPONSE' ? 0 : 1 });
     }
   }
-  return { ...snapshot, observations: merged, sourceCounts, networks, providerStatuses: { ...(snapshot?.providerStatuses || {}), ...providerStatuses } };
+  return { ...snapshot, observations: merged, valuation: summarizeOnChainValuation(merged), sourceCounts, networks, providerStatuses: { ...(snapshot?.providerStatuses || {}), ...providerStatuses } };
 }
 
 function alchemyDiscoveryStatus(scans: Array<{ status: string; errors: Array<{ code?: string }> }>): string {
@@ -176,10 +176,13 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
       const chain = String(entry?.chain || '').toLowerCase();
       const address = String(entry?.address || '').trim();
       const ok = chain === 'ethereum' ? /^0x[a-fA-F0-9]{40}$/.test(address)
-        : chain === 'bitcoin' ? (/^(bc1|tb1)[ac-hj-np-z02-9]{11,71}$/i.test(address) || /^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(address))
-        : chain === 'solana' ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) : false;
+        : chain === 'bitcoin' ? isBitcoinAddress(address, process.env.BTC_NETWORK === 'testnet' ? 'testnet' : 'mainnet')
+        : chain === 'solana' ? isSolanaPublicKey(address) : false;
       if (!ok) return res.status(400).json({ success: false, error: 'INVALID_PUBLIC_WALLET_ADDRESS', message: 'One or more addresses failed network-format validation.' });
-      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address });
+      // Bech32 accepts either all upper- or all lower-case; validation rejects mixed case.
+      // Base58 Bitcoin and Solana public keys are case-sensitive; preserve their spelling.
+      const canonical = chain === 'bitcoin' && /^(bc1|tb1)/i.test(address) ? address.toLowerCase() : address;
+      valid.push({ chain: chain as 'ethereum' | 'bitcoin' | 'solana', address: canonical });
     }
     const inserted = db.registerWatchAddresses(String(req.user.id), valid);
     console.info('[U7_SYNC] authenticated public watch registration', { requested: valid.length, added: inserted, ownership: 'UNVERIFIED_PUBLIC_WATCH_ADDRESS' });
@@ -269,7 +272,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
         scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
         limitations: [
           'Cached observations are source-separated. Ownership, signing authority, and spendability are not asserted.',
-          'Imported registry addresses remain unverified and are excluded from on-chain valuation.',
+          'Imported registry and public watch addresses remain unverified and are excluded from authenticated-wallet on-chain valuation.',
           'Provider-held fiat is included only when an explicit owner binding and a live provider response exist.'
         ],
         ...snapshot,
@@ -283,7 +286,8 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
     }
     const userWalletTargets = buildEvmWatchTargetsFromUserWallets(ledgerWallets.map((wallet: any) => ({
       id: String(wallet.id || ''),
-      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || '')
+      publicAddressEthereum: String(wallet.publicAddressEthereum || wallet.public_address_ethereum || ''),
+      assetSymbol: String(wallet.assetSymbol || wallet.asset_symbol || '')
     })));
     const importedOwnerUserId = String(process.env.UNIFIED_ASSET_OWNER_USER_ID || process.env.SOVEREIGN_OWNER_USER_ID || '').trim();
     const importedOwnerEmail = String(process.env.UNIFIED_ASSET_OWNER_EMAIL || process.env.SOVEREIGN_OWNER_EMAIL || '').trim().toLowerCase();
@@ -339,16 +343,12 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       providerBalances
     );
     const pricing = await enrichAssetPrices(snapshot.observations);
-    const onChainPriced = pricing.observations.filter((item) => item.source === 'ONCHAIN_RPC');
-    const allOnChainPriced = onChainPriced.length > 0 && onChainPriced.every((item) => item.priceUsd !== null && Number.isFinite(Number(item.amount)));
-    const onChainUsdTotal = allOnChainPriced ? onChainPriced.reduce((sum, item) => sum + Number(item.amount) * Number(item.priceUsd), 0) : null;
-
     return sendInventory(req, res, {
       success: true,
       scope: 'READ_ONLY_MULTI_SOURCE_ASSET_INVENTORY',
       limitations: [
         'Provider-held balances require explicit owner binding and live provider responses.',
-        'Imported addresses remain unverified and are excluded from on-chain valuation.',
+        'Imported registry and public watch addresses remain unverified and are excluded from authenticated-wallet on-chain valuation.',
         'Automatic ERC-20 discovery requires an Alchemy-compatible indexed RPC; otherwise configured watch contracts only.',
         'Bitcoin and Solana scans use public addresses stored on authenticated wallet records and configured networks.',
         'Prices may be partial/rate-limited; missing prices remain null.',
@@ -358,13 +358,7 @@ unifiedAssetsRouter.get('/api/assets/unified', requireAuthenticatedUser, async (
       ...snapshot,
       providerStatuses: { coinbase: coinbase.status, kraken: kraken.status, circle: circle.status, alchemy: alchemyDiscoveryStatus(evmScans) },
       observations: pricing.observations,
-      valuation: {
-        status: onChainUsdTotal === null ? (onChainPriced.length ? 'PARTIAL' : 'UNAVAILABLE') : 'LIVE',
-        currency: 'USD', total: onChainUsdTotal, scope: 'ONCHAIN_RPC_ONLY',
-        pricedAssetsCount: onChainPriced.filter((item) => item.priceUsd !== null).length,
-        unpricedAssetsCount: onChainPriced.filter((item) => item.priceUsd === null).length,
-        excludesInternalLedger: true
-      },
+      valuation: summarizeOnChainValuation(pricing.observations),
       pricing: { status: pricing.status, provider: pricing.provider, observedAt: pricing.observedAt }
     });
   } catch {

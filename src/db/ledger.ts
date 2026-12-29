@@ -4,6 +4,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { EncryptedStorage } from '../lib/encrypted-db.js';
 import { encryptTotpSecret } from '../lib/auth-security.js';
+import { publicWatchAddressIdentity } from '../lib/public-watch-address-identity.js';
 
 // Types for the Relational Schema
 export interface DBUser {
@@ -473,14 +474,23 @@ class RelationalLedgerDatabase {
     const targetState = this.transactionSnapshot || this.state;
     const user = targetState.users.find((candidate) => candidate.id === userId);
     if (!user) throw new Error('AUTHENTICATED_WALLET_OWNER_NOT_FOUND');
-    let inserted = 0;
+    const staged: DBWallet[] = [];
     for (const item of addresses) {
       const chain = item.chain;
       const address = String(item.address || '').trim();
       const field = chain === 'ethereum' ? 'publicAddressEthereum' : chain === 'bitcoin' ? 'publicAddressBitcoin' : 'publicAddressSolana';
-      const exists = targetState.wallets.some((wallet) => wallet.userId === userId && String(wallet[field] || '').toLowerCase() === address.toLowerCase());
+      const identity = publicWatchAddressIdentity(chain, address);
+      const exists = [...targetState.wallets, ...staged].some((wallet) =>
+        wallet.userId === userId && publicWatchAddressIdentity(chain, String(wallet[field] || '')) === identity);
       if (exists) continue;
-      const digest = crypto.createHash('sha256').update(chain + ':' + address.toLowerCase()).digest('hex').slice(0, 16);
+      // Previously all watch IDs were hashed from lowercase addresses. Domain-separate
+      // new Bitcoin/Solana IDs so a distinct case-sensitive address cannot collide with
+      // a legacy record merely because the older implementation lowercased it.
+      const idInput = chain === 'ethereum' ? chain + ':' + identity : 'watch-v2:' + chain + ':' + identity;
+      const digest = crypto.createHash('sha256').update(idInput).digest('hex').slice(0, 16);
+      if ([...targetState.wallets, ...staged].some(wallet => wallet.id === 'watch-' + userId + '-' + digest)) {
+        throw new Error('PUBLIC_WATCH_ID_COLLISION');
+      }
       const wallet: DBWallet = {
         id: 'watch-' + userId + '-' + digest,
         userId,
@@ -495,11 +505,13 @@ class RelationalLedgerDatabase {
         lockedToEmail: String(user.email || '').toLowerCase(),
         lockedAt: new Date().toISOString()
       };
-      targetState.wallets.push(wallet);
-      inserted++;
+      staged.push(wallet);
     }
-    if (inserted > 0 && !this.transactionSnapshot) this.save();
-    return inserted;
+    if (staged.length > 0) {
+      targetState.wallets.push(...staged);
+      if (!this.transactionSnapshot) this.save();
+    }
+    return staged.length;
   }
 
   public exportEncryptedState() {

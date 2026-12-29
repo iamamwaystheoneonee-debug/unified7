@@ -6,6 +6,7 @@ import {
   Check, AlertCircle, Award, Eye, EyeOff
 } from 'lucide-react';
 import { Coin, Holding, Transaction } from '../types';
+import { isAuthenticatedOnChainObservation } from '../lib/unified-asset-registry';
 
 interface UserProfileHubProps {
   coins?: Coin[];
@@ -69,7 +70,8 @@ export default function UserProfileHub({
     return () => { active = false; window.clearInterval(timer); };
   }, []);
   const onChainAssets = (Array.isArray(unifiedSnapshot?.observations) ? unifiedSnapshot.observations : []).filter((item: any) => item?.source === 'ONCHAIN_RPC');
-  const pricedAssets = onChainAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
+  const valuationAssets = onChainAssets.filter(isAuthenticatedOnChainObservation);
+  const pricedAssets = valuationAssets.filter((item: any) => Number.isFinite(Number(item.amount)) && Number.isFinite(Number(item.priceUsd)) && Number(item.priceUsd) > 0);
   const pricedSubtotalUsd = pricedAssets.reduce((sum: number, item: any) => sum + Number(item.amount) * Number(item.priceUsd), 0);
 
   // Add/Edit Asset Modal states
@@ -319,13 +321,13 @@ export default function UserProfileHub({
           {/* Quick Portfolio Stat Chips in Header */}
           <div className="bg-white/5 backdrop-blur-md rounded-2xl p-4 sm:p-5 border border-white/10 flex flex-col justify-center min-w-[240px]">
             <div className="flex items-center justify-between text-2xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              <span>Priced On-Chain Assets (USD)</span>
+              <span>Priced Wallet-Record Assets (USD)</span>
               <span className="text-blue-400 font-mono">{unifiedSnapshot?.pricing?.status || unifiedSnapshot?.valuation?.status || 'SYNC PENDING'}</span>
             </div>
             <div className="text-2xl sm:text-3xl font-black text-white tracking-tight font-mono">
               {privacyMode ? '$••••••••••' : pricedAssets.length ? `$${pricedSubtotalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'}
             </div>
-            <div className="text-[10px] text-slate-400 mt-1">{unifiedSnapshot ? `Priced ${pricedAssets.length} of ${onChainAssets.length} on-chain assets` : 'Waiting for authenticated wallet snapshot'}</div>
+            <div className="text-[10px] text-slate-400 mt-1">{unifiedSnapshot ? `Priced ${pricedAssets.length} of ${valuationAssets.length} wallet-record assets; ${onChainAssets.length - valuationAssets.length} public observations excluded` : 'Waiting for authenticated wallet snapshot'}</div>
             <div className="flex items-center gap-2 mt-2">
               <span className={`text-xs font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
                 overallPnlUsd >= 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
@@ -340,7 +342,7 @@ export default function UserProfileHub({
       </div>
 
       <section className="bg-white rounded-2xl border border-gray-100 p-5 shadow-xs space-y-3">
-        <div><h2 className="text-sm font-bold text-gray-900">All connected wallet assets</h2><p className="text-xs text-gray-500">Read-only multi-chain balances with live prices where available.</p></div>
+        <div><h2 className="text-sm font-bold text-gray-900">Wallet and public-watch observations</h2><p className="text-xs text-gray-500">Read-only multi-chain balances; public watch records are excluded from the wallet-record subtotal.</p></div>
         {onChainAssets.length ? <>
           <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">Assets</div><b>{onChainAssets.length}</b></div>
@@ -350,11 +352,12 @@ export default function UserProfileHub({
           <div className="max-h-80 overflow-auto divide-y divide-slate-100">
             {onChainAssets.map((item: any) => {
               const amount = Number(item.amount), price = Number(item.priceUsd);
-              const valued = Number.isFinite(amount) && Number.isFinite(price) && price > 0;
-              return <div key={String(item.id)} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Unknown network')} · {item.contractAddress ? String(item.contractAddress) : 'Native'}</div></div><div className="text-right"><div className="text-xs tabular-nums">{String(item.amount)}</div><div className="text-[10px] text-slate-500">{valued ? '$' + (amount * price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : 'Price unavailable'}</div></div></div>;
+              const included = isAuthenticatedOnChainObservation(item);
+              const valued = included && Number.isFinite(amount) && Number.isFinite(price) && price > 0;
+              return <div key={String(item.id)} className="py-2 flex justify-between gap-3"><div className="min-w-0"><b className="text-xs">{String(item.symbol || 'Unknown')}</b><div className="text-[10px] text-slate-500 truncate">{String(item.network || 'Unknown network')} · {item.contractAddress ? String(item.contractAddress) : 'Native'}</div></div><div className="text-right"><div className="text-xs tabular-nums">{String(item.amount)}</div><div className="text-[10px] text-slate-500">{valued ? '$' + (amount * price).toLocaleString(undefined, { maximumFractionDigits: 2 }) : included ? 'Price unavailable' : 'Public watch · excluded from subtotal'}</div></div></div>;
             })}
           </div>
-          <p className="text-[10px] text-slate-500">{pricedAssets.length === onChainAssets.length ? 'All returned on-chain assets are priced.' : 'Subtotal includes priced assets only; unpriced balances are shown separately and are not assigned estimated values.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
+          <p className="text-[10px] text-slate-500">{pricedAssets.length === valuationAssets.length && valuationAssets.length ? 'All returned authenticated wallet-record assets are priced; public watch records are excluded.' : 'Subtotal includes priced authenticated wallet-record assets only. Public watch and unpriced amounts remain visible without valuation.'} Snapshot: {String(unifiedSnapshot.generatedAt || unifiedSnapshot.cache?.generatedAt || 'unknown')}.</p>
         </> : <p className="text-xs text-slate-500">{unifiedSnapshot ? 'No on-chain observations returned. Wallet-record coverage needs investigation.' : 'Waiting for wallet snapshot; no balances or prices are fabricated.'}</p>}
       </section>
 
