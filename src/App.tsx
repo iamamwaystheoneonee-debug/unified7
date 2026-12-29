@@ -3179,6 +3179,7 @@ export default function App() {
               }} />}
             <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
               connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              previewScope={isAuthenticated ? { scopeEmail: userEmail, sessionCurrent: startupScopeCurrent } : undefined}
               authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">

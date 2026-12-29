@@ -1,5 +1,5 @@
 import { createContractPreviewHandler } from './account-contract-preview.js';
-import { previewAccountContracts } from '../src/lib/account-contract-preview.js';
+import { previewAccountContracts, resolveContractPreviewTarget } from '../src/lib/account-contract-preview.js';
 import { revisionResponse } from './sync-revisions.js';
 import { ownerSync } from './owner-sync.js';
 import { infrastructureSync } from './infrastructure-sync.js';
@@ -223,8 +223,12 @@ unifiedAssetsRouter.get('/api/assets/registered-wallets', requireAuthenticatedUs
     }
     const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [owner]);
     const addresses = projectRegisteredWalletAddresses(owner, wallets);
+    const contractPreviewTargets = Array.isArray(wallets) ? wallets.flatMap(row => {
+      const selected = typeof row?.id === 'string' && resolveContractPreviewTarget(owner, row.id, wallets);
+      return selected ? [{ walletId: selected.addressId, address: selected.address, addressEvidence: selected.addressEvidence }] : [];
+    }) : [];
     return res.json({ success: true, source: 'AUTHENTICATED_USER_WALLET_RECORDS',
-      scopeEmail: account.email.trim().toLowerCase(), addresses });
+      scopeEmail: account.email.trim().toLowerCase(), addresses, contractPreviewTargets });
   } catch {
     return res.status(503).json({ error: 'REGISTERED_WALLET_SCOPE_UNAVAILABLE' });
   }

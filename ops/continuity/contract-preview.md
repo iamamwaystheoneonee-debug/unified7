@@ -35,7 +35,17 @@ contracts may expose `balanceOf`; a positive raw word does not establish an
 ERC-20 holding. No personal archive contents or results are logged, saved or
 published by this API. Existing asset synchronization remains unchanged.
 
-This branch provides the bounded authenticated preview API and its tests.
-A deliberate mobile selection/import UI and persistent account-scoped
-candidate inventory, if later required, are separate work; do not promote the
-preview into spendable assets or reuse historical amounts.
+On the existing wallet inventory, open **Find token contracts**, select the
+existing wallet and network, choose a JSON file containing only a public
+contract-address array or a `UNIFIED7_CONTRACT_CANDIDATES_V1` manifest with
+`chainId` and `contracts`, then select **Preview live balances**. The browser
+reads the file locally, rejects any balance or secret-bearing schema, and
+deduplicates up to 2,000 candidates. A manifest's chain selection is fixed;
+each candidate's chain membership remains unverified. Only normalized public
+contract addresses are sent, in sequential batches. A partial/failed reply or
+rate limit stops the scan and leaves remaining candidates unchecked.
+The panel remains within the existing authenticated wallet view; results
+are temporary read-only observations, never imported assets. Closing the
+panel stops further requests and discards preview state. A persistent
+account-scoped candidate inventory is separate work; do not promote the
+preview to spendable assets or reuse historical amounts.
