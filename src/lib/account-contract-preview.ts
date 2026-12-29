@@ -5,6 +5,7 @@ import { getSortedEndpointsForChain } from './rpc-fallback';
 
 const CHAIN_NAMES: Record<EvmChainId, string> = { 1: 'Ethereum', 10: 'Optimism', 56: 'BNB', 137: 'Polygon', 42161: 'Arbitrum', 8453: 'Base', 43114: 'Avalanche' };
 const MAX_CANDIDATES = 50;
+const MAX_CALL_GAS = 500_000n;
 const address = (value: unknown) => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value) &&
   !/^0x0{40}$/i.test(value) ? value.toLowerCase() : null;
 const isChain = (chain: unknown): chain is EvmChainId => typeof chain === 'number' && Object.hasOwn(CHAIN_NAMES, chain);
@@ -115,7 +116,7 @@ export async function previewAccountContracts(request: ContractPreviewRequest, t
   const controller = new AbortController();
   const timer = setTimeout(() => { controller.abort(); provider.destroy(); }, 40000);
   const readWord = async (contract: string, method: string, args: string[], blockTag: number) => {
-    const result = await provider.call({ to: contract, data: ABI.encodeFunctionData(method, args), blockTag });
+    const result = await provider.call({ to: contract, data: ABI.encodeFunctionData(method, args), blockTag, gasLimit: MAX_CALL_GAS });
     // An EOA / empty bytecode returns 0x, not a valid 32-byte ABI word.
     if (!/^0x[0-9a-f]{64}$/i.test(result)) throw Error('INVALID_ABI_WORD');
     return BigInt(result);

@@ -399,7 +399,7 @@ async function main(recoveryOnly = false) {
     const orphanToken = signSessionToken({
       sub: 'missing-fixture-user', email: 'admin@secure.local', sid: 'missing-fixture-session', mfa: false
     }, '12345678901234567890123456789012');
-    for (const endpoint of [...ownerReadRoutes, integrationRegistry, '/api/assets/registered-wallets']) {
+    for (const endpoint of [...ownerReadRoutes, integrationRegistry, '/api/assets/registered-wallets', '/api/assets/contract-preview/targets']) {
       const anonymous = await fetch(base + endpoint);
       assert(anonymous.status === 401, `${endpoint} must reject anonymous requests.`);
       const invalid = await fetch(base + endpoint, { headers: { cookie: 'cb_session=invalid-fixture-token' } });
@@ -465,6 +465,24 @@ async function main(recoveryOnly = false) {
     const afterWatch = await fetch(base + registeredEndpoint, { headers: { cookie } });
     assert(afterWatch.status === 200 && !(await afterWatch.json()).addresses.includes(submitted),
       'Submitted watch addresses must never become startup registered-wallet candidates.');
+    const targetsEndpoint = '/api/assets/contract-preview/targets';
+    const targetHeaders = { ...browserHeaders, 'X-U7-Expected-Account': registeredBody.scopeEmail };
+    const targetsResponse = await fetch(base + targetsEndpoint, { headers: targetHeaders });
+    const targetsBody = await targetsResponse.json();
+    assert(targetsResponse.status === 200 && targetsResponse.headers.get('cache-control')?.includes('no-store') &&
+      targetsBody.source === 'AUTHENTICATED_CONTRACT_PREVIEW_TARGETS' && targetsBody.scopeEmail === registeredBody.scopeEmail,
+      'Separate contract-target metadata must be canonical-session, MFA and account scoped, private and no-store.');
+    assert(Array.isArray(targetsBody.contractPreviewTargets) && targetsBody.contractPreviewTargets.some((row:any) =>
+      row.address.toLowerCase() === submitted && row.addressEvidence === 'USER_SUBMITTED_PUBLIC_ADDRESS_UNVERIFIED') &&
+      targetsBody.contractPreviewTargets.every((row:any) => Object.keys(row).sort().join(',') === 'address,addressEvidence,walletId'),
+      'Target listing preserves watch-only provenance and exposes only public reference metadata; no balance or credential fields.');
+    assert((await fetch(base + targetsEndpoint, { headers: { ...targetHeaders, 'X-U7-Expected-Account': 'other@example.test' } })).status === 409,
+      'Contract target selection rejects stale account scope.');
+    assert((await fetch(base + targetsEndpoint, { headers: { cookie: passwordOnlyCookie, 'X-U7-Expected-Account': passwordOnlyEmail } })).status === 403,
+      'Contract target listing requires MFA.');
+    const invalidPreview = await fetch(base + '/api/assets/contract-preview', { method:'POST',headers:{ ...targetHeaders, 'Content-Type':'application/json' },
+      body:JSON.stringify({walletId:'invalid-reference',chainId:1,contracts:[submitted]}) });
+    assert(invalidPreview.status===404,'Unknown account target must be rejected without RPC.');
     const otherRegistered = await fetch(base + registeredEndpoint, { headers: { cookie: passwordOnlyCookie, authorization: 'Bearer ' + loginBody.token } });
     assert(otherRegistered.status === 200 && (await otherRegistered.json()).scopeEmail !== registeredBody.scopeEmail,
       'Cookie-selected account must not be replaced by another user’s bearer token.');
@@ -559,7 +577,7 @@ async function main(recoveryOnly = false) {
     assert((await fetch(bridgeStatusUrl, { headers: bridgeDeviceHeaders })).status === 200,
       'Logging out an owner must not revoke the existing scoped device token.');
 
-    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', ...ownerReadRoutes, integrationRegistry]) {
+    for (const endpoint of ['/api/auth/session', '/api/assets/unified', '/api/assets/connections', '/api/assets/registered-wallets', '/api/assets/contract-preview/targets', ...ownerReadRoutes, integrationRegistry]) {
       const response = await fetch(`${base}${endpoint}`, { headers: browserHeaders });
       assert(response.status === 401, `Expected ${endpoint} to reject a logged-out session, got ${response.status}.`);
     }

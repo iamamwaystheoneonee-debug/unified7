@@ -1,5 +1,6 @@
-import { createContractPreviewHandler } from './account-contract-preview.js';
-import { previewAccountContracts, resolveContractPreviewTarget } from '../src/lib/account-contract-preview.js';
+import { isSessionRevoked } from '../src/lib/session-revocation.js';
+import { createContractPreviewHandler, createContractPreviewTargetsHandler } from './account-contract-preview.js';
+import { previewAccountContracts } from '../src/lib/account-contract-preview.js';
 import { revisionResponse } from './sync-revisions.js';
 import { ownerSync } from './owner-sync.js';
 import { infrastructureSync } from './infrastructure-sync.js';
@@ -201,14 +202,17 @@ const contractPreviewLimiter = rateLimit({
   keyGenerator: req => String((req as any).user.id),
   message: { error: 'CONTRACT_PREVIEW_RATE_LIMITED' },
 });
-unifiedAssetsRouter.post('/api/assets/contract-preview', requireAuthenticatedUser, contractPreviewLimiter, createContractPreviewHandler({
+const contractPreviewDependencies = {
   readAccount: owner => {
     const accounts = db.execute('SELECT * FROM users WHERE id = ?', [owner]);
     return Array.isArray(accounts) ? accounts.find(row => row?.id === owner) ?? null : null;
   },
   readWallets: owner => db.execute('SELECT * FROM wallets WHERE user_id = ?', [owner]),
   preview: previewAccountContracts,
-}));
+  isRevoked: isSessionRevoked,
+};
+unifiedAssetsRouter.get('/api/assets/contract-preview/targets', requireAuthenticatedUser, createContractPreviewTargetsHandler(contractPreviewDependencies));
+unifiedAssetsRouter.post('/api/assets/contract-preview', requireAuthenticatedUser, contractPreviewLimiter, createContractPreviewHandler(contractPreviewDependencies));
 
 // Same canonical /api/assets session guard; current public account references
 // only. A matching browser vault is still locked and is not proof of ownership.
@@ -223,12 +227,8 @@ unifiedAssetsRouter.get('/api/assets/registered-wallets', requireAuthenticatedUs
     }
     const wallets = db.execute('SELECT * FROM wallets WHERE user_id = ?', [owner]);
     const addresses = projectRegisteredWalletAddresses(owner, wallets);
-    const contractPreviewTargets = Array.isArray(wallets) ? wallets.flatMap(row => {
-      const selected = typeof row?.id === 'string' && resolveContractPreviewTarget(owner, row.id, wallets);
-      return selected ? [{ walletId: selected.addressId, address: selected.address, addressEvidence: selected.addressEvidence }] : [];
-    }) : [];
     return res.json({ success: true, source: 'AUTHENTICATED_USER_WALLET_RECORDS',
-      scopeEmail: account.email.trim().toLowerCase(), addresses, contractPreviewTargets });
+      scopeEmail: account.email.trim().toLowerCase(), addresses });
   } catch {
     return res.status(503).json({ error: 'REGISTERED_WALLET_SCOPE_UNAVAILABLE' });
   }

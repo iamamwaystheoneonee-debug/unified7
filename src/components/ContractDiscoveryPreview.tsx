@@ -6,7 +6,8 @@ type Props={scopeEmail:string;sessionCurrent:()=>boolean;connectedWalletAddress?
 const reasonText:Record<string,string>={
   RATE_LIMITED:'Rate limit reached. Unchecked contracts remain unverified.',
   AUTHORIZATION_REQUIRED:'The existing authenticated session is required. Unchecked contracts remain unverified.',
-  INCOMPLETE_RPC_BATCH:'The RPC returned incomplete results. Remaining contracts were not checked.',
+  INCOMPLETE_RPC_BATCH:'Some candidate responses were unavailable. You may deliberately continue with the unchecked contracts.',
+  RPC_SCAN_FAILED:'The network or block check did not produce confirmed observations. Remaining contracts were not checked.',
   PREVIEW_UNAVAILABLE:'Preview unavailable. Remaining contracts were not checked.',
   INVALID_PREVIEW_RESPONSE:'The response could not be matched to this preview. Remaining contracts were not checked.',
 };
@@ -58,13 +59,15 @@ export default function ContractDiscoveryPreview({scopeEmail,sessionCurrent,conn
       setFile(parsed);if(parsed.chainId!==null)setChainId(parsed.chainId);
     }catch{if(epoch===generation.current&&sessionCurrent())setError('Invalid file. Use an address-only JSON array or UNIFIED7 contract-candidate manifest; no ledger, secrets or balance records.');}
   }
-  async function start(){
+  async function start(continueRemaining=false){
     if(busy||request.current||!file||!targets||!sessionCurrent())return;
     const wallet=targets.find(row=>row.walletId===walletId);if(!wallet)return;
-    const chosen=file;const epoch=++generation.current;
+    const chosen=file;const resume=continueRemaining?progress??undefined:undefined;
+    if(continueRemaining&&(!resume||resume.state!=='stopped'||resume.reason!=='INCOMPLETE_RPC_BATCH'))return;
+    const epoch=++generation.current;
     const controller=new AbortController();request.current=controller;
     const active=()=>current(controller,epoch);
-    setBusy(true);setProgress(null);setError('');
+    setBusy(true);if(!resume)setProgress(null);setError('');
     try{
       // Fresh canonical target check before any candidate contract payload is sent.
       const fresh=await readPreviewWallets({scopeEmail,isCurrent:active,request:fetch,signal:controller.signal});
@@ -72,7 +75,7 @@ export default function ContractDiscoveryPreview({scopeEmail,sessionCurrent,conn
       if(!fresh?.some(row=>row.walletId===wallet.walletId&&row.address===wallet.address&&row.addressEvidence===wallet.addressEvidence)){
         setError('The selected wallet reference changed. Close and reopen the panel.');return;
       }
-      const result=await runContractPreviewBatches({scopeEmail,wallet,chainId:chosen.chainId??chainId,contracts:chosen.contracts,
+      const result=await runContractPreviewBatches({scopeEmail,wallet,chainId:chosen.chainId??chainId,contracts:chosen.contracts,resume,
         isCurrent:active,request:fetch,signal:controller.signal,onProgress:p=>{if(active())setProgress(p);}});
       if(active()&&result.state!=='stale')setProgress(result);
     }finally{if(active()){setBusy(false);request.current=null;}}
@@ -81,7 +84,7 @@ export default function ContractDiscoveryPreview({scopeEmail,sessionCurrent,conn
   return <div className="rounded-lg border border-slate-200 p-3 text-xs text-slate-700 space-y-2" aria-label="Find token contracts">
     {!opened?<button type="button" className="font-semibold underline" onClick={()=>void loadTargets()}>Find token contracts</button>:<>
       <div className="flex items-center justify-between"><strong>Find token contracts</strong><button type="button" onClick={close} className="underline">{busy?'Stop and close':'Close'}</button></div>
-      <p>Check a private contract-address list against an existing wallet using live blockchain reads. No import of balances, token approval or transaction.</p>
+      <p>Check a private contract-address list against an existing wallet using live blockchain reads. The selected public wallet and contract queries are sent to the configured blockchain RPC provider. No file or results are saved locally, no balance is imported and no transaction is authorized.</p>
       {!targets&&!error&&<p role="status">Loading existing wallet references…</p>}
       {targets?.length===0&&<p>No existing EVM wallet references are available in this account.</p>}
       {targets&&targets.length>0&&<>
@@ -101,6 +104,7 @@ export default function ContractDiscoveryPreview({scopeEmail,sessionCurrent,conn
         <p>{progress.checked} checked · {progress.positive} positive · {progress.zero} zero · {progress.unknown} unavailable · {progress.unchecked} unchecked</p>
         {progress.state==='complete'&&<p>Candidate list checked. Each batch has its own block; token identity, value and spendability are not verified.</p>}
         {progress.reason&&<p className="text-amber-800">{reasonText[progress.reason]??'Preview stopped.'}</p>}
+        {progress.state==='stopped'&&progress.reason==='INCOMPLETE_RPC_BATCH'&&progress.unchecked>0&&<button type="button" className="rounded border px-2 py-1" disabled={busy} onClick={()=>void start(true)}>Continue unchecked contracts</button>}
         {progress.positiveEntries.length>0&&<details><summary>Positive contract responses ({progress.positiveEntries.length})</summary><ul className="max-h-48 overflow-auto">
           {progress.positiveEntries.map(row=><li key={row.contractAddress} className="break-all border-t py-1">{row.contractAddress} · {row.formattedAmount===null?'Raw amount '+row.rawAmount:row.formattedAmount} · block {row.blockNumber}</li>)}
         </ul><p>Contract standard and spendability are unverified; raw responses are not credited assets.</p></details>}

@@ -21,7 +21,7 @@ test('local file parser deduplicates case, accepts only bounded address-only arr
   ]) assert.throws(()=>parseLocalContractCandidates(unexpected));
 });
 test('wallet selector accepts only scoped original or explicit watch references in server response',async()=>{
-  const call = async (_input:any,_init:any)=>new Response(JSON.stringify({success:true,source:'AUTHENTICATED_USER_WALLET_RECORDS',scopeEmail:email,contractPreviewTargets:[wallet]}));
+  const call = async (_input:any,_init:any)=>new Response(JSON.stringify({success:true,source:'AUTHENTICATED_CONTRACT_PREVIEW_TARGETS',scopeEmail:email,contractPreviewTargets:[wallet]}));
   assert.deepEqual(await readPreviewWallets({scopeEmail:email,isCurrent:()=>true,request:call as typeof fetch}),[wallet]);
   assert.equal(await readPreviewWallets({scopeEmail:'wrong@example.invalid',isCurrent:()=>true,request:call as typeof fetch}),null);
   assert.equal(await readPreviewWallets({scopeEmail:email,isCurrent:()=>false,request:call as typeof fetch}),null);
@@ -62,4 +62,24 @@ test('mismatched wallet or candidate reply stops without counting invented zero'
   const request=async (_:any,init:any)=>new Response(JSON.stringify({...reply(JSON.parse(init.body).contracts),address:address(33)}));
   const r=await runContractPreviewBatches({scopeEmail:email,wallet,chainId:1,contracts,isCurrent:()=>true,request:request as typeof fetch});
   assert.equal(r.state,'stopped');assert.equal(r.checked,0);assert.equal(r.unchecked,101);
+});
+
+test('deliberate continuation retains checked coverage, skips scanned candidates, and stops systemic failure', async () => {
+  const firstRequest=async (_:any,init:any)=>{
+    const batch=JSON.parse(init.body).contracts;
+    const res=reply(batch,'PARTIAL');
+    res.entries[0]={...res.entries[0],status:'UNKNOWN',rawAmount:null,error:'BALANCE_READ_FAILED'} as any;
+    res.coverage={requested:50,zero:49,unknown:1,positive:0};
+    return new Response(JSON.stringify(res));
+  };
+  const scope={scopeEmail:email,wallet,chainId:1 as const,contracts,isCurrent:()=>true};
+  const previous=await runContractPreviewBatches({...scope,request:firstRequest as typeof fetch});
+  assert.equal(previous.checked,50);assert.equal(previous.reason,'INCOMPLETE_RPC_BATCH');
+  const seen:string[]=[];
+  const resumeRequest=async (_:any,init:any)=>{const batch=JSON.parse(init.body).contracts;seen.push(...batch);return new Response(JSON.stringify(reply(batch)));};
+  const resumed=await runContractPreviewBatches({...scope,request:resumeRequest as typeof fetch,resume:previous});
+  assert.deepEqual(seen,contracts.slice(50));assert.equal(resumed.checked,101);assert.equal(resumed.zero,100);assert.equal(resumed.unknown,1);assert.equal(resumed.unchecked,0);assert.equal(resumed.state,'complete');
+  const failedRequest=async (_:any,init:any)=>{const batch=JSON.parse(init.body).contracts;return new Response(JSON.stringify({...reply(batch,'FAILED'),block:null,coverage:{requested:50,positive:0,zero:0,unknown:50},entries:batch.map(contractAddress=>({contractAddress,status:'UNKNOWN',rawAmount:null,error:'RPC_SCAN_FAILED'}))}));};
+  const failed=await runContractPreviewBatches({...scope,request:failedRequest as typeof fetch});
+  assert.equal(failed.reason,'RPC_SCAN_FAILED');assert.equal(failed.checked,50);assert.equal(failed.unchecked,51);
 });

@@ -32,10 +32,10 @@ function current(scope:Scope){return !scope.signal?.aborted&&scope.isCurrent();}
 export async function readPreviewWallets(scope:Scope):Promise<PreviewWallet[]|null> {
   if(!current(scope)||!email(scope.scopeEmail))return null;
   try {
-    const res=await scope.request('/api/assets/registered-wallets',{credentials:'include',cache:'no-store',redirect:'error',signal:scope.signal,headers:{Accept:'application/json'}});
+    const res=await scope.request('/api/assets/contract-preview/targets',{credentials:'include',cache:'no-store',redirect:'error',signal:scope.signal,headers:{Accept:'application/json','X-U7-Expected-Account':email(scope.scopeEmail)}});
     if(!res.ok||!current(scope))return null;
     const payload=await res.json();
-    if(!current(scope)||payload?.success!==true||payload.source!=='AUTHENTICATED_USER_WALLET_RECORDS'||
+    if(!current(scope)||payload?.success!==true||payload.source!=='AUTHENTICATED_CONTRACT_PREVIEW_TARGETS'||
       email(payload.scopeEmail)!==email(scope.scopeEmail)||!Array.isArray(payload.contractPreviewTargets))return null;
     const rows=payload.contractPreviewTargets.map(validatedWallet);
     if(rows.some(r=>!r)||new Set(rows.map(r=>r.walletId)).size!==rows.length)return null;
@@ -44,7 +44,7 @@ export async function readPreviewWallets(scope:Scope):Promise<PreviewWallet[]|nu
 }
 type PositiveEntry={contractAddress:string; rawAmount:string; formattedAmount:string|null; blockNumber:number};
 export type PreviewProgress={state:'running'|'complete'|'stopped'|'stale';checked:number;positive:number;zero:number;unknown:number;unchecked:number;reason:string|null;positiveEntries:PositiveEntry[];blocks:number[]};
-type BatchScope=Scope&{wallet:PreviewWallet;chainId:PreviewChain;contracts:string[];onProgress?:(p:PreviewProgress)=>void};
+type BatchScope=Scope&{wallet:PreviewWallet;chainId:PreviewChain;contracts:string[];resume?:PreviewProgress;onProgress?:(p:PreviewProgress)=>void};
 const isUint=(x:unknown):x is string=>typeof x==='string'&&/^(0|[1-9][0-9]{0,77})$/.test(x);
 const batchResult=(payload:any, batch:string[], wallet:PreviewWallet, chainId:PreviewChain)=>{
   if(!payload||!['SUCCESS','PARTIAL','FAILED'].includes(payload.status)||payload.walletId!==wallet.walletId||
@@ -76,10 +76,16 @@ export async function runContractPreviewBatches(scope:BatchScope):Promise<Previe
   const contracts=parseAddresses(scope.contracts);const wallet=validatedWallet(scope.wallet);
   const fresh=(state:PreviewProgress['state'],reason:string|null=null):PreviewProgress=>({state,checked:0,positive:0,zero:0,unknown:0,unchecked:contracts.length,reason,positiveEntries:[],blocks:[]});
   const stale=()=>fresh('stale','ACCOUNT_CHANGED');
-  const progress=fresh('running');
+  const prior=scope.resume;
+  // Explicit resumption of a locally retained, partial result only. No automatic
+  // recovery loop for provider-wide failure, invalid scope, or rate limiting.
+  if(prior&&(prior.state!=='stopped'||prior.reason!=='INCOMPLETE_RPC_BATCH'||prior.checked<=0||
+    prior.checked%50!==0||prior.checked>=contracts.length||prior.unchecked!==contracts.length-prior.checked||
+    prior.positive+prior.zero+prior.unknown!==prior.checked))return fresh('stopped','INVALID_PREVIEW_SCOPE');
+  const progress:PreviewProgress=prior?{...prior,state:'running',reason:null}:fresh('running');
   if(!current(scope))return stale();
   if(!wallet||!validChain(scope.chainId)||!email(scope.scopeEmail))return fresh('stopped','INVALID_PREVIEW_SCOPE');
-  for(let offset=0;offset<contracts.length;offset+=50){
+  for(let offset=progress.checked;offset<contracts.length;offset+=50){
     if(!current(scope))return stale();
     const batch=contracts.slice(offset,offset+50);
     try{
@@ -98,7 +104,7 @@ export async function runContractPreviewBatches(scope:BatchScope):Promise<Previe
       progress.positiveEntries=[...progress.positiveEntries,...result.positiveEntries];
       if(result.block!==null)progress.blocks=[...progress.blocks,result.block];
       scope.onProgress?.({...progress});
-      if(result.status!=='SUCCESS')return {...progress,state:'stopped',reason:'INCOMPLETE_RPC_BATCH'};
+      if(result.status!=='SUCCESS')return {...progress,state:'stopped',reason:result.status==='PARTIAL'&&result.block!==null&&result.positive+result.zero>0?'INCOMPLETE_RPC_BATCH':'RPC_SCAN_FAILED'};
     }catch{return current(scope)?{...progress,state:'stopped',reason:'PREVIEW_UNAVAILABLE'}:stale();}
   }
   return {...progress,state:'complete'};

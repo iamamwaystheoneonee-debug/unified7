@@ -84,7 +84,8 @@ test('preview handler is account-scoped, MFA protected, and rejects cross-accoun
   const { createContractPreviewHandler } = await import('../../api/account-contract-preview');
   let calls = 0;
   const handler = createContractPreviewHandler({
-    readAccount: id => id === 'user-a' ? { email: 'test@example.invalid' } : null,
+    readAccount: id => id === 'user-a' ? { email: 'test@example.invalid', twoFactorEnabled: true, mfaVersion: 2 } : null,
+    isRevoked: () => false,
     readWallets: _id => [{ id: 'watch-demo', userId: 'user-a', publicAddressEthereum: target.address, assetSymbol: 'WATCH_ETHEREUM_TEST' },
       { id: 'other-wallet', userId: 'user-b', publicAddressEthereum: addr(101) }],
     preview: async (request, selected) => { calls++; return scanContractPreview(request.chainId, selected, request.contracts, makeReader()); },
@@ -95,7 +96,7 @@ test('preview handler is account-scoped, MFA protected, and rejects cross-accoun
     await handler({ user, body, get: () => expected }, response);
     return { status, payload };
   };
-  const user = { id: 'user-a', mfa: true };
+  const user = { id: 'user-a', mfa: true, sid: 'fixture-session', exp: Math.floor(Date.now()/1000)+120, mfaVersion: 2 };
   const body = { walletId: 'watch-demo', chainId: 1, contracts: [addr(1)] };
   assert.equal((await invoke(undefined, body)).status, 401);
   assert.equal((await invoke({ ...user, mfa: false }, body, 'test@example.invalid')).status, 403);
@@ -107,4 +108,30 @@ test('preview handler is account-scoped, MFA protected, and rejects cross-accoun
   const response = await invoke(user, body, 'test@example.invalid');
   assert.equal(response.status, 200); assert.equal(response.payload.coverage.zero, 1);
   assert.equal(response.payload.spendability, 'NOT_ASSERTED'); assert.equal(calls, 1);
+});
+
+test('revocation, expiry and MFA rotation during RPC discard result before reply', async () => {
+  const { createContractPreviewHandler } = await import('../../api/account-contract-preview');
+  for (const mode of ['revoked','expired','mfa-rotated','mfa-disabled']) {
+    let revoked = false, time = 100_000, version = 2, enabled = true;
+    const handler = createContractPreviewHandler({
+      readAccount: () => ({email:'test@example.invalid',twoFactorEnabled:enabled,mfaVersion:version}),
+      readWallets: () => [{id:'watch-demo',userId:'user-a',publicAddressEthereum:target.address,assetSymbol:'WATCH_ETHEREUM_TEST'}],
+      isRevoked: () => revoked,
+      now: () => time,
+      preview: async (request, selected) => {
+        if(mode==='revoked') revoked=true;
+        if(mode==='expired') time=200_000;
+        if(mode==='mfa-rotated') version++;
+        if(mode==='mfa-disabled') enabled=false;
+        return scanContractPreview(request.chainId,selected,request.contracts,makeReader());
+      },
+    });
+    let status=200,payload:any;
+    await handler({user:{id:'user-a',mfa:true,sid:'fixture',exp:150,mfaVersion:2},body:{walletId:'watch-demo',chainId:1,contracts:[addr(1)]},get:()=> 'test@example.invalid'},
+      {setHeader(){},status(code:number){status=code;return this;},json(out:any){payload=out;return this;}});
+    assert.equal(status,mode.startsWith('mfa')?403:401);
+    assert.equal(payload.coverage,undefined);
+    assert.equal(payload.entries,undefined);
+  }
 });
