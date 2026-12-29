@@ -556,6 +556,24 @@ function getVaultDB(): Promise<IDBDatabase> {
 }
 
 /**
+ * Add a distinct encrypted record without replacing any existing vault.
+ * IndexedDB request success is not a durable transaction commit: a later
+ * abort (including storage failures) must reject rather than advertise a
+ * receiving address whose encrypted recovery record was never committed.
+ */
+async function addCommittedVaultRecord(db: IDBDatabase, record: EncryptedVaultRecord, failureMessage: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([VAULT_STORE_NAME], 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error(failureMessage));
+    tx.onerror = () => reject(tx.error || new Error(failureMessage));
+    const request = tx.objectStore(VAULT_STORE_NAME).add(record);
+    // Preserve the original constraint error for duplicate record IDs.
+    request.onerror = () => reject(request.error || new Error(failureMessage));
+  });
+}
+
+/**
  * Encrypt and store wallet secrets at rest in IndexedDB
  */
 export async function saveVaultRecord(
@@ -595,14 +613,8 @@ export async function saveVaultRecord(
   };
 
   const db = await getVaultDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([VAULT_STORE_NAME], 'readwrite');
-    const store = tx.objectStore(VAULT_STORE_NAME);
-    const putRequest = store.add(record);
-
-    putRequest.onsuccess = () => resolve(record);
-    putRequest.onerror = () => reject(putRequest.error || new Error('Failed to save vault record'));
-  });
+  await addCommittedVaultRecord(db, record, 'Failed to save vault record');
+  return record;
 }
 
 /**
@@ -702,14 +714,7 @@ export async function importEncryptedKeystore(keystoreJson: string): Promise<Vau
   }
 
   const db = await getVaultDB();
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction([VAULT_STORE_NAME], 'readwrite');
-    const store = tx.objectStore(VAULT_STORE_NAME);
-    const putReq = store.add(record);
-
-    putReq.onsuccess = () => resolve(true);
-    putReq.onerror = () => reject(putReq.error || new Error('Failed to import vault record'));
-  });
+  await addCommittedVaultRecord(db, record, 'Failed to import vault record');
 
   return record.metadata;
 }

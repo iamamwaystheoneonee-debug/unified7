@@ -56,3 +56,11 @@ it('does not present stale or absent connection evidence as an active grant or a
   expect(html).toContain('Available amount unverified');
   expect(html).not.toContain('Connected wallet address matches');
 });
+
+it('offers the private contract preview only in the scoped existing wallet inventory', () => {
+  const scope = {scopeEmail:'owner@example.invalid',sessionCurrent:()=>true};
+  const snapshot = {success:true, observations:[]};
+  expect(renderToStaticMarkup(<UnifiedAssetInventoryPanel snapshot={snapshot} previewScope={scope}/>)).toContain('Find token contracts');
+  expect(renderToStaticMarkup(<UnifiedAssetInventoryPanel snapshot={snapshot} compact/>)).not.toContain('Find token contracts');
+  expect(renderToStaticMarkup(<UnifiedAssetInventoryPanel snapshot={snapshot} previewScope={{...scope,sessionCurrent:()=>false}}/>)).not.toContain('Find token contracts');
+});

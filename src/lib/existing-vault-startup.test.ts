@@ -106,3 +106,132 @@ describe('exact existing vault route handoff', () => {
     expect(scopedVaultIsCurrent(undefined, undefined)).toBe(true); // existing general panel unchanged
   });
 });
+
+// Vault creation/import must be committed, not merely accepted by a request.
+// This fixture holds only synthetic encrypted metadata, never a signer or key.
+function fakeVaultTransactions() {
+  type Pending = { record: any; request: any; transaction: any };
+  const pending: Pending[] = [];
+  const committed = new Map<string, any>();
+  const db = {
+    transaction: () => {
+      const transaction: any = { oncomplete: null, onabort: null, onerror: null, error: null,
+        objectStore: () => ({
+          add: (record: any) => {
+            const request: any = { onsuccess: null, onerror: null, error: null };
+            pending.push({ record, request, transaction });
+            return request;
+          },
+        }),
+      };
+      return transaction;
+    },
+  };
+  const indexedDB = {
+    open: () => {
+      const request: any = { onsuccess: null, onerror: null, result: db };
+      queueMicrotask(() => request.onsuccess?.());
+      return request;
+    },
+  };
+  return {
+    pending, committed, indexedDB,
+    accepted(p: Pending) { p.request.onsuccess?.(); },
+    complete(p: Pending) {
+      if (committed.has(p.record.id)) throw Error('fixture duplicate must not commit');
+      committed.set(p.record.id, p.record);
+      p.transaction.oncomplete?.();
+    },
+    abort(p: Pending, error = new Error('fixture commit aborted')) {
+      p.transaction.error = error;
+      p.transaction.onabort?.();
+    },
+    failRequest(p: Pending) {
+      p.request.error = new Error('fixture duplicate constraint');
+      p.request.onerror?.();
+      p.transaction.onabort?.();
+    },
+  };
+}
+
+async function vaultTransactionFixture() {
+  vi.resetModules();
+  const fixture = fakeVaultTransactions();
+  vi.stubGlobal('indexedDB', fixture.indexedDB);
+  if (typeof window !== 'undefined') vi.stubGlobal('window', { crypto: globalThis.crypto, indexedDB: fixture.indexedDB });
+  return { fixture, storage: await import('./vault-storage') };
+}
+
+describe('encrypted vault durability before opening a receiving address', () => {
+  const label = { label: 'Independent receiving fixture', address: first, network: 'Ethereum', coinSymbol: 'ETH' };
+  const fixtureMaterial = { customFields: { purpose: 'synthetic durability fixture only' } };
+  const passphrase = 'synthetic-test-passphrase-not-a-user-credential';
+
+  it('new encrypted record reports success only after the write transaction commits', async () => {
+    const { fixture, storage } = await vaultTransactionFixture();
+    try {
+      let settled = false;
+      const operation = storage.saveVaultRecord('receiver-fixture', fixtureMaterial, passphrase, label)
+        .then(record => { settled = true; return record; });
+      await vi.waitFor(() => expect(fixture.pending).toHaveLength(1));
+      const p = fixture.pending[0];
+      fixture.accepted(p);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+      expect(fixture.committed.has('receiver-fixture')).toBe(false);
+      fixture.complete(p);
+      const record = await operation;
+      expect(fixture.committed.get('receiver-fixture')).toBe(record);
+      expect(record.metadata.label).toBe(label.label);
+      expect(record.metadata.hasPrivateKey).toBe(false);
+      expect(record.metadata.hasMnemonic).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('rejects a late abort after request acceptance without creating a receiving record', async () => {
+    const { fixture, storage } = await vaultTransactionFixture();
+    try {
+      const operation = storage.saveVaultRecord('aborted-receiver', fixtureMaterial, passphrase, label);
+      const observed = operation.then(() => 'unexpected success', error => error.message);
+      await vi.waitFor(() => expect(fixture.pending).toHaveLength(1));
+      const p = fixture.pending[0];
+      fixture.accepted(p);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      fixture.abort(p);
+      expect(await observed).toBe('fixture commit aborted');
+      expect(fixture.committed.has('aborted-receiver')).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('import waits for commit, rejects abort/duplicate, and preserves existing record identity', async () => {
+    const { fixture, storage } = await vaultTransactionFixture();
+    try {
+      const encrypted = await storage.encryptSecrets(fixtureMaterial, passphrase);
+      const record = { id: 'existing-fixture', vaultVersion: 1, kdf: 'PBKDF2-SHA256', iterations: 100000, ...encrypted,
+        metadata: { id: 'existing-fixture', ...label, hasPrivateKey: false, hasMnemonic: false, createdAt: 1, updatedAt: 1 } };
+      let settled = false;
+      const importing = storage.importEncryptedKeystore(JSON.stringify(record)).then(value => { settled = true; return value; });
+      await vi.waitFor(() => expect(fixture.pending).toHaveLength(1));
+      fixture.accepted(fixture.pending[0]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+      fixture.complete(fixture.pending[0]);
+      expect(await importing).toEqual(record.metadata);
+      const existing = fixture.committed.get(record.id);
+      const duplicate = storage.importEncryptedKeystore(JSON.stringify({ ...record, metadata: { ...record.metadata, label: 'duplicate fixture' } }));
+      const rejectedDuplicate = duplicate.then(() => 'unexpected success', error => error.message);
+      await vi.waitFor(() => expect(fixture.pending).toHaveLength(2));
+      fixture.failRequest(fixture.pending[1]);
+      expect(await rejectedDuplicate).toBe('fixture duplicate constraint');
+      expect(fixture.committed.get(record.id)).toBe(existing);
+      const aborted = storage.importEncryptedKeystore(JSON.stringify({ ...record, id: 'new-fixture', metadata: { ...record.metadata, id: 'new-fixture' } }));
+      const rejectedAbort = aborted.then(() => 'unexpected success', error => error.message);
+      await vi.waitFor(() => expect(fixture.pending).toHaveLength(3));
+      fixture.accepted(fixture.pending[2]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      fixture.abort(fixture.pending[2]);
+      expect(await rejectedAbort).toBe('fixture commit aborted');
+      expect(fixture.committed.has('new-fixture')).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
