@@ -3179,6 +3179,7 @@ export default function App() {
               }} />}
             <UnifiedAssetInventoryPanel snapshot={unifiedAssetSnapshot}
               connectedWalletAddress={isAuthenticated ? activeAddresses.connectedWallet : null}
+              previewScope={isAuthenticated ? { scopeEmail: userEmail, sessionCurrent: startupScopeCurrent } : undefined}
               authorityRows={ownerSync.state?.status === 'Refreshed' ? ownerSync.state.connections?.rows : undefined} />
             <ErrorBoundary name="AaveV3WalletPanel"><AaveV3Panel walletAddress={activeAddresses.connectedWallet} /></ErrorBoundary>
             <ErrorBoundary name="Web3WalletTab">
@@ -3187,6 +3188,7 @@ export default function App() {
                 onSyncBalances={handleSyncBlockchainBalances}
                 onUnifiedAssetSnapshot={setUnifiedAssetSnapshot}
                 onAddressChange={handleWalletAddressChange}
+                onOpenIndependentVault={() => { if (startupScopeCurrent()) setCurrentTab('vault'); }}
                 onTransactionSuccess={(txHash) => {
                   showToast(`Transaction broadcast live to Ethereum network: ${txHash.slice(0, 10)}...`, 'success');
                   syncCoinbaseBalances(); // Refresh ledger after success

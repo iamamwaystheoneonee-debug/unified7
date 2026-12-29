@@ -1,9 +1,13 @@
+import { isSessionRevoked } from '../src/lib/session-revocation.js';
+import { createContractPreviewHandler, createContractPreviewTargetsHandler } from './account-contract-preview.js';
+import { previewAccountContracts } from '../src/lib/account-contract-preview.js';
 import { revisionResponse } from './sync-revisions.js';
 import { ownerSync } from './owner-sync.js';
 import { infrastructureSync } from './infrastructure-sync.js';
 import { mountEthReceipts } from './eth-receipts.js';
 import { projectRegisteredWalletAddresses } from '../src/lib/existing-vault-startup.js';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { db } from '../src/db/ledger.js';
 import { buildEvmWatchTargets, buildEvmWatchTargetsFromUserWallets, mergeEvmWatchTargets, scanConfiguredEvmWatchlist } from '../src/lib/multi-chain-watch-sync.js';
 import { getSortedEndpointsForChain } from '../src/lib/rpc-fallback.js';
@@ -191,6 +195,24 @@ unifiedAssetsRouter.post('/api/assets/wallet-addresses', requireAuthenticatedUse
     return res.status(503).json({ success: false, error: 'WALLET_ADDRESS_REGISTRATION_FAILED', message: 'Public watch addresses could not be saved. No balances or transactions were changed.' });
   }
 });
+
+// Read-only account-scoped candidate preview; no registry or ledger write.
+const contractPreviewLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 50, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: req => String((req as any).user.id),
+  message: { error: 'CONTRACT_PREVIEW_RATE_LIMITED' },
+});
+const contractPreviewDependencies = {
+  readAccount: owner => {
+    const accounts = db.execute('SELECT * FROM users WHERE id = ?', [owner]);
+    return Array.isArray(accounts) ? accounts.find(row => row?.id === owner) ?? null : null;
+  },
+  readWallets: owner => db.execute('SELECT * FROM wallets WHERE user_id = ?', [owner]),
+  preview: previewAccountContracts,
+  isRevoked: isSessionRevoked,
+};
+unifiedAssetsRouter.get('/api/assets/contract-preview/targets', requireAuthenticatedUser, createContractPreviewTargetsHandler(contractPreviewDependencies));
+unifiedAssetsRouter.post('/api/assets/contract-preview', requireAuthenticatedUser, contractPreviewLimiter, createContractPreviewHandler(contractPreviewDependencies));
 
 // Same canonical /api/assets session guard; current public account references
 // only. A matching browser vault is still locked and is not proof of ownership.

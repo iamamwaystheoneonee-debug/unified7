@@ -1,10 +1,12 @@
 import React from 'react';
+import ContractDiscoveryPreview from './ContractDiscoveryPreview';
 
 interface UnifiedAssetInventoryPanelProps {
   snapshot?: any;
   compact?: boolean;
   connectedWalletAddress?: string | null;
   authorityRows?: Array<{ id: string; status?: unknown }>;
+  previewScope?: { scopeEmail: string; sessionCurrent: () => boolean };
 }
 
 const evmAddress = (value: unknown) => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value)
@@ -25,7 +27,7 @@ function reportedStatus(rows: UnifiedAssetInventoryPanelProps['authorityRows'], 
 }
 
 /** Read-only inventory shared by wallet, trade, yield, and treasury views. */
-export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, connectedWalletAddress, authorityRows }: UnifiedAssetInventoryPanelProps) {
+export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, connectedWalletAddress, authorityRows, previewScope }: UnifiedAssetInventoryPanelProps) {
   const observations = Array.isArray(snapshot?.observations) ? snapshot.observations : [];
   const [filter, setFilter] = React.useState('');
   const labels = Array.from(new Set<string>(observations.map((row: any) => String(row.network || 'Unknown network')))).sort();
@@ -36,6 +38,7 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3" aria-label="Unified asset inventory">
       <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-bold text-slate-900">Unified asset inventory</h3><p className="text-[11px] text-slate-500">Read-only observations · ledger and chain records remain separate</p></div><span className="text-[10px] rounded-full px-2 py-1 bg-slate-100 text-slate-700">{snapshot?.success ? 'SYNC RESPONSE' : 'AWAITING SYNC'}</span></div>
+      {previewScope && <ContractDiscoveryPreview key={previewScope.scopeEmail} {...previewScope} connectedWalletAddress={connectedWalletAddress} />}
       {snapshot?.success ? (
         <>
           <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{observations.length} total records</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{onChain.length} chain observations</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.IMPORTED_REGISTRY || 0)} imported/unverified</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.PROVIDER_API || 0)} provider balances</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{networks.length} network checks</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">Valuation: {snapshot.valuation?.status || 'unavailable'}</span>{Object.entries(snapshot.providerStatuses || {}).map(([provider, status]) => <span key={provider} className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{provider}: {String(status).replaceAll('_', ' ').toLowerCase()}</span>)}</div>
