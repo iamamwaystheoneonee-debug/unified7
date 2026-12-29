@@ -41,7 +41,21 @@ export default function UnifiedAssetInventoryPanel({ snapshot, compact = false, 
           <div className="flex flex-wrap gap-2 text-xs"><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{observations.length} total records</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{onChain.length} chain observations</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.IMPORTED_REGISTRY || 0)} imported/unverified</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{Number(snapshot.sourceCounts?.PROVIDER_API || 0)} provider balances</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{networks.length} network checks</span><span className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">Valuation: {snapshot.valuation?.status || 'unavailable'}</span>{Object.entries(snapshot.providerStatuses || {}).map(([provider, status]) => <span key={provider} className="rounded-lg bg-slate-50 px-2 py-1 text-slate-700">{provider}: {String(status).replaceAll('_', ' ').toLowerCase()}</span>)}</div>
           <div className="rounded-lg border border-slate-200 p-2 text-[11px] text-slate-700 space-y-1" aria-label="Transaction authority status">
             <p>Session MFA: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'sessionMfa')}</p>
+            <p>Principal account binding: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'ownerBinding')}</p>
+            <p>Operational credential configuration: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialConfiguration')}</p>
+            <details><summary>Credential coverage by integration</summary>
+              <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialCoverage')}</p>
+              <p>Counts include alternative settings; they do not establish provider authentication.</p>
+              <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'credentialCustody')}</p>
+            </details>
             <p>Delegated grants: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trustMesh')}</p>
+            <p>Registered ownership: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'registeredOwnership')}</p>
+            <p>Watch-only addresses: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'trackedOwnership')}</p>
+            <p>Existing signer evidence: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'signerEvidence')}</p>
+            <p>Connected wallet session: {evmAddress(connectedWalletAddress) ? 'Address connected; signing authority not asserted' : 'Not connected'}</p>
+            <p>Spendability: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'spendabilityEvidence')}</p>
+            <p>{reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'railEvidence')}</p>
+            <p>Execution readiness: {reportedStatus(snapshot.refreshFailed ? undefined : authorityRows, 'executionReadiness')}</p>
             <p>Signing and transaction authorization checked at execution. Connected address status is not a grant or a spendable balance.</p>
           </div>
           <div className="text-xs text-slate-600 space-y-1">

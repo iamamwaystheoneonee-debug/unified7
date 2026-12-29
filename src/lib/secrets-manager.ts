@@ -192,6 +192,16 @@ class SovereignSecretsManager {
     return defaultValue;
   }
 
+  /** Presence only for a fixed caller's operational catalog. No provider
+   * request, initialization, cache refresh, raw value or environment write.
+   * A fresh cached value may be usable even if it is not loaded into env.
+   */
+  hasLoadedOperationalSetting(key: string): boolean {
+    const cached = this.cache.get(key);
+    return Boolean(cached && Date.now() - cached.fetchedAt < this.cacheTtlMs && cached.value.trim())
+      || Boolean(process.env[key]?.trim());
+  }
+
   /**
    * Manually sets or overrides a secret in the in-memory cache and environment.
    */

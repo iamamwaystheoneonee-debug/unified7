@@ -1,6 +1,9 @@
 import { memoryStatus } from '../src/lib/avery-memory.js';
 import { db, type DBWallet } from '../src/db/ledger.js';
 import { getPostgresPool } from '../src/db/postgres.js';
+import { evaluateSovereignOwnerBinding } from '../src/lib/owner-binding.js';
+import { KNOWN_SECRET_KEYS, secretsManager } from '../src/lib/secrets-manager.js';
+import { reconcileOwnerReadiness, operationalCredentialReferences, OPERATIONAL_CREDENTIAL_GROUPS } from '../src/lib/owner-readiness.js';
 
 // Only pass the principal attached by requireAuth. No client-selected owner,
 // address, credential, conversation, or provider identifier leaves this function.
@@ -11,6 +14,15 @@ export async function ownerSync(user: any): Promise<Record<string, string>> {
   }
   const mfa = user.mfa === true;
   const result: Record<string, string> = {
+    ...reconcileOwnerReadiness({
+      mfa,
+      binding: evaluateSovereignOwnerBinding(user),
+      catalog: operationalCredentialReferences(KNOWN_SECRET_KEYS),
+      groups: OPERATIONAL_CREDENTIAL_GROUPS,
+      // The existing startup/provider paths load approved operational settings.
+      // Inspect presence only; never fetch, copy, or log secret values here.
+      isConfigured: key => secretsManager.hasLoadedOperationalSetting(key)
+    }),
     session: 'authenticated',
     sessionMfa: mfa ? 'verified' : 'unverified',
     settings: 'unknown',
