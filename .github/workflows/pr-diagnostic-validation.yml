@@ -49,7 +49,7 @@ jobs:
           exit "$FAILED"
       - name: Upload diagnostic log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unified7-pr-validation-log
           path: validation.log
